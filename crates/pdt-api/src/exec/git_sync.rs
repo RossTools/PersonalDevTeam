@@ -28,6 +28,13 @@ pub(super) const BRANCH_PATH: &str = "/api/link/exec/git/branch";
 
 /// How long a bundle may take to make and send (a whole repository's, the first time).
 const BUNDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// The most commits a bundle request may say the other end has: each is one `git cat-file` (both ends send at most
+/// two).
+pub(super) const MAX_HAVE: usize = 64;
+/// The largest bundle this instance takes from the other end (a whole repository's, the first time).
+const MAX_BUNDLE: u64 = 4 * 1024 * 1024 * 1024;
+/// Where bundle files are kept while they are made, sent or read, under the data folder.
+const BUNDLES_DIR: &str = "bundles";
 
 /// A bundle of `branch`, without the commits `have` reaches.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -42,9 +49,22 @@ struct TempBundle(PathBuf);
 
 impl TempBundle {
     fn new(st: &AppState) -> std::io::Result<Self> {
-        let dir = st.data_dir.join("bundles");
+        let dir = st.data_dir.join(BUNDLES_DIR);
         std::fs::create_dir_all(&dir)?;
         Ok(TempBundle(dir.join(format!("{}.bundle", uuid::Uuid::now_v7().simple()))))
+    }
+}
+
+/// Removes the bundle files a previous pdtd left (it stopped while one was in use), at startup.
+pub fn sweep_bundles(data_dir: &Path) {
+    let Ok(entries) = std::fs::read_dir(data_dir.join(BUNDLES_DIR)) else { return };
+    for e in entries.flatten() {
+        let path = e.path();
+        if path.extension().is_some_and(|x| x == "bundle")
+            && let Err(err) = std::fs::remove_file(&path)
+        {
+            tracing::warn!(file = %path.display(), error = %err, "could not remove a stale bundle");
+        }
     }
 }
 
@@ -56,9 +76,10 @@ impl Drop for TempBundle {
 
 /// Answers with the bundle of `req.branch` in `repo` (204 when the other end has its head already).
 async fn serve(st: &AppState, repo: PathBuf, req: BundleReq) -> Result<Response, ApiError> {
-    pdt_core::worktree::NewWorktree { branch: req.branch.clone(), base: None }
-        .validate()
-        .map_err(|e| ApiError::invalid(e.to_string()))?;
+    super::remote::valid_branch(&req.branch)?;
+    if req.have.len() > MAX_HAVE {
+        return Err(ApiError::invalid(format!("a bundle request names at most {MAX_HAVE} commits")));
+    }
     let tmp = TempBundle::new(st)?;
     let path = tmp.0.clone();
     let file = tokio::task::spawn_blocking(move || -> Result<Option<std::fs::File>, ApiError> {
@@ -87,9 +108,18 @@ async fn receive(st: &AppState, mut res: reqwest::Response) -> Result<Option<Tem
     if res.status() == StatusCode::NO_CONTENT {
         return Ok(None);
     }
+    let too_big = || format!("the bundle is larger than {} GB", MAX_BUNDLE / (1024 * 1024 * 1024));
+    if res.content_length().is_some_and(|n| n > MAX_BUNDLE) {
+        return Err(too_big());
+    }
     let tmp = TempBundle::new(st).map_err(|e| e.to_string())?;
     let mut file = tokio::fs::File::create(&tmp.0).await.map_err(|e| e.to_string())?;
+    let mut len = 0u64;
     while let Some(chunk) = res.chunk().await.map_err(|e| format!("the bundle didn't arrive whole: {e}"))? {
+        len += chunk.len() as u64;
+        if len > MAX_BUNDLE {
+            return Err(too_big());
+        }
         file.write_all(&chunk).await.map_err(|e| e.to_string())?;
     }
     file.flush().await.map_err(|e| e.to_string())?;
@@ -205,4 +235,22 @@ pub(super) async fn sync_base(st: &AppState, link: &OwnerLink, repo: &Path, base
     .await
     .map_err(ApiError::internal)??;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn stale_bundles_are_swept_and_nothing_else() {
+        let tmp = tempfile::tempdir().unwrap();
+        sweep_bundles(tmp.path());
+        let dir = tmp.path().join(BUNDLES_DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.bundle"), "x").unwrap();
+        std::fs::write(dir.join("notes.txt"), "x").unwrap();
+        sweep_bundles(tmp.path());
+        assert!(!dir.join("a.bundle").exists());
+        assert!(dir.join("notes.txt").exists());
+    }
 }

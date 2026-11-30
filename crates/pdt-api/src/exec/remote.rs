@@ -206,6 +206,22 @@ pub(super) async fn checked<T: serde::de::DeserializeOwned>(
     Ok((link, req))
 }
 
+/// Checks a branch the owner names before it becomes a worktree's folder (`worktree_path` only replaces `/`, so on
+/// Windows a `\\..\\` or `C:\\` would leave `.worktrees`).
+pub(super) fn valid_branch(branch: &str) -> Result<(), ApiError> {
+    pdt_core::worktree::NewWorktree { branch: branch.to_string(), base: None }
+        .validate()
+        .map(|_| ())
+        .map_err(|e| ApiError::invalid(e.to_string()))
+}
+
+/// The folder for a session's files (instructions, attachments), `<data>/sessions/<id>`: the owner's session id must
+/// be a UUID, so it never names a folder elsewhere.
+pub(super) fn session_dir(st: &AppState, session_id: &str) -> Result<PathBuf, ApiError> {
+    let id = uuid::Uuid::try_parse(session_id).map_err(|_| ApiError::invalid("a session id must be a UUID"))?;
+    Ok(st.data_dir.join("sessions").join(id.to_string()))
+}
+
 /// Where this instance keeps a remote project's checkout: the link's folder, else `checkouts/<owner's project id>`, so
 /// pairing again with the same project finds the same checkout. A checkout made before PDT-777 is in
 /// `checkouts/<link id>`, and stays there.
@@ -244,11 +260,10 @@ pub(crate) async fn open_route(
     body: Bytes,
 ) -> Result<Json<Opened>, ApiError> {
     let (link, req): (OwnerLink, OpenReq) = checked(&st, &method, &uri, &headers, &body).await?;
+    let dir = session_dir(&st, &req.session_id)?;
     let cwd = match (&req.branch, &req.base) {
         (Some(b), _) => {
-            pdt_core::worktree::NewWorktree { branch: b.clone(), base: None }
-                .validate()
-                .map_err(|e| ApiError::invalid(e.to_string()))?;
+            valid_branch(b)?;
             worktree_path(&checkout_dir(&st, &link), b)
         }
         (None, Some(base)) => ensure_checkout(&st, &link, base).await?,
@@ -271,7 +286,6 @@ pub(crate) async fn open_route(
             format!("{} has no worktree at {cwd_text}", link::instance_name(&st).await?),
         ));
     }
-    let dir = st.data_dir.join("sessions").join(&req.session_id);
     let instructions = match &req.instructions {
         Some(i) => {
             let file = write_instructions(&dir, &i.file_name, &i.text)
@@ -444,7 +458,7 @@ pub(crate) async fn send_route(
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, SendReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let live = live_of(&st, &link, &req.session_id)?;
-    let dir = st.data_dir.join("sessions").join(&req.session_id).join("attachments");
+    let dir = session_dir(&st, &req.session_id)?.join("attachments");
     let mut images = vec![];
     for img in req.images {
         let data = base64::engine::general_purpose::STANDARD
@@ -647,9 +661,7 @@ pub(crate) async fn worktree_route(
     body: Bytes,
 ) -> Result<Json<WorktreeMade>, ApiError> {
     let (link, req): (OwnerLink, WorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
-    pdt_core::worktree::NewWorktree { branch: req.branch.clone(), base: None }
-        .validate()
-        .map_err(|e| ApiError::invalid(e.to_string()))?;
+    valid_branch(&req.branch)?;
     let repo = ensure_checkout(&st, &link, &req.base).await?;
     let target = worktree_path(&repo, &req.branch);
     let (r, t, b, base) = (repo.clone(), target.clone(), req.branch.clone(), req.base.clone());
@@ -671,6 +683,7 @@ pub(crate) async fn remove_worktree_route(
     body: Bytes,
 ) -> Result<Json<Removed>, ApiError> {
     let (link, req): (OwnerLink, RemoveWorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
+    valid_branch(&req.branch)?;
     let repo = checkout_dir(&st, &link);
     let path = worktree_path(&repo, &req.branch);
     let rows = st.store.list_open_exec_sessions(Some(&link.link_id)).await?;
@@ -701,6 +714,7 @@ pub(crate) async fn git_route(
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, GitReq) = checked(&st, &method, &uri, &headers, &body).await?;
+    valid_branch(&req.branch)?;
     let repo = checkout_dir(&st, &link);
     let worktree = worktree_path(&repo, &req.branch);
     Ok(Json(match req.op {
