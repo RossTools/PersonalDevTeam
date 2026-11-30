@@ -8,6 +8,7 @@ import { useNotesList, type NotesFilters } from './useNotes';
 import { usePageLimit } from '../common/usePageLimit';
 import { LoadError } from '../common/QueryStatus';
 import { ListColumnHeader } from '../common/ListColumnHeader';
+import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 
 const WHOSE_OPTIONS = [
   { value: 'user' as const, label: 'Mine' },
@@ -24,7 +25,7 @@ const typing = (t: EventTarget | null) =>
 /**
  * The Notes view's list column (PDT-143): New note, a search (`/` focuses it), Mine | PM's memory and a scope (all,
  * host-wide or a project's), then the notes in sections: Pinned, Last 7 days, Earlier. On a phone it is the view's
- * screen.
+ * screen, with New as the floating ＋.
  */
 export function NotesList({ filters, selectedId, onOpen, onNew, onWhose }: {
   filters: NotesFilters;
@@ -44,6 +45,7 @@ export function NotesList({ filters, selectedId, onOpen, onNew, onWhose }: {
   const sections = sectionsOf(shown);
   const searchRef = useRef<HTMLInputElement>(null);
   const mine = whose === 'user';
+  const phone = useMediaQuery(PHONE_QUERY);
 
   // `/` anywhere but a field focuses the search.
   useEffect(() => {
@@ -107,7 +109,7 @@ export function NotesList({ filters, selectedId, onOpen, onNew, onWhose }: {
           {filtered
             ? 'No note matches.'
             : mine
-              ? 'No notes yet. Start one with New note.'
+              ? phone ? 'No notes yet. Tap + to start one.' : 'No notes yet. Start one with New note.'
               : 'The PM’s memory is empty. It saves what it learns about how you work; you can add to it too.'}
         </EmptyState>
       )}

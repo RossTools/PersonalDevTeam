@@ -132,7 +132,7 @@ export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDelete
   return (
     <section aria-label={`${t.key} · ${t.title}`} className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 flex-col gap-1.5 px-4 pt-3 pb-2">
-        {t.parent && <ParentChip parent={t.parent} projectId={t.projectId} className="self-start" />}
+        {t.parent && <ParentChip parent={t.parent} projectId={t.projectId} className="min-h-control-touch items-center self-start" />}
         {editing?.field === 'title' ? (
           <Textarea
             aria-label="Title"

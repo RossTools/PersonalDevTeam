@@ -30,4 +30,11 @@ describe('EndedBar', () => {
     rerender(<EndedBar status="finished" endedAt={Date.now() - 2 * 3_600_000} exitCode={null} onRestart={() => {}} />);
     expect(screen.queryByText(/exit/)).not.toBeInTheDocument();
   });
+
+  it('gives Restart and Remove… a full touch target (PDT-771)', () => {
+    render(<EndedBar status="finished" onRestart={() => {}} onRemove={() => {}} />);
+    for (const name of ['Restart', 'Remove…']) {
+      expect(screen.getByRole('button', { name }).className).toContain('pointer-coarse:h-control-touch');
+    }
+  });
 });
