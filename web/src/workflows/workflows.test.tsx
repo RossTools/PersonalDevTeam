@@ -116,7 +116,7 @@ describe('workflow page', () => {
   it('removes a step from the outline, and undo brings it back', async () => {
     page();
     await userEvent.click(await screen.findByRole('radio', { name: 'Outline' }));
-    const steps = screen.getByRole('list', { name: 'Steps' });
+    const steps = screen.getByRole('treegrid', { name: 'Steps' });
     expect(within(steps).getByText('Tell the agent')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Tell the agent' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
@@ -128,8 +128,8 @@ describe('workflow page', () => {
   it('says quietly in the outline where a run ends, with the outcome\'s label', async () => {
     page();
     await userEvent.click(await screen.findByRole('radio', { name: 'Outline' }));
-    const steps = screen.getByRole('list', { name: 'Steps' });
-    expect(await within(steps).findByText('No session to tell')).toHaveTextContent('No session to tell→ ends here');
+    const steps = screen.getByRole('treegrid', { name: 'Steps' });
+    expect(await within(steps).findByRole('row', { name: /^No session to tell/ })).toHaveTextContent('No session to tell→ ends here');
     expect(within(steps).queryByText(/untold/)).not.toBeInTheDocument();
   });
 
@@ -200,7 +200,7 @@ describe('workflow page on a phone', () => {
         <WorkflowPage id="w1" catalog={CATALOG} projects={[]} onOpen={() => {}} />
       </TopBarActionsContext.Provider>,
     );
-    const steps = await screen.findByRole('list', { name: 'Steps' });
+    const steps = await screen.findByRole('treegrid', { name: 'Steps' });
     expect(within(steps).getByText('Tell the agent')).toBeInTheDocument();
     // Outline first on a phone.
     expect(screen.getByRole('radiogroup', { name: 'View' })).toHaveTextContent(/^OutlineRunsGraphTextVersions$/);

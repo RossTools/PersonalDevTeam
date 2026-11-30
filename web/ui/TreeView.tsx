@@ -3,6 +3,7 @@ import { ChevronRight } from 'lucide-react';
 import { Button as AriaButton, Tree, TreeItem, TreeItemContent, type Key, type Selection } from 'react-aria-components';
 import { cn } from './lib/utils';
 import { isKeyMenu, type MenuPoint } from './lib/rowMenu';
+import { SectionLabel } from './SectionLabel';
 
 /** One node of a tree. `hasChildren` marks a branch (a folder) whose children are loaded when it opens. */
 export interface TreeNode {
@@ -19,6 +20,16 @@ export interface TreeNode {
    * moves focus from an open row into them (Left back); a closed branch opens first.
    */
   actions?: ReactNode;
+  /** A second line under the label (what a step asks for). */
+  detail?: ReactNode;
+  /**
+   * Whether pressing the row selects it (and calls `onAction`). Leaves are selectable and branches not (pressing one
+   * toggles it) unless this says otherwise: a selectable branch (a step with its own steps) opens by its chevron, Right
+   * and Left; an unselectable leaf (a group's label) is only focused.
+   */
+  selectable?: boolean;
+  /** The label is a group's heading (a step's outcome, its steps under it), drawn as a SectionLabel. */
+  heading?: boolean;
   /** Extra classes for the label (e.g. `line-through` for a deleted file). */
   labelClassName?: string;
   /** Tooltip (e.g. the full path). */
@@ -44,9 +55,9 @@ export interface TreeViewProps<T extends TreeNode> {
   expandedKeys?: Iterable<string>;
   defaultExpandedKeys?: Iterable<string>;
   onExpandedChange?: (keys: Set<string>) => void;
-  /** The leaf shown as selected (controlled); leave out for uncontrolled. */
+  /** The row shown as selected (controlled); leave out for uncontrolled. */
   selectedKey?: string | null;
-  /** A leaf was opened: click, tap, Enter or Space. Branches toggle instead. */
+  /** A selectable row was opened: click, tap, Enter or Space. Other branches toggle instead. */
   onAction?: (node: T) => void;
   /** Opens a row's menu: right-click, Shift+F10 or the Menu key (render it with `useMenuAt`). */
   onMenu?: (node: T, at: MenuPoint) => void;
@@ -61,7 +72,8 @@ const placeholderId = (parent: string, kind: Placeholder) => `${parent}\u0000${k
 
 /**
  * A tree (React Aria Tree; ARIA tree keyboard: Up/Down, Left/Right to close/open, Home/End, typeahead) whose branches
- * load their children when opened. Single selection of leaves; branches open and close.
+ * load their children when opened. Single selection of leaves (and of branches marked `selectable`); branches open and
+ * close.
  */
 export function TreeView<T extends TreeNode>({
   items,
@@ -98,15 +110,16 @@ export function TreeView<T extends TreeNode>({
     list.map((node) => {
       nodes.set(node.id, node);
       const open = !!node.hasChildren && expanded.has(node.id);
+      const selectable = canSelect(node);
       return (
         <TreeItem
           key={node.id}
           id={node.id}
           textValue={node.label}
           hasChildItems={!!node.hasChildren}
-          // Branches can't be selected (disabledBehavior="selection"): pressing one toggles it.
-          isDisabled={!!node.hasChildren}
-          onAction={node.hasChildren ? () => toggle(node.id) : undefined}
+          // Unselectable rows stay focusable (disabledBehavior="selection"); pressing a branch toggles it.
+          isDisabled={!selectable}
+          onAction={node.hasChildren && !selectable ? () => toggle(node.id) : undefined}
           onContextMenu={onMenu ? (e) => { e.preventDefault(); onMenu(node, { x: e.clientX, y: e.clientY }); } : undefined}
           className={rowClass}
           style={indent}
@@ -169,7 +182,7 @@ export function TreeView<T extends TreeNode>({
           const key = [...keys][0];
           if (key == null) return;
           const node = nodes.get(String(key));
-          if (!node || node.hasChildren) return;
+          if (!node || !canSelect(node)) return;
           if (selectedKey === undefined) setOwnSelected(node.id);
           onAction?.(node);
         }}
@@ -198,6 +211,8 @@ function Branch<T extends TreeNode>({ node, useChildren, render, placeholder }: 
   return render(children.items);
 }
 
+const canSelect = (node: TreeNode) => node.selectable ?? !node.hasChildren;
+
 const rowClass = cn(
   'group/row grid cursor-default grid-cols-[auto_auto_minmax(0,1fr)_auto] items-center gap-x-1 rounded-md py-0.5 pr-2 text-sm text-foreground outline-none select-none',
   'pointer-coarse:min-h-control-touch',
@@ -223,7 +238,11 @@ function Row({ node, branch, expanded }: { node: TreeNode; branch: boolean; expa
         <span className="w-3" />
       )}
       <span className="flex items-center text-muted-foreground">{node.icon}</span>
-      <span className={cn('truncate', node.labelClassName)} title={node.title}>{node.label}</span>
+      {node.heading ? (
+        <SectionLabel as="span" className={cn('truncate', node.labelClassName)}>{node.label}</SectionLabel>
+      ) : (
+        <span className={cn('truncate', node.labelClassName)} title={node.title}>{node.label}</span>
+      )}
       {node.trailing != null || node.actions != null ? (
         <span className="flex items-center gap-1">
           {node.trailing}
@@ -234,6 +253,7 @@ function Row({ node, branch, expanded }: { node: TreeNode; branch: boolean; expa
           )}
         </span>
       ) : <span />}
+      {node.detail != null && <span className="col-span-2 col-start-3 truncate text-meta text-muted-foreground">{node.detail}</span>}
     </>
   );
 }
