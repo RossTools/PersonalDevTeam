@@ -53,6 +53,7 @@ pub mod codes {
     pub const CLONE_CANCELLED: &str = "clone_cancelled";
     pub const CLONE_FAILED: &str = "clone_failed";
     pub const CLONE_FINISHED: &str = "clone_finished";
+    pub const CLONE_UNFINISHED: &str = "clone_unfinished";
     pub const COMMENT_SENT: &str = "comment_sent";
     pub const CONFLICT: &str = "conflict";
     pub const CONNECTION_EXISTS: &str = "connection_exists";
