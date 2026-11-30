@@ -34,6 +34,11 @@ struct Env {
 /// The owner's project (no origin, on the local forge, its CI command approved) with `windows` tickets placed on the
 /// remote instance, which has no checkout of it yet.
 async fn setup() -> Env {
+    setup_with(CONFIG).await
+}
+
+/// [`setup`] with `config` as the project's `.pdt/project.toml`.
+async fn setup_with(config: &str) -> Env {
     let owner = instance("studio", None).await;
     owner.state.link.set_no_join_heartbeat(true);
     let remote = instance("win-box", None).await;
@@ -41,7 +46,7 @@ async fn setup() -> Env {
     let repo = owner.tmp.path().join("offline");
     common::init_repo(&repo);
     std::fs::create_dir_all(repo.join(".pdt")).unwrap();
-    std::fs::write(repo.join(".pdt/project.toml"), CONFIG).unwrap();
+    std::fs::write(repo.join(".pdt/project.toml"), config).unwrap();
     git(&repo, &["add", "-A"]);
     git(&repo, &["commit", "-q", "-m", "config"]);
     let body = json!({"name": "Offline", "repoPath": repo.to_string_lossy()});
@@ -101,6 +106,39 @@ async fn ci_log(env: &Env, t: &Value) -> String {
     let (s, _, body) = common::call_raw(&env.owner.app, "GET", &path, vec![]).await;
     assert_eq!(s, StatusCode::OK);
     String::from_utf8_lossy(&body).into_owned()
+}
+
+/// Another local-forge project on the owner, with a ticket here whose change request passed CI: (its checkout, the
+/// ticket, its attempt).
+async fn other_project(env: &Env) -> (PathBuf, String, String) {
+    let repo = env.owner.tmp.path().join("other");
+    common::init_repo(&repo);
+    std::fs::create_dir_all(repo.join(".pdt")).unwrap();
+    std::fs::write(repo.join(".pdt/project.toml"), CONFIG).unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "config"]);
+    let body = json!({"name": "Other", "repoPath": repo.to_string_lossy()});
+    let (s, p) = call(&env.owner.app, "POST", "/api/projects", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let other = p["id"].as_str().unwrap().to_string();
+    common::approve_commands(&env.owner.app, &other, None).await;
+    let (s, t) =
+        call_as_ui(&env.owner.app, "POST", &format!("/api/projects/{other}/tickets"), Some(json!({"title": "Here"})))
+            .await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    let here = t["id"].as_str().unwrap().to_string();
+    let start = json!({"agent": "claude", "noSession": true});
+    let (s, started) = call(&env.owner.app, "POST", &format!("/api/tickets/{here}/start"), Some(start)).await;
+    assert_eq!(s, StatusCode::CREATED, "{started}");
+    let attempt = started["attempt"]["id"].as_str().unwrap().to_string();
+    let wt = started["attempt"]["worktreeId"].as_str().unwrap();
+    let wt = env.owner.state.store.get_worktree(wt).await.unwrap().unwrap();
+    commit(Path::new(&wt.path), "ok.txt");
+    pdt_api::refresh_prs(&env.owner.state).await;
+    let t = wait_for(env, &here, |t| t["attempt"]["pr"]["ci"]["state"] == "passed").await;
+    assert_eq!(t["attempt"]["pr"]["state"], "open", "{t:#}");
+
+    (repo, here, attempt)
 }
 
 #[tokio::test]
@@ -163,32 +201,7 @@ async fn a_stalled_remote_holds_up_only_its_own_branch() {
     commit(&worktree, "work.txt");
 
     // Another local-forge project here, with a change request of its own.
-    let repo = env.owner.tmp.path().join("other");
-    common::init_repo(&repo);
-    std::fs::create_dir_all(repo.join(".pdt")).unwrap();
-    std::fs::write(repo.join(".pdt/project.toml"), CONFIG).unwrap();
-    git(&repo, &["add", "-A"]);
-    git(&repo, &["commit", "-q", "-m", "config"]);
-    let body = json!({"name": "Other", "repoPath": repo.to_string_lossy()});
-    let (s, p) = call(&env.owner.app, "POST", "/api/projects", Some(body)).await;
-    assert_eq!(s, StatusCode::CREATED, "{p}");
-    let other = p["id"].as_str().unwrap().to_string();
-    common::approve_commands(&env.owner.app, &other, None).await;
-    let (s, t) =
-        call_as_ui(&env.owner.app, "POST", &format!("/api/projects/{other}/tickets"), Some(json!({"title": "Here"})))
-            .await;
-    assert_eq!(s, StatusCode::CREATED, "{t}");
-    let here = t["id"].as_str().unwrap().to_string();
-    let start = json!({"agent": "claude", "noSession": true});
-    let (s, started) = call(&env.owner.app, "POST", &format!("/api/tickets/{here}/start"), Some(start)).await;
-    assert_eq!(s, StatusCode::CREATED, "{started}");
-    let attempt = started["attempt"]["id"].as_str().unwrap().to_string();
-    let wt = started["attempt"]["worktreeId"].as_str().unwrap();
-    let wt = env.owner.state.store.get_worktree(wt).await.unwrap().unwrap();
-    commit(Path::new(&wt.path), "ok.txt");
-    pdt_api::refresh_prs(&env.owner.state).await;
-    let t = wait_for(&env, &here, |t| t["attempt"]["pr"]["ci"]["state"] == "passed").await;
-    assert_eq!(t["attempt"]["pr"]["state"], "open", "{t:#}");
+    let (repo, here, attempt) = other_project(&env).await;
 
     // win-box takes the connection and never answers: the remote attempt's read waits on it.
     env.owner.state.link.set_latency(std::time::Duration::from_secs(3600));
@@ -202,15 +215,61 @@ async fn a_stalled_remote_holds_up_only_its_own_branch() {
     .await;
 
     // The other project's change request still merges.
+    merges(&env, &repo, &here, &attempt).await;
+    assert!(!stalled.is_finished());
+    stalled.abort();
+}
+
+/// [`other_project`]'s change request is set to merge and merges, without waiting on anything stalled.
+async fn merges(env: &Env, repo: &Path, here: &str, attempt: &str) {
     let path = format!("/api/attempts/{attempt}/merge");
     let merge = call(&env.owner.app, "POST", &path, Some(json!({"by": "user"})));
     let (s, r) = tokio::time::timeout(std::time::Duration::from_secs(30), merge)
         .await
         .expect("the merge waited on the stalled remote");
     assert_eq!(s, StatusCode::OK, "{r}");
-    let t = wait_for(&env, &here, |t| t["attempt"]["state"] == "merged").await;
+    let t = wait_for(env, here, |t| t["attempt"]["state"] == "merged").await;
     assert_eq!(t["attempt"]["pr"]["state"], "merged", "{t:#}");
     assert!(repo.join("ok.txt").is_file());
-    assert!(!stalled.is_finished());
+}
+
+/// PDT-811: a refused push's catching up merges the base into the branch on its instance, which may hang; every
+/// local-forge project's change requests go on meanwhile.
+#[tokio::test]
+async fn a_stalled_remote_while_a_refused_push_catches_up_holds_up_only_its_own_branch() {
+    // `[push]` to a bare remote that isn't `origin`, so win-box's checkout still comes from the owner over the link.
+    let config = format!("{CONFIG}\n[push]\nremote = \"upstream\"\n");
+    let env = setup_with(&config).await;
+    let bare = env.owner.tmp.path().join("upstream.git");
+    git(env.owner.tmp.path(), &["init", "-q", "--bare", "-b", "main", bare.to_str().unwrap()]);
+    git(&env.repo, &["remote", "add", "upstream", bare.to_str().unwrap()]);
+    git(&env.repo, &["push", "-q", "upstream", "main"]);
+    let (id, there, worktree) = start(&env, "Over there").await;
+    commit(&worktree, "ok.txt");
+    pdt_api::refresh_prs(&env.owner.state).await;
+    wait_for(&env, &id, |t| t["attempt"]["pr"]["ci"]["state"] == "passed").await;
+    let (repo, here, attempt) = other_project(&env).await;
+
+    // Someone else pushes to the remote's main, so the merge's push is refused.
+    let elsewhere = env.owner.tmp.path().join("elsewhere");
+    git(env.owner.tmp.path(), &["clone", "-q", bare.to_str().unwrap(), elsewhere.to_str().unwrap()]);
+    commit(&elsewhere, "theirs.txt");
+    git(&elsewhere, &["push", "-q", "origin", "main"]);
+
+    // Catching up, win-box asks the owner for its base and never hears back: the merge there waits on it.
+    let base_calls = env.remote.state.link.calls_to("/api/link/exec/git/base");
+    env.remote.state.link.set_latency(std::time::Duration::from_secs(3600));
+    let (app, path) = (env.owner.app.clone(), format!("/api/attempts/{there}/merge"));
+    let stalled = tokio::spawn(async move { call(&app, "POST", &path, Some(json!({"by": "user"}))).await });
+    wait_until("catching up on win-box", async || {
+        let n = env.remote.state.link.calls_to("/api/link/exec/git/base");
+        if n > base_calls { Ok(()) } else { Err(n) }
+    })
+    .await;
+    assert_eq!(rev(&env.repo, "main"), rev(&elsewhere, "HEAD"), "the local main caught up first");
+
+    // The other project's change request still merges.
+    merges(&env, &repo, &here, &attempt).await;
+    assert_eq!(ticket(&env, &id).await["attempt"]["state"], "active");
     stalled.abort();
 }
