@@ -6,12 +6,13 @@
 
 use crate::routes::{AppState, now_ms};
 use pdt_core::document::{
-    CHANGE_DIFF_MAX, CHANGES_PAGE, CHANGES_PAGE_MAX, Document, DocumentBackup, DocumentChange, cap_diff,
+    CHANGE_DIFF_MAX, CHANGES_PAGE, CHANGES_PAGE_MAX, Document, DocumentBackup, DocumentChange, DocumentKind,
+    RESTORE_TOOL, cap_diff,
 };
 use pdt_core::document_access::{Caller, DocumentCall, allows};
 use pdt_core::policy::AgentDocuments;
 use pdt_core::session::Session;
-use pdt_core::ticket::{By, EventKind};
+use pdt_core::ticket::{Actor, By, EventKind};
 use serde_json::{Value, json};
 
 /// What a document tool's call wants to touch, as the agent named it (keys, ids or titles).
@@ -154,8 +155,9 @@ pub(crate) async fn record(st: &AppState, s: &Session, d: &Document, c: Change) 
         summary: c.summary,
         version: c.version,
         diff: c.diff.filter(|d| !d.trim().is_empty()).map(|d| cap_diff(&d, CHANGE_DIFF_MAX)),
-        agent: agent.clone(),
+        agent: Some(agent.clone()),
         restorable: c.backup.is_some(),
+        restored_at: None,
     };
     if let Err(e) = st.store.add_document_change(&change, c.backup.as_ref()).await {
         tracing::warn!(document = %d.id, error = %e, "could not record an agent's document change");
@@ -193,16 +195,62 @@ pub(crate) async fn changes(
 }
 
 /// `POST /api/documents/{id}/changes/{change}/restore`: puts a local document back as it was before an agent's
-/// unasked change (PDT-709). Every change since goes too, the user's as well.
+/// unasked change (PDT-709). Every change since goes too, the user's as well, so the document as it was is first kept
+/// as a change of its own, by the user, that can be restored in turn; the restored change is marked, and the ticket
+/// its agent worked on says so too (PDT-783).
 pub(crate) async fn restore(
     axum::extract::State(st): axum::extract::State<AppState>,
     axum::extract::Path((id, change)): axum::extract::Path<(String, String)>,
 ) -> Result<axum::Json<super::routes::EditResult>, crate::error::ApiError> {
     let d = super::routes::document(&st, &id).await?;
-    let Some(backup) = st.store.document_change_backup(&d.id, &change).await? else {
+    let (Some(target), Some(backup)) =
+        (st.store.document_change(&d.id, &change).await?, st.store.document_change_backup(&d.id, &change).await?)
+    else {
         return Err(crate::error::ApiError::not_found("a kept copy of the document before that change"));
     };
+    let current = super::access::backup(&st, &d).await;
+    let diff = match (&current, d.kind) {
+        (Some(now), DocumentKind::Doc) => {
+            let diff = pdt_core::document_ops::diff(
+                &String::from_utf8_lossy(&now.bytes),
+                &String::from_utf8_lossy(&backup.bytes),
+            );
+            Some(diff).filter(|d| !d.trim().is_empty()).map(|d| cap_diff(&d, CHANGE_DIFF_MAX))
+        }
+        _ => None,
+    };
     let version = st.local.restore(&d.id, &d.provider_ref, backup).await?;
+    let at = now_ms();
+    let restored = DocumentChange {
+        id: uuid::Uuid::now_v7().to_string(),
+        document_id: d.id.clone(),
+        at,
+        tool: RESTORE_TOOL.into(),
+        summary: format!("Restored to before “{}”", target.summary),
+        version: Some(version.clone()),
+        diff,
+        agent: None,
+        restorable: current.is_some(),
+        restored_at: None,
+    };
+    if let Err(e) = st.store.add_document_change(&restored, current.as_ref()).await {
+        tracing::warn!(document = %d.id, error = %e, "could not record a document's restore");
+    }
+    if let Err(e) = st.store.mark_document_change_restored(&d.id, &target.id, at).await {
+        tracing::warn!(document = %d.id, error = %e, "could not mark the change a document was restored to before");
+    }
+    if let Some(ticket) = target.agent.as_ref().and_then(|a| a.from_ticket_id.as_ref()) {
+        let data = json!({
+            "documentId": d.id, "title": d.title, "tool": RESTORE_TOOL, "summary": restored.summary,
+            "version": version, "changeId": restored.id, "restoredChangeId": target.id,
+        });
+        let body = restored.diff.as_deref().map(|d| pdt_core::text::code_block("diff", d));
+        if let Err(e) =
+            st.store.add_ticket_event(ticket, EventKind::Document, Actor::User, body.as_deref(), Some(data), at).await
+        {
+            tracing::warn!(ticket = %ticket, error = %e, "could not record a document's restore on its ticket");
+        }
+    }
     Ok(axum::Json(super::routes::EditResult { version: Some(version), charts: vec![] }))
 }
 

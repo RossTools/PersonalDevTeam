@@ -240,6 +240,30 @@ describe('documents', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/documents/d6/changes/c9/restore')).toBe(true));
   });
 
+  it('lists the user’s restore, restorable in turn, and marks the change it went back before (PDT-783)', async () => {
+    const agent = { sessionId: 's1', projectId: 'p1', persona: 'Coder', fromTicket: 'PDT-7', fromTicketId: 't7' };
+    stubApi({
+      'GET /api/documents/d6': doc('d6', 'Budget', { kind: 'sheet' }),
+      'GET /api/documents/d6/content': {
+        content: { kind: 'sheet', version: '5', sheets: [{ name: 'Sheet1', rows: [[{ value: 'Rent' }]], charts: [] }] },
+        embedUrl: null,
+      },
+      'GET /api/documents/d6/changes': [
+        { id: 'c10', documentId: 'd6', at: Date.now(), tool: 'restore', summary: 'Restored to before “Edited (1 edit): sort”', version: '5', diff: null, agent: null, restorable: true, restoredAt: null },
+        { id: 'c9', documentId: 'd6', at: Date.now(), tool: 'sheet_edit', summary: 'Edited (1 edit): sort', version: '4', diff: null, agent, restorable: true, restoredAt: Date.now() },
+      ],
+      'GET /api/documents/providers': providers,
+      'GET /api/projects': [project],
+    });
+    renderWithQuery(<DocumentPage id="d6" phone={false} onGone={() => {}} />);
+    const changes = await screen.findByRole('region', { name: 'Changes agents made without asking' });
+    const [restore, edit] = within(changes).getAllByRole('listitem');
+    expect(within(restore!).getByText('You')).toBeInTheDocument();
+    expect(within(restore!).getByRole('button', { name: 'Restore' })).toBeInTheDocument();
+    expect(within(edit!).getByText(/restored to before it/)).toBeInTheDocument();
+    expect(within(restore!).queryByText(/restored to before it/)).toBeNull();
+  });
+
   it('a sheet shows as a table with its formulas', async () => {
     stubApi({
       'GET /api/documents/d2': doc('d2', 'Budget', { kind: 'sheet' }),

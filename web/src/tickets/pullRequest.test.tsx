@@ -67,6 +67,11 @@ describe('pull request status', () => {
     expect(eventTitle(e)).toBe('Edited (2 edits) · “Spec”, without asking');
   });
 
+  it('names the user’s restore of a document (PDT-783)', () => {
+    const e = event('e1', { kind: 'document', actor: 'user', data: { title: 'Spec', summary: 'Restored to before “Edited (2 edits)”', tool: 'restore' } });
+    expect(eventTitle(e)).toBe('Restored to before “Edited (2 edits)” · “Spec”');
+  });
+
   it('names an agent’s CI retry and the head it ran on (PDT-629)', () => {
     const data = { provider: 'buildkite', providerLabel: 'Buildkite', head: '1a2b3c4d5e', jobs: ['test (windows)'] };
     const agent = { sessionId: 's1', projectId: null, persona: 'Coder', fromTicket: null, fromTicketId: null };

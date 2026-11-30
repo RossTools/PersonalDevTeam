@@ -786,9 +786,13 @@ outside input, `untrusted::triaging`), answers both Claude's permission prompt
 `document_changes` (`GET /api/documents/{id}/changes?limit=&before=`, newest first, 20 a page, at most 100) and as a
 `document` event on the agent's ticket, both with the diff cut to `CHANGE_DIFF_MAX` (16 KB, `document::cap_diff`). Before an
 unasked `doc_edit` or `sheet_edit` of a local document, `access::backup` keeps its bytes (a sheet's from the live model,
-up to 10 MB) and its charts in the change's `backup` columns; the store clears all but the newest `KEPT_BACKUPS` per
-document, and `POST /api/documents/{id}/changes/{change}/restore` writes one back (`LocalProvider::restore`: open
-views reload, charts are replaced). Other providers keep no copy: their own history has the versions. A document's title, content and comments
+up to 10 MB, checked against the file's size before a sheet is serialized) and its charts in the change's `backup`
+columns; the store keeps the newest `KEPT_BACKUPS` per document and each session's first (a restore counts as its own
+session), then trims the oldest across all documents past `BACKUP_BUDGET` (never the one just added).
+`POST /api/documents/{id}/changes/{change}/restore` first takes a backup of the document as it is, writes the
+restored one back (`LocalProvider::restore`: open views reload, charts are replaced), then records a `restore` change
+by the user (`agent` null) holding that backup, sets the restored change's `restored_at`, and adds a `document` event
+by the user to the restored change's ticket. Other providers keep no copy: their own history has the versions. A document's title, content and comments
 come fenced as outside input (`Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
 in one block). The documents open beside a conversation are `documents_beside` rows (session, document, position, who opened
 it, when it was focused: the newest focused is the tab shown), served at `/api/sessions/{id}/documents`; the web's
