@@ -209,10 +209,10 @@ pub(crate) async fn open_route(
         let Ok(code) = exit.await else { return };
         // The Codex conversation it ran, found here (its files are this instance's): the owner's row resumes it.
         if let Some(found) = codex_conversation(&st2, &id, &p).await {
-            st2.exec.remote.push(&link_id, &id, &p, WireOut::ExternalId { id: found });
+            st2.exec.remote.push(st2.store.redactor(), &link_id, &id, &p, WireOut::ExternalId { id: found });
         }
         let out = WireOut::Exited { code: Some(code), stderr_tail: String::new(), expected: false };
-        st2.exec.remote.push(&link_id, &id, &p, out);
+        st2.exec.remote.push(st2.store.redactor(), &link_id, &id, &p, out);
         let mine = {
             let ptys = st2.exec.remote.ptys.lock().unwrap_or_else(|e| e.into_inner());
             ptys.get(&id).is_some_and(|r| r.proc == p)
