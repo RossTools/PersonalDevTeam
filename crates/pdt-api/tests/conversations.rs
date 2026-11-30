@@ -1132,3 +1132,22 @@ async fn a_conversation_is_named_after_its_first_message_unless_renamed() {
     assert_eq!(session(&env, id).await["title"], "P", "only the first message names it");
     call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
 }
+
+/// PDT-785: a secret in the first message never reaches the title it gives, from the first prompt or a later message.
+#[tokio::test]
+async fn a_title_from_the_first_message_is_redacted() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    env.state.store.redactor().set("TOKEN", "hunter2-value");
+    let s = new_conversation(&env, json!({"initialPrompt": "Use hunter2-value to sign in"})).await;
+    assert_eq!(s["title"], "Use [secret:TOKEN] to sign in", "from the first prompt");
+    call(&env.app, "POST", &format!("/api/sessions/{}/kill", s["id"].as_str().unwrap()), None).await;
+
+    let s = new_conversation(&env, json!({})).await;
+    let id = s["id"].as_str().unwrap();
+    // The value sits across where the title is cut: no part of it is kept.
+    send(&env, id, &format!("{}hunter2-value", "x".repeat(50))).await;
+    let title = session(&env, id).await["title"].as_str().unwrap().to_string();
+    assert!(!title.contains("hunt"), "{title}");
+    call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
+}
