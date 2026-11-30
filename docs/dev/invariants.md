@@ -38,7 +38,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   a remote project here are checked in `project_clones::clone` before the job starts, and again by `projects::add`
   (a race), so a long download is never thrown away over them. A finished clone stays on `GET /projects/clones`
   for ten minutes with its `result` (a cancelled one leaves at once), so a page that reloaded mid-clone still hears
-  how it ended; `DELETE` dismisses it. The form sends its own job `id`, and dismisses its own job only once listed with the result its request answered (a DELETE on a running job cancels it).
+  how it ended; `DELETE` dismisses it. The form sends its own job `id` and dismisses that job only once it is listed
+  with the result its request answered (a `DELETE` on a running job cancels it).
 - **CI and the release build run third-party actions only by commit SHA.** A tag can be moved to other code, which
   would build or upload a different release whose checksums still match. `scripts/check-action-pins.sh` enforces it;
   [SDLC.md](../SDLC.md) "Dependabot" says how to pin one.
