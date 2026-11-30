@@ -595,6 +595,28 @@ async fn a_local_sheets_unasked_change_restores_as_it_was_before() {
     assert_eq!(sheet1["rows"][1][0]["value"], "12", "{read}");
     assert_eq!(sheet1["charts"][0]["id"], chart.as_str(), "its chart is back: {read}");
 
+    // PDT-783: the restore is a change of its own, by the user, with what the sheet was; the restored one is marked.
+    let after = changes(&env, &sheet).await;
+    assert_eq!(after.len(), 4, "{after:?}");
+    assert_eq!(after[0]["tool"], "restore");
+    assert_eq!(after[0]["summary"], format!("Restored to before “{}”", c[0]["summary"].as_str().unwrap()));
+    assert_eq!(after[0]["agent"], Value::Null, "the user's");
+    assert_eq!(after[0]["restorable"], true);
+    assert!(after[1]["restoredAt"].is_i64(), "{after:?}");
+    assert_eq!(after[2]["restoredAt"], Value::Null);
+    let on_ticket = ticket_changes(&env).await;
+    let last = on_ticket.last().unwrap();
+    assert_eq!(last["data"]["tool"], "restore", "{last}");
+    assert_eq!(last["actor"], "user", "{last}");
+    // Restoring the restore puts back the agent's second edit.
+    let url = format!("/api/documents/{sheet}/changes/{}/restore", after[0]["id"].as_str().unwrap());
+    let (s, v) = call(&env.app, "POST", &url, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (_, read) = call(&env.app, "GET", &format!("/api/documents/{sheet}/content"), None).await;
+    let sheet1 = &read["content"]["sheets"][0];
+    assert_eq!(sheet1["rows"][1][0]["value"], "99", "{read}");
+    assert_eq!(sheet1["charts"], json!([]), "its chart is gone again: {read}");
+
     // A change that kept nothing has nothing to restore.
     let url = format!("/api/documents/{sheet}/changes/{}/restore", c[2]["id"].as_str().unwrap());
     let (s, v) = call(&env.app, "POST", &url, None).await;

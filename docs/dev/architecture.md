@@ -279,7 +279,11 @@ it is set, `ticket.start` starts nothing, the pickup watch tells nothing, `autoS
 
 **Runs.** A run is a `[[run]]` or `[[test]]` from `.pdt/project.toml` (plus host overrides; the user docs' Run configuration page)
 started in a checkout, on a port from the host's range. Runs live in PTYs, or detached (`detach = true`) so they
-outlive pdtd and are reattached after a restart. On Windows each PTY session's processes are in a kill-on-close job
+outlive pdtd and are reattached after a restart. A detached run's log, a remote run's mirrored logs and local CI logs
+are written by the process itself (or appended to as output arrives), so pdt-agents `log_file` caps them in place
+while they run: the Output terminal's follower (`PtyManager::follow_log`) for run logs, a timer in the local forge's
+`CiProcess` and each append in `exec::ci` for CI; their readers read from the end (`tail_bytes`, `tail_lines`,
+`RevLines`). On Windows each PTY session's processes are in a kill-on-close job
 object only `PtyManager` holds (`pty/job.rs`), so the whole tree ends when pdtd does, however it ends, or when the
 session is removed; a process that asks to break away (a detached run) may. When remote access changes the host, the runs (never tests) that use
 `$PDT_RUN_HOST` or `$PDT_RUN_URL` restart (`run_manager::restart_host_dependent_runs`); any stop of the run meanwhile
@@ -794,9 +798,13 @@ outside input, `untrusted::triaging`), answers both Claude's permission prompt
 `document_changes` (`GET /api/documents/{id}/changes?limit=&before=`, newest first, 20 a page, at most 100) and as a
 `document` event on the agent's ticket, both with the diff cut to `CHANGE_DIFF_MAX` (16 KB, `document::cap_diff`). Before an
 unasked `doc_edit` or `sheet_edit` of a local document, `access::backup` keeps its bytes (a sheet's from the live model,
-up to 10 MB) and its charts in the change's `backup` columns; the store clears all but the newest `KEPT_BACKUPS` per
-document, and `POST /api/documents/{id}/changes/{change}/restore` writes one back (`LocalProvider::restore`: open
-views reload, charts are replaced). Other providers keep no copy: their own history has the versions. A document's title, content and comments
+up to 10 MB, checked against the file's size before a sheet is serialized) and its charts in the change's `backup`
+columns; the store keeps the newest `KEPT_BACKUPS` per document and each session's first (a restore counts as its own
+session), then trims the oldest across all documents past `BACKUP_BUDGET` (never the one just added).
+`POST /api/documents/{id}/changes/{change}/restore` first takes a backup of the document as it is, writes the
+restored one back (`LocalProvider::restore`: open views reload, charts are replaced), then records a `restore` change
+by the user (`agent` null) holding that backup, sets the restored change's `restored_at`, and adds a `document` event
+by the user to the restored change's ticket. Other providers keep no copy: their own history has the versions. A document's title, content and comments
 come fenced as outside input (`Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
 in one block). The documents open beside a conversation are `documents_beside` rows (session, document, position, who opened
 it, when it was focused: the newest focused is the tab shown), served at `/api/sessions/{id}/documents`; the web's
@@ -945,6 +953,7 @@ shell. `AppShell`'s tests are split by area (`AppShell.<area>.test.tsx`), with s
 | Projects, worktrees, runs | pdt-api `projects.rs`, `worktrees.rs`, `runs.rs`, `run_manager.rs`, `runconfig.rs`; pdt-core `runconfig.rs` | `web/src/projects`, `web/src/runs` |
 | Storage and disk space | pdt-api `storage.rs`; pdt-core `storage.rs`; pdt-git `is_disposable` | `web/src/host/StorageSettings.tsx`, `web/src/projects/worktreeStorage.tsx` |
 | Workspaces and tabs | pdt-api `workspaces.rs`; pdt-store `workspaces.rs` | `web/src/workspaces`, `web/src/shell` |
+| Keyboard shortcuts | pdt-api `keymap.rs` (the user's changes, a host value); pdt-core `keymap.rs` | `web/src/keymap` (every shortcut and its defaults in `shortcuts.ts`, the keymap in force and its checks in `keymap.ts`), the prefix handler `web/src/workspaces/keys.ts` |
 | Tickets, Start, parts, merge detection | pdt-api `tickets.rs`, `start.rs`, `stop.rs`, `finish.rs`, `parts.rs`, `scheduler.rs`; pdt-core `ticket.rs`, `start.rs`, `parts.rs`, `policy.rs`, `pickup.rs`; pdt-git `merge.rs` | `web/src/tickets` |
 | PRs, CI, forges | pdt-api `github.rs`, `ci.rs`, `forge.rs`, `local_forge.rs`; `crates/pdt-forge`, `crates/pdt-github`, `crates/pdt-int-gitlab` | `web/src/tickets`, `web/src/plugins` |
 | Review and merge | pdt-api `review.rs`; pdt-core `review.rs`; pdt-git `review.rs` | `web/src/review` |

@@ -10,6 +10,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_agents::adapter::codex::TOKEN_ENV;
+use pdt_core::conversation::claude::{self, HistoryError};
 use pdt_core::conversation::{AgentEvent, NoticeLevel, SessionMode};
 use pdt_core::session::{AgentKind, Session, SessionKind};
 use pdt_store::NewEvent;
@@ -187,13 +188,43 @@ pub(crate) async fn switch_mode(
     Ok(Json(session))
 }
 
-/// A Claude conversation's transcript, read off the async runtime (None: Claude has not saved one, or no config dir
-/// known).
-pub(super) async fn read_transcript(st: &AppState, session: &Session) -> Option<String> {
+/// The events a Claude conversation's transcript has after `after` (all without), read a line at a time off the
+/// async runtime (None: Claude has not saved one, or no config dir known).
+pub(super) async fn transcript_history(
+    st: &AppState,
+    session: &Session,
+    after: Option<String>,
+) -> Option<Result<Vec<Imported>, HistoryError>> {
     let dir = st.platform.claude_config_dir.clone()?;
     let (cwd, id) = (session.cwd.clone(), session.claude_conversation_id().to_string());
     tokio::task::spawn_blocking(move || {
-        pdt_agents::launch::claude_transcript(&dir, &cwd, &id).and_then(|p| std::fs::read_to_string(p).ok())
+        use std::io::BufRead;
+        let path = pdt_agents::launch::claude_transcript(&dir, &cwd, &id)?;
+        let lines = std::io::BufReader::new(std::fs::File::open(path).ok()?).lines().map_while(Result::ok);
+        Some(claude::history_events_from(lines, after.as_deref(), Some(&cwd)).map(|events| {
+            events
+                .into_iter()
+                .filter_map(|out| match out {
+                    claude::MapOut::Event { item_id, turn_id, event } => Some((item_id, turn_id, event)),
+                    _ => None,
+                })
+                .collect()
+        }))
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+/// The uuid of a Claude conversation's last entry, its transcript read from the end off the async runtime.
+async fn transcript_last_uuid(st: &AppState, session: &Session) -> Option<String> {
+    let dir = st.platform.claude_config_dir.clone()?;
+    let (cwd, id) = (session.cwd.clone(), session.claude_conversation_id().to_string());
+    tokio::task::spawn_blocking(move || {
+        let path = pdt_agents::launch::claude_transcript(&dir, &cwd, &id)?;
+        pdt_agents::log_file::RevLines::open(&path)
+            .ok()?
+            .find_map(|l| std::str::from_utf8(&l).ok().and_then(claude::entry_uuid))
     })
     .await
     .ok()
@@ -231,7 +262,7 @@ async fn to_terminal(
         // Devin stamps each prompt: the terminal's turns are the ones after now.
         now_ms().to_string()
     } else {
-        read_transcript(st, &row).await.and_then(|t| pdt_core::conversation::claude::last_uuid(&t)).unwrap_or_default()
+        transcript_last_uuid(st, &row).await.unwrap_or_default()
     };
     st.conversations.map.lock().unwrap_or_else(|e| e.into_inner()).remove(&session.id);
     st.store.switch_session_mode(&session.id, SessionMode::Terminal, Some(&anchor)).await?;
@@ -317,23 +348,15 @@ pub(super) async fn import_anchor(st: &AppState, id: &str) -> Result<Option<Opti
     })
 }
 
-type Imported = (Option<String>, Option<String>, AgentEvent);
+pub(super) type Imported = (Option<String>, Option<String>, AgentEvent);
 
 /// The turns the TUI took in the session's current Claude conversation, after `after` (see
 /// `import_anchor`); a warning instead when the transcript no longer has that entry.
 async fn terminal_turns(st: &AppState, session: &Session, after: Option<Option<String>>) -> Vec<Imported> {
     let Some(after) = after else { return Vec::new() };
-    let Some(transcript) = read_transcript(st, session).await else { return Vec::new() };
-    match pdt_core::conversation::claude::history_events(&transcript, after.as_deref(), Some(&session.cwd)) {
-        Ok(events) => events
-            .into_iter()
-            .filter_map(|out| match out {
-                pdt_core::conversation::claude::MapOut::Event { item_id, turn_id, event } => {
-                    Some((item_id, turn_id, event))
-                }
-                _ => None,
-            })
-            .collect(),
+    let Some(history) = transcript_history(st, session, after).await else { return Vec::new() };
+    match history {
+        Ok(events) => events,
         Err(e) => {
             let text = format!("{e}: turns taken in the terminal are not shown here.");
             vec![(None, None, AgentEvent::Notice { level: NoticeLevel::Warning, text, until: None })]

@@ -1,6 +1,16 @@
 import { renderHook } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
-import { actionFor, directActionFor, directKey, KEY_HELP, runPrefixKey, shortcutLabel, usePrefixKeys } from './keys';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { directShortcut, getKeymap, NO_CHANGES, setOverrides, setRecording, shortcutLabel } from '../keymap/keymap';
+import { runPrefixKey, usePrefixKeys } from './keys';
+
+afterEach(() => {
+  setOverrides(NO_CHANGES);
+  setRecording(false);
+  vi.restoreAllMocks();
+});
+
+/** The action of the one-step shortcut `e` is, if any. */
+const directActionFor = (e: KeyboardEvent) => directShortcut(getKeymap(), e)?.action ?? null;
 
 const press = (key: string, init: KeyboardEventInit = {}) => {
   const e = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true, ...init });
@@ -9,36 +19,6 @@ const press = (key: string, init: KeyboardEventInit = {}) => {
 };
 
 describe('prefix keys', () => {
-  it('maps keys to actions', () => {
-    expect(actionFor('c')).toEqual({ type: 'newTab' });
-    expect(actionFor('3')).toEqual({ type: 'tab', index: 2 });
-    expect(actionFor('0')).toBeNull();
-    expect(actionFor('w')).toEqual({ type: 'switcher' });
-    expect(actionFor('z')).toBeNull();
-  });
-
-  it('opens the command palette with k, and lists it in the help', () => {
-    expect(actionFor('k')).toEqual({ type: 'palette' });
-    expect(KEY_HELP.find(([k]) => k === 'k')?.[1]).toMatch(/Command palette/);
-  });
-
-  it('opens the backlog with l, and lists it in the help', () => {
-    expect(actionFor('l')).toEqual({ type: 'backlog' });
-    expect(KEY_HELP.find(([k]) => k === 'l')?.[1]).toMatch(/Tickets/);
-  });
-
-  it('opens the board with b, and lists it in the help', () => {
-    expect(actionFor('b')).toEqual({ type: 'board' });
-    expect(KEY_HELP.find(([k]) => k === 'b')?.[1]).toMatch(/board/);
-    expect(actionFor('i')).toEqual({ type: 'inbox' });
-    expect(KEY_HELP.find(([k]) => k === 'i')?.[1]).toMatch(/Inbox/);
-  });
-
-  it('opens the notes with o, and lists it in the help', () => {
-    expect(actionFor('o')).toEqual({ type: 'notes' });
-    expect(KEY_HELP.find(([k]) => k === 'o')?.[1]).toBe('Notes');
-  });
-
   it('runs the action for the key after the prefix and hides both from the page', () => {
     const onAction = vi.fn();
     const seen = vi.fn();
@@ -113,11 +93,9 @@ describe('one-step keys', () => {
   });
 
   it('labels actions with their one-step key, else the chord', () => {
-    expect(directKey('palette')).toBe('Ctrl+Shift+P');
-    expect(shortcutLabel('close', 'x')).toBe('Ctrl+Shift+X');
-    expect(shortcutLabel('rename', 'r')).toBe('Ctrl+] r');
-    expect(KEY_HELP.find(([k]) => k === 'k')?.[2]).toMatch(/Ctrl\+Shift\+P/);
-    expect(KEY_HELP.find(([k]) => k === 'x')?.[2]).toBe('Ctrl+Shift+X');
+    expect(shortcutLabel('palette')).toBe('Ctrl+Shift+P');
+    expect(shortcutLabel('close')).toBe('Ctrl+Shift+X');
+    expect(shortcutLabel('rename')).toBe('Ctrl+] r');
   });
 
   it('runs on the window before the focused element sees the key', () => {
@@ -171,5 +149,52 @@ describe('one-step keys', () => {
     held('}', 'BracketRight');
     held('Tab', 'Tab', false);
     expect(onAction).toHaveBeenCalledTimes(8);
+  });
+});
+
+describe("the user's keys", () => {
+  it('runs a changed key, and the old one no more, without remounting', () => {
+    const onAction = vi.fn();
+    renderHook(() => usePrefixKeys(onAction));
+    setOverrides({ prefix: null, keys: { 'tab.close': 'Ctrl+Shift+Q', 'tab.close.chord': 'q' } });
+    expect(press('X', { code: 'KeyX', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    press('Q', { code: 'KeyQ', ctrlKey: true, shiftKey: true });
+    press(']', { code: 'BracketRight', ctrlKey: true });
+    press('q');
+    expect(onAction.mock.calls).toEqual([[{ type: 'close' }], [{ type: 'close' }]]);
+    expect(shortcutLabel('close')).toBe('Ctrl+Shift+Q');
+  });
+
+  it('follows a new prefix, and leaves a turned-off shortcut to the page', () => {
+    const onAction = vi.fn();
+    renderHook(() => usePrefixKeys(onAction));
+    setOverrides({ prefix: 'Ctrl+B', keys: { 'palette': null } });
+    expect(press(']', { code: 'BracketRight', ctrlKey: true }).defaultPrevented).toBe(false);
+    press('b', { code: 'KeyB', ctrlKey: true });
+    press('n');
+    expect(onAction).toHaveBeenLastCalledWith({ type: 'next' });
+    expect(press('P', { code: 'KeyP', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(shortcutLabel('rename')).toBe('Ctrl+B r');
+    expect(shortcutLabel('palette')).toBe('Ctrl+B k');
+  });
+
+  it('runs nothing while Settings records a key', () => {
+    const onAction = vi.fn();
+    renderHook(() => usePrefixKeys(onAction));
+    setRecording(true);
+    expect(press('P', { code: 'KeyP', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(false);
+    expect(onAction).not.toHaveBeenCalled();
+  });
+
+  it("takes a Mac's ⌘K and ⌘. there, and not elsewhere", () => {
+    const onAction = vi.fn();
+    renderHook(() => usePrefixKeys(onAction));
+    expect(press('k', { code: 'KeyK', metaKey: true }).defaultPrevented).toBe(false);
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
+    press('k', { code: 'KeyK', metaKey: true });
+    press('.', { code: 'Period', metaKey: true });
+    expect(onAction.mock.calls).toEqual([[{ type: 'palette' }], [{ type: 'todos' }]]);
+    expect(shortcutLabel('palette')).toBe('⌘K');
+    expect(shortcutLabel('todos')).toBe('⌘.');
   });
 });

@@ -1045,12 +1045,17 @@ pub enum HistoryError {
 
 /// The uuid of a transcript's last conversation entry: where PDT's log ends when the TUI takes over.
 pub fn last_uuid(transcript: &str) -> Option<String> {
-    transcript
-        .lines()
-        .rev()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .find(|e| matches!(e.get("type").and_then(Value::as_str), Some("user" | "assistant" | "system")))
-        .and_then(|e| str_field(&e, "uuid"))
+    transcript.lines().rev().find_map(entry_uuid)
+}
+
+/// The uuid of a transcript line that is a conversation entry (a user, assistant or system one): [`last_uuid`] a
+/// line at a time, for a transcript read from its end.
+pub fn entry_uuid(line: &str) -> Option<String> {
+    let e = serde_json::from_str::<Value>(line).ok()?;
+    if !matches!(e.get("type").and_then(Value::as_str), Some("user" | "assistant" | "system")) {
+        return None;
+    }
+    str_field(&e, "uuid")
 }
 
 /// `<command-name>/model</command-name>…<command-args>opus</command-args>` → `/model opus`.
@@ -1069,24 +1074,31 @@ fn command_text(s: &str) -> Option<String> {
 /// without one): what was typed and done in the TUI. Same mapping as the live stream; turns end at the
 /// next prompt, an interrupt, or the TUI's `turn_duration`. Usage is left out (the transcript has no totals).
 pub fn history_events(transcript: &str, after: Option<&str>, cwd: Option<&str>) -> Result<Vec<MapOut>, HistoryError> {
-    let entries: Vec<Value> =
-        transcript.lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(Value::is_object).collect();
-    let start = match after {
-        None => 0,
-        Some(a) => {
-            entries
-                .iter()
-                .position(|e| e.get("uuid").and_then(Value::as_str) == Some(a))
-                .ok_or(HistoryError::AnchorMissing)?
-                + 1
-        }
-    };
+    history_events_from(transcript.lines(), after, cwd)
+}
+
+/// [`history_events`] from a transcript's lines as they are read, so it never has to be held whole.
+pub fn history_events_from<L: AsRef<str>>(
+    lines: impl IntoIterator<Item = L>,
+    after: Option<&str>,
+    cwd: Option<&str>,
+) -> Result<Vec<MapOut>, HistoryError> {
+    let entries =
+        lines.into_iter().filter_map(|l| serde_json::from_str::<Value>(l.as_ref()).ok()).filter(Value::is_object);
+    // Until `after` is passed, entries are skipped.
+    let mut waiting = after;
     let mut m = match cwd {
         Some(c) => ClaudeMapper::with_cwd(c),
         None => ClaudeMapper::new(),
     };
     let mut out = Vec::new();
-    for e in &entries[start..] {
+    for e in entries {
+        if let Some(a) = waiting {
+            if e.get("uuid").and_then(Value::as_str) == Some(a) {
+                waiting = None;
+            }
+            continue;
+        }
         if e.get("isSidechain").and_then(Value::as_bool) == Some(true)
             || e.get("isMeta").and_then(Value::as_bool) == Some(true)
         {
@@ -1095,12 +1107,15 @@ pub fn history_events(transcript: &str, after: Option<&str>, cwd: Option<&str>) 
         match e.get("type").and_then(Value::as_str).unwrap_or("") {
             "assistant" => out
                 .extend(m.on_frame(&json!({"type": "assistant", "message": e["message"], "parent_tool_use_id": null}))),
-            "user" => m.history_user(e, &mut out),
+            "user" => m.history_user(&e, &mut out),
             "system" if e.get("subtype").and_then(Value::as_str) == Some("turn_duration") && m.turn.is_some() => {
                 m.close_turn(TurnStatus::Completed, e.get("durationMs").and_then(Value::as_i64), None, &mut out);
             }
             _ => {}
         }
+    }
+    if waiting.is_some() {
+        return Err(HistoryError::AnchorMissing);
     }
     if m.turn.is_some() {
         m.close_turn(TurnStatus::Completed, None, None, &mut out);

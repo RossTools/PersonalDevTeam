@@ -33,7 +33,8 @@ pub struct DetachedSpec {
     /// Removed from the inherited environment before `env` is applied.
     pub env_remove: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// stdout and stderr go here (truncated first).
+    /// stdout and stderr go here (truncated first), appended to so it can be capped while the command runs
+    /// ([`crate::log_file::keep_tail`]).
     pub log: PathBuf,
 }
 
@@ -50,10 +51,7 @@ pub fn spawn(spec: &DetachedSpec) -> Result<Detached, String> {
     if !spec.cwd.is_dir() {
         return Err(format!("working directory does not exist: {}", spec.cwd.display()));
     }
-    if let Some(dir) = spec.log.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
-    }
-    let log = std::fs::File::create(&spec.log).map_err(|e| format!("creating {}: {e}", spec.log.display()))?;
+    let log = crate::log_file::create_append(&spec.log).map_err(|e| format!("creating {}: {e}", spec.log.display()))?;
     let command = |log: &std::fs::File| -> Result<std::process::Command, String> {
         let mut cmd = std::process::Command::new(&spec.program);
         cmd.args(&spec.args).current_dir(&spec.cwd);

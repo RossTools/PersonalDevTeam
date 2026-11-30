@@ -11,6 +11,7 @@ import { forgesApi } from './forges';
 import { hostApi } from './host';
 import { inboxApi } from './inbox';
 import { installUpdatesApi } from './installUpdates';
+import { keymapApi } from './keymap';
 import { notificationRulesApi } from './notificationRules';
 import { personasApi } from './personas';
 import { pmApi } from './pm';
@@ -44,6 +45,7 @@ export const api = {
   ...inboxApi,
   ...notificationRulesApi,
   ...installUpdatesApi,
+  ...keymapApi,
   ...personasApi,
   ...pmApi,
   ...pmCheckpointApi,

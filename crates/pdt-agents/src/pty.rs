@@ -588,8 +588,9 @@ impl PtyManager {
 
     /// Shows the file at `log` as terminal `id`, read-only: its last `SCROLLBACK_BYTES` (from a line start), then
     /// whatever is appended, until [`PtyManager::end_log`]. The file may not exist yet. Bare line feeds become CR LF,
-    /// as a program writing to a file (not a terminal) leaves them bare.
-    pub fn follow_log(&self, id: &str, log: PathBuf) -> Result<(), PtyError> {
+    /// as a program writing to a file (not a terminal) leaves them bare. While it follows, it keeps the file to `cap`
+    /// bytes ([`crate::log_file::keep_tail`]; the writer must append).
+    pub fn follow_log(&self, id: &str, log: PathBuf, cap: u64) -> Result<(), PtyError> {
         let mut sessions = self.sessions.lock().unwrap_or_else(|e| e.into_inner());
         if self.shut_down.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(PtyError::ShuttingDown);
@@ -605,7 +606,7 @@ impl PtyManager {
             follow: Follow::default(),
         });
         let h = handle.clone();
-        std::thread::spawn(move || follow(&h, &log));
+        std::thread::spawn(move || follow(&h, &log, cap));
         sessions.live.insert(id.to_string(), handle);
         Ok(())
     }
@@ -667,7 +668,7 @@ fn crlf(chunk: &[u8], last_cr: &mut bool) -> Vec<u8> {
 }
 
 /// The follower thread of [`PtyManager::follow_log`].
-fn follow(h: &Handle, path: &std::path::Path) {
+fn follow(h: &Handle, path: &std::path::Path, cap: u64) {
     use std::io::{Seek, SeekFrom};
     use std::sync::atomic::Ordering;
     let mut file: Option<std::fs::File> = None;
@@ -716,6 +717,13 @@ fn follow(h: &Handle, path: &std::path::Path) {
                     }
                 }
             }
+            // Everything up to `pos` is shown; what was appended since is still unread after the cut.
+            if pos > cap
+                && let Ok(Some((before, after))) = crate::log_file::keep_tail(path, cap)
+            {
+                pos = after.saturating_sub(before.saturating_sub(pos));
+                let _ = f.seek(SeekFrom::Start(pos));
+            }
         }
         if let Some(code) = end {
             let mut st = h.state.lock().unwrap_or_else(|e| e.into_inner());
@@ -745,7 +753,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let log = tmp.path().join("command.log");
         let m = PtyManager::new();
-        m.follow_log("l", log.clone()).unwrap();
+        m.follow_log("l", log.clone(), crate::log_file::LOG_CAP).unwrap();
         // The file appears after following began.
         std::fs::write(&log, "one\n").unwrap();
         let mut att = loop {
@@ -780,7 +788,7 @@ mod tests {
         let line = "x".repeat(99) + "\n";
         std::fs::write(&log, format!("{}last\n", line.repeat(super::SCROLLBACK_BYTES / 100 + 50))).unwrap();
         let m = PtyManager::new();
-        m.follow_log("l", log).unwrap();
+        m.follow_log("l", log, crate::log_file::LOG_CAP).unwrap();
         let att = loop {
             let att = m.attach("l").unwrap();
             if att.scrollback.ends_with(b"last\r\n") {
@@ -790,6 +798,34 @@ mod tests {
         };
         assert!(att.scrollback.starts_with(b"xxx"), "starts at a line");
         assert!(att.scrollback.len() <= super::SCROLLBACK_BYTES);
+        m.shutdown().await;
+    }
+
+    #[tokio::test]
+    async fn a_followed_log_is_kept_to_its_cap_without_showing_output_twice() {
+        use std::io::Write;
+        let tmp = tempfile::tempdir().unwrap();
+        let log = tmp.path().join("command.log");
+        let mut w = crate::log_file::create_append(&log).unwrap();
+        let m = PtyManager::new();
+        m.follow_log("l", log.clone(), 100).unwrap();
+        let mut att = m.attach("l").unwrap();
+        let mut seen = Vec::new();
+        for i in 0..30 {
+            w.write_all(format!("line {i:02}\n").as_bytes()).unwrap();
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !seen.ends_with(b"line 29\r\n") && std::time::Instant::now() < deadline {
+            if let Ok(Ok(PtyEvent::Output(b))) = tokio::time::timeout(Duration::from_secs(1), att.events.recv()).await {
+                seen.extend_from_slice(&b);
+            }
+        }
+        let shown = String::from_utf8(seen).unwrap();
+        let want: String = (0..30).map(|i| format!("line {i:02}\r\n")).collect();
+        assert_eq!(shown, want, "each line once, in order, though the file was cut");
+        let kept = std::fs::read_to_string(&log).unwrap();
+        assert!(kept.len() <= 100 + 8 && kept.ends_with("line 29\n"), "{kept}");
         m.shutdown().await;
     }
 

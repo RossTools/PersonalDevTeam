@@ -17,7 +17,8 @@ import { useKeyboardBox } from '../common/viewport';
 import { CommandPalette } from '../palette/CommandPalette';
 import { fileCheckouts, paletteItems, type NewKind, type PaletteHandlers } from '../palette/paletteItems';
 import { useFileFind } from '../palette/useFileFind';
-import { useMetaK } from '../palette/useMetaK';
+import { shortcutLabel } from '../keymap/keymap';
+import { useKeymapSync } from '../keymap/queries';
 import { AddProjectDialog } from '../projects/AddProjectDialog';
 import type { AddProjectMode } from '../projects/AddProjectForm';
 import { choiceFor, newSession, type Choice } from '../sessions/newSession';
@@ -51,7 +52,7 @@ import { InlineRename } from '../common/InlineRename';
 import { Sidebar } from '../workspaces/Sidebar';
 import { useWorkspaces } from '../workspaces/useWorkspaces';
 import { WorkspaceBar, workspaceTabId } from '../workspaces/WorkspaceBar';
-import { RightPanel, RightPanelContent, useRightPanelKey, useRightPanelOpen } from './RightPanel';
+import { RightPanel, RightPanelContent, useRightPanelOpen } from './RightPanel';
 import type { TodoFocus } from '../todos/TodoList';
 import { IconRail } from './IconRail';
 import { ConnectionBanner, failedSoFar, useConnected } from './connection';
@@ -401,19 +402,9 @@ export function AppShell() {
   const keyQuery = paletteQuery.trim();
   const ticketHits = useTicketSearch({ q: keyQuery, limit: 5 }, paletteOpen && looksLikeKey(keyQuery));
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.ctrlKey && e.key === '`') {
-        e.preventDefault();
-        setBottomOpen((o) => !o);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
-
-  useMetaK(() => setPaletteOpen(true));
-  useRightPanelKey(() => (phone ? setTodosSheetOpen((o) => !o) : setRightOpen((o) => !o)));
+  // The user's shortcuts (Settings › Keyboard shortcuts): every key handler and label follows them.
+  const keymap = useKeymapSync();
+  const newTabKey = shortcutLabel('newTab', keymap);
 
   usePrefixKeys((a: KeyAction) => {
     const w = ws.workspace;
@@ -436,6 +427,10 @@ export function AppShell() {
     }
     if (a.type === 'notes') {
       setView('notes');
+      return;
+    }
+    if (a.type === 'bottomPanel') {
+      setBottomOpen((o) => !o);
       return;
     }
     if (a.type === 'todos') {
@@ -1070,7 +1065,7 @@ export function AppShell() {
             ) : !ws.workspacesLoaded ? (
               <Skeleton className="m-4 h-32 w-auto" label="Loading the workspace" />
             ) : (
-              <EmptyState>{ws.tab ? 'Loading…' : 'No tabs here. Press + to start an agent or a shell (Ctrl+Shift+O).'}</EmptyState>
+              <EmptyState>{ws.tab ? 'Loading…' : `No tabs here. Press + to start an agent or a shell${newTabKey ? ` (${newTabKey})` : ''}.`}</EmptyState>
             )}
             </ErrorBoundary>
             </ViewScopeContext.Provider>
