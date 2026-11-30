@@ -1,4 +1,7 @@
-// The phone's terminal key bar (PDT-115): keys a soft keyboard can't send, a sticky Ctrl and PDT's Ctrl+] prefix.
+// The phone's terminal key bar (PDT-115): keys a soft keyboard can't send, a sticky Ctrl and PDT's prefix (Ctrl+]
+// unless the user changed it in Settings › Keyboard shortcuts).
+import { formatCombo, parseCombo } from '../keymap/combo';
+import { DEFAULT_PREFIX } from '../keymap/shortcuts';
 
 /** A key bar key that is armed and changes what the next key does. */
 export type Pending = 'ctrl' | 'prefix' | null;
@@ -13,9 +16,6 @@ export const SEND_KEYS: { id: string; label: string; aria: string; seq: string }
   { id: 'left', label: '←', aria: 'Left', seq: '\x1b[D' },
   { id: 'right', label: '→', aria: 'Right', seq: '\x1b[C' },
 ];
-
-/** Ctrl+]: what the terminal sends for it (PDT's prefix pressed twice). */
-const PREFIX_BYTE = '\x1d';
 
 /**
  * The byte Ctrl plus one character sends, as a terminal does (Ctrl+C is 0x03, Ctrl+[ is ESC, Ctrl+? is DEL), and
@@ -62,9 +62,39 @@ export function pressBarKey(pending: Pending, seq: string): { send?: string; pen
   return { send: seq, pending };
 }
 
-/** Tapping ⌃]: arms PDT's prefix; tapped again (as on a keyboard), it sends Ctrl+] to the program instead. */
-export function tapPrefix(pending: Pending): { send?: string; pending: Pending } {
-  return pending === 'prefix' ? { send: PREFIX_BYTE, pending: null } : { pending: 'prefix' };
+/**
+ * What a terminal sends for the prefix, as pressing it twice lets it through: Ctrl+ a key's control byte (Ctrl+] is
+ * 0x1d; Shift adds nothing, as in xterm), Alt+ a key as ESC and the key. Null for a prefix a terminal sends nothing
+ * for (⌘, a function key).
+ */
+function prefixBytes(prefix: string): string | null {
+  const { mods, key } = parseCombo(prefix);
+  if (mods.has('Meta') || key.length !== 1) return null;
+  const ch = key.toLowerCase();
+  const ctrl = mods.has('Ctrl') ? withCtrl(ch) : ch;
+  if (ctrl === null) return null;
+  return mods.has('Alt') ? `\x1b${ctrl}` : mods.has('Ctrl') ? ctrl : null;
+}
+
+/** The prefix button's label: "⌃]" for Ctrl and one key, else the prefix as labels show it ("Alt+B"). */
+export function prefixButtonLabel(prefix: string, mac: boolean): string {
+  const { mods, key } = parseCombo(prefix);
+  return mods.size === 1 && mods.has('Ctrl') ? `⌃${key}` : formatCombo(prefix, mac);
+}
+
+const SPOKEN: Record<string, string> = { Ctrl: 'Control', Alt: 'Alt', Shift: 'Shift', Meta: 'Command' };
+
+/** The prefix button's accessible name: "PDT prefix (Control ])". */
+export function prefixButtonName(prefix: string): string {
+  const { mods, key } = parseCombo(prefix);
+  return `PDT prefix (${[...['Ctrl', 'Alt', 'Shift', 'Meta'].filter((m) => mods.has(m as never)).map((m) => SPOKEN[m]), key].join(' ')})`;
+}
+
+/** Tapping the prefix button: arms PDT's prefix; tapped again (as on a keyboard), it sends the prefix to the program instead. */
+export function tapPrefix(pending: Pending, prefix = DEFAULT_PREFIX): { send?: string; pending: Pending } {
+  if (pending !== 'prefix') return { pending: 'prefix' };
+  const send = prefixBytes(prefix);
+  return send === null ? { pending: null } : { send, pending: null };
 }
 
 /** Tapping Ctrl arms it for the next key; tapped again, it lets go. */

@@ -3,8 +3,8 @@
 What each section of Settings changes, for this machine and for each project.
 
 Open **Settings** in the rail (on a phone, in the **☰** menu). The list on the left has three parts:
-**This host** (the machine running PDT), a few pages of their own (**Notifications**, **Plugins**, **All
-connections**, **Secrets**, **Remote projects**, **MCP servers**), and each project. **Search settings** at the top finds a section by its name or any
+**This host** (the machine running PDT), a few pages of their own (**Notifications**, **Keyboard shortcuts**, **Plugins**,
+**All connections**, **Secrets**, **Remote projects**, **MCP servers**), and each project. **Search settings** at the top finds a section by its name or any
 setting on it.
 
 Every setting saves as you change it: a moment of **Saved** beside it says so. Tokens and secrets have their own
@@ -159,6 +159,22 @@ How each kind of news reaches you: off, a dot, the Inbox, a toast, or a desktop 
 notifications** for this device. You can also escalate what waits unanswered, set quiet hours, and post questions,
 approvals and failed runs to a chat channel. These set the **Notification rules** workflow. See
 [The Inbox](../using-pdt/the-inbox.md#notifications).
+
+## Keyboard shortcuts
+
+Every shortcut, grouped (tabs, going places, panels, the Inbox), with a search box. Each row shows its key and how
+it is pressed: after the prefix, anywhere, or in the Inbox.
+
+- **Record** takes the next key you press; **Esc** cancels. The new key works at once, in every browser that opens
+  PDT, and is kept over a restart.
+- A key another shortcut already has asks first: **Swap** gives that one your old key, **Cancel** keeps both as they
+  were.
+- A key the terminal or an agent needs (**Ctrl+C**, **Ctrl+D**, **Ctrl+K**, **Ctrl+R** and the like), or one the
+  browser keeps, warns first: **Use anyway** or **Cancel**. A one-step key needs **Ctrl**, **Alt** or **⌘** with it.
+- **⋯** turns a shortcut off or resets it to its default; **Reset all…** puts every key back.
+- **Prefix** changes **Ctrl+]**, the key the chords start with.
+
+The command palette, the list of shortcuts (**Ctrl+]** then **?**), tooltips and menus show your keys.
 
 ## Plugins and All connections
 

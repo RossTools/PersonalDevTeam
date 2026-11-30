@@ -135,6 +135,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the request is answered, so a wrong pick leaves it open). It refuses non-PM sessions even when a
   persona lists it. Each row goes through `ticket_proposal::decide` as `By::user_via(<the PM>)`: the user's events,
   with the PM as `proposedBy`.
+- **Every keyboard shortcut is in the keymap** (`web/src/keymap/shortcuts.ts`): a new global key is an entry there
+  run by `usePrefixKeys`, never a `keydown` listener of its own, and a label shows `shortcutLabel` (or
+  `inboxKeyLabel`), never a literal key, so the user's changes in Settings › Keyboard shortcuts reach it. Listeners
+  read the keymap on each press (`getKeymap`) and do nothing while Settings records a key (`isRecording`).
 - **The web answers through the guard, and the Inbox's answers wait for Undo** (`web/src/common/answerGuard.ts`,
   `web/src/inbox/held.ts`): a new way to answer an Inbox item or a request goes through `useAnswer`, `answerApproval`
   or `guardedAnswer`, never `api.answerInbox` / `answerRequest` directly, or a double-click answers twice and Undo

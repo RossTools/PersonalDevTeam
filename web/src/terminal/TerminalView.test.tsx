@@ -110,6 +110,7 @@ import { TerminalView, type TerminalHandle } from './TerminalView';
 import { Toaster } from '@ui';
 import { setTerminalFontSize } from './fontSize';
 import { usePrefixKeys } from '../workspaces/keys';
+import { NO_CHANGES, setOverrides } from '../keymap/keymap';
 import { stubClipboard, stubProperty } from '../test-utils';
 
 describe('TerminalView sizing', () => {
@@ -273,6 +274,25 @@ describe('TerminalView', () => {
       fireEvent.click(prefix);
       fireEvent.click(prefix);
       expect(h.sock!.sent).toEqual(['\x1d']);
+    });
+
+    it("follows the user's prefix: its label, and what tapping it twice sends", () => {
+      setOverrides({ prefix: 'Ctrl+B', keys: {} });
+      try {
+        const onAction = vi.fn();
+        renderHook(() => usePrefixKeys(onAction));
+        render(<TerminalView sessionId="s1" />);
+        const prefix = screen.getByRole('button', { name: 'PDT prefix (Control B)' });
+        expect(prefix).toHaveTextContent('⌃B');
+        fireEvent.click(prefix);
+        act(() => h.term!.dataCb!('n'));
+        expect(onAction).toHaveBeenCalledWith({ type: 'next' });
+        fireEvent.click(prefix);
+        fireEvent.click(prefix);
+        expect(h.sock!.sent).toEqual(['\x02']);
+      } finally {
+        act(() => setOverrides(NO_CHANGES));
+      }
     });
 
     it('⌨ hides and shows the keyboard, and keys leave it hidden', () => {
