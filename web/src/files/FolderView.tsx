@@ -20,6 +20,7 @@ import { isMarkdownPath } from '../common/markdownPath';
 import { PlacePicker, placeKey, usePlaceName, type Place } from '../common/PlacePicker';
 import { GIT_STATUS_TONE } from '../common/gitStatus';
 import { EmptyPane } from '../common/EmptyPane';
+import { LoadError, QueryStatus } from '../common/QueryStatus';
 import { useNavigationGuard } from '../shell/router';
 import { CodeViewer } from './LazyCodeViewer';
 import { FileSearch } from './FileSearch';
@@ -81,23 +82,23 @@ function Files({ state, place }: { state: FolderViewState; place: Place }) {
     if (q.isError) return { status: 'error', message: q.error.message };
     return { status: 'ready', items: q.data.map(node) };
   };
-  if (root.isPending) return <Skeleton lines={6} label="Loading files" className="px-2" />;
-  if (root.isError) return <div className="px-1"><Alert tone="error">{root.error.message}</Alert></div>;
   return (
-    <>
-      <TreeView<FileNode>
-        aria-label="Files"
-        items={root.data.map(node)}
-        useChildren={useChildren}
-        expandedKeys={state.open}
-        onExpandedChange={state.setOpen}
-        selectedKey={state.file}
-        onAction={(n) => state.setFile(n.id)}
-        onMenu={(n, at) => openMenu(at, `${n.entry.name} actions`, () => [...ops.downloads(n.entry), { separator: true }, ...ops.entries(n.entry)])}
-        renderEmpty={() => <p className="px-2 py-1 text-xs text-muted-foreground">This checkout has no files.</p>}
-      />
-      {menu}
-    </>
+    <QueryStatus query={root} what="Files" lines={6} className="px-2" retry>{(data) => (
+      <>
+        <TreeView<FileNode>
+          aria-label="Files"
+          items={data.map(node)}
+          useChildren={useChildren}
+          expandedKeys={state.open}
+          onExpandedChange={state.setOpen}
+          selectedKey={state.file}
+          onAction={(n) => state.setFile(n.id)}
+          onMenu={(n, at) => openMenu(at, `${n.entry.name} actions`, () => [...ops.downloads(n.entry), { separator: true }, ...ops.entries(n.entry)])}
+          renderEmpty={() => <EmptyState size="inline" className="px-2 py-1">This checkout has no files.</EmptyState>}
+        />
+        {menu}
+      </>
+    )}</QueryStatus>
   );
 }
 
@@ -258,33 +259,35 @@ function FolderEntries({ state, place, dir }: { state: FolderViewState; place: P
   const q = useFolder(place, dir);
   const ops = useFileOps(state, place);
   const { openMenu, menu } = useMenuAt();
-  if (q.isPending) return <Skeleton lines={6} label="Loading files" className="px-2" />;
-  if (q.isError) return <div className="px-1"><Alert tone="error">{q.error.message}</Alert></div>;
-  const dirs = new Set(q.data.filter((e) => e.dir).map((e) => e.path));
   return (
-    <>
-      {dir && (
-        <div className="flex justify-end px-1">
-          <Button size="sm" variant="secondary" onClick={() => void ops.save(dir, { zip: true })}><Download aria-hidden /> Download as .zip</Button>
-        </div>
-      )}
-      <List aria-label={dir ? `Files in ${dir}` : 'Files'} onAction={(path) => state.setFile(dirs.has(path) ? `${path}/` : path)}
-        renderEmpty={() => <EmptyState size="inline" className="px-2 py-1">{dir ? 'This folder is empty.' : 'This checkout has no files.'}</EmptyState>}>
-        {q.data.map((e) => (
-          <ListRow key={e.path} id={e.path} title={e.name} textValue={e.name}
-            className={e.status === 'D' ? 'line-through text-muted-foreground' : undefined}
-            leading={e.dir ? <Folder size={15} aria-hidden /> : <File size={15} aria-hidden />}
-            onMenu={(at) => openMenu(at, `${e.name} actions`, () => ops.downloads(e))}
-            trailing={(e.status || e.dir) ? (
-              <span className="flex items-center gap-1">
-                <StatusMark status={e.status} />
-                {e.dir && <ChevronRight aria-hidden className="size-4 text-muted-foreground" />}
-              </span>
-            ) : undefined} />
-        ))}
-      </List>
-      {menu}
-    </>
+    <QueryStatus query={q} what="Files" lines={6} className="px-2" retry>{(data) => {
+      const dirs = new Set(data.filter((e) => e.dir).map((e) => e.path));
+      return (
+        <>
+          {dir && (
+            <div className="flex justify-end px-1">
+              <Button size="sm" variant="secondary" onClick={() => void ops.save(dir, { zip: true })}><Download aria-hidden /> Download as .zip</Button>
+            </div>
+          )}
+          <List aria-label={dir ? `Files in ${dir}` : 'Files'} onAction={(path) => state.setFile(dirs.has(path) ? `${path}/` : path)}
+            renderEmpty={() => <EmptyState size="inline" className="px-2 py-1">{dir ? 'This folder is empty.' : 'This checkout has no files.'}</EmptyState>}>
+            {data.map((e) => (
+              <ListRow key={e.path} id={e.path} title={e.name} textValue={e.name}
+                className={e.status === 'D' ? 'line-through text-muted-foreground' : undefined}
+                leading={e.dir ? <Folder size={15} aria-hidden /> : <File size={15} aria-hidden />}
+                onMenu={(at) => openMenu(at, `${e.name} actions`, () => ops.downloads(e))}
+                trailing={(e.status || e.dir) ? (
+                  <span className="flex items-center gap-1">
+                    <StatusMark status={e.status} />
+                    {e.dir && <ChevronRight aria-hidden className="size-4 text-muted-foreground" />}
+                  </span>
+                ) : undefined} />
+            ))}
+          </List>
+          {menu}
+        </>
+      );
+    }}</QueryStatus>
   );
 }
 
@@ -325,7 +328,7 @@ export function FileViewer({ state, readOnly = false }: { state: FolderViewState
       </EmptyState>
     );
   }
-  if (q.isError) return <div className="p-4"><Alert tone="error">{q.error.message}</Alert></div>;
+  if (q.isError) return <div className="p-4"><LoadError what="The file" error={q.error} onRetry={() => void q.refetch()} /></div>;
   return <OpenFile key={`${placeKey(place)}:${q.data.path}`} state={state} place={place} file={q.data} readOnly={readOnly} />;
 }
 

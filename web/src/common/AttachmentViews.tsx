@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
-import { Alert, Button, Dialog, Link, Skeleton } from '@ui';
+import { Button, Dialog, Link } from '@ui';
 import { downloadUrl } from './download';
+import { QueryStatus } from './QueryStatus';
 import { ticketKeys } from '../tickets/queries';
 
 /** A ticket attachment's URL (`/api/tickets/<ticket>/attachments/<id>`), as Markdown links to it: its ids, or null. */
@@ -54,12 +55,12 @@ function TextViewer({ src }: { src: string }) {
     },
     staleTime: Infinity,
   });
-  if (q.isPending) return <Skeleton lines={4} label="Loading the file" />;
-  if (q.isError) return <Alert tone="error">{q.error.message}</Alert>;
   return (
-    <pre className="overflow-auto rounded-md border border-border bg-surface-2 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground">
-      {q.data}
-    </pre>
+    <QueryStatus query={q} what="The file" lines={4} retry>{(text) => (
+      <pre className="overflow-auto rounded-md border border-border bg-surface-2 p-2 font-mono text-xs leading-relaxed whitespace-pre-wrap text-foreground">
+        {text}
+      </pre>
+    )}</QueryStatus>
   );
 }
 
