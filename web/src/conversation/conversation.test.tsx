@@ -425,7 +425,7 @@ describe('ConversationComposer', () => {
       expect(screen.queryByRole('button', { name: /Stop/ })).not.toBeInTheDocument();
       await userEvent.click(screen.getByRole('button', { name: 'Queue' }));
       expect(p.onSend).toHaveBeenCalledWith('later', 'next');
-      expect(screen.getByRole('status')).toHaveTextContent('working');
+      expect(screen.getByTestId('turn-state')).toHaveTextContent('working');
     });
   });
 
@@ -520,6 +520,48 @@ describe('ConversationView', () => {
     ).toBeInTheDocument();
     act(() => server().send({ type: 'state', state: idle }));
     expect(screen.queryByText(/stopped by the restart/)).not.toBeInTheDocument();
+  });
+
+  it('says when the turn starts, waits for you, is done or stopped, in one status that stays mounted', () => {
+    stubApi({ 'GET /api/agents/claude/capabilities': caps });
+    renderWithQuery(<ConversationView session={session} socketFactory={(u) => new FakeSocket(u)} />);
+    // Mounted before it has anything to say, and silent about the state the conversation opens in.
+    const status = screen.getByTestId('turn-status');
+    expect(status).toHaveAttribute('role', 'status');
+    act(() => {
+      server().open();
+      server().send({ type: 'state', state: { ...idle, turnRunning: true } });
+      server().send({ type: 'ready' });
+    });
+    expect(status).toHaveTextContent('');
+    const request = (seq: number, state: 'open' | 'answered') =>
+      ev(seq, { kind: 'request', id: 'r1', requestKind: 'approval', tool: 'Bash', title: 'ls', input: {}, canAlways: false, state }, { itemId: 'r1' });
+    act(() => server().send({ type: 'event', event: request(2, 'open') }));
+    expect(status).toHaveTextContent(/is waiting for you$/);
+    act(() => server().send({ type: 'event', event: request(3, 'answered') }));
+    expect(status).toHaveTextContent(/is working$/);
+    // A running tool and the clock say nothing new.
+    act(() => server().send({ type: 'event', event: ev(4, { kind: 'tool_call', id: 'tu1', tool: 'Bash', title: 'ls', input: {}, status: 'running' }) }));
+    expect(status).toHaveTextContent(/is working$/);
+    act(() => server().send({ type: 'state', state: idle }));
+    expect(status).toHaveTextContent(/is done$/);
+    act(() => server().send({ type: 'state', state: { ...idle, turnRunning: true } }));
+    act(() => server().send({ type: 'state', state: { ...idle, stopped: 'exit 1' } }));
+    expect(status).toHaveTextContent(/stopped$/);
+    expect(screen.getByTestId('turn-status')).toBe(status);
+  });
+
+  it('keeps its status lines in a region that stays mounted', () => {
+    stubApi({ 'GET /api/agents/claude/capabilities': caps });
+    renderWithQuery(<ConversationView session={session} socketFactory={(u) => new FakeSocket(u)} />);
+    act(() => {
+      server().open();
+      server().send({ type: 'state', state: idle });
+      server().send({ type: 'ready' });
+    });
+    const region = screen.getByText('', { selector: '[role="status"]:not([data-testid])' });
+    act(() => server().send({ type: 'state', state: { ...idle, backgroundTasks: [{ id: 'b1', description: 'Wait for CI', kind: 'local_bash' }] } }));
+    expect(region).toHaveTextContent('Running in the background: Wait for CI');
   });
 
   it('answers requests, and says so when another device got there first', async () => {
