@@ -180,8 +180,14 @@ pub(super) async fn resume_routes(st: &AppState, i: &RemoteInstance) {
 /// The browser's terminal for a remote session: bridged, frame for frame, to the PTY's WebSocket on its instance (the
 /// same protocol as a local one, so the scrollback, gzip, resize and exit pass through). A session not running there
 /// gets `not_running`; an instance that can't be reached closes the socket, so the browser reconnects.
-pub(crate) fn bridge(st: AppState, s: Session, gzip: bool, ws: WebSocketUpgrade) -> Response {
-    ws.on_upgrade(move |socket| async move { bridge_socket(socket, st, s, gzip).await })
+pub(crate) fn bridge(
+    st: AppState,
+    s: Session,
+    gzip: bool,
+    revoke: crate::identity_guard::Revoke,
+    ws: WebSocketUpgrade,
+) -> Response {
+    ws.on_upgrade(move |socket| revoke.guard(bridge_socket(socket, st, s, gzip)))
 }
 
 async fn not_running(mut socket: WebSocket) {

@@ -5,6 +5,7 @@
 
 use crate::error::{ApiError, codes};
 use crate::extract::ApiQuery;
+use crate::identity_guard::Revoke;
 use crate::routes::AppState;
 use axum::extract::ws::{CloseFrame, Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Path, State};
@@ -34,6 +35,7 @@ pub(crate) async fn connect(
     State(st): State<AppState>,
     Path(id): Path<String>,
     ApiQuery(params): ApiQuery<PtyParams>,
+    revoke: Revoke,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     let s = st.session(&id).await?;
@@ -41,9 +43,9 @@ pub(crate) async fn connect(
     if s.instance.is_some() {
         let ws = ws
             .map_err(|_| ApiError::bad_request(codes::WEBSOCKET_REQUIRED, "this endpoint needs a WebSocket upgrade"))?;
-        return Ok(crate::exec::bridge_pty(st, s, params.gzip_replay(), ws));
+        return Ok(crate::exec::bridge_pty(st, s, params.gzip_replay(), revoke, ws));
     }
-    upgrade(st, id, params.gzip_replay(), ws)
+    upgrade(st, id, params.gzip_replay(), revoke, ws)
 }
 
 /// Upgrades to the PTY protocol for terminal `pty_id` (a session id, or a run step's id).
@@ -51,6 +53,7 @@ pub(crate) fn upgrade(
     st: AppState,
     pty_id: String,
     gzip: bool,
+    revoke: Revoke,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     let ws =
@@ -59,9 +62,11 @@ pub(crate) fn upgrade(
     // A session with no terminal (stopped, or interrupted by a daemon restart) still gets the upgrade, so the
     // browser can tell "not running" from "daemon unreachable" and stop retrying.
     Ok(match classify(&st, &id) {
-        Outcome::Attach(attachment) => ws.on_upgrade(move |socket| pump(socket, st, id, attachment, gzip)),
+        Outcome::Attach(attachment) => {
+            ws.on_upgrade(move |socket| revoke.guard(pump(socket, st, id, attachment, gzip)))
+        }
         // The startup auto-resume has not got to this session yet: wait for it rather than report "not running".
-        Outcome::Wait => ws.on_upgrade(move |socket| wait_for_resume(socket, st, id, gzip)),
+        Outcome::Wait => ws.on_upgrade(move |socket| revoke.guard(wait_for_resume(socket, st, id, gzip))),
         Outcome::NotRunning => ws.on_upgrade(not_running),
     })
 }

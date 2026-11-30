@@ -72,6 +72,9 @@ pub struct AppState {
     pub(crate) setup_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// The effective owner (`PDT_OWNER_LOGIN`, else the stored setting) the identity guard checks; see `refresh_owner`.
     pub(crate) owner_cache: std::sync::Arc<std::sync::RwLock<Option<String>>>,
+    /// Bumped when the owner or remote access may have changed, so connections the identity guard let in from the
+    /// tailnet check again and close if they no longer would be (`identity_guard::Revoke`).
+    pub(crate) access_changed: std::sync::Arc<tokio::sync::watch::Sender<u64>>,
     /// The port pdtd listens on (0 in tests that do not serve). Tailscale maps 443 to it.
     pub listen_port: u16,
     /// What overrides Settings → Network and the agent programs from the environment, Network as it was when pdtd
@@ -316,6 +319,7 @@ impl AppState {
             shutting_down: Default::default(),
             pending_resume: Default::default(),
             resume_changed: std::sync::Arc::new(tokio::sync::watch::channel(0).0),
+            access_changed: std::sync::Arc::new(tokio::sync::watch::channel(0).0),
             shutdown: std::sync::Arc::new(tokio::sync::Notify::new()),
             data_dir,
             secrets: std::sync::Arc::new(crate::secrets::Redacting::new(

@@ -83,3 +83,36 @@ async fn env_owner_overrides_the_setting_and_guards_the_ui() {
     assert_eq!(s, StatusCode::FORBIDDEN, "the static UI is guarded too");
     assert_eq!(req(&app, "/", &[]).await.0, StatusCode::OK);
 }
+
+#[tokio::test]
+async fn tailnet_event_streams_end_when_remote_access_is_turned_off() {
+    let tmp = tempfile::tempdir().unwrap();
+    let app = app(tmp.path(), None, None).await;
+    put(&app, json!({"ownerLogin": "me@example.com", "remoteAccess": true})).await;
+    let open = |headers: &'static [(&'static str, &'static str)]| {
+        let app = app.clone();
+        async move {
+            let mut r = Request::builder().uri("/api/notifications/stream");
+            for (k, v) in headers {
+                r = r.header(*k, *v);
+            }
+            let res = app.oneshot(r.body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(res.status(), StatusCode::OK);
+            res.into_body()
+        }
+    };
+    let mut remote = open(&[ME, FWD]).await;
+    let mut local = open(&[]).await;
+    async fn ended(body: &mut Body) {
+        while let Some(Ok(_)) = body.frame().await {}
+    }
+
+    put(&app, json!({"remoteAccess": false})).await;
+    tokio::time::timeout(std::time::Duration::from_secs(30), ended(&mut remote))
+        .await
+        .expect("the tailnet stream stays open after remote access was turned off");
+    assert!(
+        tokio::time::timeout(std::time::Duration::from_millis(300), ended(&mut local)).await.is_err(),
+        "this machine's own stream stays open"
+    );
+}

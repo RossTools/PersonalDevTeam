@@ -52,6 +52,7 @@ pub(crate) async fn events(
     State(st): State<AppState>,
     Path(id): Path<String>,
     ApiQuery(q): ApiQuery<EventsQuery>,
+    revoke: crate::identity_guard::Revoke,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     let session = conversation_session(&st, &id).await?;
@@ -59,7 +60,7 @@ pub(crate) async fn events(
     match ws {
         Ok(ws) => {
             let c = conv(&st, &session).await?;
-            Ok(ws.on_upgrade(move |socket| stream(st, c, socket, after)).into_response())
+            Ok(ws.on_upgrade(move |socket| revoke.guard(stream(st, c, socket, after))).into_response())
         }
         Err(_) if let Some(item) = q.item => {
             Ok(Json(st.store.session_event_of_item(&id, &item).await?.into_iter().collect::<Vec<_>>()).into_response())
