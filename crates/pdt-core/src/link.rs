@@ -343,6 +343,9 @@ pub struct HeartbeatReply {
     /// The remote instance's address now (its remote access): the owner moves to it once it answers there.
     #[serde(default)]
     pub url: Option<String>,
+    /// Why the update the owner last asked for failed there (it didn't install), until the owner asks again.
+    #[serde(default)]
+    pub update_failed: Option<String>,
 }
 
 /// A link's state, as one end shows it.
@@ -479,6 +482,11 @@ pub fn update_needed(them: Side<'_>, owner: Side<'_>) -> Option<String> {
 }
 
 impl RemoteInstance {
+    /// Its link's state on the owner, which speaks `our_protocol`.
+    pub fn state(&self, our_protocol: u32, now: i64) -> LinkState {
+        state(self.last_seen_at, compatible(our_protocol, self.protocol), self.paused, now)
+    }
+
     /// Its slot pool's size: the lower of the owner's cap and its own, else [`DEFAULT_INSTANCE_CAP`].
     pub fn pool_cap(&self) -> u32 {
         match (self.cap, self.remote_cap) {

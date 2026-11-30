@@ -45,6 +45,7 @@ function InstanceRow({ i }: { i: InstanceUpdateView }) {
         </Button>
       </div>
       {i.needed && <Alert tone="warning">{capitalize(i.needed)}.</Alert>}
+      {i.updateFailed && <Alert tone="error" title={`The update didn't install on ${i.name}`}>{i.updateFailed}</Alert>}
     </li>
   );
 }

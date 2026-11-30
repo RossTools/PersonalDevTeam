@@ -594,3 +594,56 @@ async fn pickup_fills_each_instance_on_its_own_and_waits_while_one_is_offline() 
     let (_, v) = call(&owner.app, "GET", &format!("/api/projects/{}/remote-instances", p.project), None).await;
     assert_eq!((v["instances"][0]["remoteCap"].as_u64(), v["instances"][0]["poolCap"].as_u64()), (Some(1), Some(1)));
 }
+
+#[tokio::test]
+async fn a_ticket_waits_for_an_instance_that_needs_an_update_and_removing_it_clears_the_notice() {
+    let p = paired().await;
+    let owner = &p.owner;
+    let doc = json!({"name": "Takes over", "nodes": [
+        {"id": "started", "kind": "attempt.started", "version": 1},
+        {"id": "end", "kind": "end", "version": 1}],
+        "edges": [{"from": "started", "to": "end"}]});
+    let body = json!({"doc": doc, "scope": "project", "projectId": p.project, "enabled": true});
+    let (s, v) = call(&owner.app, "POST", "/api/workflows", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let settings = json!({"agentCredentials": null, "runOverrides": null, "autoStart": "todo", "startDelaySeconds": 0});
+    let (s, v) = call(&owner.app, "PUT", &format!("/api/projects/{}/settings", p.project), Some(settings)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+
+    // The owner updated to a version whose link protocol win-box can't speak: heard from a moment ago, it still
+    // takes no work, and says why.
+    owner.state.link.set_protocol(pdt_core::link::PROTOCOL + 1);
+    let body = json!({"title": "Client", "labels": ["windows"], "stage": "todo"});
+    let (s, t) = call_as_ui(&owner.app, "POST", &format!("/api/projects/{}/tickets", p.project), Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    let id = t["id"].as_str().unwrap().to_string();
+    common::pick_up(&owner.state).await;
+    let t = get_ticket(&p, &id).await;
+    assert_eq!(t["stage"], "todo");
+    assert_eq!(t["pickupHold"], "waiting for win-box (needs an update)");
+
+    // It won't come back by itself: the owner says so at once.
+    let (_, v) = call(&owner.app, "GET", &format!("/api/projects/{}/remote-instances", p.project), None).await;
+    assert_eq!(v["instances"][0]["state"], "incompatible");
+    let link = v["instances"][0]["linkId"].as_str().unwrap().to_string();
+    let notes = async || {
+        let (_, v) = call(&owner.app, "GET", "/api/notifications?section=updates", None).await;
+        v["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|n| n["dedupeKey"] == format!("instance-offline:{link}").as_str() && n["clearedAt"].is_null())
+            .cloned()
+            .collect::<Vec<Value>>()
+    };
+    pdt_api::link::heartbeat_all(&owner.state).await;
+    let live = notes().await;
+    assert_eq!(live.len(), 1, "{live:?}");
+    assert_eq!(live[0]["title"], "win-box needs an update, with work waiting");
+
+    // Removed: its notification goes with it.
+    let url = format!("/api/projects/{}/remote-instances/{link}", p.project);
+    let (s, v) = call(&owner.app, "DELETE", &url, None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert!(notes().await.is_empty());
+}

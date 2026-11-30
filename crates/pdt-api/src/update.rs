@@ -661,6 +661,19 @@ fn notes_url(svc: &UpdateService, tag: &str) -> String {
     format!("https://github.com/{}/releases/tag/{tag}", svc.client.repo())
 }
 
+/// Why the last update pdt-host took didn't install, when this pdtd runs the version it ran before and the result was
+/// recorded after `since` (ms): "v0.7.3 didn't install and was rolled back: …". Dismissing the result here forgets it.
+pub(crate) fn host_failure(st: &AppState, since: i64) -> Option<String> {
+    let r =
+        std::fs::read(result_path(&st.data_dir)).ok().and_then(|b| serde_json::from_slice::<UpdateResult>(&b).ok())?;
+    if r.outcome == UpdateOutcome::Installed || r.from_version != st.update.current || r.at < since {
+        return None;
+    }
+    let what =
+        if r.outcome == UpdateOutcome::RolledBack { "didn't install and was rolled back" } else { "didn't install" };
+    Some(format!("v{} {what}: {}", r.to_version, r.message))
+}
+
 /// pdtd started on the version pdt-host just installed: `update.installed` (PDT-365), once per install (the event's key
 /// is the install's), with whether pdtd asked for it by itself (the request pdt-host took says). After an update that
 /// failed or was rolled back, on the version it ran before: `update.failed` (PDT-369), once per failure.
@@ -868,7 +881,8 @@ fn set_found(
 }
 
 /// What makes the host busy: agents working, of unknown activity or waiting on background tasks, runs
-/// setting up. A store error counts as busy, so an automatic update never starts on a guess.
+/// setting up, and what it runs for its owners' projects (their agents, terminals and runs). A store error counts as
+/// busy, so an automatic update never starts on a guess.
 pub async fn busy_reasons(st: &AppState) -> Vec<String> {
     let mut out = Vec::new();
     match st.store.list_sessions_by_status(SessionStatus::Running).await {
@@ -898,6 +912,7 @@ pub async fn busy_reasons(st: &AppState) -> Vec<String> {
         ),
         Err(e) => out.push(format!("runs could not be read ({e})")),
     }
+    out.extend(crate::exec::hosted_busy(st).await);
     out
 }
 

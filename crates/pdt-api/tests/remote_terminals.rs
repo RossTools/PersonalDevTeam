@@ -288,3 +288,21 @@ async fn a_remote_codex_terminal_keeps_its_conversation_for_restarts() {
     .await;
     remote.state.ptys.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_owners_terminal_makes_the_remote_instance_busy_for_an_update() {
+    let p = paired().await;
+    assert!(pdt_api::update::busy_reasons(&p.remote.state).await.is_empty());
+    let body = json!({"projectId": p.project, "kind": "shell", "cols": 80, "rows": 24, "instanceId": p.instance_id});
+    let (s, shell) = call(&p.owner.app, "POST", "/api/sessions", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{shell}");
+    let id = shell["id"].as_str().unwrap().to_string();
+    assert!(p.remote.state.ptys.is_running(&id));
+    // An update there would end it: win-box asks first, naming whose it is.
+    let busy = pdt_api::update::busy_reasons(&p.remote.state).await;
+    assert_eq!(busy.len(), 1, "{busy:?}");
+    assert!(busy[0].starts_with("studio's terminal ") && busy[0].ends_with(" runs here"), "{busy:?}");
+    let (s, v) = call(&p.owner.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
+    assert!(s.is_success(), "{v}");
+    wait_until("it stopped", async || pdt_api::update::busy_reasons(&p.remote.state).await.is_empty()).await;
+}

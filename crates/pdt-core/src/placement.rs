@@ -2,7 +2,7 @@
 //! (`windows` → `win-box`), then the repository's `[[placement]]` requirements matched against the joined instances'
 //! facts, then the owner itself. Pure.
 
-use crate::link::InstanceFacts;
+use crate::link::{InstanceFacts, LinkState};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -89,16 +89,48 @@ pub fn normalize_os(s: &str) -> String {
     }
 }
 
+/// Why a joined instance takes no work now: a ticket placed on it waits for it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS, schemars::JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[ts(export)]
+pub enum Away {
+    /// Not heard from lately.
+    Offline,
+    /// Paused on the remote instance.
+    Paused,
+    /// It speaks another link protocol: one of the two must update.
+    NeedsUpdate,
+}
+
+impl Away {
+    /// Why an instance in `state` takes no work (None: it does).
+    pub fn of(state: LinkState) -> Option<Away> {
+        match state {
+            LinkState::Connected => None,
+            LinkState::Paused => Some(Away::Paused),
+            LinkState::Incompatible => Some(Away::NeedsUpdate),
+            LinkState::Offline | LinkState::Removed => Some(Away::Offline),
+        }
+    }
+
+    /// "offline", "paused", "needs an update".
+    pub fn label(self) -> &'static str {
+        match self {
+            Away::Offline => "offline",
+            Away::Paused => "paused",
+            Away::NeedsUpdate => "needs an update",
+        }
+    }
+}
+
 /// A joined instance as placement sees it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Candidate<'a> {
     pub id: &'a str,
     pub name: &'a str,
     pub facts: Option<&'a InstanceFacts>,
-    /// Heard from lately and not paused.
-    pub available: bool,
-    /// Paused on the remote instance (when not available: paused rather than offline).
-    pub paused: bool,
+    /// Why it takes no work now (None: heard from lately, speaks our protocol and isn't paused).
+    pub away: Option<Away>,
 }
 
 /// Where an attempt goes.
@@ -123,9 +155,9 @@ pub enum Why {
 pub enum PlacementError {
     #[error("no instance called {0} has joined this project")]
     UnknownInstance(String),
-    /// The instance it goes on (`id`) is offline, or paused there: the ticket waits for it.
-    #[error("{name} is {}", if *paused { "paused" } else { "offline" })]
-    Unavailable { id: String, name: String, paused: bool },
+    /// The instance it goes on (`id`) is offline, paused there or needs an update: the ticket waits for it.
+    #[error("{name} {}", match away { Away::NeedsUpdate => away.label().to_string(), _ => format!("is {}", away.label()) })]
+    Unavailable { id: String, name: String, away: Away },
     /// No joined instance (nor the owner) meets the repository's needs for `label`.
     #[error("no instance can run this (needs {needs})")]
     NoMatch { label: String, needs: String },
@@ -145,12 +177,9 @@ pub fn place(
     own: Option<&InstanceFacts>,
 ) -> Result<Placed, PlacementError> {
     let find = |key: &str| instances.iter().find(|c| c.id == key || c.name.eq_ignore_ascii_case(key));
-    let pick = |c: &Candidate<'_>, why: Why| {
-        if c.available {
-            Ok(Placed::Remote { id: c.id.to_string(), why })
-        } else {
-            Err(PlacementError::Unavailable { id: c.id.to_string(), name: c.name.to_string(), paused: c.paused })
-        }
+    let pick = |c: &Candidate<'_>, why: Why| match c.away {
+        None => Ok(Placed::Remote { id: c.id.to_string(), why }),
+        Some(away) => Err(PlacementError::Unavailable { id: c.id.to_string(), name: c.name.to_string(), away }),
     };
     if let Some(r) = runs_on.map(str::trim).filter(|r| !r.is_empty()) {
         if r.eq_ignore_ascii_case(OWNER) {
@@ -170,7 +199,7 @@ pub fn place(
             return Ok(Placed::Owner);
         }
         let matching: Vec<_> = instances.iter().filter(|c| c.facts.is_some_and(|f| rule.met_by(f))).collect();
-        return match matching.iter().find(|c| c.available).or(matching.first()) {
+        return match matching.iter().find(|c| c.away.is_none()).or(matching.first()) {
             Some(c) => pick(c, Why::Needs(label.clone())),
             None => Err(PlacementError::NoMatch { label: label.clone(), needs: needs_text(rule) }),
         };
@@ -216,7 +245,7 @@ mod tests {
     #[test]
     fn the_override_wins_then_label_rules_then_the_owner() {
         let win = facts("windows", &["godot"]);
-        let c = [Candidate { id: "w1", name: "win-box", facts: Some(&win), available: true, paused: false }];
+        let c = [Candidate { id: "w1", name: "win-box", facts: Some(&win), away: None }];
         let rules = [rule("windows", "w1")];
         let remote = |why| Ok(Placed::Remote { id: "w1".into(), why });
         assert_eq!(place(None, &labels(&["Windows"]), &rules, &[], &c, None), remote(Why::Label("windows".into())));
@@ -224,22 +253,26 @@ mod tests {
         assert_eq!(place(Some("WIN-BOX"), &[], &[], &[], &c, None), remote(Why::Override));
         assert_eq!(place(None, &labels(&["docs"]), &rules, &[], &c, None), Ok(Placed::Owner), "unlabelled: home");
         assert_eq!(place(Some("nope"), &[], &[], &[], &c, None), Err(PlacementError::UnknownInstance("nope".into())));
-        let off = [Candidate { available: false, ..c[0].clone() }];
+        let off = [Candidate { away: Some(Away::Offline), ..c[0].clone() }];
         assert_eq!(
             place(None, &labels(&["windows"]), &rules, &[], &off, None),
-            Err(PlacementError::Unavailable { id: "w1".into(), name: "win-box".into(), paused: false })
+            Err(PlacementError::Unavailable { id: "w1".into(), name: "win-box".into(), away: Away::Offline })
         );
-        let paused = [Candidate { available: false, paused: true, ..c[0].clone() }];
+        let paused = [Candidate { away: Some(Away::Paused), ..c[0].clone() }];
         let e = place(None, &labels(&["windows"]), &rules, &[], &paused, None).unwrap_err();
         assert_eq!(e.to_string(), "win-box is paused");
+        // Speaking another protocol, it waits for the update rather than counting as offline.
+        let old = [Candidate { away: Away::of(LinkState::Incompatible), ..c[0].clone() }];
+        let e = place(None, &labels(&["windows"]), &rules, &[], &old, None).unwrap_err();
+        assert_eq!(e.to_string(), "win-box needs an update");
     }
 
     #[test]
     fn repo_needs_match_the_instances_facts() {
         let (win, mac) = (facts("windows", &["godot", "git"]), facts("macos", &["git"]));
         let c = [
-            Candidate { id: "m", name: "mini", facts: Some(&mac), available: true, paused: false },
-            Candidate { id: "w", name: "win-box", facts: Some(&win), available: true, paused: false },
+            Candidate { id: "m", name: "mini", facts: Some(&mac), away: None },
+            Candidate { id: "w", name: "win-box", facts: Some(&win), away: None },
         ];
         let repo = [RepoRule { labels: labels(&["windows"]), os: Some("windows".into()), tools: labels(&["Godot"]) }];
         assert_eq!(
@@ -251,10 +284,10 @@ mod tests {
         assert_eq!(none, Err(PlacementError::NoMatch { label: "windows".into(), needs: "os=windows, Godot".into() }));
         assert_eq!(none.unwrap_err().to_string(), "no instance can run this (needs os=windows, Godot)");
         // The matching instance is offline: the ticket waits for it rather than going elsewhere.
-        let off = [c[0].clone(), Candidate { available: false, ..c[1].clone() }];
+        let off = [c[0].clone(), Candidate { away: Some(Away::Offline), ..c[1].clone() }];
         assert_eq!(
             place(None, &labels(&["windows"]), &[], &repo, &off, Some(&mac)),
-            Err(PlacementError::Unavailable { id: "w".into(), name: "win-box".into(), paused: false })
+            Err(PlacementError::Unavailable { id: "w".into(), name: "win-box".into(), away: Away::Offline })
         );
         assert!(RepoRule { os: Some("mac".into()), ..Default::default() }.met_by(&mac));
     }

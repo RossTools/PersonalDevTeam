@@ -16,13 +16,13 @@ const WIN: &[u8] = b"win";
 const MAC: &[u8] = b"mac";
 /// The token the fake GitHub accepts. Distinctive, so a leak is easy to spot in any output.
 const TOKEN: &str = "ghp_test_token_value";
-const ASSET: &str = if cfg!(windows) { "P_0.1.7_x64-setup.exe" } else { "P.app.tar.gz" };
+pub(crate) const ASSET: &str = if cfg!(windows) { "P_0.1.7_x64-setup.exe" } else { "P.app.tar.gz" };
 
 #[derive(Clone)]
 pub(crate) struct Fake {
     /// Requests for the latest release.
     hits: Arc<AtomicUsize>,
-    sums: Arc<std::sync::Mutex<String>>,
+    pub(crate) sums: Arc<std::sync::Mutex<String>>,
     /// While set, the latest-release answer (or the installer download) waits.
     hold_latest: Arc<AtomicBool>,
     hold_assets: Arc<AtomicBool>,
@@ -46,7 +46,7 @@ async fn wait_while(flag: &AtomicBool) {
     }
 }
 
-fn good_sums() -> String {
+pub(crate) fn good_sums() -> String {
     let sha = |b: &[u8]| hex::encode(sha2::Sha256::digest(b));
     format!("{}  P_0.1.7_x64-setup.exe\n{}  P.app.tar.gz\n", sha(WIN), sha(MAC))
 }
