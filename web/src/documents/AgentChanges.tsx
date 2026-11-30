@@ -25,7 +25,7 @@ function useRestore(c: DocumentChange) {
   return useAction(async () => {
     const { ok } = await confirm({
       title: 'Restore the document as it was before this change?',
-      body: 'Every change made since, yours too, is undone with it.',
+      body: 'Every change made since, yours too, is undone with it. The document as it is now is kept, so you can restore it in turn.',
       action: 'Restore',
       danger: true,
     });
@@ -42,13 +42,18 @@ function ChangeRow({ c }: { c: DocumentChange }) {
   return (
     <li className="flex flex-col gap-1 border-t border-border pt-2 first:border-t-0 first:pt-0">
       <p className="flex flex-wrap items-center gap-1.5 text-sm">
-        <span className="font-medium">{c.agent.persona ?? 'An agent'}</span>
-        {c.agent.fromTicket && <span className="text-muted-foreground">on <TicketKey ticketKey={c.agent.fromTicket} /></span>}
+        <span className="font-medium">{c.agent ? (c.agent.persona ?? 'An agent') : 'You'}</span>
+        {c.agent?.fromTicket && <span className="text-muted-foreground">on <TicketKey ticketKey={c.agent.fromTicket} /></span>}
         <span aria-hidden className="text-muted-foreground">·</span>
         <span>{c.summary}</span>
         <span aria-hidden className="text-muted-foreground">·</span>
         <RelativeTime time={c.at} className="text-meta text-muted-foreground" />
         {c.version && <span className="text-meta text-muted-foreground">version {c.version}</span>}
+        {c.restoredAt != null && (
+          <span className="text-meta text-muted-foreground">
+            restored to before it <RelativeTime time={c.restoredAt} />
+          </span>
+        )}
         {c.restorable && (
           <Button size="sm" variant="ghost" className="ml-auto" disabled={restoring} onClick={() => void restore()}>
             Restore
@@ -67,6 +72,7 @@ function ChangeRow({ c }: { c: DocumentChange }) {
 /**
  * The changes agents made to a document without asking, as its project let them (newest first), each with the agent,
  * its ticket and the diff or version to go back to; a local document's newest changes restore what it was before them.
+ * The user's restores are listed too, and can be restored in turn.
  * Nothing when there are none.
  */
 export function AgentChanges({ id }: { id: string }) {

@@ -10,11 +10,35 @@ use pdt_core::ticket::Actor;
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
 
-/// How many of a document's newest unasked changes keep what it was before them (PDT-709).
+/// How many of a document's newest unasked changes keep what it was before them (PDT-709). The first change of each
+/// session keeps its copy too (PDT-783), so a busy run can't push out what the document was before it.
 pub const KEPT_BACKUPS: i64 = 10;
+
+/// The most bytes of kept copies PDT holds across all documents (PDT-783): past it, the oldest copies go first.
+pub const BACKUP_BUDGET: i64 = 256 * 1024 * 1024;
 
 const SELECT: &str = "SELECT d.id, d.title, d.kind, d.provider, d.provider_ref, d.url, d.actor, d.agent, d.created_at, \
                       d.updated_at FROM documents d";
+
+const CHANGE_SELECT: &str = "SELECT id, document_id, at, tool, summary, version, diff, agent, \
+                             backup IS NOT NULL AS restorable, restored_at FROM document_changes";
+
+fn to_change(r: &SqliteRow) -> Result<DocumentChange, StoreError> {
+    let agent: String = r.try_get("agent")?;
+    Ok(DocumentChange {
+        id: r.try_get("id")?,
+        document_id: r.try_get("document_id")?,
+        at: r.try_get("at")?,
+        tool: r.try_get("tool")?,
+        summary: r.try_get("summary")?,
+        version: r.try_get("version")?,
+        diff: r.try_get("diff")?,
+        agent: serde_json::from_str(&agent)
+            .map_err(|e| StoreError::Corrupt(format!("a document change's agent {agent:?}: {e}")))?,
+        restorable: r.try_get("restorable")?,
+        restored_at: r.try_get("restored_at")?,
+    })
+}
 
 fn to_document(r: &SqliteRow) -> Result<Document, StoreError> {
     let kind: String = r.try_get("kind")?;
@@ -526,13 +550,23 @@ impl Store {
         Ok(r.rows_affected() > 0)
     }
 
-    /// Records a change an agent made to a document without asking (PDT-618), with what the document was before it
-    /// when PDT kept that (PDT-709); false when the document is gone. Only the newest [`KEPT_BACKUPS`] changes of a
-    /// document keep theirs.
+    /// Records a change an agent made to a document without asking (PDT-618), or the user's restore (PDT-783), with
+    /// what the document was before it when PDT kept that (PDT-709); false when the document is gone. A document's
+    /// newest [`KEPT_BACKUPS`] changes keep theirs, and so does each session's first; past [`BACKUP_BUDGET`] across
+    /// all documents the oldest go, never the one just recorded.
     pub async fn add_document_change(
         &self,
         c: &DocumentChange,
         backup: Option<&DocumentBackup>,
+    ) -> Result<bool, StoreError> {
+        self.add_change(c, backup, BACKUP_BUDGET).await
+    }
+
+    async fn add_change(
+        &self,
+        c: &DocumentChange,
+        backup: Option<&DocumentBackup>,
+        budget: i64,
     ) -> Result<bool, StoreError> {
         let summary = self.redactor.string(&c.summary);
         let diff = c.diff.as_deref().map(|d| self.redactor.string(d));
@@ -550,24 +584,49 @@ impl Store {
         .bind(&c.version)
         .bind(&diff)
         .bind(serde_json::to_string(&c.agent).expect("an agent serializes"))
-        .bind(&c.agent.from_ticket_id)
+        .bind(c.agent.as_ref().and_then(|a| a.from_ticket_id.as_ref()))
         .bind(backup.map(|b| b.bytes.as_slice()))
         .bind(&charts)
         .bind(&c.document_id)
         .execute(&mut *tx)
         .await?;
         if backup.is_some() {
+            // A session's first copy is the one from before its run; the user's restores each count as their own.
             sqlx::query(
                 "UPDATE document_changes SET backup = NULL, backup_charts = NULL \
-                 WHERE document_id = ? AND backup IS NOT NULL AND id NOT IN ( \
-                   SELECT id FROM document_changes WHERE document_id = ? AND backup IS NOT NULL \
-                   ORDER BY at DESC, rowid DESC LIMIT ?)",
+                 WHERE document_id = ? AND backup IS NOT NULL \
+                   AND id NOT IN ( \
+                     SELECT id FROM document_changes WHERE document_id = ? AND backup IS NOT NULL \
+                     ORDER BY at DESC, rowid DESC LIMIT ?) \
+                   AND id NOT IN ( \
+                     SELECT id FROM ( \
+                       SELECT id, ROW_NUMBER() OVER ( \
+                         PARTITION BY COALESCE(json_extract(agent, '$.sessionId'), id) ORDER BY at, rowid) AS n \
+                       FROM document_changes WHERE document_id = ? AND backup IS NOT NULL) \
+                     WHERE n = 1)",
             )
             .bind(&c.document_id)
             .bind(&c.document_id)
             .bind(KEPT_BACKUPS)
+            .bind(&c.document_id)
             .execute(&mut *tx)
             .await?;
+            let kept: Vec<(String, i64)> = sqlx::query_as(
+                "SELECT id, length(backup) FROM document_changes WHERE backup IS NOT NULL ORDER BY at, rowid",
+            )
+            .fetch_all(&mut *tx)
+            .await?;
+            let mut over = kept.iter().map(|(_, n)| n).sum::<i64>() - budget;
+            for (id, n) in kept.iter().filter(|(id, _)| *id != c.id) {
+                if over <= 0 {
+                    break;
+                }
+                sqlx::query("UPDATE document_changes SET backup = NULL, backup_charts = NULL WHERE id = ?")
+                    .bind(id)
+                    .execute(&mut *tx)
+                    .await?;
+                over -= n;
+            }
         }
         tx.commit().await?;
         Ok(r.rows_affected() > 0)
@@ -596,20 +655,49 @@ impl Store {
         Ok(Some(DocumentBackup { bytes, charts }))
     }
 
-    /// Up to `limit` of the changes agents made to a document without asking, newest first: those before the change
-    /// `before` when given (none when that is not one of the document's).
+    /// One of a document's changes.
+    pub async fn document_change(
+        &self,
+        document_id: &str,
+        change_id: &str,
+    ) -> Result<Option<DocumentChange>, StoreError> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("{CHANGE_SELECT} WHERE document_id = ? AND id = ?")))
+            .bind(document_id)
+            .bind(change_id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(to_change).transpose()
+    }
+
+    /// Marks a change as the one the document was last put back to before (PDT-783).
+    pub async fn mark_document_change_restored(
+        &self,
+        document_id: &str,
+        change_id: &str,
+        at: i64,
+    ) -> Result<bool, StoreError> {
+        let r = sqlx::query("UPDATE document_changes SET restored_at = ? WHERE document_id = ? AND id = ?")
+            .bind(at)
+            .bind(document_id)
+            .bind(change_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Up to `limit` of a document's unasked changes and restores, newest first: those before the change `before`
+    /// when given (none when that is not one of the document's).
     pub async fn document_changes(
         &self,
         document_id: &str,
         before: Option<&str>,
         limit: u32,
     ) -> Result<Vec<DocumentChange>, StoreError> {
-        let rows = sqlx::query(
-            "SELECT id, document_id, at, tool, summary, version, diff, agent, backup IS NOT NULL AS restorable \
-             FROM document_changes WHERE document_id = ? \
+        let rows = sqlx::query(sqlx::AssertSqlSafe(format!(
+            "{CHANGE_SELECT} WHERE document_id = ? \
                AND (? IS NULL OR (at, rowid) < (SELECT at, rowid FROM document_changes WHERE id = ? AND document_id = ?)) \
-             ORDER BY at DESC, rowid DESC LIMIT ?",
-        )
+             ORDER BY at DESC, rowid DESC LIMIT ?"
+        )))
         .bind(document_id)
         .bind(before)
         .bind(before)
@@ -617,23 +705,7 @@ impl Store {
         .bind(limit)
         .fetch_all(&self.pool)
         .await?;
-        rows.iter()
-            .map(|r| {
-                let agent: String = r.try_get("agent")?;
-                Ok(DocumentChange {
-                    id: r.try_get("id")?,
-                    document_id: r.try_get("document_id")?,
-                    at: r.try_get("at")?,
-                    tool: r.try_get("tool")?,
-                    summary: r.try_get("summary")?,
-                    version: r.try_get("version")?,
-                    diff: r.try_get("diff")?,
-                    agent: serde_json::from_str(&agent)
-                        .map_err(|e| StoreError::Corrupt(format!("a document change's agent {agent:?}: {e}")))?,
-                    restorable: r.try_get("restorable")?,
-                })
-            })
-            .collect()
+        rows.iter().map(to_change).collect()
     }
 
     /// Puts a conversation's tabs in this order; tabs it leaves out keep their places after these.
@@ -837,14 +909,15 @@ mod tests {
             summary: format!("Edited {id}"),
             version: Some(at.to_string()),
             diff: Some("-a\n+b\n".into()),
-            agent: pdt_core::ticket::AgentBy {
+            agent: Some(pdt_core::ticket::AgentBy {
                 session_id: "s1".into(),
                 project_id: Some("p".into()),
                 persona: Some("Coder".into()),
                 from_ticket: Some("P-1".into()),
                 from_ticket_id: Some("t1".into()),
-            },
+            }),
             restorable: false,
+            restored_at: None,
         };
         assert!(store.add_document_change(&change("c1", 5), None).await.unwrap());
         assert!(store.add_document_change(&change("c2", 6), None).await.unwrap());
@@ -864,16 +937,19 @@ mod tests {
         assert_eq!(ids(store.document_changes("d1", Some("c2"), 5).await.unwrap()), ["c1"]);
         assert!(store.document_changes("d1", Some("c1"), 5).await.unwrap().is_empty());
         assert!(store.document_changes("d1", Some("nope"), 5).await.unwrap().is_empty(), "not one of its changes");
+        let restore = DocumentChange { agent: None, tool: "restore".into(), ..change("c5", 9) };
+        assert!(store.add_document_change(&restore, None).await.unwrap());
+        assert!(store.mark_document_change_restored("d1", "c2", 9).await.unwrap());
+        assert!(!store.mark_document_change_restored("other", "c2", 9).await.unwrap());
+        assert_eq!(store.document_change("d1", "c5").await.unwrap(), Some(restore), "the user's, with no agent");
+        assert_eq!(store.document_change("d1", "c2").await.unwrap().unwrap().restored_at, Some(9));
+        assert_eq!(store.document_change("other", "c2").await.unwrap(), None);
         store.delete_document("d1").await.unwrap();
         assert!(store.document_changes("d1", None, 10).await.unwrap().is_empty());
     }
 
-    #[tokio::test]
-    async fn the_newest_changes_keep_what_the_document_was_before_them() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = store_with_ticket(dir.path()).await;
-        store.add_document(&doc("d1", "Plan", DocumentKind::Sheet, "local", 1)).await.unwrap();
-        let change = |n: i64| DocumentChange {
+    fn sheet_change(n: i64, session: Option<&str>) -> DocumentChange {
+        DocumentChange {
             id: format!("c{n}"),
             document_id: "d1".into(),
             at: n,
@@ -881,30 +957,64 @@ mod tests {
             summary: "Edited".into(),
             version: None,
             diff: None,
-            agent: pdt_core::ticket::AgentBy {
-                session_id: "s1".into(),
+            agent: session.map(|s| pdt_core::ticket::AgentBy {
+                session_id: s.into(),
                 project_id: None,
                 persona: None,
                 from_ticket: None,
                 from_ticket_id: None,
-            },
+            }),
             restorable: false,
-        };
-        let backup = |n: i64| DocumentBackup {
-            bytes: vec![n as u8; 3],
-            charts: vec![("Sheet1".into(), chart(&format!("ch{n}"), "Sales"))],
-        };
-        for n in 1..=KEPT_BACKUPS + 2 {
-            store.add_document_change(&change(n), Some(&backup(n))).await.unwrap();
+            restored_at: None,
         }
-        store.add_document_change(&change(100), None).await.unwrap();
+    }
+
+    fn backup(n: i64) -> DocumentBackup {
+        DocumentBackup { bytes: vec![n as u8; 3], charts: vec![("Sheet1".into(), chart(&format!("ch{n}"), "Sales"))] }
+    }
+
+    async fn kept(store: &Store) -> Vec<String> {
         let got = store.document_changes("d1", None, 100).await.unwrap();
-        let kept: Vec<&str> = got.iter().filter(|c| c.restorable).map(|c| c.id.as_str()).collect();
-        assert_eq!(kept.len() as i64, KEPT_BACKUPS);
-        assert!(!kept.contains(&"c1") && !kept.contains(&"c2") && !kept.contains(&"c100"));
+        let mut kept: Vec<String> = got.into_iter().filter(|c| c.restorable).map(|c| c.id).collect();
+        kept.reverse();
+        kept
+    }
+
+    /// PDT-709, PDT-783: the newest changes keep their copies, and so does each session's first, so a busy run
+    /// can't push out what the document was before it; each of the user's restores is its own.
+    #[tokio::test]
+    async fn the_newest_changes_and_each_sessions_first_keep_what_the_document_was() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_with_ticket(dir.path()).await;
+        store.add_document(&doc("d1", "Plan", DocumentKind::Sheet, "local", 1)).await.unwrap();
+        store.add_document_change(&sheet_change(1, Some("s0")), Some(&backup(1))).await.unwrap();
+        store.add_document_change(&sheet_change(2, None), Some(&backup(2))).await.unwrap();
+        for n in 3..=KEPT_BACKUPS + 5 {
+            store.add_document_change(&sheet_change(n, Some("s1")), Some(&backup(n))).await.unwrap();
+        }
+        store.add_document_change(&sheet_change(100, Some("s1")), None).await.unwrap();
+        let kept = kept(&store).await;
+        let newest: Vec<String> = (6..=KEPT_BACKUPS + 5).map(|n| format!("c{n}")).collect();
+        assert_eq!(kept[..3], ["c1", "c2", "c3"], "each session's first, and the restore: {kept:?}");
+        assert_eq!(kept[3..], newest[..], "then the newest");
         assert_eq!(store.document_change_backup("d1", "c12").await.unwrap(), Some(backup(12)));
-        assert_eq!(store.document_change_backup("d1", "c1").await.unwrap(), None);
+        assert_eq!(store.document_change_backup("d1", "c3").await.unwrap(), Some(backup(3)));
+        assert_eq!(store.document_change_backup("d1", "c4").await.unwrap(), None);
         assert_eq!(store.document_change_backup("other", "c12").await.unwrap(), None);
+    }
+
+    /// PDT-783: past the budget the oldest copies go, whatever they were kept for, but never the one just recorded.
+    #[tokio::test]
+    async fn kept_copies_stay_within_a_budget_oldest_going_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_with_ticket(dir.path()).await;
+        store.add_document(&doc("d1", "Plan", DocumentKind::Sheet, "local", 1)).await.unwrap();
+        for (n, s) in [(1, "s1"), (2, "s2"), (3, "s3")] {
+            store.add_change(&sheet_change(n, Some(s)), Some(&backup(n)), 7).await.unwrap();
+        }
+        assert_eq!(kept(&store).await, ["c2", "c3"], "3 bytes each, 7 at most");
+        store.add_change(&sheet_change(4, Some("s4")), Some(&backup(4)), 2).await.unwrap();
+        assert_eq!(kept(&store).await, ["c4"], "the newest, even over the budget");
     }
 
     #[tokio::test]
