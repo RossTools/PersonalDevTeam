@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ExternalLink, FileStack, PanelRightClose, Plus, X } from 'lucide-react';
-import { ContextMenu, IconButton, SegmentedControl, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, type MenuEntry } from '@ui';
+import { ContextMenu, IconButton, SegmentedControl, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DocumentsBeside } from '../api/gen/DocumentsBeside';
@@ -99,14 +99,13 @@ function useTabs(sessionId: string, data: DocumentsBeside | undefined) {
   };
 }
 
-const coarsePointer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
-
 /** The tab strip: click shows a tab, drag (or its menu) reorders, × closes. */
 function TabStrip({ data, tabs: act, trailing }: {
   data: DocumentsBeside;
   tabs: ReturnType<typeof useTabs>;
   trailing: ReactNode;
 }) {
+  const coarse = useCoarsePointer();
   const ids = data.tabs.map((t) => t.document.id);
   const anyActive = data.active !== null && ids.includes(data.active);
   const onDrop = (e: DragEvent, index: number) => {
@@ -143,7 +142,7 @@ function TabStrip({ data, tabs: act, trailing }: {
                   aria-selected={active}
                   tabIndex={tabIndexOf(active, i, anyActive)}
                   title={t.document.title}
-                  draggable={!coarsePointer()}
+                  draggable={!coarse}
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', dragData(DRAG_KIND, id))}
                   onClick={() => act.show(id)}
                   className={cn('flex min-w-0 items-center gap-1.5 py-1 pr-1 pl-2 text-xs outline-none focus-visible:ring-2 focus-visible:ring-ring', active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground')}

@@ -2,7 +2,7 @@
 // one-badge summary and the ticket's PR details.
 import { GitPullRequest, TriangleAlert } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Badge, Link, RelativeTime, relativeTime, type BadgeTone } from '@ui';
+import { Badge, Link, RelativeTime, relativeTime, useNow, type BadgeTone } from '@ui';
 import { capitalize } from '../common/text';
 import type { CiState } from '../api/gen/CiState';
 import type { CiStatus } from '../api/gen/CiStatus';
@@ -76,8 +76,8 @@ export function prSummary(
 }
 
 /** When the PR was last read and, when reading it fails now, why (the rest is that older look). For a tooltip. */
-function prFreshness(pr: PullRequestStatus): string {
-  const checked = `checked ${relativeTime(pr.checkedAt)}`;
+function prFreshness(pr: PullRequestStatus, now: number): string {
+  const checked = `checked ${relativeTime(pr.checkedAt, now)}`;
   return pr.error ? `Not updated: ${pr.error} (last ${checked})` : `Last ${checked}`;
 }
 
@@ -91,9 +91,10 @@ function PrFreshness({ pr }: { pr: PullRequestStatus }) {
 export function PrBadge({ pr, attemptMerged = false, mergeUpdate = null }: {
   pr: PullRequestStatus; attemptMerged?: boolean; mergeUpdate?: MergeUpdateStatus | null;
 }) {
+  const now = useNow(60_000);
   const s = prSummary(pr, attemptMerged, mergeUpdate);
   const jobs = failedJobs(pr.ci);
-  const title = `${prName(pr)}: ${pr.title}${jobs.length ? ` — failed: ${jobs.join(', ')}` : ''}\n${prFreshness(pr)}`;
+  const title = `${prName(pr)}: ${pr.title}${jobs.length ? ` — failed: ${jobs.join(', ')}` : ''}\n${prFreshness(pr, now)}`;
   return (
     <Badge tone={s.tone} title={title} className="shrink-0">
       {pr.error ? <TriangleAlert aria-label="Not updated" /> : <GitPullRequest aria-hidden />} #{pr.number} · {s.label}

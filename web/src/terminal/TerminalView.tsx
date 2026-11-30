@@ -10,7 +10,7 @@ import { cssVar, onThemeChange, terminalTheme } from './theme';
 import { NEWLINE, isShiftEnter, promptSequence, shouldOpenLink } from './input';
 import { linkUnderliner } from './linkSpan';
 import { Composer } from '../common/Composer';
-import { Button, toast } from '@ui';
+import { Button, isCoarsePointer, toast } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { runPrefixKey } from '../workspaces/keys';
 import { applyPending, prefixButtonLabel, prefixButtonName, pressBarKey, SEND_KEYS, tapCtrl, tapPrefix, wordAt, type Pending } from './keyBar';
@@ -21,10 +21,8 @@ import { openExternal } from '../common/open';
 /** The least time between two automatic reattach attempts of one terminal. */
 const RETRY_EVERY_MS = 5000;
 
-const isTouch = () => typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
-
 const openLink = (e: MouseEvent, uri: string) => {
-  if (shouldOpenLink(e, uri, isTouch())) openExternal(uri);
+  if (shouldOpenLink(e, uri, isCoarsePointer())) openExternal(uri);
 };
 
 /**

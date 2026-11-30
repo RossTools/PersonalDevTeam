@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { absoluteTime, clockTime, formatDuration, relativeTime, shortAge, shortDate } from './time';
+import { absoluteTime, clockDuration, clockTime, countdown, formatDuration, minutesLeft, relativeTime, shortAge, shortDate } from './time';
 
 const NOW = new Date(2026, 9, 17, 12, 0).getTime();
 const H = 3_600_000;
@@ -59,5 +59,35 @@ describe('formatDuration', () => {
     expect(formatDuration(180_000)).toBe('3 min');
     expect(formatDuration(2 * H + 5 * 60_000)).toBe('2 h 5 min');
     expect(formatDuration(2 * H)).toBe('2 h');
+  });
+});
+
+describe('clockDuration', () => {
+  it('shows minutes and seconds, with hours past an hour', () => {
+    expect(clockDuration(42_000)).toBe('0:42');
+    expect(clockDuration(725_000)).toBe('12:05');
+    expect(clockDuration(3_723_000)).toBe('1:02:03');
+    expect(clockDuration(-5_000)).toBe('0:00');
+  });
+});
+
+describe('countdown', () => {
+  it('counts down to the second, rounding up, never below zero', () => {
+    expect(countdown(90_000, 0)).toBe('1:30');
+    expect(countdown(120_000, 500)).toBe('2:00');
+    expect(countdown(5_000, 0)).toBe('0:05');
+    expect(countdown(0, 10_000)).toBe('0:00');
+  });
+
+  it('shows hours past an hour, not 90 minutes', () => {
+    expect(countdown(90 * 60_000, 0)).toBe('1:30:00');
+  });
+});
+
+describe('minutesLeft', () => {
+  it('says the minutes left, at least 1', () => {
+    expect(minutesLeft(10 * 60_000, 0)).toBe('10 min');
+    expect(minutesLeft(30_000, 0)).toBe('1 min');
+    expect(minutesLeft(0, 5_000)).toBe('1 min');
   });
 });

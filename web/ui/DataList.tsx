@@ -17,6 +17,7 @@ import {
   type Selection,
 } from 'react-aria-components';
 import { cn } from './lib/utils';
+import { useCoarsePointer } from './lib/pointer';
 import { RowLongPress, RowMenus, openFocusedRowMenu, useRowMenu, type MenuPoint } from './lib/rowMenu';
 import { Checkbox as CheckboxPrimitive } from './primitives/checkbox';
 import { Spinner } from './Spinner';
@@ -91,18 +92,6 @@ const LONG_PRESS_SLACK_MS = 400;
 /** The ids of rows that get the stripe fill (null: the list is not striped). */
 const Banded = createContext<ReadonlySet<string> | null>(null);
 const TOUCH_ROW = 44;
-
-function useCoarsePointer(): boolean {
-  const [coarse, setCoarse] = useState(() => typeof window !== 'undefined' && window.matchMedia?.('(pointer: coarse)').matches === true);
-  useEffect(() => {
-    const mq = window.matchMedia?.('(pointer: coarse)');
-    if (!mq) return;
-    const on = () => setCoarse(mq.matches);
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, []);
-  return coarse;
-}
 
 /**
  * A virtualised list for large collections (React Aria GridList + Virtualizer): only the rows on screen mount, so

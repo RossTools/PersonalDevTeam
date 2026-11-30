@@ -56,6 +56,25 @@ export function formatDuration(ms: number): string {
   return m % 60 ? `${h} h ${m % 60} min` : `${h} h`;
 }
 
+/** A running clock: "0:42", "12:05", "1:02:03". */
+export function clockDuration(ms: number): string {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = String(s % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
+}
+
+/** A clock counting down to `at` ("1:30", "1:30:00"), rounding up to the second, never below "0:00". */
+export function countdown(at: number, now: number): string {
+  return clockDuration(Math.ceil(Math.max(0, at - now) / 1000) * 1000);
+}
+
+/** "9 min" left until `at`, at least 1 while it lasts. */
+export function minutesLeft(at: number, now: number): string {
+  return `${Math.max(1, Math.ceil((at - now) / MINUTE))} min`;
+}
+
 /** The current time, refreshed every `intervalMs` (a minute for relative times, a second for a running clock). */
 export function useNow(intervalMs: number): number {
   const [now, setNow] = useState(() => Date.now());

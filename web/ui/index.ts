@@ -56,6 +56,7 @@ export * from './CheckTable';
 export * from './FilterBar';
 export * from './BulkActionBar';
 export * from './Timeline';
+export * from './lib/pointer';
 export * from './lib/time';
 export * from './lib/twoPress';
 export { download } from './lib/download';
