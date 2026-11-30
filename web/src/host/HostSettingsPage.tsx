@@ -23,7 +23,7 @@ import { useAction } from '../common/useAction';
 import { DEFAULT_MODEL, modelChoices, PermissionModeSelect } from '../conversation/ConversationComposer';
 import { navigate } from '../shell/router';
 import { useInstance } from '../shell/useInstance';
-import { useAgents, useAgentsOff } from '../common/agents';
+import { agentProductName, PRODUCT_NAME, useAgents, useAgentsOff } from '../common/agents';
 import { AcpAgents } from './AcpAgents';
 import { agentsOff, AgentSwitch, offNote, switchBlocked } from './AgentSwitch';
 import { StartAtLogin } from './StartAtLogin';
@@ -510,7 +510,6 @@ function DefaultModels({ v }: { v: HostSettingsView }) {
   );
 }
 
-const PROGRAM_NAMES: Record<AgentKind, string> = { claude: 'Claude Code', codex: 'Codex', devin: 'Devin' };
 const PROGRAM_FIELD: Record<AgentKind, 'claudeProgram' | 'codexProgram' | 'devinProgram'> = {
   claude: 'claudeProgram',
   codex: 'codexProgram',
@@ -527,7 +526,7 @@ function Programs({ v }: { v: HostSettingsView }) {
   return (
     <Section label="Programs" description="Where each agent's program is, and whether PDT uses it. Leave a path empty to use the one on the PATH; new sessions use a change.">
       {v.programs.map((p) => {
-        const name = PROGRAM_NAMES[p.agent];
+        const name = agentProductName(p.agent, v.acpAgents);
         const setting = v.settings[PROGRAM_FIELD[p.agent]] ?? '';
         const off = offNote(v, p.agent);
         const description = off ?? (p.fromEnv ? `Set by ${p.envVar}, which wins over this setting.`
@@ -842,19 +841,21 @@ function Checks() {
       {checks.data && (
         <ul className="flex flex-col gap-1.5">
           {[
-            ...(['claude', 'codex', 'devin', 'git', 'gitIdentity', 'tailscale'] as const).map((k) => ({ key: k, name: k === 'gitIdentity' ? 'git identity' : k, c: checks.data[k], optional: k === 'devin' || k === 'tailscale' })),
+            // The agents by their product names, as everywhere else (PDT-769).
+            ...(['claude', 'codex', 'devin', 'git', 'gitIdentity', 'tailscale'] as const).map((k) => ({ key: k, name: k === 'gitIdentity' ? 'git identity' : k === 'git' || k === 'tailscale' ? k : PRODUCT_NAME[k], c: checks.data[k], optional: k === 'devin' || k === 'tailscale' })),
             ...Object.entries(checks.data.acp ?? {}).map(([k, c]) => ({ key: k, name: agents.label(k as AgentKind), c, optional: true })),
           ].map(({ key: k, name, c, optional: canLack }) => {
             // An agent switched off is not checked for (PDT-270).
             const switchedOff = off.includes(k as AgentKind);
             // Devin, Tailscale and ACP agents are optional: a host without them is fine.
             const optional = switchedOff || (canLack && !c.found);
-            const [status, text]: [Status, string] = switchedOff ? ['idle', 'switched off'] : c.ok ? ['running', 'OK'] : c.found ? ['waiting', 'needs attention'] : optional ? ['idle', 'not installed (optional)'] : ['failed', 'not found'];
+            // A check that didn't finish (timed out) isn't a problem PDT found: it counts the program as usable (PDT-769).
+            const [status, text]: [Status, string] = switchedOff ? ['idle', 'switched off'] : c.ok ? ['running', 'OK'] : c.inconclusive ? ['idle', 'couldn’t check'] : c.found ? ['waiting', 'needs attention'] : optional ? ['idle', 'not installed (optional)'] : ['failed', 'not found'];
             return (
               <li key={k} className="flex min-w-0 items-center gap-2">
                 <StatusDot status={status} label={text} />
                 <span className="w-24 shrink-0 truncate font-medium" title={name}>{name}</span>
-                <span className={c.ok || optional ? 'text-muted-foreground' : status === 'failed' ? 'text-destructive' : 'text-waiting'}>{text}</span>
+                <span className={c.ok || optional || c.inconclusive ? 'text-muted-foreground' : status === 'failed' ? 'text-destructive' : 'text-waiting'}>{text}</span>
                 {!optional && <span className="min-w-0 truncate text-xs text-muted-foreground" title={c.detail}>{c.detail}</span>}
               </li>
             );

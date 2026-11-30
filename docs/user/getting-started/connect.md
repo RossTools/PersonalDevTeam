@@ -11,7 +11,8 @@ agent. GitHub is optional.
    that login.
 3. In **Get started**, open **Agents on this machine** and click **Check again**. The agent shows as **Logged in**,
    with the path PDT will run. One that's installed but not logged in shows **Not logged in**, with how to log in, and
-   doesn't count yet.
+   doesn't count yet. One whose check didn't finish (a slow start, or the program waiting on a prompt) shows
+   **Couldn’t check** and still counts; click **Check again** to confirm it.
 
 Using an API key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) instead of a login? PDT removes those keys from agents
 while **Settings › This host › Agents › Credentials** is **Subscription** (the default), so the agent reads as not

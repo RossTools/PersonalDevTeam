@@ -4,4 +4,9 @@ export type ToolCheck = { found: boolean, ok: boolean, detail: string,
 /**
  * Where the program was found.
  */
-path: string | null, };
+path: string | null, 
+/**
+ * The program is there but its check did not finish (timed out, could not start): worth running again. The app
+ * shows it as "couldn't check", not as a problem (PDT-769).
+ */
+inconclusive?: boolean, };
