@@ -182,7 +182,7 @@ fn context(wf: &Workflow, run: &Run, steps: &[Step], state: serde_json::Map<Stri
 
 /// The outside fields of `trigger` (its event type's `outside`), less those the user wrote (a comment of theirs on a
 /// document, PDT-318: its title is still outside, PDT-597).
-fn outside_fields(reg: &crate::integrations::Registry, trigger: &Value) -> Vec<&'static str> {
+pub(crate) fn outside_fields(reg: &crate::integrations::Registry, trigger: &Value) -> Vec<&'static str> {
     let Some(t) = trigger.get("type").and_then(Value::as_str).and_then(|k| reg.event_type(k)) else { return vec![] };
     t.outside_of(trigger)
 }
@@ -198,33 +198,52 @@ pub(crate) fn step_outside(reg: &crate::integrations::Registry, doc: &WorkflowDo
         .collect()
 }
 
-/// The outside text an agent gets, fenced (PDT-202): each of `fields` (`NodeKind::agent_text`) is resolved again, each
-/// reference that reads one of the trigger's outside fields (its event type's `outside`, or something inside one:
-/// `{{trigger.body.message}}`) or an outside part of an earlier step's output (`steps`: [`step_outside`], PDT-742) put
-/// in a block tagged with an id picked for this prompt, and the fixed instruction goes before it. Other fields, and
-/// other nodes, get the text as it is, as do the fields of a trigger the user wrote (`byUser`). In a sub-workflow's run
-/// whose `origin` (the trigger of the run that called it first) carries outside text, all of the trigger (its input)
-/// counts as outside (PDT-415). Each outside text is cut to a budget (PDT-609; the trigger's `url` is where the whole
-/// text is), smaller again while a field is longer than `PROMPT_MAX`, so outside text can't make a message too long to
-/// send: only the outside text is cut.
-pub(crate) fn fence_input(
+/// Where a step's context holds outside text, as reference paths (`pdt_core::fence::reads_outside`): the trigger's
+/// outside fields, or all of it in a sub-workflow's run `called` with outside text (`untrusted::called_with_outside`,
+/// PDT-415, PDT-812); the outside parts of earlier steps' outputs ([`step_outside`], PDT-742); and the keys of the
+/// workflow's `state` (as stored, with PDT's own keys) that a `state.set` filled with outside text (PDT-812).
+pub(crate) fn outside_paths(
     reg: &crate::integrations::Registry,
-    fields: &[&str],
-    config: &Value,
+    doc: &WorkflowDoc,
     ctx: &Value,
-    origin: Option<&Value>,
-    steps: &[String],
-    input: &mut Value,
-) {
-    if fields.is_empty() {
-        return;
-    }
-    let mut outside: Vec<String> = match origin {
-        Some(o) if !outside_fields(reg, o).is_empty() => vec!["trigger".into()],
-        _ => outside_fields(reg, &ctx["trigger"]).iter().map(|f| format!("trigger.{f}")).collect(),
+    called: bool,
+    state: &serde_json::Map<String, Value>,
+) -> Vec<String> {
+    let mut outside: Vec<String> = if called {
+        vec!["trigger".into()]
+    } else {
+        outside_fields(reg, &ctx["trigger"]).iter().map(|f| format!("trigger.{f}")).collect()
     };
-    outside.extend_from_slice(steps);
-    if outside.is_empty() {
+    outside.extend(step_outside(reg, doc, ctx));
+    outside.extend(super::nodes::state::outside_keys(state).map(|k| format!("state.{k}")));
+    outside
+}
+
+/// Whether `config`, resolved in `ctx`, takes in any outside text (a reference that reads one of `outside`): a
+/// `state.set` that stores it, a `workflow.call` that passes it on (PDT-812).
+pub(crate) fn carries_outside(config: &Value, ctx: &Value, outside: &[String]) -> bool {
+    !outside.is_empty() && {
+        let fence = pdt_core::fence::Fence::random();
+        crate::untrusted::fenced_input(&pdt_core::fence::resolve_fenced(
+            config,
+            ctx,
+            &["event", "secret"],
+            outside,
+            &fence,
+        ))
+    }
+}
+
+/// The outside text an agent gets, fenced (PDT-202): each of `fields` (`NodeKind::agent_text`) is resolved again, each
+/// reference that reads outside text (`outside`, from [`outside_paths`]: one of the trigger's outside fields, or
+/// something inside one: `{{trigger.body.message}}`; an outside part of an earlier step's output; state that holds
+/// some) put in a block tagged with an id picked for this prompt, and the fixed instruction goes before it. Other
+/// fields, and other nodes, get the text as it is, as do the fields of a trigger the user wrote (`byUser`). Each
+/// outside text is cut to a budget (PDT-609; the trigger's `url` is where the whole text is), smaller again while a
+/// field is longer than `PROMPT_MAX`, so outside text can't make a message too long to send: only the outside text is
+/// cut.
+pub(crate) fn fence_input(fields: &[&str], config: &Value, ctx: &Value, outside: &[String], input: &mut Value) {
+    if fields.is_empty() || outside.is_empty() {
         return;
     }
     use pdt_core::fence::{BUDGET, Fence, MIN_BUDGET, PROMPT_MAX, resolve_fenced};
@@ -235,7 +254,7 @@ pub(crate) fn fence_input(
         let mut budget = BUDGET;
         loop {
             let fence = Fence::new(id.clone()).with_budget(budget, link);
-            let Value::String(text) = resolve_fenced(raw, ctx, &["event", "secret"], &outside, &fence) else {
+            let Value::String(text) = resolve_fenced(raw, ctx, &["event", "secret"], outside, &fence) else {
                 break;
             };
             let text = fence.with_note(&text);
@@ -702,6 +721,7 @@ async fn advance(st: &AppState, run_id: &str) -> R<()> {
                 doc,
                 ctx: &job.ctx,
                 origin: job.origin.as_ref(),
+                outside_input: job.outside_input,
                 dry_run: false,
                 rerun: job.rerun,
             };
@@ -771,6 +791,8 @@ struct Job<'a> {
     ctx: Value,
     /// The trigger of the run that called this one first (`StepCx::origin`).
     origin: Option<Value>,
+    /// Its input takes in outside text (`StepCx::outside_input`).
+    outside_input: bool,
     limit: std::time::Duration,
     /// The body runs under the engine lock.
     locked: bool,
@@ -827,11 +849,13 @@ async fn claim<'a>(
         return fail_step(st, doc, run, step, e, true).await.map(ended);
     }
     let state = st.store.workflow_state(&wf.id).await.map_err(err)?;
-    let ctx = context(wf, run, steps, state, false);
+    let ctx = context(wf, run, steps, state.clone(), false);
     let mut input = resolve_keeping(&config, &ctx, &["event", "secret"]);
     let origin = crate::untrusted::origin(st, run).await.map(|r| r.trigger);
-    let steps = step_outside(&reg, doc, &ctx);
-    fence_input(&reg, kind.agent_text(), &config, &ctx, origin.as_ref(), &steps, &mut input);
+    let called = crate::untrusted::called_with_outside(st, run).await;
+    let outside = outside_paths(&reg, doc, &ctx, called, &state);
+    fence_input(kind.agent_text(), &config, &ctx, &outside, &mut input);
+    let outside_input = carries_outside(&config, &ctx, &outside);
     // Found running, it was cut short by a restart (PDT-131); a retry after a timeout says so in its wait. A restart
     // doesn't use up one of the node's retries.
     let restarted = step.status == StepStatus::Running;
@@ -852,7 +876,7 @@ async fn claim<'a>(
     st.store.put_step(&step).await.map_err(err)?;
     let limit = std::time::Duration::from_millis(node.timeout_ms.unwrap_or_else(|| kind.default_timeout_ms()));
     let locked = reg.catalog().spec(&node.kind).is_none_or(|s| kind.in_engine_lock(s.category));
-    Ok(Claim::Run(Box::new(Job { step, node, kind, config, input, ctx, origin, limit, locked, rerun })))
+    Ok(Claim::Run(Box::new(Job { step, node, kind, config, input, ctx, origin, outside_input, limit, locked, rerun })))
 }
 
 /// Writes what a step's body came to, under the engine lock. True when the run ended.
@@ -1139,7 +1163,9 @@ mod tests {
         let fill = |prompt: &str| {
             let config = json!({"prompt": prompt});
             let mut input = config.clone();
-            fence_input(reg, &["prompt"], &config, &ctx, None, &[], &mut input);
+            let outside: Vec<String> =
+                outside_fields(reg, &ctx["trigger"]).iter().map(|f| format!("trigger.{f}")).collect();
+            fence_input(&["prompt"], &config, &ctx, &outside, &mut input);
             input["prompt"].as_str().unwrap().to_string()
         };
         let p = fill("Review #{{trigger.number}}: {{trigger.title}}\n\n{{trigger.body}}\n\nThe end of the task.");
@@ -1154,5 +1180,25 @@ mod tests {
         // Text from inside PDT is never cut.
         let long = "x".repeat(100_000);
         assert_eq!(fill(&long), long);
+    }
+
+    /// PDT-812: the kinds that read what someone outside PDT wrote say which parts of their output it is.
+    #[test]
+    fn read_kinds_declare_their_outside_output() {
+        let reg = crate::integrations::test_registry();
+        for (kind, paths) in [
+            ("http.request", &["body", "headers"][..]),
+            ("mcp.tool", &["*"]),
+            ("github.change_request", &["title"]),
+            ("github.workflow.watch", &["title"]),
+        ] {
+            assert_eq!(reg.catalog().get(kind).expect(kind).outside_output(), paths, "{kind}");
+        }
+        // `*` stands for all of an output, a string or a list too.
+        let outside = ["steps.m.*".to_string()];
+        for path in ["steps.m", "steps.m.0", "steps.m.text.more"] {
+            assert!(pdt_core::fence::reads_outside(path, &outside), "{path}");
+        }
+        assert!(!pdt_core::fence::reads_outside("steps.other", &outside));
     }
 }

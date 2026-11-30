@@ -29,6 +29,29 @@ pub struct StateSetConfig {
 
 pub struct StateSet;
 
+/// The mark on a key whose value a `state.set` filled with outside text (PDT-812): `<OUTSIDE><key>` is `true`, so
+/// `{{state.<key>}}` is fenced where it goes to an agent as the text it came from would have been.
+const OUTSIDE: &str = "_pdt.outside.";
+
+/// The keys of a workflow's state (as stored) that hold outside text.
+pub(crate) fn outside_keys(state: &serde_json::Map<String, Value>) -> impl Iterator<Item = &str> {
+    state.iter().filter(|(_, v)| v.as_bool() == Some(true)).filter_map(|(k, _)| k.strip_prefix(OUTSIDE))
+}
+
+/// Marks `key` as holding outside text, or clears its mark (only written when it changes).
+async fn mark(cx: &StepCx<'_>, key: &str, outside: bool) -> Result<(), String> {
+    let mark = format!("{OUTSIDE}{key}");
+    let store = &cx.st.store;
+    let state = store.workflow_state(&cx.workflow.id).await.map_err(crate::workflow::err)?;
+    if state.get(&mark).and_then(Value::as_bool).unwrap_or(false) != outside {
+        store
+            .set_workflow_state(&cx.workflow.id, &mark, &json!(outside), false, now_ms())
+            .await
+            .map_err(crate::workflow::err)?;
+    }
+    Ok(())
+}
+
 /// A whole number as an integer (`3`, not `3.0`).
 fn number(f: f64) -> Value {
     if f.fract() == 0.0 && f.abs() < 9e15 { json!(f as i64) } else { json!(f) }
@@ -75,6 +98,9 @@ impl NodeKind for StateSet {
                         .await
                         .map_err(crate::workflow::err)?
                 };
+                if !cx.dry_run {
+                    mark(cx, &c.key, false).await?;
+                }
                 let value = number(value);
                 let mut out = json!({"value": value, "quiet": true});
                 if cx.dry_run {
@@ -86,12 +112,20 @@ impl NodeKind for StateSet {
                 let would = format!("set state {} to {}", c.key, c.value);
                 return Ok(Outcome::next("out", json!({"would": would, "value": c.value})));
             }
+            // Marked before the value is written, so no step reads it unmarked (a value `if_missing` keeps is
+            // then marked too: fenced for nothing, never let through).
+            if cx.outside_input {
+                mark(cx, &c.key, true).await?;
+            }
             let written = cx
                 .st
                 .store
                 .set_workflow_state(&cx.workflow.id, &c.key, &c.value, c.if_missing.or(false), now_ms())
                 .await
                 .map_err(crate::workflow::err)?;
+            if written && !cx.outside_input {
+                mark(cx, &c.key, false).await?;
+            }
             Ok(Outcome::next("out", json!({"written": written, "value": c.value, "quiet": true})))
         })
     }

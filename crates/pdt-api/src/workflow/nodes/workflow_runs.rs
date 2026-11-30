@@ -203,6 +203,11 @@ impl NodeKind for GithubWorkflowWatch {
         )
     }
 
+    /// A run's title is its commit's or pull request's, which a contributor may have written (PDT-812).
+    fn outside_output(&self) -> &'static [&'static str] {
+        &["title"]
+    }
+
     fn check(&self, config: &Value) -> Result<(), String> {
         let c: GithubWorkflowWatchConfig = parse(config)?;
         check_run_id(&c.run_id)?;

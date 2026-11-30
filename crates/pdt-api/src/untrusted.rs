@@ -225,9 +225,33 @@ pub(crate) async fn origin(st: &AppState, run: &Run) -> Option<Run> {
     last
 }
 
+/// Whether a sub-workflow's run was called with outside text, so all of its trigger (its input) counts as outside: its
+/// [`origin`]'s trigger has some (PDT-415), or a `workflow.call` step up its chain passed some on, from an earlier
+/// step's outside output or state that holds some (the call step's wait says so, PDT-812). False for a run no step
+/// called.
+pub(crate) async fn called_with_outside(st: &AppState, run: &Run) -> bool {
+    let mut run = std::borrow::Cow::Borrowed(run);
+    let mut called = false;
+    for _ in 0..MAX_DEPTH {
+        let (Some(step), Some(parent)) = (&run.parent_step_id, &run.parent_run_id) else { break };
+        called = true;
+        match st.store.get_step(step).await {
+            Ok(Some(s)) if s.wait.get(crate::workflow::nodes::call::OUTSIDE).and_then(Value::as_bool) == Some(true) => {
+                return true;
+            }
+            Ok(_) => {}
+            Err(_) => return true,
+        }
+        let Ok(Some(p)) = st.store.get_workflow_run(parent).await else { break };
+        run = std::borrow::Cow::Owned(p);
+    }
+    called && !crate::workflow::engine::outside_fields(&st.registry(), &run.trigger).is_empty()
+}
+
 /// Whether a workflow run reads outside input: it was started by some (its own trigger, or for a sub-workflow's run
-/// its [`origin`]'s: PDT-415, the input it was called with can carry it), or one of its steps was given some fenced
-/// (PDT-742: an agent step's prompt with a Jira issue's summary from an earlier step).
+/// its [`origin`]'s: PDT-415, the input it was called with can carry it), it was called with some
+/// ([`called_with_outside`], PDT-812), or one of its steps was given some fenced (PDT-742: an agent step's prompt with
+/// a Jira issue's summary from an earlier step).
 pub(crate) async fn untrusted_run(st: &AppState, run: &Run) -> bool {
     let root = origin(st, run).await;
     let first = root.as_ref().unwrap_or(run);
@@ -236,14 +260,17 @@ pub(crate) async fn untrusted_run(st: &AppState, run: &Run) -> bool {
     {
         return true;
     }
+    if called_with_outside(st, run).await {
+        return true;
+    }
     match st.store.list_steps(&run.id).await {
         Ok(steps) => steps.iter().any(|s| fenced_input(&s.input)),
         Err(_) => true,
     }
 }
 
-/// Whether a step's input holds a fenced block of outside text.
-fn fenced_input(v: &Value) -> bool {
+/// Whether a step's input (or any value) holds a fenced block of outside text.
+pub(crate) fn fenced_input(v: &Value) -> bool {
     match v {
         Value::String(s) => pdt_core::fence::fenced(s),
         Value::Array(a) => a.iter().any(fenced_input),
