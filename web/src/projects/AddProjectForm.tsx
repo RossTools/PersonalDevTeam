@@ -57,22 +57,27 @@ export function AddProjectForm({ onAdded, onJoined, onLeave, autoFocus = false, 
     onAdded?.(p);
   };
   const add = useMutation({ meta: { errorShown: true }, mutationFn: api.createProject, onSuccess: done });
-  // The clones this form started: their result is the request's own, so the list's copy is dismissed, not shown.
-  const mine = useRef(new Set<string>());
+  // What this form's own clone requests answered, by job id: `ok`, or the error's code.
+  const answered = useRef(new Map<string, string>());
   const clones = useClones({ enabled: mode === 'clone' });
   const cancel = useMutation({ mutationFn: api.cancelClone, onSettled: () => qc.invalidateQueries({ queryKey: projectKeys.clones }) });
   const clone = useMutation({
     meta: { errorShown: true },
     mutationFn: api.cloneProject,
     onSuccess: done,
-    onSettled: (_p, e, v) => {
-      if (!v.id) return;
-      // Lost touch mid-clone: the clone goes on, and the list tells how it ends.
-      if (e instanceof ApiError && e.status === 0) mine.current.delete(v.id);
-      else void api.cancelClone(v.id).catch(() => undefined);
-    },
+    onSettled: (_p, e, v) => { if (v.id) answered.current.set(v.id, e ? (e instanceof ApiError ? e.code : 'unknown') : 'ok'); },
   });
   const m = mode === 'clone' ? clone : add;
+  /**
+   * A finished clone this form started: `pending` while its request is still out, `same` when the request answered
+   * what the list says (already shown, so dismissed), `differs` when it didn't (a proxy timed it out, it lost touch):
+   * the list's result is then shown like any other.
+   */
+  const own = (c: CloneJob) => {
+    const a = answered.current.get(c.id);
+    if (a === undefined) return clone.isPending && clone.variables?.id === c.id ? 'pending' : 'differs';
+    return a === (c.result?.ok ? 'ok' : c.result?.error?.code) ? 'same' : 'differs';
+  };
   // A clone that finished (or left the list) may have added a project unseen: one started before a reload.
   const running = useRef<string[]>([]);
   useEffect(() => {
@@ -80,9 +85,16 @@ export function AddProjectForm({ onAdded, onJoined, onLeave, autoFocus = false, 
     const now = clones.data.filter((c) => !c.result).map((c) => c.id);
     if (running.current.some((id) => !now.includes(id))) void invalidateProjects(qc);
     running.current = now;
-  }, [clones.data, qc]);
+    // Only a job listed with its result is dismissed: DELETE on one still running would cancel it.
+    for (const c of clones.data) {
+      if (c.result && own(c) === 'same') {
+        answered.current.delete(c.id);
+        void api.cancelClone(c.id).catch(() => undefined);
+      }
+    }
+  });
   // The clones under way go on after a reload, so they're shown whoever started them, and so is how one ended.
-  const shown = clones.data?.filter((c) => !c.result || !mine.current.has(c.id)) ?? [];
+  const shown = clones.data?.filter((c) => !c.result || own(c) === 'differs') ?? [];
   // A clone the user cancelled needs no error.
   const failed = m.isError && !(m.error instanceof ApiError && m.error.code === 'clone_cancelled');
   // A submit error moves focus to its Alert.
@@ -96,7 +108,6 @@ export function AddProjectForm({ onAdded, onJoined, onLeave, autoFocus = false, 
     else if (mode === 'personal') add.mutate({ name, repoPath: '', kind: 'personal', ...(opt(key) ? { key: opt(key) } : {}) });
     else {
       const id = crypto.randomUUID();
-      mine.current.add(id);
       clone.mutate({ url, id, ...(opt(name) ? { name: opt(name) } : {}), ...(opt(key) ? { key: opt(key) } : {}), ...(opt(parentDir) ? { parentDir: opt(parentDir) } : {}) });
     }
   };
