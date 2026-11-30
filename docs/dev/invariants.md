@@ -328,7 +328,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   waiting, and holds (`holds_ticket`), sensors and the Notifier see it as before. `GET /api/inbox` moves it to
   `snoozed` (out of `items` and `total`) while `InboxSnooze::hides`; a snooze whose time came, whose ticket closed or
   went, or whose stored item is no longer open is deleted as the list is read; so, on an unfiltered list, is one whose
-  item is no longer listed (a listed item's id is fixed, so a kept snooze would hide its next occurrence). A snooze
+  item is no longer listed (a listed item's id is fixed, so a kept snooze would hide its next occurrence), and on any
+  list one whose item is listed as another occurrence (`InboxItem::occurrence`, stored with the snooze: a waiting
+  session's notification id), which catches a new wait no unfiltered list saw the gap before. A snooze
   until a ticket is done is refused on the item's own ticket when that ticket waits on it
   (`InboxItem::ticket_waits_on`: a holding question or an open gate), which would hide it for good.
 - **A login failure is never nudged, and never waits without an item for long.** A step goes to `waiting_login`
@@ -445,10 +447,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   never downloaded from outside issues or PRs, and a text attachment on an external ticket reaches agents fenced
   (`get_ticket`).
 - **The Files view never leaves its checkout or touches `.git`.** Paths are cleaned (`files::clean_path`: no `..`,
-  no `.git` however spelt, `.git.` and `GIT~1` included), checked, and then read and written only through a handle
+  no `.git` in any segment however spelt, `.git.` and `GIT~1` included), checked (`files::contained`: a symlink
+  that resolves outside the checkout or into any `.git` folder in it is outside), and then read and written only through a handle
   on the checkout (`files::checkout_dir`, cap-std), never by plain path, so a folder swapped for a symlink after
   the check still can't lead out. The review diff reads the same way. Downloads (`files_download`) too: a `.zip`
-  never holds a `.git` folder's files or follows a linked folder, and both stream (a file through a reader, a zip
+  never holds a `.git` folder's files (nor a link that resolves into one) or follows a linked folder, and both stream (a file through a reader, a zip
   written on the blocking pool into a bounded channel), so neither ever sits whole in memory. Listing a folder for its
   `.zip` stops as soon as it passes `MAX_ZIP_BYTES` or `MAX_ZIP_FILES`, or the request is dropped (`SetOnDrop`), so a
   huge folder or a closed tab never keeps a blocking thread walking it. The UI's `check=1` request keeps its listing

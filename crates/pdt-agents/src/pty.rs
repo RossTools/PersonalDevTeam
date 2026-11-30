@@ -811,20 +811,34 @@ mod tests {
         m.follow_log("l", log.clone(), 100).unwrap();
         let mut att = m.attach("l").unwrap();
         let mut seen = Vec::new();
-        for i in 0..30 {
-            w.write_all(format!("line {i:02}\n").as_bytes()).unwrap();
-            tokio::time::sleep(Duration::from_millis(20)).await;
-        }
-        let deadline = std::time::Instant::now() + Duration::from_secs(5);
-        while !seen.ends_with(b"line 29\r\n") && std::time::Instant::now() < deadline {
-            if let Ok(Ok(PtyEvent::Output(b))) = tokio::time::timeout(Duration::from_secs(1), att.events.recv()).await {
-                seen.extend_from_slice(&b);
+        for batch in 0..6 {
+            let lines: String = (batch * 5..batch * 5 + 5).map(|i| format!("line {i:02}\n")).collect();
+            w.write_all(lines.as_bytes()).unwrap();
+            // Output appended while the follower cuts the file may be lost (`keep_tail`), so each batch is written
+            // only once the one before is shown and any cut it set off is done (PDT-809).
+            let want = format!("line {:02}\r\n", batch * 5 + 4);
+            while !seen.ends_with(want.as_bytes()) {
+                match tokio::time::timeout(Duration::from_secs(10), att.events.recv()).await {
+                    Ok(Ok(PtyEvent::Output(b))) => seen.extend_from_slice(&b),
+                    other => panic!("waiting for {want:?} after {:?}: {other:?}", String::from_utf8_lossy(&seen)),
+                }
+            }
+            let deadline = std::time::Instant::now() + Duration::from_secs(10);
+            while std::fs::metadata(&log).unwrap().len() > 100 {
+                assert!(std::time::Instant::now() < deadline, "the log is cut to its cap");
+                tokio::time::sleep(Duration::from_millis(10)).await;
             }
         }
         let shown = String::from_utf8(seen).unwrap();
         let want: String = (0..30).map(|i| format!("line {i:02}\r\n")).collect();
         assert_eq!(shown, want, "each line once, in order, though the file was cut");
-        let kept = std::fs::read_to_string(&log).unwrap();
+        // The follower cuts the file just after it shows what it read: wait for that cut.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut kept = std::fs::read_to_string(&log).unwrap();
+        while kept.len() > 100 + 8 && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            kept = std::fs::read_to_string(&log).unwrap();
+        }
         assert!(kept.len() <= 100 + 8 && kept.ends_with("line 29\n"), "{kept}");
         m.shutdown().await;
     }

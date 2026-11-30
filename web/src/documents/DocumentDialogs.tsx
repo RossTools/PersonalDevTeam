@@ -80,7 +80,7 @@ export function NewDocumentDialog({ projects, projectId = null, ticket, onClose,
         <Field label="Kind">
           <SegmentedControl size="sm" options={KINDS} value={kind} onChange={setKind} />
         </Field>
-        <Field label="Provider" hint={providers.data && chosen === 'local' ? `Saved in ${providers.data.folder}` : undefined}>
+        <Field label="Provider" hint={chosen === 'local' ? 'Saved on this host, in the local documents folder set in Settings.' : undefined}>
           <Select
             options={makers.map((p) => ({ value: p.id, label: p.label }))}
             value={chosen}

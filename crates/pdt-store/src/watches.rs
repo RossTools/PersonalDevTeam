@@ -129,19 +129,20 @@ impl Store {
         Ok(s.flatten().and_then(|s| serde_json::from_str(&s).ok()))
     }
 
-    /// Records how far a watch has looked and what it has to tell (and a document's new snapshot, when given; the
-    /// one it has stays otherwise), in one write (so a restart neither repeats nor misses an event). False when it
+    /// Records how far a watch has looked and what it has to tell (and a document's new snapshot, when given; else the
+    /// one it has stays while `w.has_snapshot`, and goes when not), in one write (so a restart neither repeats nor misses an event). False when it
     /// ended meanwhile.
     pub async fn set_watch_progress(&self, w: &Watch, snapshot: Option<&DocumentContent>) -> Result<bool, StoreError> {
         let r = sqlx::query(
             "UPDATE watches SET cursor = ?, inbox_since = ?, run_status = ?, pending = ?, \
-             snapshot = COALESCE(?, snapshot) WHERE id = ? AND ended_at IS NULL",
+             snapshot = COALESCE(?, CASE WHEN ? THEN snapshot END) WHERE id = ? AND ended_at IS NULL",
         )
         .bind(w.cursor)
         .bind(w.inbox_since)
         .bind(&w.run_status)
         .bind(to_json(&w.pending))
         .bind(snapshot.map(to_json))
+        .bind(w.has_snapshot)
         .bind(&w.id)
         .execute(&self.pool)
         .await?;
@@ -241,8 +242,13 @@ mod tests {
         assert_eq!((got.pending, got.has_snapshot), (p.pending.clone(), true));
         assert_eq!(store.watch_snapshot("a").await.unwrap(), Some(doc.clone()));
         p.cursor = 10;
+        p.has_snapshot = true;
         assert!(store.set_watch_progress(&p, None).await.unwrap());
         assert_eq!(store.watch_snapshot("a").await.unwrap(), Some(doc.clone()), "kept when none is given");
+        p.has_snapshot = false;
+        assert!(store.set_watch_progress(&p, None).await.unwrap());
+        assert_eq!(store.watch_snapshot("a").await.unwrap(), None, "dropped when the watch has none any more");
+        assert!(store.set_watch_progress(&p, Some(&doc)).await.unwrap());
         assert!(store.end_watch("a", 7).await.unwrap());
         assert!(!store.end_watch("a", 8).await.unwrap());
         assert!(!store.set_watch_progress(&p, Some(&doc)).await.unwrap(), "an ended watch stays ended");

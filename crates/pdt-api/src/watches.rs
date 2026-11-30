@@ -460,16 +460,22 @@ async fn tick_one(st: &AppState, mut w: Watch, inbox: &[pdt_core::inbox::InboxIt
             _ => None,
         };
         tell(st, &w, Told { closed, ending, gone, diff: diff.as_deref() }).await?;
+        // The change told is the new base for the next diff. Without a read to keep (the document grew too large),
+        // the old snapshot goes too (PDT-787): once it shrinks back, a diff against it would tell old changes again.
+        let told_change = w.pending.iter().any(|n| n.event == WatchEvent::Changed);
         w.pending.clear();
         if latest.is_some() {
             snapshot = latest;
             w.has_snapshot = true;
+        } else if told_change {
+            snapshot = None;
+            w.has_snapshot = false;
         }
     }
     if closed || ending {
         st.store.end_watch(&w.id, now).await?;
     } else if before != progress(&w) {
-        // (Telling a change replaces the snapshot, and always moves the cursor or empties `pending` too.)
+        // (Telling a change replaces or drops the snapshot, and always moves the cursor or empties `pending` too.)
         st.store.set_watch_progress(&w, snapshot.as_ref()).await?;
     }
     Ok(())

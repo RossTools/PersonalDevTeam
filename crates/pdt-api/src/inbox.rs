@@ -29,25 +29,32 @@ pub(crate) async fn list(
     State(st): State<AppState>,
     ApiQuery(q): ApiQuery<ListQuery>,
 ) -> Result<Json<InboxList>, ApiError> {
-    let mut items = st.store.open_inbox_items(q.project.as_deref()).await?;
-    items.extend(approvals(&st, q.project.as_deref()).await?);
-    items.extend(sessions_waiting(&st, q.project.as_deref()).await?);
-    items.extend(connect_forge(&st));
-    items.extend(crate::mcp_oauth::inbox_items(&st).await);
-    items.extend(storage(&st));
-    items.extend(crate::storage::low_disk(&st).await);
-    items.extend(proposals(&st, q.project.as_deref()).await?);
-    decorate(&st, &mut items).await?;
-    inbox::sort(&mut items);
+    let mut items = open_items(&st, q.project.as_deref()).await?;
     let snoozed = snoozed(&st, &mut items, q.project.is_none()).await?;
     let total = u32::try_from(items.len()).unwrap_or(u32::MAX);
     Ok(Json(InboxList { items, snoozed, total }))
 }
 
+/// Every open item, stored or listed, in a project or all, in the Inbox's order, snoozed ones too.
+async fn open_items(st: &AppState, project: Option<&str>) -> Result<Vec<InboxItem>, ApiError> {
+    let mut items = st.store.open_inbox_items(project).await?;
+    items.extend(approvals(st, project).await?);
+    items.extend(sessions_waiting(st, project).await?);
+    items.extend(connect_forge(st));
+    items.extend(crate::mcp_oauth::inbox_items(st).await);
+    items.extend(storage(st));
+    items.extend(crate::storage::low_disk(st).await);
+    items.extend(proposals(st, project).await?);
+    decorate(st, &mut items).await?;
+    inbox::sort(&mut items);
+    Ok(items)
+}
+
 /// Takes the snoozed items out of `items` (PDT-641), each with its snooze; the snoozes that have run out (their time
 /// came, their ticket closed or went) are deleted, so their items are back. With `all` (the list unfiltered), so are
 /// the snoozes of items no longer listed (PDT-699): a listed item's id is fixed (`session:{id}`, `connect:{forge}`),
-/// so a snooze kept once its item went would hide the item's next, unrelated occurrence.
+/// so a snooze kept once its item went would hide the item's next, unrelated occurrence. A snooze whose item is listed
+/// as another occurrence (PDT-787: the session waits again, and no unfiltered list ran in between) is over too.
 async fn snoozed(st: &AppState, items: &mut Vec<InboxItem>, all: bool) -> Result<Vec<InboxItem>, ApiError> {
     let snoozes = st.store.inbox_snoozes().await?;
     if snoozes.is_empty() {
@@ -63,7 +70,11 @@ async fn snoozed(st: &AppState, items: &mut Vec<InboxItem>, all: bool) -> Result
         };
         s.ticket_key = ticket.as_ref().map(|t| t.key.clone());
         let closed = ticket.is_none_or(|t| t.stage.is_closed());
-        let gone = all && !items.iter().any(|i| i.id == s.item_id);
+        let listed = items.iter().find(|i| i.id == s.item_id);
+        let gone = match listed {
+            Some(i) => s.occurrence.is_some() && i.occurrence() != s.occurrence,
+            None => all,
+        };
         if s.hides(now, closed) && !gone {
             hiding.insert(s.item_id.clone(), s);
         } else {
@@ -129,8 +140,20 @@ pub(crate) async fn snooze(
     if r.until.is_none() && ticket_id.is_none() {
         return Err(ApiError::invalid("say until when (until) or until which ticket is done (ticket)"));
     }
+    // Which occurrence is snoozed: a listed item's, as the Inbox lists it now.
+    let occurrence = match &item {
+        Some(i) => i.occurrence(),
+        None => open_items(&st, None).await?.into_iter().find(|i| i.id == id).and_then(|i| i.occurrence()),
+    };
     st.store
-        .snooze_inbox_item(&InboxSnooze { item_id: id, until: r.until, ticket_id, ticket_key: None, created_at: now })
+        .snooze_inbox_item(&InboxSnooze {
+            item_id: id,
+            until: r.until,
+            ticket_id,
+            ticket_key: None,
+            created_at: now,
+            occurrence,
+        })
         .await?;
     crate::notifications::kick(&st);
     Ok(StatusCode::NO_CONTENT)

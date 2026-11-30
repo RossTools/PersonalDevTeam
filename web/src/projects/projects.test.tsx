@@ -2,7 +2,8 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { AddProjectForm, folderName } from './AddProjectForm';
+import { folderName } from './AddProjectForm';
+import { AddProjectDialog } from './AddProjectDialog';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -16,7 +17,7 @@ describe('projects', () => {
     vi.stubGlobal('fetch', vi.fn().mockImplementation(async () => new Response(
       JSON.stringify({ code: 'not_a_git_repo', message: 'not a git repository: C:\\tmp' }), { status: 400 },
     )));
-    wrap(<AddProjectForm />);
+    wrap(<AddProjectDialog onClose={() => {}} onAdded={() => {}} />);
     await userEvent.type(screen.getByLabelText('Name'), 'x');
     await userEvent.type(screen.getByLabelText('Repository path'), 'C:\\tmp');
     await userEvent.click(screen.getByRole('button', { name: 'Add project' }));
@@ -28,7 +29,7 @@ describe('projects', () => {
       JSON.stringify({ code: 'not_a_git_repo', message: 'nope' }), { status: 400 },
     ));
     vi.stubGlobal('fetch', fetch);
-    wrap(<AddProjectForm />);
+    wrap(<AddProjectDialog onClose={() => {}} onAdded={() => {}} />);
     await userEvent.type(screen.getByLabelText('Repository path'), '/tmp/my-repo/');
     expect(screen.getByLabelText('Name')).toHaveAttribute('placeholder', 'my-repo');
     await userEvent.click(screen.getByRole('button', { name: 'Add project' }));
