@@ -67,10 +67,10 @@ Stopping lasts until your next login (or until you open the app). To keep PDT fr
 PDT checks for a new release every hour (change how often under **Check for updates**, from every 15 minutes to once
 a day). Choose what it does in **Settings › This host › Updates › Install updates**:
 
-- **Install automatically when idle** (the default): installs as soon as no agent is working or waiting on
-  background tasks and no run is setting up.
-- **Notify only**: a banner says **Update to v… available**. **Release notes** shows what's new since your version;
-  **Update** installs it.
+- **Notify only** (the default): a banner says **Update to v… available**. **Release notes** shows what's new since
+  your version; **Update** installs it.
+- **Install automatically when idle**: installs as soon as no agent is working or waiting on background tasks and no
+  run is setting up.
 - **Manual (no checks)**: PDT checks only when you click **Check for updates**.
 
 If you install an update while agents are busy, PDT says what's busy and asks first. Sessions resume afterwards.
