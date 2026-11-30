@@ -342,6 +342,11 @@ impl NodeKind for Http {
         ["GET", "HEAD", "PUT", "DELETE", "OPTIONS"].contains(&method.to_uppercase().as_str())
     }
 
+    /// What the service answered: its body and headers are whatever it sends (PDT-812).
+    fn outside_output(&self) -> &'static [&'static str] {
+        &["body", "headers"]
+    }
+
     fn check(&self, config: &Value) -> Result<(), String> {
         let c: HttpConfig = parse(config)?;
         if c.url.trim().is_empty() && c.connection.is_none() {

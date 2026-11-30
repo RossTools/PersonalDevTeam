@@ -2,7 +2,7 @@
 //! would do.
 
 use super::commands::manual_config;
-use super::{context, fence_input, is_quiet, new_step, step_outside, successors};
+use super::{carries_outside, context, fence_input, is_quiet, new_step, outside_paths, successors};
 use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::{Outcome, StepCx, parse};
 use crate::workflow::nodes::trigger::{MANUAL, SharedTrigger};
@@ -188,8 +188,8 @@ pub(crate) async fn dry_run(st: &AppState, wf: &Workflow, doc: &WorkflowDoc, eve
         };
         let ctx = context(wf, &run, &done, state.clone(), true);
         let mut input = resolve_keeping(&config, &ctx, &["event", "secret"]);
-        let steps = step_outside(&reg, doc, &ctx);
-        fence_input(&reg, kind.agent_text(), &config, &ctx, None, &steps, &mut input);
+        let outside = outside_paths(&reg, doc, &ctx, false, &state);
+        fence_input(kind.agent_text(), &config, &ctx, &outside, &mut input);
         ds.input = input.clone();
         let cx = StepCx {
             st,
@@ -200,6 +200,7 @@ pub(crate) async fn dry_run(st: &AppState, wf: &Workflow, doc: &WorkflowDoc, eve
             doc,
             ctx: &ctx,
             origin: None,
+            outside_input: carries_outside(&config, &ctx, &outside),
             dry_run: true,
             rerun: false,
         };

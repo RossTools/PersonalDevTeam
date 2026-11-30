@@ -562,6 +562,11 @@ pub struct InboxSnooze {
     pub ticket_key: Option<String>,
     #[ts(type = "number")]
     pub created_at: i64,
+    /// The [occurrence](InboxItem::occurrence) of the item it was snoozed at: once the item listed is another one, the
+    /// snooze is over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub occurrence: Option<String>,
 }
 
 impl InboxSnooze {
@@ -664,6 +669,15 @@ impl InboxItem {
             && self.status == InboxStatus::Open
             && self.ticket_id.is_some()
             && self.body.get(BLOCKING).and_then(Value::as_bool) != Some(false)
+    }
+
+    /// Which occurrence of the item this is, for an item whose id is fixed but comes back now and then (a waiting
+    /// session, `session:{id}`: the notification of this wait). None for an item that happens once.
+    pub fn occurrence(&self) -> Option<String> {
+        match self.kind {
+            InboxKind::Session => self.body.get("notificationId").and_then(Value::as_str).map(String::from),
+            _ => None,
+        }
     }
 
     /// Whether its ticket can't go on until it is answered (PDT-698): an open question that
@@ -928,6 +942,7 @@ mod tests {
             ticket_id: ticket.map(String::from),
             ticket_key: None,
             created_at: 0,
+            occurrence: None,
         };
         let timed = snooze(Some(100), None);
         assert!(timed.hides(99, false));

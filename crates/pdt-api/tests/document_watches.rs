@@ -252,3 +252,31 @@ async fn a_document_too_large_to_diff_keeps_no_snapshot_and_an_ended_watch_drops
     call(&env.app, "DELETE", &format!("/api/watches/{id}"), None).await;
     assert_eq!(env.state.store.watch_snapshot(&id).await.unwrap(), None, "an ended watch drops it");
 }
+
+/// A change told while the document was too large to read drops the watch's snapshot: once it shrinks back, the next
+/// change isn't diffed against the text from before it grew (which would tell old changes again).
+#[tokio::test]
+async fn a_change_told_while_too_large_drops_the_snapshot_it_would_diff_against() {
+    let (env, fake) = env().await;
+    let doc = document(&env, "Doc", "google", "# Doc\n\nOld.").await;
+    let (s, w) = call(&env.app, "POST", "/api/watches", Some(json!({"document": doc}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    pdt_api::documents::watch::refresh(&env.state).await;
+    assert!(kept_snapshot(&env, &doc).await);
+
+    let reference = env.state.store.get_document(&doc).await.unwrap().unwrap().provider_ref;
+    let set = |markdown: String| pdt_core::document::DocumentEdit::ReplaceText { markdown };
+    use pdt_api::documents::DocumentProvider;
+    fake.apply(&reference, vec![set(format!("# Doc\n\n{}", "word ".repeat(500_000)))]).await.unwrap();
+    pdt_api::documents::watch::refresh(&env.state).await;
+    pdt_api::tick_watches_at(&env.state, now() + 4 * MIN).await;
+    assert_eq!(watch_notifications(&env.app).await.len(), 1, "the growth is told");
+    assert!(!kept_snapshot(&env, &doc).await, "no read to keep, and the old one is stale");
+
+    fake.apply(&reference, vec![set("# Doc\n\nNew.".into())]).await.unwrap();
+    pdt_api::documents::watch::refresh(&env.state).await;
+    pdt_api::tick_watches_at(&env.state, now() + 8 * MIN).await;
+    let n = watch_notifications(&env.app).await;
+    assert!(n.iter().all(|n| !n["body"].as_str().unwrap_or_default().contains("Old.")), "{n:?}");
+    assert!(kept_snapshot(&env, &doc).await, "the small read is the next base");
+}

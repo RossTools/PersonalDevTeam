@@ -86,8 +86,14 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   inherits its `workflow.call` chain's first run (`untrusted::origin`, `StepCx::origin`): when that run's trigger
   carries outside text, all of the child's `{{trigger…}}` is fenced, its sessions are locked down and
   outsiders' text is refused as in the caller; the triage cap counts a workflow whose calls reach an agent step
-  (`engine::reaches_agent`). A run one of whose steps was given fenced text counts as outside input too
-  (`untrusted::untrusted_run`). New code that reads "was this run started by outside input" goes through
+  (`engine::reaches_agent`). Outside text can't be laundered through a step that isn't an agent's: a step whose input
+  takes some in (`engine::carries_outside`, `StepCx::outside_input`) passes the mark on. `state.set` marks its key
+  (`_pdt.outside.<key>`, cleared when the key is set again from inside PDT), so `{{state.<key>}}` is fenced in this
+  run and later ones (`engine::outside_paths`); `workflow.call` records it in its wait (`call::OUTSIDE`), so the child
+  is treated as called with outside text (`untrusted::called_with_outside`: all of its trigger fenced, the run
+  outside input). A run one of whose steps was given fenced text counts as outside input too
+  (`untrusted::untrusted_run`). A new node kind that returns what someone outside PDT wrote (an HTTP body, an MCP
+  tool's answer, a PR's or CI run's title) declares it in `NodeKind::outside_output`. New code that reads "was this run started by outside input" goes through
   `untrusted::untrusted_run` / `run_source`, never the run's own trigger alone.
 - **An outside pull request merges only on the user's approval of its own diff, or the Dependabot rule.** In "Review
   outside pull requests" (`workflow/outside_prs.rs`) every `github.pr.merge` and `github.pr.update` is reached only
@@ -319,7 +325,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   waiting, and holds (`holds_ticket`), sensors and the Notifier see it as before. `GET /api/inbox` moves it to
   `snoozed` (out of `items` and `total`) while `InboxSnooze::hides`; a snooze whose time came, whose ticket closed or
   went, or whose stored item is no longer open is deleted as the list is read; so, on an unfiltered list, is one whose
-  item is no longer listed (a listed item's id is fixed, so a kept snooze would hide its next occurrence). A snooze
+  item is no longer listed (a listed item's id is fixed, so a kept snooze would hide its next occurrence), and on any
+  list one whose item is listed as another occurrence (`InboxItem::occurrence`, stored with the snooze: a waiting
+  session's notification id), which catches a new wait no unfiltered list saw the gap before. A snooze
   until a ticket is done is refused on the item's own ticket when that ticket waits on it
   (`InboxItem::ticket_waits_on`: a holding question or an open gate), which would hide it for good.
 - **A login failure is never nudged, and never waits without an item for long.** A step goes to `waiting_login`

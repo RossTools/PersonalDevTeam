@@ -112,6 +112,10 @@ pub struct StepCx<'a> {
     pub ctx: &'a Value,
     /// For a sub-workflow's run, the trigger of the run that called it first (PDT-415): what its input may carry.
     pub origin: Option<&'a Value>,
+    /// The step's input takes in outside text (`engine::carries_outside`): a reference to the trigger's outside fields,
+    /// an outside part of an earlier step's output, or state that holds some. `state.set` marks its key with it and
+    /// `workflow.call` its sub-workflow's run, so the text stays fenced where it goes on to an agent (PDT-812).
+    pub outside_input: bool,
     /// A dry run: report what would happen, change nothing. A kind with side effects checks it in `run` and returns
     /// [`Outcome::would`] before doing them; one without runs as usual.
     pub dry_run: bool,

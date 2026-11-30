@@ -119,6 +119,9 @@ is reviewed like any other, and a failure comes to your Inbox.
   and a link to the full text.
 - **Carried through.** A workflow started by outside input that runs another workflow (**Run a workflow**) passes that
   on: everything the called workflow's agents get from its input is fenced, and they are locked down the same way.
+  The same goes for outside text a step read itself (an HTTP response, an MCP tool's answer, a pull request's or CI
+  run's title, a Jira issue) when it is passed to another workflow, and for a value **Remember** stored from it:
+  agents get that value fenced in later runs too, until it is set again from something inside PDT.
 - **Capped.** Triage runs are limited per author and per repository each hour (**Triage per author** and **Triage per
   repository** in **Settings › This host › Agents**), so a flood of issues can't keep agents busy. This counts any
   workflow whose agents could read the issue, including through a workflow it runs. A bot's pull requests (such as a
