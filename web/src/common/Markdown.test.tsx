@@ -51,13 +51,25 @@ describe('Markdown', () => {
     expect(within(table).getByRole('cell', { name: '5' })).toBeInTheDocument();
   });
 
-  it('renders a task list with read-only checkboxes', () => {
+  it('renders a task list with display-only boxes, done ones filled and struck through, not greyed out', () => {
     render(<Markdown>{'- [x] schema\n- [ ] API'}</Markdown>);
     const boxes = screen.getAllByRole('checkbox');
     expect(boxes).toHaveLength(2);
     expect(boxes[0]).toBeChecked();
     expect(boxes[1]).not.toBeChecked();
-    expect(boxes[0]).toBeDisabled();
+    expect(boxes[0]).toHaveAttribute('aria-disabled', 'true');
+    expect(boxes[0]).toHaveClass('bg-primary');
+    expect(boxes[0].tagName).not.toBe('INPUT');
+    expect(boxes[0].closest('li')).toHaveClass('line-through');
+    expect(boxes[1].closest('li')).not.toHaveClass('line-through');
+  });
+
+  it('strikes through only the task whose own box is ticked, not the one above a done subtask', () => {
+    render(<Markdown>{'- [ ] Form\n  - [x] Layout\n\n- [x] Loose'}</Markdown>);
+    const item = (name: string) => screen.getByText(name, { exact: false }).closest('li');
+    expect(item('Form')).not.toHaveClass('line-through');
+    expect(item('Layout')).toHaveClass('line-through');
+    expect(item('Loose')).toHaveClass('line-through');
   });
 
   it('keeps single line breaks only with breaks', () => {

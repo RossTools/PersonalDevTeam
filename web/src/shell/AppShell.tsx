@@ -979,13 +979,17 @@ export function AppShell() {
                 onReadAll={() => readAllUpdates.mutate()} onClear={(id) => clearUpdate.mutate(id)} onClearAll={() => clearAllUpdates.mutate()}
                 onSettings={() => showProjectSettings(NOTIFICATIONS)} />
             ) : phoneList ? (
-              <div className="flex-1 overflow-auto px-1">
-                {list}
-                {view === 'workflows' && creatingWorkflow && (
-                  <Suspense fallback={null}><NewWorkflowDialog projects={ws.projects} templateId={creatingWorkflow.templateId}
-                    onClose={() => setCreatingWorkflow(null)}
-                    onCreated={(id) => { setCreatingWorkflow(null); setWorkflowTarget({ kind: 'workflow', id }); }} /></Suspense>
-                )}
+              // The scroller isn't positioned, so a list's floating ＋ (Notes, Documents) is placed in the outer box and
+              // stays put while the list scrolls; the padding keeps the last row clear of it (and the search off the top bar).
+              <div className="relative flex min-h-0 flex-1 flex-col">
+                <div className={cn('flex-1 overflow-auto px-1', (view === 'notes' || view === 'documents') && 'pt-2 pb-20')}>
+                  {list}
+                  {view === 'workflows' && creatingWorkflow && (
+                    <Suspense fallback={null}><NewWorkflowDialog projects={ws.projects} templateId={creatingWorkflow.templateId}
+                      onClose={() => setCreatingWorkflow(null)}
+                      onCreated={(id) => { setCreatingWorkflow(null); setWorkflowTarget({ kind: 'workflow', id }); }} /></Suspense>
+                  )}
+                </div>
               </div>
             ) : view === 'inbox' && phone && inboxId ? (
               <ScreenSuspense><PhoneInboxItem items={inboxItems} snoozed={snoozedItems} updates={updateItems}

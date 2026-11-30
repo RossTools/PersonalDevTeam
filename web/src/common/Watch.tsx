@@ -17,10 +17,9 @@ import { listText } from './text';
 export type WatchOf = { ticket: string } | { run: string } | { document: string };
 
 export const watchKeys = {
-  /** Every query of watches: a change refreshes a target's list, a session's and the all-watches one alike. */
+  /** Every query of watches: a change refreshes a target's list and the all-watches one alike. */
   all: ['watches'] as const,
   of: (of: WatchOf) => ['watches', of] as const,
-  session: (session: string | null) => ['watches', { session }] as const,
   every: ['watches', 'all'] as const,
 };
 
@@ -34,22 +33,21 @@ export function useWatches(of: WatchOf) {
   return useQuery({ queryKey: watchKeys.of(of), queryFn: () => api.watches.list(of), refetchInterval: POLL.live });
 }
 
-/** A session's watches (a conversation's watch card), polled: the PM may stop one at any time. Off without one. */
-export function useSessionWatches(session: string | null) {
-  return useQuery({
-    queryKey: watchKeys.session(session),
-    queryFn: () => api.watches.list({ session: session! }),
-    enabled: !!session,
-    refetchInterval: POLL.live,
-  });
+/**
+ * Every watch that hasn't ended (the user's and the PM conversations'): one query however many cards or rows ask, so
+ * a board makes one request per poll. `enabled: false` reads it without asking for it.
+ */
+export function useAllWatches(enabled = true) {
+  return useQuery({ queryKey: watchKeys.every, queryFn: () => api.watches.list({}), refetchInterval: POLL.live, enabled });
 }
 
 /**
- * Every watch that hasn't ended (the user's and the PM conversations'): one query however many cards or rows ask, so
- * a board makes one request per poll.
+ * A conversation's watches, oldest first, from every watch (the same request as the board's eyes): undefined while
+ * they load, or without a session.
  */
-export function useAllWatches() {
-  return useQuery({ queryKey: watchKeys.every, queryFn: () => api.watches.list({}), refetchInterval: POLL.live });
+export function useSessionWatches(session: string | null): WatchInfo[] | undefined {
+  const all = useAllWatches(!!session).data;
+  return session ? all?.filter((w) => w.sessionId === session) : undefined;
 }
 
 /** "Watched by you and PM “Docs”". */

@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Copy, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { Alert, Badge, Button, clockTime, EmptyState, IconButton, Input, RelativeTime, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, toast, useConfirm, type BadgeTone } from '@ui';
+import { Alert, Badge, Button, clockTime, EmptyState, IconButton, Input, minutesLeft, RelativeTime, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, toast, useConfirm, useNow, type BadgeTone } from '@ui';
 import { api } from '../api/client';
 import type { LinkState } from '../api/gen/LinkState';
 import type { Project } from '../api/gen/Project';
@@ -34,9 +34,10 @@ export function capOf(text: string): number {
   return n;
 }
 
-/** "9 min" left until `at` (ms), at least 1 while it lasts. */
-export function minutesLeft(at: number, now = Date.now()): string {
-  return `${Math.max(1, Math.ceil((at - now) / 60_000))} min`;
+/** "Expires in 9 min", counting down while it shows. */
+function ExpiresIn({ at }: { at: number }) {
+  const now = useNow(15_000);
+  return <span title={clockTime(at)}>Expires in {minutesLeft(at, now)}</span>;
 }
 
 /**
@@ -247,7 +248,7 @@ export function RemoteInstances({ project }: { project: Project }) {
             <PairingValue label="Address" value={address} />
           </dl>
           <div className="flex flex-wrap items-center gap-2 text-meta text-muted-foreground">
-            <span title={clockTime(pairing.expiresAt)}>Expires in {minutesLeft(pairing.expiresAt)}</span>
+            <ExpiresIn at={pairing.expiresAt} />
             <span className="flex-1" />
             <Button size="sm" pending={cancelling} onClick={(e) => void cancel(e.target)}>Cancel code</Button>
           </div>
