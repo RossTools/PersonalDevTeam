@@ -119,12 +119,20 @@ fn attach_roots(session_folder: PathBuf, data_dir: &std::path::Path) -> Vec<Path
 
 /// The file an agent names, as `(name, bytes)`: a local path (absolute; a readable regular file in the session's
 /// folder, the temporary folder or PDT's attachments, never a secret, see [`attach_roots`] and [`path_refusal`]), or `pasted:N`, the Nth newest image the user pasted into this conversation (`pasted:1` the
-/// latest).
+/// latest). A session on another instance attaches only `pasted:N`: its folder is on that machine, so it is no folder
+/// here, and this machine's temporary folder is none of its agent's business (PDT-740).
 pub(crate) async fn read_for_agent(st: &AppState, session: &Session, given: &str) -> Result<(String, Vec<u8>), String> {
     let given = given.trim();
-    let path = match given.strip_prefix("pasted:") {
-        Some(n) => pasted(st, session, n)?,
-        None => PathBuf::from(given),
+    let path = match (given.strip_prefix("pasted:"), &session.instance) {
+        (Some(n), _) => pasted(st, session, n)?,
+        (None, Some(on)) => {
+            return Err(format!(
+                "{given}: this session runs on {}, so it can attach only images pasted into the conversation \
+                 (pasted:1 the newest), not files by path",
+                on.name
+            ));
+        }
+        (None, None) => PathBuf::from(given),
     };
     let data_dir = st.data_dir.canonicalize().unwrap_or_else(|_| st.data_dir.clone());
     let session_folder = PathBuf::from(&session.cwd);

@@ -110,7 +110,7 @@ To attach files, give absolute paths in `files` (`add_ticket_comment`, `create_t
 the newest image the person pasted into this conversation (`pasted:2` the one before). Files come from your
 session's folder or the temporary folder (save screenshots there); anything else is refused, as are dotfiles
 (`.env`), key and credential folders (`.ssh`, `.aws`, keychains) and PDT's own data, and a call with one bad file
-attaches none.
+attaches none. A session that runs on another linked instance attaches only `pasted:N` images.
 
 | Call | Does |
 |---|---|

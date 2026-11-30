@@ -67,6 +67,7 @@ mod pty_ws;
 mod read_failures;
 mod release;
 mod remote;
+mod remote_attachments;
 mod remote_attempts;
 mod remote_checkout;
 mod remote_files;
