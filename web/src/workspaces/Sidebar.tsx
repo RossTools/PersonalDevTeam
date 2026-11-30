@@ -1,4 +1,4 @@
-import { memo, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
+import { memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { Badge, EmptyState, IconButton, List, ListHeading, ListRow, Skeleton, useMenuAt, type ListDropEvent } from '@ui';
@@ -6,6 +6,7 @@ import type { Workspace } from '../api/gen/Workspace';
 import { AgentDot, AgentLabel, itemState, rollup, UnseenDot } from '../common/AgentState';
 import { SessionKindIcon } from '../common/SessionKindIcon';
 import { ProjectKey } from '../common/BranchChip';
+import { listRows } from '../common/focusLost';
 import { InlineRename } from '../common/InlineRename';
 import { runAction } from '../common/useAction';
 import { DROP_KINDS, droppedOf } from './dnd';
@@ -85,6 +86,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
   const setAdding = onAddingChange ?? setAddingState;
   const drag = (group: Workspace[]) => (touch ? {} : { dragKind: 'workspace', acceptKinds: ['workspace', ...DROP_KINDS], onDrop: onDropIn(group) });
   const [renamingId, setRenamingId] = useState<string | null>(null);
+  const newButton = useRef<HTMLButtonElement>(null);
 
   const openTicket = useOpenTicket();
   const general = ws.workspaces.filter((w) => !isTicketWorkspace(w));
@@ -114,6 +116,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
         initial={w.name}
         onCommit={(name) => { setRenamingId(null); void runAction(() => ws.renameWorkspace(w.id, name)); }}
         onCancel={() => setRenamingId(null)}
+        returnFocus={() => listRows(document.getElementById('workspace-list')).find((r) => r.dataset.key === w.id)}
       />
     </RowField>
   ) : w.name;
@@ -124,7 +127,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
         <ListHeading
           className="px-2"
           trailing={
-            <IconButton label="New workspace" size="sm" noTooltip className="size-5" onClick={() => setAdding(true)}>
+            <IconButton ref={newButton} label="New workspace" size="sm" noTooltip className="size-5" onClick={() => setAdding(true)}>
               <Plus aria-hidden />
             </IconButton>
           }
@@ -169,6 +172,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
               placeholder="Workspace name"
               onCommit={(name) => { setAdding(false); void runAction(() => ws.createWorkspace(name)); }}
               onCancel={() => setAdding(false)}
+              returnFocus={() => newButton.current}
             />
           </div>
         )}

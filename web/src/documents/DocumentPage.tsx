@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus, X } from 'lucide-react';
 import { Button, Dialog, download, EmptyState, IconButton, Link, MenuButton, RelativeTime, Skeleton, useConfirm, type MenuEntry } from '@ui';
@@ -46,6 +46,7 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
   const providers = useDocumentProviders();
   const projects = useProjects();
   const [renaming, setRenaming] = useState(false);
+  const titleButton = useRef<HTMLButtonElement>(null);
   const [linkingTicket, setLinkingTicket] = useState(false);
   const besideTargets = useBesideTargets(linkedTickets(doc.data));
   const [sheetHandle, setSheetHandle] = useState<SheetHandle | null>(null);
@@ -119,10 +120,11 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
             <KindIcon kind={d.kind} />
             {renaming ? (
               <InlineRename label="Document title" initial={d.title} maxLength={200} size="md" className="flex-1"
-                onCommit={(t) => { setRenaming(false); rename(t); }} onCancel={() => setRenaming(false)} />
+                onCommit={(t) => { setRenaming(false); rename(t); }} onCancel={() => setRenaming(false)}
+                returnFocus={() => titleButton.current} />
             ) : (
               <h1 className="min-w-0 flex-1 truncate text-heading font-semibold tracking-tight">
-                <button type="button" title={`${d.title} (click to rename)`} className="max-w-full truncate rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setRenaming(true)}>{d.title}</button>
+                <button ref={titleButton} type="button" title={`${d.title} (click to rename)`} className="max-w-full truncate rounded-sm text-left outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onClick={() => setRenaming(true)}>{d.title}</button>
               </h1>
             )}
             {!phone && !renaming && (
