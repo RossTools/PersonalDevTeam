@@ -513,6 +513,8 @@ async fn route(st: &AppState, i: &RemoteInstance, e: WireEvent) {
         let delivered = {
             let mut routes = st.exec.owner.routes();
             match routes.get(&e.session_id) {
+                // Another joined instance's event for this session: only the link it runs on speaks for it.
+                Some(r) if r.link_id != i.link_id => Some(false),
                 // A terminal being opened again: its process isn't known yet, so an exit now is an earlier run's.
                 Some(r) if r.sink.is_none() && r.proc.is_none() && r.opened_at == 0 && exited => Some(false),
                 Some(r) if r.proc.as_deref().is_none_or(|p| p == e.proc) => {
@@ -546,7 +548,11 @@ async fn route(st: &AppState, i: &RemoteInstance, e: WireEvent) {
             return;
         }
         let Ok(Some(s)) = st.store.get_session(&e.session_id).await else { return };
-        if s.status == SessionStatus::Finished || s.instance.as_ref().is_none_or(|r| r.id != i.instance_id) {
+        // The instance id is what the other end said at pairing: only the link's own project's sessions are its.
+        if s.status == SessionStatus::Finished
+            || s.project_id != i.project_id
+            || s.instance.as_ref().is_none_or(|r| r.id != i.instance_id)
+        {
             return;
         }
         // A terminal the owner has no route for (it restarted before seeing the exit).
@@ -676,4 +682,64 @@ pub(crate) async fn mcp_route(
     let content_type = res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
     let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.map_err(ApiError::internal)?;
     Ok(Json(McpReply { status, content_type, body: String::from_utf8_lossy(&bytes).into_owned() }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pdt_store::Store;
+
+    fn instance(link_id: &str) -> RemoteInstance {
+        RemoteInstance {
+            link_id: link_id.into(),
+            project_id: "p".into(),
+            instance_id: "box".into(),
+            name: link_id.into(),
+            url: "http://127.0.0.1:1".into(),
+            public_key: String::new(),
+            version: "1.0.0".into(),
+            protocol: pdt_core::link::PROTOCOL,
+            facts: None,
+            paused: false,
+            last_seen_at: None,
+            last_error: None,
+            secrets: vec![],
+            cap: None,
+            remote_cap: None,
+            created_at: 0,
+        }
+    }
+
+    fn said(text: &str, exited: bool) -> WireEvent {
+        let out = if exited {
+            WireOut::Exited { code: Some(0), stderr_tail: String::new(), expected: true }
+        } else {
+            WireOut::Delta { item_id: "i".into(), field: DeltaField::Markdown, text: text.into() }
+        };
+        WireEvent { seq: 1, session_id: "s".into(), proc: "p1".into(), out }
+    }
+
+    /// While a session's process isn't known yet (it is being opened), only its own link's events reach it: another
+    /// joined instance that knows the session id can't speak for it or end it.
+    #[tokio::test]
+    async fn only_the_sessions_own_link_reaches_it() {
+        let tmp = tempfile::tempdir().unwrap();
+        let st = AppState::with_platform(
+            Store::open(&tmp.path().join("pdt.db")).await.unwrap(),
+            tmp.path().join("data"),
+            crate::isolated_platform(tmp.path()),
+        );
+        let (sink, mut stream) = event_channel(EVENT_QUEUE);
+        let alive = Arc::new(AtomicBool::new(true));
+        let r = Route { sink: Some(sink), proc: None, alive: alive.clone(), link_id: "a".into(), opened_at: 0 };
+        st.exec.owner.routes().insert("s".into(), r);
+
+        route(&st, &instance("b"), said("not mine", false)).await;
+        route(&st, &instance("b"), said("", true)).await;
+        assert!(stream.try_recv().is_err(), "nothing from another link");
+        assert!(alive.load(Ordering::SeqCst) && is_routed(&st, "s"), "still open");
+
+        route(&st, &instance("a"), said("mine", false)).await;
+        assert!(matches!(stream.try_recv(), Ok(AdapterOutput::Delta { text, .. }) if text == "mine"));
+    }
 }
