@@ -377,7 +377,7 @@ pub(crate) async fn put_network(
     let bytes = serde_json::to_vec_pretty(&next).expect("network settings serialize");
     std::fs::write(&tmp, bytes)
         .and_then(|()| std::fs::rename(&tmp, &path))
-        .map_err(|e| ApiError::io(&format!("saving {}", path.display()), e))?;
+        .map_err(|e| ApiError::io("saving the network settings", e))?;
     drop(guard);
     tracing::info!(port = ?next.port, hosts = ?next.allowed_hosts, "network settings saved; they apply after a restart");
     Ok(Json(view(&st).await?))

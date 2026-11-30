@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Badge, Button, IconButton, Kbd, type ThemePref } from '@ui';
+import { Badge, Button, IconButton, Kbd, UnseenDot, type ThemePref } from '@ui';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { ThemeSwitch } from './ThemeSwitch';
 import { VIEWS, type ViewId } from './views';
@@ -69,7 +69,7 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
           <Icon aria-hidden />
           <span className="min-w-0 flex-1 truncate text-left">{label}</span>
           {n > 0 && <Badge aria-hidden tone="solid" size="sm" count={n} />}
-          {dot && <span aria-hidden className="size-2 rounded-full bg-primary" />}
+          {dot && <UnseenDot decorative />}
         </Button>
       );
     }
@@ -85,7 +85,7 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
       >
         <Icon aria-hidden />
         {n > 0 && <Badge aria-hidden tone="solid" size="sm" count={n} className="absolute -top-0.5 -right-0.5" />}
-        {dot && <span aria-hidden className="absolute top-1 right-1 size-2 rounded-full bg-primary" />}
+        {dot && <UnseenDot decorative className="absolute top-1 right-1" />}
       </IconButton>
     );
   };

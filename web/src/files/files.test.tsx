@@ -172,10 +172,13 @@ describe('folder view', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows an error when the checkout cannot be listed', async () => {
-    stubApi({ 'GET /api/projects/p/worktrees': [], 'GET /api/projects/p/files?path=': new Reply(404, { code: 'not_found', message: 'checkout is missing' }) });
+  it('shows an error with Retry when the checkout cannot be listed', async () => {
+    const calls = stubApi({ 'GET /api/projects/p/worktrees': [], 'GET /api/projects/p/files?path=': new Reply(404, { code: 'not_found', message: 'checkout is missing' }) });
     renderWithQuery(<Harness />);
-    expect(await screen.findByRole('alert')).toHaveTextContent('checkout is missing');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Files could not be loaded: checkout is missing');
+    const before = calls.filter((c) => c.path.includes('/files?path=')).length;
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    await waitFor(() => expect(calls.filter((c) => c.path.includes('/files?path=')).length).toBe(before + 1));
   });
 });
 

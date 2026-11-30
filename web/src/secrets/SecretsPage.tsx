@@ -5,7 +5,7 @@
 // instances keep for its projects (PDT-637); on a remote instance, a remote project's own show under its name.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, CheckboxPicks, Dialog, Disclosure, DialogActions, EmptyState, Field, Input, Page, RelativeTime, Section, Skeleton, Textarea } from '@ui';
+import { Alert, Badge, Button, CheckboxPicks, Dialog, Disclosure, DialogActions, EmptyState, Field, Input, Page, RelativeTime, Section, Textarea } from '@ui';
 import { api } from '../api/client';
 import type { Secret } from '../api/gen/Secret';
 import type { SecretStoreInfo } from '../api/gen/SecretStoreInfo';
@@ -73,16 +73,14 @@ function SecretDialog({ secret, onClose }: { secret?: Secret; onClose: () => voi
 /** A secret's uses, newest first. */
 function Uses({ id }: { id: string }) {
   const uses = useQuery({ queryKey: secretKeys.uses(id), queryFn: () => api.secretUses(id) });
-  if (uses.isLoading) return <Skeleton label="Loading uses" className="h-8" />;
-  if (uses.error) return <Alert tone="error">{uses.error.message}</Alert>;
-  const list = uses.data ?? [];
-  if (!list.length) return <p className="pl-2 text-xs text-muted-foreground">Not used yet.</p>;
   return (
-    <ul aria-label="Uses" className="flex w-full flex-col gap-0.5 pl-2 text-xs text-muted-foreground">
-      {list.map((u) => (
-        <li key={u.id}><RelativeTime time={u.at} /> · {u.by} · <code>{u.how}</code>{u.instance && ` · on ${u.instance}`}</li>
-      ))}
-    </ul>
+    <QueryStatus query={uses} what="Uses" skeleton="h-8" retry>{(list) => list.length ? (
+      <ul aria-label="Uses" className="flex w-full flex-col gap-0.5 pl-2 text-xs text-muted-foreground">
+        {list.map((u) => (
+          <li key={u.id}><RelativeTime time={u.at} /> · {u.by} · <code>{u.how}</code>{u.instance && ` · on ${u.instance}`}</li>
+        ))}
+      </ul>
+    ) : <p className="pl-2 text-xs text-muted-foreground">Not used yet.</p>}</QueryStatus>
   );
 }
 

@@ -1,9 +1,9 @@
 import { memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { Badge, EmptyState, IconButton, List, ListHeading, ListRow, Skeleton, useMenuAt, type ListDropEvent } from '@ui';
+import { Badge, EmptyState, IconButton, List, ListHeading, ListRow, Skeleton, UnseenDot, useMenuAt, type ListDropEvent } from '@ui';
 import type { Workspace } from '../api/gen/Workspace';
-import { AgentDot, AgentLabel, itemState, rollup, UnseenDot } from '../common/AgentState';
+import { AgentDot, AgentLabel, itemState, rollup } from '../common/AgentState';
 import { SessionKindIcon } from '../common/SessionKindIcon';
 import { ProjectKey } from '../common/BranchChip';
 import { listRows } from '../common/focusLost';

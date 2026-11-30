@@ -10,6 +10,7 @@ import type { Author } from '../api/gen/Author';
 import type { DocDiff } from '../api/gen/DocDiff';
 import type { WorkflowDetail } from '../api/gen/WorkflowDetail';
 import type { WorkflowVersion } from '../api/gen/WorkflowVersion';
+import { LoadError } from '../common/QueryStatus';
 import { useProposal } from './useProposal';
 import { workflowKeys } from './queries';
 
@@ -126,7 +127,7 @@ export function VersionsView({ w, dirty, readOnly, onChanged, initial }: {
                     <Summary d={diff.data} />
                     {diff.data.unified ? <DiffViewer diff={diff.data.unified} hideHeaders wrap /> : <EmptyState size="inline">No differences.</EmptyState>}
                   </>
-                ) : diff.error ? <Alert tone="error">{diff.error.message}</Alert> : <Skeleton lines={6} />}
+                ) : diff.error ? <LoadError what="The changes" error={diff.error} onRetry={() => void diff.refetch()} /> : <Skeleton lines={6} />}
             </div>
           </>
         )}

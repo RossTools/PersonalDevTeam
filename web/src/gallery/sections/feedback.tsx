@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { FolderGit2, GitBranch, Inbox, Tag } from 'lucide-react';
 import { Button } from '@ui/Button';
 import { StatusDot, type Status } from '@ui/StatusDot';
+import { UnseenDot } from '@ui/UnseenDot';
 import { Badge } from '@ui/Badge';
 import { IconTile } from '@ui/IconTile';
 import { Chip } from '@ui/Chip';
@@ -93,6 +94,15 @@ function render() {
           </span>
         </Row>
 
+        <Row label="UnseenDot">
+          <span className="flex items-center gap-1.5 text-xs">
+            <UnseenDot /> unseen
+          </span>
+          <span className="flex items-center gap-1.5 text-xs">
+            <UnseenDot label="New reply" /> New reply
+          </span>
+        </Row>
+
         <Row label="Badge">
           <Badge>neutral</Badge>
           <Badge tone="running">Working</Badge>
@@ -137,6 +147,11 @@ function render() {
           <Chip icon={<GitBranch aria-hidden />} href="https://github.com/">main</Chip>
           <Chip icon={<Tag aria-hidden />}>bug</Chip>
           <Chip href="#PDT-42">PDT-42</Chip>
+        </Row>
+
+        <Row label="Chip onRemove">
+          <Chip onRemove={() => {}} removeLabel="Clear the filter Stage: Review">Stage: Review</Chip>
+          <Chip onRemove={() => {}} removeLabel="Unlink Personal Dev Team">Personal Dev Team</Chip>
         </Row>
 
         <Row label="Alert">

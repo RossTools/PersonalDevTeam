@@ -49,6 +49,11 @@ pub(crate) struct Held {
 }
 
 impl Held {
+    /// Forgets a removed session's "always allow" choices.
+    pub(super) fn forget(&self, session_id: &str) {
+        self.always.lock().unwrap_or_else(|e| e.into_inner()).remove(session_id);
+    }
+
     /// Drops the session's waiting requests opened before `before` ([`mark`]), or all of them: their calls go on
     /// without running. A turn's end keeps the ones whose call no longer waits: the user still answers them.
     fn expire(&self, session_id: &str, before: Option<u64>) {
@@ -355,5 +360,17 @@ mod tests {
         held.expire("s", None);
         assert!(next.try_recv().is_err_and(|e| e == oneshot::error::TryRecvError::Closed));
         assert!(other.try_recv().is_err_and(|e| e == oneshot::error::TryRecvError::Empty));
+    }
+
+    #[test]
+    fn forgetting_a_session_drops_only_its_always_allowed_tools() {
+        let held = Held::default();
+        for s in ["s", "t"] {
+            held.always.lock().unwrap().entry(s.into()).or_default().insert(("tool".into(), "scope".into()));
+        }
+        held.forget("s");
+        let always = held.always.lock().unwrap();
+        assert!(!always.contains_key("s"));
+        assert!(always.contains_key("t"));
     }
 }
