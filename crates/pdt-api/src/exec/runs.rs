@@ -277,7 +277,9 @@ fn follow(st: &AppState, run_id: &str, setup: bool) {
         if step == RunStep::Setup && !setup {
             continue;
         }
-        if let Err(e) = st.ptys.follow_log(&pty_id(run_id, step), mirror_log(st, run_id, step)) {
+        if let Err(e) =
+            st.ptys.follow_log(&pty_id(run_id, step), mirror_log(st, run_id, step), pdt_agents::log_file::LOG_CAP)
+        {
             tracing::debug!(run = run_id, error = %e, "could not follow a remote run's output");
         }
     }

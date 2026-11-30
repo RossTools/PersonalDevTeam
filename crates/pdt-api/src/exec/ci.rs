@@ -7,6 +7,7 @@ use super::owner::{call, ensure_poller};
 use super::runs::{RunOut, START_PATH, STOP_PATH, StartReq, Started, WireRunEvent};
 use crate::routes::{AppState, now_ms};
 use base64::Engine;
+use pdt_agents::log_file;
 use pdt_core::link::RemoteInstance;
 use pdt_core::pr::CiState;
 use pdt_core::run::{RunKind, RunState};
@@ -145,6 +146,11 @@ pub(super) async fn apply(st: &AppState, i: &RemoteInstance, events: Vec<WireRun
                 let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(data.as_bytes()) else { continue };
                 if let Err(err) = super::runs::append(&log, &bytes).await {
                     tracing::warn!(run = %e.run_id, error = %err, "could not keep a remote CI run's output");
+                }
+                // Kept to the cap, as a CI run here is.
+                let capped = tokio::task::spawn_blocking(move || log_file::keep_tail(&log, log_file::LOG_CAP)).await;
+                if let Ok(Err(err)) = capped {
+                    tracing::warn!(run = %e.run_id, error = %err, "could not cap a remote CI run's log");
                 }
             }
             RunOut::Finished { state, code, error } => {

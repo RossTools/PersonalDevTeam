@@ -13,6 +13,7 @@ use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use pdt_agents::SpawnSpec;
 use pdt_agents::detached::{self, DetachedSpec};
+use pdt_agents::log_file::LOG_CAP;
 use pdt_core::host::CredentialPolicy;
 use pdt_core::run::{Run, RunKind, RunState, RunStep, pick_port, pty_id, step_launch};
 use pdt_core::runconfig::{CommandShell, RunDef, RunVars, expand_command, run_env, uses_run_host};
@@ -410,7 +411,7 @@ fn spawn_detached(
     if ctl.stopping() {
         detached::terminate(&d.process);
     }
-    if let Err(e) = st.ptys.follow_log(&id, log) {
+    if let Err(e) = st.ptys.follow_log(&id, log, LOG_CAP) {
         tracing::warn!(run = %run.id, error = %e, "could not follow a detached run's log");
     }
     Ok(d)
@@ -612,7 +613,7 @@ async fn reattach(st: &AppState, run: Run, process: String, def: Option<RunDef>)
     // Removing kills a terminal still running there (taskkill on Windows): off the runtime's threads.
     let (ptys, old) = (st.ptys.clone(), id.clone());
     let _ = tokio::task::spawn_blocking(move || ptys.remove(&old)).await;
-    if let Err(e) = st.ptys.follow_log(&id, log_path(st, &run.id)) {
+    if let Err(e) = st.ptys.follow_log(&id, log_path(st, &run.id), LOG_CAP) {
         tracing::warn!(run = %run.id, error = %e, "could not follow a detached run's log");
     }
     let (st2, ctl2, run2) = (st.clone(), ctl.clone(), run.clone());
@@ -772,7 +773,7 @@ pub async fn resume_runs(st: &AppState) -> usize {
                     .await
                     .log_warn("record the run ending");
                 let id = pty_id(&run.id, RunStep::Command);
-                if st.ptys.follow_log(&id, log_path(st, &run.id)).is_ok() {
+                if st.ptys.follow_log(&id, log_path(st, &run.id), LOG_CAP).is_ok() {
                     st.ptys.end_log(&id, None);
                 }
             }
