@@ -181,6 +181,7 @@ const remote: RemoteProjectView = {
   state: 'connected',
   openUrl: 'https://studio.example.ts.net/tickets?view=board',
   checkoutPath: '/data/checkouts/l1',
+  hasCheckout: false,
   running: [],
 };
 
@@ -253,6 +254,24 @@ describe('Remote projects (the remote instance)', () => {
     await userEvent.type(folder, '/work/valley');
     await userEvent.click(screen.getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'PATCH', path: '/api/remote-projects/rp', body: { checkoutPath: '/work/valley' } }));
+  });
+
+  it('keeps a checkout already made where it is, and Leave can delete it', async () => {
+    const made = { ...remote, hasCheckout: true };
+    const calls = stubApi({
+      'GET /api/remote-projects': [made],
+      'DELETE /api/remote-projects/rp': { told: true },
+      'GET /api/host/settings': { settings: {}, remote: { active: true } },
+      'GET /api/secrets': [],
+    });
+    renderWithQuery(<RemoteProjectsPage />);
+    const folder = await screen.findByRole('textbox', { name: 'Checkout folder of Valley' });
+    expect(folder).toHaveAttribute('readonly');
+    expect(screen.getByText('made here; leave the project to move it')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: /Leave/ }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Also delete the checkout/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Leave project' }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'DELETE', path: '/api/remote-projects/rp?deleteCheckout=true', body: undefined }));
   });
 
   it('keeps secrets here for the project, never for the owner to read, and picks whose update channel to use', async () => {

@@ -68,6 +68,7 @@ mod read_failures;
 mod release;
 mod remote;
 mod remote_attempts;
+mod remote_checkout;
 mod remote_files;
 mod remote_local_forge;
 mod remote_projects;
