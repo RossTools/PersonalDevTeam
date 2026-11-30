@@ -60,8 +60,8 @@ env:
 #   runners (bundle (linux, <arch>)); a release's SHA256SUMS lists them with the others.
 # - version: the workspace version in Cargo.toml and desktop/src-tauri/tauri.conf.json agree (in `lint (linux)`).
 # - secrets: gitleaks over the commits the PR or queued group adds, always (.gitleaks.toml allowlists test fixtures).
-# - changelog: on PRs (not docs-only ones), a changelog fragment, the `no-changelog` label or `[no-changelog]` in the
-#   PR's description (docs/SDLC.md).
+# - changelog: on PRs (not docs-only ones), a changelog fragment, the `no-changelog` label or `[no-changelog]` on a line
+#   of its own in the PR's description (docs/SDLC.md).
 # A skipped job still reports its check, which counts as passing for main's required checks; the job names are
 # those required checks, so they must not change without changing the ruleset.
 jobs:
@@ -169,8 +169,8 @@ jobs:
           # Bundles run for the release PR only, never in the queue (the tag builds its own; a dispatch builds them).
           out "$code" "$rust" "$macos" "$windows" "$release"
 
-  # A pull request adds a changelog fragment, or carries the `no-changelog` label or says `[no-changelog]` in its
-  # description (docs/SDLC.md "Changelog").
+  # A pull request adds a changelog fragment, or carries the `no-changelog` label or says `[no-changelog]` on a line of
+  # its own in its description (docs/SDLC.md "Changelog").
   # Docs-only PRs, the merge queue and main skip it (the queue runs main plus a PR that already passed it).
   changelog:
     needs: changes
@@ -213,8 +213,9 @@ jobs:
           if printf '%s' "$LABELS" | grep -q '"no-changelog"'; then echo "No fragment: the PR has the no-changelog label."; exit 0; fi
           # The same in the PR's description, for a contributor who can't set labels (the run sees the description as
           # it was at the push or label that started it).
-          if printf '%s' "$BODY" | grep -qF '[no-changelog]'; then echo "No fragment: the PR's description says [no-changelog]."; exit 0; fi
-          echo "::error title=No changelog fragment::Add .changes/unreleased/<TICKET>.md, or the no-changelog label (or [no-changelog] in the description) for a docs, CI or tests-only PR."
+          # Only a line of its own counts, so the PR template's text about the marker doesn't (scripts/changelog.sh).
+          if printf '%s' "$BODY" | scripts/changelog.sh opted-out; then echo "No fragment: the PR's description says [no-changelog]."; exit 0; fi
+          echo "::error title=No changelog fragment::Add .changes/unreleased/<TICKET>.md, or the no-changelog label (or [no-changelog] on a line of its own in the description) for a docs, CI or tests-only PR."
           cat <<'EOF'
           This pull request adds no changelog fragment. Add one at .changes/unreleased/<TICKET>.md (for example
           .changes/unreleased/PDT-193.md, or GH-45.md for an outside PR with no ticket; a second note for the same ticket is <TICKET>-<anything>.md):
@@ -228,7 +229,8 @@ jobs:
           Check it with: scripts/changelog.sh check
 
           A PR that only changes docs, CI or tests needs no fragment: add the no-changelog label instead (that
-          re-runs CI). Without permission to label, write [no-changelog] in the PR's description and push again.
+          re-runs CI). Without permission to label, write [no-changelog] on a line of its own in the PR's
+          description and push again.
           See docs/SDLC.md "Changelog".
           EOF
           exit 1
