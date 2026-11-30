@@ -6,7 +6,7 @@ import type { ViewId } from './views';
 
 /**
  * A Settings page: the index (`/settings`: this host on desktop, the list of pages on a phone), this host (and a
- * section of it), the plugins (their catalog, or one plugin's page; PDT-228), all connections, secrets, MCP servers, notifications,
+ * section of it), the plugins (their catalog, or one plugin's page; PDT-228), all connections, secrets, MCP servers, notifications, keyboard shortcuts,
  * or a project by key.
  */
 export type SettingsPage =
@@ -18,6 +18,7 @@ export type SettingsPage =
   | { kind: 'remote-projects' }
   | { kind: 'mcp-servers' }
   | { kind: 'notifications' }
+  | { kind: 'keyboard-shortcuts' }
   | { kind: 'project'; key: string; section: string | null };
 
 /** What a path shows. `view: null` is `/` (or a path the app doesn't know): the default view. */
@@ -107,6 +108,7 @@ export function parseRoute(pathname: string, search = ''): Route {
       if (a === 'remote-projects') return { view: 'settings', page: { kind: 'remote-projects' } };
       if (a === 'mcp-servers') return { view: 'settings', page: { kind: 'mcp-servers' } };
       if (a === 'notifications') return { view: 'settings', page: { kind: 'notifications' } };
+      if (a === 'keyboard-shortcuts') return { view: 'settings', page: { kind: 'keyboard-shortcuts' } };
       // A project's first section was "Project" before it was "General" (PDT-231).
       if (a === 'projects' && b) return { view: 'settings', page: { kind: 'project', key: b, section: c === 'project' ? 'general' : c } };
       if (a === 'host') return { view: 'settings', page: { kind: 'host', section: b } };
@@ -163,6 +165,7 @@ export function routePath(r: Route): string {
         case 'remote-projects': return '/settings/remote-projects';
         case 'mcp-servers': return '/settings/mcp-servers';
         case 'notifications': return '/settings/notifications';
+        case 'keyboard-shortcuts': return '/settings/keyboard-shortcuts';
         case 'project': return `/settings/projects/${enc(p.key)}${p.section ? `/${enc(p.section)}` : ''}`;
       }
     }

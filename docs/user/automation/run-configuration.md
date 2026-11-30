@@ -105,7 +105,8 @@ A run normally stops when PDT restarts, which includes its automatic updates. Fo
 desktop app you use from the main checkout, say), set `detach = true`:
 
 - `setup` runs as usual; the command starts as a background process, outside any terminal.
-- Its output goes to the run's **Output** tab, read-only (it takes no typing), and is cleared on each start.
+- Its output goes to the run's **Output** tab, read-only (it takes no typing), and is cleared on each start. Its log
+  keeps the last 8 to 16 MB, so a run left for weeks doesn't fill the disk.
 - The run counts as running while any process it started is, so an app that restarts itself is still tracked.
 - After a restart PDT finds it again instead of starting it twice. **Stop**, **Restart**, a deleted branch and
   removing the project end every process it started.

@@ -135,6 +135,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the request is answered, so a wrong pick leaves it open). It refuses non-PM sessions even when a
   persona lists it. Each row goes through `ticket_proposal::decide` as `By::user_via(<the PM>)`: the user's events,
   with the PM as `proposedBy`.
+- **Every keyboard shortcut is in the keymap** (`web/src/keymap/shortcuts.ts`): a new global key is an entry there
+  run by `usePrefixKeys`, never a `keydown` listener of its own, and a label shows `shortcutLabel` (or
+  `inboxKeyLabel`), never a literal key, so the user's changes in Settings › Keyboard shortcuts reach it. Listeners
+  read the keymap on each press (`getKeymap`) and do nothing while Settings records a key (`isRecording`).
 - **The web answers through the guard, and the Inbox's answers wait for Undo** (`web/src/common/answerGuard.ts`,
   `web/src/inbox/held.ts`): a new way to answer an Inbox item or a request goes through `useAnswer`, `answerApproval`
   or `guardedAnswer`, never `api.answerInbox` / `answerRequest` directly, or a double-click answers twice and Undo
@@ -521,6 +525,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 
 ## Code and data
 
+- **A log a process writes to on its own is opened to append and capped while it runs** (pdt-agents `log_file`:
+  `create_append`, `keep_tail`). `keep_tail` shortens the file in place; a writer that doesn't append would carry on
+  at its old offset and leave a hole of zeros the size of what was cut. A followed log is cut only by its follower,
+  which moves its position with the cut so nothing shows twice; another cutter would make it read the file again
+  from the start. Its readers read from the end (`tail_bytes`, `tail_lines`, `RevLines`), never the whole file.
 - **Transactions go through sqlx's `Transaction`** (`Store::write_tx`, `pool.begin`), never a hand-written `BEGIN`.
   The pool's `after_release` closes any connection still in a transaction (pdt-store `health.rs`): after a full disk
   SQLite rolls a transaction back itself, sqlx's own ROLLBACK then fails, and the connection would refuse every later

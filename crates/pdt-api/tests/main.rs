@@ -47,6 +47,7 @@ mod inline_asks;
 mod install_updates;
 mod integrations;
 mod issue_links;
+mod keymap;
 mod liveness;
 mod local_documents;
 mod local_forge;

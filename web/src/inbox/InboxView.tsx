@@ -10,6 +10,7 @@ import { useAnswer } from './useAnswer';
 import { undoLast } from './held';
 import { useItemView } from './itemView';
 import { ItemLayout } from './ItemLayout';
+import { getKeymap, inboxKeyOf } from '../keymap/keymap';
 
 /**
  * Keys typed into a field, or with a dialog or menu open, are not the Inbox's; nor is Enter on a focused button or
@@ -24,10 +25,10 @@ function foreign(e: KeyboardEvent): boolean {
 }
 
 /**
- * The Inbox's work area: the selected item in the one item layout (PDT-361). Triage keys: `j`/`k`
- * move, Enter takes the primary action, `o` opens the ticket, `e` dismisses where that makes sense, number keys pick
- * a question's choices, `y`/`n` answer an approval; answering moves to the next item, and `u` undoes the last answer
- * while it is held (PDT-667), showing its item again. An Update (PDT-108) shows what
+ * The Inbox's work area: the selected item in the one item layout (PDT-361). Triage keys (the user's, from the
+ * keymap; these are the defaults): `j`/`k` move, Enter takes the primary action, `o` opens the ticket, `e` dismisses
+ * where that makes sense, number keys pick a question's choices, `y`/`n` answer an approval; answering moves to the
+ * next item, and `u` undoes the last answer while it is held (PDT-667), showing its item again. An Update (PDT-108) shows what
  * it says and opens what it is about.
  */
 export function InboxView({ items, snoozed = [], updates = [], selectedId, onSelect, onOpenTarget, loading, failed }: {
@@ -52,7 +53,7 @@ export function InboxView({ items, snoozed = [], updates = [], selectedId, onSel
   select.current = onSelect;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'u' || foreign(e)) return;
+      if (foreign(e) || inboxKeyOf(getKeymap(), e) !== 'undo') return;
       const id = undoLast();
       if (!id) return;
       e.preventDefault();
@@ -101,27 +102,28 @@ function ItemPane({ item, items, onSelect }: { item: InboxItem; items: InboxItem
     const onKey = (e: KeyboardEvent) => {
       if (foreign(e)) return;
       const k = keys.current;
+      const key = inboxKeyOf(getKeymap(), e);
+      // Undo is InboxView's, with or without an item.
+      if (key === 'undo') return;
       // A snoozed item is read, not answered: only moving and opening its ticket.
-      if (k.item.snooze && !['j', 'k', 'o'].includes(e.key)) return;
-      switch (e.key) {
-        case 'j': k.onSelect(step(k.items, k.item.id, 1)); break;
-        case 'k': k.onSelect(step(k.items, k.item.id, -1)); break;
-        case 'Enter': {
-          const p = k.spec.enter ? k.spec.actions.find((a) => a.primary) : undefined;
-          if (p && !p.disabled && !p.pending) p.run();
-          break;
-        }
-        case 'o':
+      if (k.item.snooze && key !== 'next' && key !== 'prev' && key !== 'open') return;
+      switch (key) {
+        case 'next': k.onSelect(step(k.items, k.item.id, 1)); break;
+        case 'prev': k.onSelect(step(k.items, k.item.id, -1)); break;
+        case 'open':
           if (k.item.ticketId && k.item.projectId) k.openTicket({ id: k.item.ticketId, projectId: k.item.projectId });
           break;
-        case 'e': {
+        case 'dismiss': {
           // The item's own Dismiss, where it has one (an agent's question answers the agent); else PDT's.
-          const d = k.spec.actions.find((a) => a.kbd === 'e');
+          const d = k.spec.actions.find((a) => a.dismisses);
           if (d) { if (!d.disabled && !d.pending) d.run(); } else void k.dismiss();
           break;
         }
         default:
-          if (!k.spec.onKey?.(e.key)) return;
+          if (e.key === 'Enter') {
+            const p = k.spec.enter ? k.spec.actions.find((a) => a.primary) : undefined;
+            if (p && !p.disabled && !p.pending) p.run();
+          } else if (!k.spec.onKey?.(e.key)) return;
       }
       e.preventDefault();
     };

@@ -9,7 +9,7 @@ import type { PermissionMode } from '../api/gen/PermissionMode';
 import { actionError } from '../common/useAction';
 import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { softKeyboardOpen } from '../common/viewport';
-import { isMac } from '../palette/useMetaK';
+import { isMac } from '../keymap/platform';
 import { loadDraft, loadImageDrafts, saveDraft, saveImageDrafts, type ImageDraft } from './drafts';
 import { applyCompletion, commandSuggestions, completionAt, type LimitWarning } from './completion';
 

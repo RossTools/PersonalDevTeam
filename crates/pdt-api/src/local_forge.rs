@@ -27,6 +27,7 @@ use crate::routes::{AppState, now_ms};
 use axum::extract::State;
 use axum::http::header;
 use axum::response::IntoResponse;
+use pdt_agents::log_file::{self, LOG_CAP};
 use pdt_core::brand::SHORT_NAME;
 use pdt_core::ci_retry::short_sha;
 use pdt_core::forge::ForgeNotes;
@@ -46,6 +47,9 @@ use std::time::Duration;
 
 /// The longest one CI run may take before it is stopped and fails.
 const CI_LIMIT: Duration = Duration::from_secs(2 * 60 * 60);
+
+/// How often a running CI command's log is checked against its cap ([`LOG_CAP`]).
+const CAP_EVERY: Duration = Duration::from_secs(5);
 
 /// How many times a change request's refused push is recovered before PDT asks the user instead.
 const MAX_RECOVERIES: u32 = 3;
@@ -762,7 +766,8 @@ impl CiProcess {
             (self.log.parent().unwrap_or(&self.dir).to_path_buf(), self.log.clone(), format!("$ {}\n", self.command));
         let opened = tokio::task::spawn_blocking(move || {
             std::fs::create_dir_all(&folder)?;
-            let mut log = std::fs::File::create(&file)?;
+            // Appended to, so it can be capped while the command writes to it.
+            let mut log = log_file::create_append(&file)?;
             let _ = writeln!(log, "{header}");
             let (out, err) = (log.try_clone()?, log.try_clone()?);
             Ok::<_, std::io::Error>((log, out, err))
@@ -808,29 +813,40 @@ impl CiProcess {
             }
         };
         let mut guard = crate::workflow::nodes::command::TreeGuard(child.id());
-        tokio::select! {
-            status = child.wait() => {
-                guard.0 = None;
-                match status {
-                    Ok(s) if s.success() => (CiState::Passed, s.code().map(i64::from)),
-                    Ok(s) => {
-                        let _ = writeln!(log, "\n{SHORT_NAME}: the command exited with {}", s.code().map_or("a signal".into(), |c| c.to_string()));
-                        (CiState::Failed, s.code().map(i64::from))
-                    }
-                    Err(e) => {
-                        let _ = writeln!(log, "\n{SHORT_NAME}: {e}");
-                        (CiState::Failed, None)
+        let (wait, stopped, limit) = (child.wait(), stop.notified(), tokio::time::sleep(CI_LIMIT));
+        tokio::pin!(wait, stopped, limit);
+        let mut cap = tokio::time::interval(CAP_EVERY);
+        loop {
+            tokio::select! {
+                status = &mut wait => {
+                    guard.0 = None;
+                    return match status {
+                        Ok(s) if s.success() => (CiState::Passed, s.code().map(i64::from)),
+                        Ok(s) => {
+                            let _ = writeln!(log, "\n{SHORT_NAME}: the command exited with {}", s.code().map_or("a signal".into(), |c| c.to_string()));
+                            (CiState::Failed, s.code().map(i64::from))
+                        }
+                        Err(e) => {
+                            let _ = writeln!(log, "\n{SHORT_NAME}: {e}");
+                            (CiState::Failed, None)
+                        }
+                    };
+                }
+                // Dropping the guard stops the process tree.
+                _ = &mut stopped => {
+                    let _ = writeln!(log, "\n{SHORT_NAME}: stopped, the branch has a newer commit");
+                    return (CiState::Cancelled, None);
+                }
+                _ = &mut limit => {
+                    let _ = writeln!(log, "\n{SHORT_NAME}: stopped after {} minutes", CI_LIMIT.as_secs() / 60);
+                    return (CiState::Failed, None);
+                }
+                _ = cap.tick() => {
+                    let path = self.log.clone();
+                    if let Ok(Err(e)) = tokio::task::spawn_blocking(move || log_file::keep_tail(&path, LOG_CAP)).await {
+                        tracing::warn!(run = self.id, error = %e, "could not cap a local CI log");
                     }
                 }
-            }
-            // Dropping the guard stops the process tree.
-            _ = stop.notified() => {
-                let _ = writeln!(log, "\n{SHORT_NAME}: stopped, the branch has a newer commit");
-                (CiState::Cancelled, None)
-            }
-            _ = tokio::time::sleep(CI_LIMIT) => {
-                let _ = writeln!(log, "\n{SHORT_NAME}: stopped after {} minutes", CI_LIMIT.as_secs() / 60);
-                (CiState::Failed, None)
             }
         }
     }
@@ -1001,8 +1017,12 @@ impl CiProvider for LocalCi {
 
     fn job_log_tail(&self, _repo: &str, _run: &CiRun, job: &CiJob, lines: usize) -> Result<String, ForgeError> {
         let id = job.id.parse::<i64>().map_err(|_| ForgeError::Failed(format!("{} is not a local CI run", job.id)))?;
-        match std::fs::read(log_path(&self.logs, id)) {
-            Ok(b) => Ok(pdt_forge::ci::log_tail(&String::from_utf8_lossy(&b), lines, |l| l)),
+        // Read from the end: only the last lines are wanted.
+        match log_file::tail_lines(&log_path(&self.logs, id), lines) {
+            Ok((last, more)) => {
+                let tail = pdt_forge::ci::log_tail(&last.join("\n"), lines, |l| l);
+                Ok(if more { format!("… (earlier lines)\n{tail}") } else { tail })
+            }
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
             Err(e) => Err(failed(e)),
         }
@@ -1034,7 +1054,9 @@ pub(crate) async fn run_log(
 ) -> Result<impl IntoResponse, ApiError> {
     st.store.local_ci_run(id).await?.or_404("CI run")?;
     let path = log_path(&st.data_dir.join("local-ci"), id);
-    let text = match tokio::fs::read(&path).await {
+    // A log is capped while its command runs; one from before the cap is read from the end to the same size.
+    let read = tokio::task::spawn_blocking(move || log_file::tail_bytes(&path, LOG_CAP)).await;
+    let text = match read.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
         Err(e) => return Err(ApiError::from(e)),

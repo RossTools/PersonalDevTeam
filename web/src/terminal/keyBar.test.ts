@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyPending, clampFontSize, pressBarKey, tapCtrl, tapPrefix, withCtrl, wordAt } from './keyBar';
+import { applyPending, clampFontSize, prefixButtonLabel, prefixButtonName, pressBarKey, tapCtrl, tapPrefix, withCtrl, wordAt } from './keyBar';
 
 describe('withCtrl', () => {
   it('turns letters of either case into control bytes', () => {
@@ -79,6 +79,19 @@ describe('the ⌃] prefix', () => {
 
   it('sends Ctrl+] when tapped twice', () => {
     expect(tapPrefix('prefix')).toEqual({ send: '\x1d', pending: null });
+  });
+
+  it("follows the user's prefix: its label, its name, and what tapping it twice sends", () => {
+    expect(prefixButtonLabel('Ctrl+]', false)).toBe('⌃]');
+    expect(prefixButtonName('Ctrl+]')).toBe('PDT prefix (Control ])');
+    expect(prefixButtonLabel('Ctrl+B', false)).toBe('⌃B');
+    expect(tapPrefix('prefix', 'Ctrl+B')).toEqual({ send: '\x02', pending: null });
+    expect(tapPrefix('prefix', 'Ctrl+Shift+A')).toEqual({ send: '\x01', pending: null });
+    expect(prefixButtonLabel('Alt+X', false)).toBe('Alt+X');
+    expect(prefixButtonName('Alt+X')).toBe('PDT prefix (Alt X)');
+    expect(tapPrefix('prefix', 'Alt+X')).toEqual({ send: '\x1bx', pending: null });
+    // ⌘ has no byte: tapped twice, it only lets go.
+    expect(tapPrefix('prefix', 'Meta+J')).toEqual({ pending: null });
   });
 
   it('lets escape sequences and pastes through and stays armed', () => {

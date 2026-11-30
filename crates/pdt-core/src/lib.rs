@@ -32,6 +32,7 @@ pub mod inbox_decide;
 pub mod instance;
 pub mod integration;
 pub mod issue_link;
+pub mod keymap;
 pub mod limits;
 pub mod link;
 pub mod links;
