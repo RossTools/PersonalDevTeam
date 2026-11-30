@@ -54,11 +54,11 @@ describe('workflow model', () => {
 
   it('renames a node with its edges and step references', () => {
     const d = doc([['t', 'manual'], ['a', 'state.set'], ['b', 'end']], [['t', 'out', 'a'], ['a', 'out', 'b']]);
-    d.nodes[2].config = { output: '{{steps.a.value}} {{ steps.a }} {{steps.ab}}' };
+    d.nodes[2].config = { output: '{{steps.a.value}} {{ steps.a }} {{steps.ab}} {{pass.a.why}}' };
     const r = renameNode(d, 'a', 'x');
     expect(r.nodes.map((n) => n.id)).toEqual(['t', 'x', 'b']);
     expect(r.edges).toEqual([{ from: 't', port: 'out', to: 'x' }, { from: 'x', port: 'out', to: 'b' }]);
-    expect(r.nodes[2].config).toEqual({ output: '{{steps.x.value}} {{ steps.x }} {{steps.ab}}' });
+    expect(r.nodes[2].config).toEqual({ output: '{{steps.x.value}} {{ steps.x }} {{steps.ab}} {{pass.x.why}}' });
   });
 
   it('swaps a step with its neighbour in a chain', () => {

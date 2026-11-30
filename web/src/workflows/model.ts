@@ -175,10 +175,10 @@ export function idProblem(doc: WorkflowDoc, from: string, to: string): string | 
   return null;
 }
 
-/** Renames a node: its edges and the `{{steps.<id>}}` references to it follow. */
+/** Renames a node: its edges and the `{{steps.<id>}}` and `{{pass.<id>}}` references to it follow. */
 export function renameNode(doc: WorkflowDoc, from: string, to: string): WorkflowDoc {
   if (from === to) return doc;
-  const ref = new RegExp(`(\\{\\{\\s*steps\\.)${from.replace(/[-]/g, '\\-')}(?=[.\\s}])`, 'g');
+  const ref = new RegExp(`(\\{\\{\\s*(?:steps|pass)\\.)${from.replace(/[-]/g, '\\-')}(?=[.\\s}])`, 'g');
   const rewrite = (v: unknown): unknown =>
     typeof v === 'string' ? v.replace(ref, `$1${to}`)
       : Array.isArray(v) ? v.map(rewrite)

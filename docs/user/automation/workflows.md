@@ -182,8 +182,7 @@ A workflow page edits one draft three ways:
 Click a step to change its settings, its **Title**, and **When it fails**: **Retries**, **Time limit**, **Visits per
 run**, and **On error, go to** (a step that takes over instead of failing the run). **Start them over here** under
 **Loop limits** makes every step's visits count afresh after this one, so a path taken again after a go-ahead (an
-answer in your Inbox, say) gets its whole limit again; the steps that path can run again show only what they handed
-in since, so a question asked again on it gives only this time's reasons. Problems show as you edit: a red (error) or amber (warning) dot on the step, and
+answer in your Inbox, say) gets its whole limit again. Problems show as you edit: a red (error) or amber (warning) dot on the step, and
 listed in full in the step's settings.
 
 Changes collect in the **Unsaved changes** bar: **Save** (with an optional note) makes a new version, **Discard**
@@ -350,7 +349,9 @@ no runs: PDT reads it from the **Notification rules** workflow as it makes each 
 **projects** set to give those projects their own levels.
 
 A step's settings can use what came before: `{{trigger.ticketKey}}` is the event's ticket, `{{steps.review.summary}}`
-is what the step called `review` handed in; the settings panel has a picker for these. Secrets go in as
+is what the step called `review` handed in; the settings panel has a picker for these. `{{pass.review.summary}}` is
+the same, but only if that step ran since the run last passed a step with **Start them over here**, so a question
+asked again after a go-ahead gives only this time's reasons. Secrets go in as
 `{{secret.name}}` and are filled in only as the step runs (see [Secrets](../your-machine/secrets.md)).
 
 What a step read from another service, such as a Jira issue's summary, description and comments, reaches an agent
