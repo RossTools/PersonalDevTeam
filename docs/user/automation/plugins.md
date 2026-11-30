@@ -1,6 +1,6 @@
 # Plugins and connections
 
-A **plugin** connects PDT to another service: GitHub, Jira, Buildkite, Discord and others. Turning one on adds its
+A **plugin** connects PDT to another service: GitHub, GitLab, Jira, Buildkite, Discord and others. Turning one on adds its
 workflow steps and triggers, templates, tools for the PM and agents, and project settings. Turning it off removes them
 and keeps its settings, connections and workflows for later.
 
@@ -25,6 +25,7 @@ The optional plugins:
 | --- | --- |
 | **Discord** | Post to Discord channels from workflows, let the PM manage a Discord server through a bot, and talk to the PM in the bot's DMs ([Talk to it from Discord](the-pm.md#talk-to-it-from-discord)). |
 | **Jira** | Link projects to Jira Cloud or Server / Data Center: issues assigned to you become tickets, any issue can be [linked to a ticket](../using-pdt/tickets-and-the-board.md#issues-in-github-gitlab-and-jira), and moving a ticket to Done moves its issue. |
+| **GitLab** | Merge requests, pipelines, issues and releases for projects on gitlab.com or your own GitLab, as your GitLab login ([GitLab](../your-machine/github.md#gitlab)). |
 | **Buildkite** | CI of tickets' branches from Buildkite pipelines, shown and acted on like the pull request's CI. |
 | **Google** | Google Docs and Sheets as documents: pick files from your Drive, make new ones, and let agents edit them and answer their comments ([Google Docs and Sheets](../using-pdt/documents.md#google-docs-and-sheets)). |
 | **Sonarr and Radarr** | Search Radarr and Sonarr, add films and series, and read their download queues from workflows. |

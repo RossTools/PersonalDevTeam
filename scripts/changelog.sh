@@ -6,6 +6,8 @@
 #   scripts/changelog.sh notes <version>         print <version>'s section of CHANGELOG.md (the release notes)
 #   scripts/changelog.sh preview                 print the notes the unreleased fragments would make, changing nothing
 #                                                (a nightly release's notes)
+#   scripts/changelog.sh opted-out < <body>      succeed when a PR description opts out of a fragment: a line of its
+#                                                own reading [no-changelog], outside HTML comments
 #
 # A fragment is `.changes/unreleased/<TICKET>.md` (or `<TICKET>-<anything>.md` for a ticket's second note):
 #
@@ -31,7 +33,7 @@ unreleased="$root/.changes/unreleased"
 die() { printf 'changelog: %s\n' "$*" >&2; exit 1; }
 
 usage() {
-  sed -n '3,8p' "$0" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,10p' "$0" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -193,11 +195,27 @@ notes() {
   printf '%s\n' "$out"
 }
 
+# Whether the PR description on stdin opts out of a fragment: a line that is only `[no-changelog]` (spaces and a
+# trailing CR aside), outside `<!-- -->` comments. Mentioning the marker in a sentence or a comment, as the PR template
+# might, doesn't count.
+opted_out() {
+  awk '
+    { sub(/\r$/, ""); line = $0; out = ""
+      while (line != "") {
+        if (comment) { i = index(line, "-->"); if (!i) break; line = substr(line, i + 3); comment = 0 }
+        else { i = index(line, "<!--"); if (!i) { out = out line; break }; out = out substr(line, 1, i - 1); line = substr(line, i + 4); comment = 1 }
+      }
+      gsub(/^[[:space:]]+|[[:space:]]+$/, "", out)
+      if (out == "[no-changelog]") found = 1 }
+    END { exit !found }'
+}
+
 case "${1:-}" in
   ""|-h|--help) usage ;;
   check) shift; check "$@" ;;
   notes) [ $# -eq 2 ] || usage; notes "$2" ;;
   preview) [ $# -eq 1 ] || usage; preview ;;
+  opted-out) [ $# -eq 1 ] || usage; opted_out ;;
   -*) usage ;;
   *) [ $# -eq 1 ] || usage; compile "$1" ;;
 esac

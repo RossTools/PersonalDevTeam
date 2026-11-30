@@ -95,8 +95,9 @@ The board no longer jumps back to the top when a ticket moves.
   tooling). The text is one or two sentences (or a short list) on what changed for the user, with no tickets, crates
   or file names unless the user sees them.
 - `scripts/changelog.sh check` checks the fragments. CI's `changelog` job fails a PR without one unless it has the
-  `no-changelog` label (for PRs that only change docs, CI or tests; adding it re-runs CI) or says `[no-changelog]`
-  in its description. The description is read when a push or a label starts the run, so after writing it there, push
+  `no-changelog` label (for PRs that only change docs, CI or tests; adding it re-runs CI) or has `[no-changelog]`
+  on a line of its own in its description (outside HTML comments; mentioning it in a sentence, as the PR template
+  does, doesn't count). The description is read when a push or a label starts the run, so after writing it there, push
   again (or re-run the job). It is for contributors from a fork, who can't set labels.
 - At release, `scripts/changelog.sh <version>` adds a `## <version> (<date>)` section to `CHANGELOG.md` (Breaking,
   Added, Changed, Fixed), prints the notes, and moves the fragments to `.changes/<version>/`.
@@ -255,8 +256,8 @@ conflict), push, and merge again.
 - **Secrets**: no workflow uses `pull_request_target`, and every workflow's token is `contents: read` unless a job
   widens it. Fork PRs get no secrets; the bundles, the only jobs that sign, run only for this repository's `release`
   branch.
-- **Labels**: a contributor can't set `no-changelog`, `windows` or `macos`. They write `[no-changelog]` in the PR's
-  description instead (above, "Changelog"); a maintainer adds `windows` or `macos` when the change needs those
+- **Labels**: a contributor can't set `no-changelog`, `windows` or `macos`. They write `[no-changelog]` on a line of its
+  own in the PR's description instead (above, "Changelog"); a maintainer adds `windows` or `macos` when the change needs those
   checks.
 - **On a contributor's fork**, `pages.yml`, `cache.yml` and `audit.yml`'s daily run skip
   (`github.event.repository.fork`); `ci.yml` checks their PRs here; `release.yml` stops with a message when

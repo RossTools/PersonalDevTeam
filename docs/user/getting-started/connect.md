@@ -70,7 +70,13 @@ For **GitHub Enterprise Server**, enter your server's API URL (like `https://git
 token. You can connect github.com and Enterprise servers at once; each project uses the account for the host its
 `origin` remote is on. More in [GitHub and other forges](../your-machine/github.md).
 
-### Not on GitHub?
+### On GitLab?
+
+Click **Skip, my projects aren't on GitHub**, then turn on the GitLab plugin in **Settings › Plugins** and sign in
+there with a token. PDT then follows merge requests and pipelines as it does pull requests. More in
+[GitLab](../your-machine/github.md#gitlab).
+
+### Not on GitHub or GitLab?
 
 Click **Skip, my projects aren't on GitHub**. Everything else works the same; merging a ticket merges its branch into
 your base branch locally.
