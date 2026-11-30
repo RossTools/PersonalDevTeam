@@ -58,6 +58,13 @@ pub(crate) async fn add(
     base_branch: Option<String>,
     key: Option<String>,
 ) -> Result<Project, ApiError> {
+    // What a clone by URL leaves when pdtd is stopped mid-clone, before the next start removes it (PDT-779).
+    if crate::project_clones::is_unfinished_clone(&path) {
+        return Err(ApiError::bad_request(
+            codes::CLONE_UNFINISHED,
+            format!("{} is a clone that didn't finish: delete it and clone again", path.display()),
+        ));
+    }
     // The base defaults to the repository's default branch, not whichever branch happens to be checked out.
     let (info, default, has_commits) = tokio::task::spawn_blocking(move || {
         let info = pdt_git::resolve_repo(&path)?;
@@ -268,6 +275,9 @@ pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -
     // end's keys for their links go; their rows go with the project. The reply doesn't say which weren't told.
     let instances = st.store.list_remote_instances(Some(&id)).await?;
     futures_util::future::join_all(instances.iter().map(|i| crate::link::revoke(&st, i, &id))).await;
+    for i in &instances {
+        crate::exec::end_link(&st, i, &format!("{} was removed from the project", i.name)).await;
+    }
     st.store.delete_project(&id).await?;
     // Its tickets' attachments are PDT's own files, not the project's.
     crate::ticket_attachments::prune(&st).await;

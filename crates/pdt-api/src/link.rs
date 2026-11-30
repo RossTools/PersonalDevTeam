@@ -685,6 +685,7 @@ async fn join(
         if old.instance_id == req.instance.instance_id {
             st.store.delete_remote_instance(&old.link_id).await?;
             delete_key(st, &old.link_id).await;
+            crate::exec::end_link(st, &old, &format!("{} was paired again", old.name)).await;
         }
     }
     let link_id = uuid::Uuid::now_v7().to_string();
@@ -1002,7 +1003,8 @@ pub async fn check_owners(st: &AppState) {
     .await;
 }
 
-/// A remote instance left one of this instance's projects: it is no longer joined, and the owner's key goes.
+/// A remote instance left one of this instance's projects: it is no longer joined, the owner's key goes, and what ran
+/// there for the owner ends.
 async fn leave_route(
     State(st): State<AppState>,
     method: Method,
@@ -1013,6 +1015,7 @@ async fn leave_route(
     let instance = from_remote(&st, &method, &uri, &headers, &body).await?;
     st.store.delete_remote_instance(&instance.link_id).await?;
     delete_key(&st, &instance.link_id).await;
+    crate::exec::end_link(&st, &instance, &format!("{} left the project", instance.name)).await;
     tracing::info!(instance = %instance.name, link = %instance.link_id, "a remote instance left a project");
     Ok(StatusCode::NO_CONTENT)
 }

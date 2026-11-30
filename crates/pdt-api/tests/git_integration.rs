@@ -235,6 +235,77 @@ async fn clone_by_url_adds_the_project() {
     assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")));
 }
 
+/// A `git://` host that takes the connection and never answers: a clone into it hangs until it is stopped.
+fn silent_git_host() -> (String, std::thread::JoinHandle<()>) {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("git://{}/o/hang.git", listener.local_addr().unwrap());
+    let held = std::thread::spawn(move || {
+        let mut open = Vec::new();
+        // Two clones connect; each connection is held open, unanswered, until the test ends.
+        for c in listener.incoming().take(2).flatten() {
+            open.push(c);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(30));
+    });
+    (url, held)
+}
+
+#[tokio::test]
+async fn a_restart_mid_clone_leaves_nothing_in_the_way() {
+    let env = setup().await;
+    let parent = env.tmp.path().join("projects");
+    std::fs::create_dir_all(&parent).unwrap();
+    let (url, _host) = silent_git_host();
+    let (dest, staging) = (parent.join("hang"), parent.join(".pdt-cloning-hang"));
+    let start = |app: axum::Router| {
+        let body = json!({"url": url, "parentDir": parent.to_string_lossy()});
+        tokio::spawn(async move { call(&app, "POST", "/api/projects/clone", Some(body)).await })
+    };
+
+    // pdtd stops while git hangs: the clone is cancelled and its staging folder removed.
+    let request = start(env.app.clone());
+    wait_until("git to start the clone", async || staging.exists()).await;
+    let (_, list) = call(&env.app, "GET", "/api/projects/clones", None).await;
+    assert_eq!(list.as_array().map(Vec::len), Some(1), "{list}");
+    assert!(!dest.exists(), "nothing is at the destination until the clone is complete");
+    // Added by path meanwhile, it is told for what it is.
+    let (s, v) =
+        call(&env.app, "POST", "/api/projects", Some(json!({"name": "h", "repoPath": staging.to_string_lossy()})))
+            .await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("clone_unfinished")), "{v}");
+    pdt_api::shutdown_clones(&env.state).await;
+    let (s, v) = request.await.unwrap();
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("clone_cancelled")), "{v}");
+    assert!(!staging.exists() && !dest.exists());
+    let records = env.state.data_dir.join("clones");
+    assert_eq!(std::fs::read_dir(&records).map(|r| r.count()).unwrap_or(0), 0, "the record goes with the clone");
+
+    // pdtd is killed while git hangs: the next start finds the record and removes the staging folder.
+    let request = start(env.app.clone());
+    wait_until("git to start the clone", async || staging.exists()).await;
+    let next = common::app_state(Store::open(&env.tmp.path().join("pdt.db")).await.unwrap(), env.tmp.path());
+    assert_eq!(next.data_dir, env.state.data_dir);
+    pdt_api::remove_unfinished_clones(&next).await;
+    assert!(!staging.exists(), "the unfinished clone is removed at startup");
+    assert_eq!(std::fs::read_dir(&records).map(|r| r.count()).unwrap_or(0), 0);
+    pdt_api::shutdown_clones(&env.state).await;
+    let _ = request.await.unwrap();
+
+    // The retry is not in the way of anything.
+    let hang = env.tmp.path().join("src").join("hang");
+    init_repo(&hang);
+    let (s, p) = call(
+        &env.app,
+        "POST",
+        "/api/projects/clone",
+        Some(json!({"url": hang.to_string_lossy(), "parentDir": parent.to_string_lossy()})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    assert!(dest.join("README.md").is_file());
+    assert!(!staging.exists());
+}
+
 async fn worktree(env: &Env, branch: &str) -> Value {
     let (s, w) =
         call(&env.app, "POST", &format!("/api/projects/{}/worktrees", env.pid), Some(json!({"branch": branch}))).await;

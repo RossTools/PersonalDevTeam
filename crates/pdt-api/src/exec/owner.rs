@@ -69,6 +69,11 @@ impl OwnerSide {
         self.retry_ms.store(retry.as_millis() as u64, Ordering::SeqCst);
     }
 
+    /// How many links an event poller runs for.
+    pub(super) fn pollers(&self) -> usize {
+        self.pollers.lock().unwrap_or_else(|e| e.into_inner()).len()
+    }
+
     pub(super) fn routes(&self) -> std::sync::MutexGuard<'_, HashMap<String, Route>> {
         self.routes.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -303,20 +308,82 @@ fn st_remove(st: &AppState, session: &str) -> Option<Route> {
     st.exec.owner.routes().remove(session)
 }
 
-/// Makes sure a poller reads `link_id`'s events.
+/// Makes sure a poller reads `link_id`'s events. One whose instance is gone ends what it followed there and isn't
+/// started again.
 pub(super) fn ensure_poller(st: &AppState, link_id: &str) {
     if !st.exec.owner.pollers.lock().unwrap_or_else(|e| e.into_inner()).insert(link_id.to_string()) {
         return;
     }
     let (st, link) = (st.clone(), link_id.to_string());
     tokio::spawn(async move {
-        poll_loop(&st, &link).await;
+        let gone = poll_loop(&st, &link).await;
         st.exec.owner.pollers.lock().unwrap_or_else(|e| e.into_inner()).remove(&link);
+        if gone {
+            end_routes(&st, &link, "its instance left the project").await;
+            super::ci::end_link(&st, &link, "its instance left the project");
+            return;
+        }
         // A session opened as it stopped gets a poller of its own.
-        if st.exec.owner.routes().values().any(|r| r.link_id == link) {
+        if !st.shutting_down.load(Ordering::SeqCst) && st.exec.owner.routes().values().any(|r| r.link_id == link) {
             ensure_poller(&st, &link);
         }
     });
+}
+
+/// The link to `i` ended (it was removed, it left, or it paired again), its row already gone: everything the owner
+/// followed there ends, saying `why`. Its sessions end (a conversation notes why in its transcript), its terminals,
+/// runs and CI runs too, and its poller stops.
+pub(crate) async fn end_link(st: &AppState, i: &RemoteInstance, why: &str) {
+    let ended = end_routes(st, &i.link_id, why).await;
+    super::ci::end_link(st, &i.link_id, why);
+    super::runs::end_link(st, i, why).await;
+    let sessions = match st.store.list_sessions(&i.project_id).await {
+        Ok(list) => list,
+        Err(e) => {
+            tracing::warn!(instance = %i.name, error = %e, "could not list the sessions on a removed instance");
+            return;
+        }
+    };
+    for s in sessions {
+        if s.status != SessionStatus::Running || s.instance.as_ref().is_none_or(|r| r.id != i.instance_id) {
+            continue;
+        }
+        if let Err(e) = st.store.end_session(&s.id, SessionStatus::Finished, None, now_ms()).await {
+            tracing::warn!(session = %s.id, error = %e, "could not end a session on a removed instance");
+            continue;
+        }
+        // One whose process the owner followed was told with its exit.
+        if ended.contains(&s.id) {
+            continue;
+        }
+        crate::activity::untrack(st, &s.id).await;
+        if s.mode == pdt_core::conversation::SessionMode::Conversation {
+            crate::conversations::note_stopped(st, &s, why).await;
+        }
+        crate::workflow::sensors::session_exited(st, &s.id, None, false).await;
+    }
+}
+
+/// Ends every route of `link_id`: a conversation's process exits (unexpectedly, saying `why`), a terminal ends. The
+/// sessions it ended.
+async fn end_routes(st: &AppState, link_id: &str, why: &str) -> HashSet<String> {
+    let routes: Vec<(String, Route)> = {
+        let mut routes = st.exec.owner.routes();
+        let ids: Vec<String> = routes.iter().filter(|(_, r)| r.link_id == link_id).map(|(id, _)| id.clone()).collect();
+        ids.into_iter().filter_map(|id| routes.remove(&id).map(|r| (id, r))).collect()
+    };
+    let mut ended = HashSet::new();
+    for (id, r) in routes {
+        r.alive.store(false, Ordering::SeqCst);
+        match r.sink {
+            Some(sink) => {
+                let _ = sink.send(AdapterOutput::Exited { code: None, stderr_tail: why.to_string(), expected: false });
+            }
+            None => super::terminals::exited(st, &id, None).await,
+        }
+        ended.insert(id);
+    }
+    ended
 }
 
 /// After a restart: pollers for the instances that run sessions of this owner's, whose events waited for it. (As a
@@ -352,13 +419,23 @@ async fn running_on(st: &AppState, i: &RemoteInstance) -> usize {
     sessions + super::runs::active_on(st, i).await.len() + super::ci::active_on(st, &i.link_id)
 }
 
-/// Reads a joined instance's events into their conversations until nothing on it is followed any more.
-async fn poll_loop(st: &AppState, link_id: &str) {
+/// Reads a joined instance's events into their conversations until nothing on it is followed any more. True when it
+/// stopped because the instance is gone (removed, left or paired again).
+async fn poll_loop(st: &AppState, link_id: &str) -> bool {
+    let retry = || Duration::from_millis(st.exec.owner.retry_ms.load(Ordering::SeqCst));
     loop {
         if st.shutting_down.load(Ordering::SeqCst) {
-            return;
+            return false;
         }
-        let Ok(Some(i)) = st.store.get_remote_instance(link_id).await else { return };
+        let i = match st.store.get_remote_instance(link_id).await {
+            Ok(Some(i)) => i,
+            Ok(None) => return true,
+            Err(e) => {
+                tracing::warn!(link = link_id, error = %e, "could not look up a remote instance");
+                tokio::time::sleep(retry()).await;
+                continue;
+            }
+        };
         let (boot, after) = st.store.events_cursor(link_id).await.unwrap_or((None, 0));
         let wait_ms = st.exec.owner.wait_ms.load(Ordering::SeqCst);
         let sent_at = now_ms();
@@ -368,12 +445,12 @@ async fn poll_loop(st: &AppState, link_id: &str) {
             Ok(batch) => apply(st, &i, batch, boot.as_deref(), after, sent_at).await,
             Err(e) => {
                 tracing::debug!(instance = %i.name, error = %e.text(), "could not read a remote instance's events");
-                tokio::time::sleep(Duration::from_millis(st.exec.owner.retry_ms.load(Ordering::SeqCst))).await;
+                tokio::time::sleep(retry()).await;
             }
         }
         let routed = st.exec.owner.routes().values().any(|r| r.link_id == link_id);
         if !routed && running_on(st, &i).await == 0 {
-            return;
+            return false;
         }
     }
 }
