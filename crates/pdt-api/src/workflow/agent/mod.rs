@@ -218,6 +218,11 @@ pub(crate) async fn start_step(cx: &StepCx<'_>, c: AgentConfig) -> R<Outcome> {
     let reused = match (c.owner, c.session) {
         _ if resumed.is_some() => resumed.clone(),
         _ if fresh => None,
+        // Not the attempt's session in a run outside input started (PDT-741): it was launched with its shell and
+        // servers, and a new one is locked down.
+        (Owner::Agent, SessionChoice::Reuse) if crate::untrusted::untrusted_run(st, cx.run).await => {
+            reusable_session(st, cx, None).await
+        }
         (Owner::Agent, SessionChoice::Reuse) => reusable_session(st, cx, Some(&t)).await,
         (Owner::Agent, SessionChoice::Own) => reusable_session(st, cx, None).await,
         _ => None,
@@ -540,9 +545,10 @@ pub(crate) async fn new_session(
     let host_default = if t.ticket.is_some() { host.ticket_permission_mode } else { host.session_permission_mode };
     let mut mode =
         effective_permission_mode(settings.agent_permission_mode, persona.setup.permission_mode, host_default);
-    // A locked-down persona (PDT-201) reads untrusted input: Codex runs read-only, Claude asks (its tools are cut down
-    // at launch), and Devin or an ACP agent, which PDT can't sandbox, doesn't run it.
-    if pdt_core::persona::locked_down(&persona.role) {
+    // A locked-down persona (PDT-201), or any persona in a run outside input started (PDT-741), reads untrusted input:
+    // Codex runs read-only, Claude asks (its tools are cut down at launch), and Devin or an ACP agent, which PDT can't
+    // sandbox, doesn't run it.
+    if pdt_core::persona::locked_down(&persona.role) || crate::untrusted::untrusted_run(st, cx.run).await {
         mode = match persona.setup.agent {
             AgentKind::Codex => PermissionMode::Plan,
             AgentKind::Claude => PermissionMode::Ask,

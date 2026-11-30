@@ -21,7 +21,8 @@ Open **Personas** in the rail.
 | **PM** | The [project manager](the-pm.md) you talk to. |
 
 **Triage** and **PR Reviewer** read text other people wrote, so they run locked down: they can read but not change
-anything, and have no shell, web or secrets. See [Outside contributions](outside-contributions.md).
+anything, and have no shell, web or secrets. Any persona is locked down the same way in a workflow that outside input
+started. See [Outside contributions](outside-contributions.md).
 
 You can change or archive the built-ins, but not delete them. When PDT updates a built-in, it changes only the parts
 you left as they were. **Load PDT's template** on a persona's page shows PDT's current version, to compare or take.
