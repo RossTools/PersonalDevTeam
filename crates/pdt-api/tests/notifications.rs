@@ -143,6 +143,36 @@ async fn a_waiting_session_snoozed_then_answered_shows_when_it_waits_again() {
     assert_eq!((&inbox["total"], &inbox["items"][0]["id"]), (&json!(1), &json!("session:c1")), "{inbox}");
 }
 
+/// Answered and waiting again with no Inbox listed in between (PDT-787): the snooze was for the earlier wait, so the
+/// new one shows.
+#[tokio::test]
+async fn a_snoozed_session_that_waits_again_unseen_shows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, st) = setup(tmp.path()).await;
+    needs_you(&app).await;
+    pdt_api::sync_notifications(&st).await;
+    let week = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
+        + 7 * 24 * 3_600_000;
+    let (s, v) = call(&app, "POST", "/api/inbox/session:c1/snooze", Some(json!({"until": week}))).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    let (_, inbox) = call(&app, "GET", "/api/inbox", None).await;
+    assert_eq!(inbox["total"], json!(0), "{inbox}");
+
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    call(&app, "POST", "/api/sessions/c1/view", None).await;
+    pdt_api::sync_notifications(&st).await;
+    call(&app, "POST", "/api/sessions/c1/activity", Some(json!({"source": "claude", "event": "UserPromptSubmit"})))
+        .await;
+    tokio::time::sleep(Duration::from_millis(5)).await;
+    needs_you(&app).await;
+    pdt_api::sync_notifications(&st).await;
+    assert_eq!(st.store.inbox_snoozes().await.unwrap().len(), 1, "no list ran: the snooze is still stored");
+
+    let (_, inbox) = call(&app, "GET", "/api/inbox", None).await;
+    assert_eq!((&inbox["total"], &inbox["items"][0]["id"]), (&json!(1), &json!("session:c1")), "{inbox}");
+    assert!(st.store.inbox_snoozes().await.unwrap().is_empty());
+}
+
 #[tokio::test]
 async fn a_turn_left_unseen_is_an_update_only_above_the_dot() {
     let tmp = tempfile::tempdir().unwrap();

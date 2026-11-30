@@ -4,7 +4,7 @@
 
 use crate::error::{ApiError, codes};
 use crate::extract::ApiQuery;
-use crate::files::{Checkout, FilesQuery, at, checkout_dir, contained, io_err, is_git_name, resolve};
+use crate::files::{Checkout, FilesQuery, at, checkout_dir, contained, io_err, is_git_name, leads_away, resolve};
 use crate::routes::AppState;
 use axum::body::{Body, Bytes};
 use axum::extract::{Path, State};
@@ -188,8 +188,8 @@ enum Stopped {
 }
 
 /// The files a folder's `.zip` holds, with their sizes: what git lists (`.gitignore` honoured), or with `all` (and in
-/// a plain folder) everything in it but `.git` folders. Files a link leads out to are left out, as are linked
-/// folders. Stops as soon as the files pass a cap or `gone` is set, so a huge folder (`node_modules`, `target`) is
+/// a plain folder) everything in it but `.git` folders. Files a link leads out (or into a `.git` folder) to are left
+/// out, as are linked folders. Stops as soon as the files pass a cap or `gone` is set, so a huge folder (`node_modules`, `target`) is
 /// never listed to the end only to be refused. Blocking.
 fn zip_files(
     checkout: &std::path::Path,
@@ -199,6 +199,7 @@ fn zip_files(
     caps: Caps,
     gone: &AtomicBool,
 ) -> Result<Result<Vec<(String, u64)>, Stopped>, ApiError> {
+    let root = std::fs::canonicalize(checkout).map_err(|e| ApiError::io_404("checkout", "opening the checkout", e))?;
     let mut files = Vec::new();
     let mut total = 0u64;
     let mut add = |p: String| -> Result<(), Stopped> {
@@ -210,6 +211,9 @@ fn zip_files(
         }
         // Git lists a deleted file until it is staged; a link out fails to open through the handle.
         let Some(m) = dir.metadata(&p).ok().filter(|m| m.is_file()) else { return Ok(()) };
+        if leads_away(&root, &checkout.join(&p)) {
+            return Ok(());
+        }
         total += m.len();
         if total > caps.bytes {
             return Err(Stopped::TooBig);

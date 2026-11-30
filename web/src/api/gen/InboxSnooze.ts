@@ -17,4 +17,9 @@ ticketId: string | null,
 /**
  * Filled in by the API.
  */
-ticketKey: string | null, createdAt: number, };
+ticketKey: string | null, createdAt: number, 
+/**
+ * The [occurrence](InboxItem::occurrence) of the item it was snoozed at: once the item listed is another one, the
+ * snooze is over.
+ */
+occurrence?: string, };
