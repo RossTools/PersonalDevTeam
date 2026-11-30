@@ -36,6 +36,21 @@ pub fn latest_finished(runs: &[CiRun]) -> Vec<&CiRun> {
     newest
 }
 
+/// The base branch's latest finished runs (`latest`) to compare a pull request with, failed runs' jobs read by `jobs`
+/// where the provider didn't name them. A failed run whose jobs can't be read is left out: its workflow's checks are
+/// then unknown on the base (the pull request's own), not all failing there.
+pub fn base_runs<E>(latest: Vec<CiRun>, mut jobs: impl FnMut(&CiRun) -> Result<Vec<String>, E>) -> Vec<CiRun> {
+    latest
+        .into_iter()
+        .filter_map(|mut r| {
+            if r.state == CiState::Failed && r.failed_jobs.is_empty() {
+                r.failed_jobs = jobs(&r).ok()?;
+            }
+            Some(r)
+        })
+        .collect()
+}
+
 /// How one check stands on the base branch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OnBase {
@@ -276,6 +291,22 @@ mod tests {
         let head = [run("CI", CiState::Failed, &["test"], "5", "h")];
         let main = [run("CI", CiState::Failed, &[], "2", "m1")];
         assert!(split(&head, &main).all_inherited());
+    }
+
+    #[test]
+    fn a_base_run_whose_jobs_cant_be_read_is_unknown_not_failing() {
+        let head = [run("CI", CiState::Failed, &["test"], "5", "h")];
+        let latest = vec![run("CI", CiState::Failed, &[], "2", "m1"), run("Docs", CiState::Passed, &[], "2", "m1")];
+        let base = base_runs(latest.clone(), |_| Err("rate limited"));
+        assert_eq!(base.iter().map(|r| r.name.as_str()).collect::<Vec<_>>(), ["Docs"]);
+        let s = split(&head, &base);
+        assert_eq!(s.own, ["CI: test"], "its own failure, not main's: {s:?}");
+        assert_eq!(base_now(&["CI: test".to_string()], &base), BaseNow::Pending);
+
+        let base = base_runs(latest.clone(), |_| Ok::<_, ()>(vec!["test".to_string()]));
+        assert!(split(&head, &base).all_inherited(), "read: main fails it too");
+        let base = base_runs(latest, |_| Ok::<_, ()>(vec![]));
+        assert!(split(&head, &base).all_inherited(), "failed naming no jobs: fails all of its workflow");
     }
 
     #[test]
