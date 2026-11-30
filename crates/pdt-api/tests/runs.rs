@@ -794,6 +794,46 @@ async fn a_branch_without_a_worktree_gets_one() {
     assert_eq!((s, &r3["worktreeId"]), (StatusCode::CREATED, &Value::Null), "the main checkout's branch");
 }
 
+/// PDT-752: a slow `git worktree add` (here a post-checkout hook that waits for a file) for one run's new branch
+/// doesn't hold up another run's start: the worktree is made before the lock every start takes.
+#[tokio::test]
+async fn a_slow_worktree_does_not_hold_up_another_run_start() {
+    let env = setup().await;
+    git(&env.repo, &["branch", "feature/slow"]);
+    let (entered, gate) = (env._tmp.path().join("hook-entered"), env._tmp.path().join("hook-gate"));
+    let slash = |p: &std::path::Path| p.to_string_lossy().replace('\\', "/");
+    let hook = env.repo.join(".git").join("hooks").join("post-checkout");
+    let script =
+        format!("#!/bin/sh\ntouch '{}'\nwhile [ ! -f '{}' ]; do sleep 0.1; done\n", slash(&entered), slash(&gate));
+    std::fs::write(&hook, script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let (app, pid) = (env.app.clone(), env.pid.clone());
+    let slow = tokio::spawn(async move {
+        let body = json!({"branch": "feature/slow", "name": "idle", "kind": "run"});
+        call(&app, "POST", &format!("/api/projects/{pid}/runs"), Some(body)).await
+    });
+    wait_until("the hook to start", async || entered.exists()).await;
+    let other =
+        tokio::time::timeout(Duration::from_secs(20), start(&env, json!({"name": "idle2", "kind": "run"}))).await;
+    // Open the gate either way, so a failing test doesn't leave the hook waiting.
+    std::fs::write(&gate, "").unwrap();
+    let (s, r) = other.expect("the start waited for the other run's worktree");
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let (s, slow) = slow.await.unwrap();
+    assert_eq!(s, StatusCode::CREATED, "{slow}");
+    assert_eq!(slow["branch"], "feature/slow");
+    for id in [&r["id"], &slow["id"]] {
+        let id = id.as_str().unwrap();
+        call(&env.app, "POST", &format!("/api/runs/{id}/stop"), None).await;
+        wait_state(&env.app, id, &["stopped"]).await;
+    }
+    env.state.ptys.shutdown().await;
+}
+
 /// Starting a run that already ran in the same checkout and has finished restarts it in its tab (PDT-160); a run
 /// still going, another checkout or another name gets a run of its own.
 #[tokio::test]
