@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FolderListing } from '../api/gen/FolderListing';
-import { AddProjectForm } from '../projects/AddProjectForm';
+import { AddProjectDialog } from '../projects/AddProjectDialog';
 import { renderWithQuery, stubApi, type Call } from '../test-utils';
 import { FolderField } from './FolderField';
 
@@ -76,7 +76,7 @@ describe('FolderField', () => {
       'GET /api/host/settings': { settings: {}, projectsDir: '/home/me/work', ownerFromEnv: null, tokenPresent: false, tokenError: null, remote: {} },
       'GET /api/host/folders': folders,
     });
-    renderWithQuery(<AddProjectForm />);
+    renderWithQuery(<AddProjectDialog onClose={() => {}} onAdded={() => {}} />);
     await userEvent.click(screen.getByRole('button', { name: 'Browse folders' }));
     const dialog = await screen.findByRole('dialog', { name: 'Choose the repository' });
     await userEvent.click(await within(dialog).findByRole('row', { name: 'app' }));

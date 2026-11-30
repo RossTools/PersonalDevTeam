@@ -134,6 +134,41 @@ async fn nothing_outside_the_checkout_downloads() {
 }
 
 #[tokio::test]
+async fn no_git_folder_downloads_by_a_nested_path_or_a_link() {
+    let env = setup().await;
+    let nested = env.repo.join("nested");
+    std::fs::create_dir_all(&nested).unwrap();
+    git(&nested, &["init", "-q", "-b", "main"]);
+    for bad in ["nested/.git/config", "nested/.GIT/HEAD", "nested/.git"] {
+        for zip in ["", "&zip=1"] {
+            let (s, v) = call(&env.app, "GET", &env.url(&format!("path={bad}{zip}")), None).await;
+            assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("path_outside")), "{bad}{zip}");
+        }
+    }
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(".git/config", env.repo.join("cfglink")).unwrap();
+        std::os::unix::fs::symlink("nested/.git", env.repo.join("gitdir")).unwrap();
+        git(&env.repo, &["add", "cfglink", "gitdir"]);
+        git(&env.repo, &["commit", "-q", "-m", "links"]);
+        for bad in ["path=cfglink", "path=gitdir/config", "path=gitdir&zip=1"] {
+            let (s, v) = call(&env.app, "GET", &env.url(bad), None).await;
+            assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("path_outside")), "{bad}");
+        }
+        for q in ["zip=1", "zip=1&ignored=1"] {
+            let (s, _, body) = get_bytes(&env.app, &env.url(q)).await;
+            assert_eq!(s, StatusCode::OK);
+            let n = names(&unzip(body));
+            assert!(n.contains(&"repo/README.md".to_string()), "{q}: {n:?}");
+            assert!(
+                !n.iter().any(|n| n.contains("cfglink") || n.contains("gitdir") || n.contains(".git/")),
+                "{q}: {n:?}"
+            );
+        }
+    }
+}
+
+#[tokio::test]
 async fn a_folder_zips_as_git_sees_it_unless_ignored_files_are_asked_for() {
     let env = setup().await;
     std::fs::create_dir_all(env.repo.join("build")).unwrap();

@@ -156,7 +156,8 @@ pub struct TodoPatch {
     pub recurrence: Option<Option<Recurrence>>,
 }
 
-/// `POST /api/todos/delete`: deletes these todos together, all or none (Clear completed).
+/// `POST /api/todos/delete`: deletes these todos together, all or none, up to 1000 at once (Clear completed sends more
+/// in batches).
 #[derive(Debug, Clone, Default, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]

@@ -98,6 +98,7 @@ async fn an_item_snoozed_for_a_while_comes_back_at_its_time_or_when_unsnoozed() 
         ticket_id: None,
         ticket_key: None,
         created_at: 1,
+        occurrence: None,
     };
     st.store.snooze_inbox_item(&soon).await.unwrap();
     assert_eq!(inbox(&app).await.0.len(), 2);

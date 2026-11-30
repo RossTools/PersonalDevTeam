@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../api/gen/Project';
 import { githubLinks, renderWithQuery, Reply, stubApi, type Call } from '../test-utils';
 import { projectSections } from '../common/settingsSections';
-import { AddProjectForm } from './AddProjectForm';
+import { AddProjectDialog } from './AddProjectDialog';
 import { ProjectPage } from './ProjectPage';
 import { projectKeys } from './queries';
 
@@ -189,13 +189,32 @@ describe('ProjectPage', () => {
   });
 });
 
-describe('AddProjectForm', () => {
+describe('AddProjectDialog', () => {
+  it('ends with Cancel then the action in its footer, as every create dialog does', async () => {
+    stubApi({ 'GET /api/host/settings': { settings: {}, projectsDir: '/w', ownerFromEnv: null, tokenPresent: false, tokenError: null, remote: { active: true } } });
+    const onClose = vi.fn();
+    renderWithQuery(<AddProjectDialog onClose={onClose} onAdded={() => {}} />);
+    const form = screen.getByRole('form', { name: 'Add project' });
+    const footer = (name: string) => {
+      const b = screen.getByRole('button', { name });
+      expect(form).not.toContainElement(b);
+      return [...b.parentElement!.querySelectorAll('button')].map((x) => x.textContent);
+    };
+    expect(footer('Add project')).toEqual(['Cancel', 'Add project']);
+    await userEvent.click(screen.getByRole('radio', { name: 'Clone a URL' }));
+    expect(footer('Clone and add')).toEqual(['Cancel', 'Clone and add']);
+    await userEvent.click(screen.getByRole('radio', { name: 'Join a remote' }));
+    await waitFor(() => expect(footer('Join project')).toEqual(['Cancel', 'Join project']));
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
   it('adds a Personal project with a name and key only', async () => {
     const calls = stubApi({
       'GET /api/host/settings': { settings: {}, projectsDir: '/home/me/work', ownerFromEnv: null, tokenPresent: false, tokenError: null, remote: {} },
       'POST /api/projects': { ...project, id: 'n', kind: 'personal' },
     });
-    renderWithQuery(<AddProjectForm />);
+    renderWithQuery(<AddProjectDialog onClose={() => {}} onAdded={() => {}} />);
     await userEvent.click(screen.getByRole('radio', { name: 'Personal' }));
     expect(screen.queryByText('Repository path')).toBeNull();
     await userEvent.type(screen.getByLabelText('Name'), 'Errands');
@@ -215,7 +234,7 @@ describe('AddProjectForm', () => {
         return { ...project, id: 'n' };
       },
     });
-    renderWithQuery(<AddProjectForm onAdded={onAdded} />);
+    renderWithQuery(<AddProjectDialog onClose={() => {}} onAdded={onAdded} />);
     await userEvent.click(screen.getByRole('radio', { name: 'Clone a URL' }));
     expect(await screen.findByPlaceholderText('/home/me/work')).toBeInTheDocument();
     await userEvent.type(screen.getByLabelText('Repository URL'), 'https://github.com/o/r');
@@ -242,7 +261,7 @@ describe('AddProjectForm', () => {
         return new Reply(504, { code: 'http_error', message: 'Gateway Timeout' });
       },
     });
-    const { qc } = renderWithQuery(<AddProjectForm initialMode="clone" />);
+    const { qc } = renderWithQuery(<AddProjectDialog onClose={() => {}} onAdded={() => {}} mode="clone" />);
     await userEvent.type(screen.getByLabelText('Repository URL'), 'https://github.com/o/r');
     await userEvent.click(screen.getByRole('button', { name: 'Clone and add' }));
     await screen.findByText('Gateway Timeout');
@@ -263,7 +282,7 @@ describe('AddProjectForm', () => {
       ],
       'DELETE /api/projects/clones/c1': undefined,
     });
-    renderWithQuery(<AddProjectForm initialMode="clone" />);
+    renderWithQuery(<AddProjectDialog onClose={() => {}} onAdded={() => {}} mode="clone" />);
     const failed = await screen.findByRole('alert');
     expect(failed).toHaveTextContent("Couldn't clone big");
     expect(failed).toHaveTextContent('another project already uses this key');
@@ -279,11 +298,11 @@ describe('AddProjectForm', () => {
       'GET /api/projects/clones': [{ id: 'c1', url: 'https://github.com/o/big', dest: '/home/me/work/big', name: 'big', progress: 'Receiving objects:  45% (450/1000)', startedAt: 1 }],
       'DELETE /api/projects/clones/c1': undefined,
     });
-    renderWithQuery(<AddProjectForm initialMode="clone" />);
+    renderWithQuery(<AddProjectDialog onClose={() => {}} onAdded={() => {}} mode="clone" />);
     const job = await screen.findByRole('group', { name: 'Cloning big' });
     expect(job).toHaveTextContent('/home/me/work/big');
     expect(job).toHaveTextContent('Receiving objects: 45% (450/1000)');
-    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(job).getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: '/api/projects/clones/c1' })));
   });
 
@@ -293,7 +312,7 @@ describe('AddProjectForm', () => {
       'GET /api/host/settings': { settings: {}, projectsDir: '/w', ownerFromEnv: null, tokenPresent: false, tokenError: null, remote: {} },
       'GET /api/projects/clones': () => clones,
     });
-    const { qc } = renderWithQuery(<AddProjectForm initialMode="clone" />);
+    const { qc } = renderWithQuery(<AddProjectDialog onClose={() => {}} onAdded={() => {}} mode="clone" />);
     await screen.findByRole('group', { name: 'Cloning big' });
     const invalidate = vi.spyOn(qc, 'invalidateQueries');
     clones = [{ id: 'c1', url: 'u', dest: '/w/big', name: 'big', progress: '', startedAt: 1, result: { ok: true, projectId: 'p', finishedAt: 2 } }];
