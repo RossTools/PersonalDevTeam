@@ -164,8 +164,8 @@ async fn config_for(st: &AppState, project: &Project, place: &Place) -> Result<R
     crate::runconfig::load_effective(st, &project.id, &cwd).await
 }
 
-/// The worktree for `branch`: an existing one, else a new one at `.worktrees/<branch>`. Callers hold
-/// `run_start_lock`.
+/// The worktree for `branch`: an existing one, else a new one at `.worktrees/<branch>`. Callers hold the project's
+/// `ticket_start_locks` entry, never `run_start_lock` (git may be slow).
 async fn worktree_for(st: &AppState, project: &Project, branch: &str) -> Result<String, ApiError> {
     let existing = st.store.list_worktrees(&project.id).await?;
     if let Some(wt) = existing.iter().find(|w| w.branch == branch) {
@@ -232,7 +232,7 @@ fn still_stopping() -> ApiError {
 }
 
 /// Makes room for one more run under the host's maximum, stopping `stop_run_id` when the user confirmed that.
-/// Callers hold `run_start_lock`.
+/// Callers hold `run_start_lock`, except for a check without `stop_run_id` ahead of it (which changes nothing).
 async fn check_run_limit(st: &AppState, stop_run_id: Option<&str>) -> Result<(), ApiError> {
     let settings = st.store.get_host_settings().await?;
     // Runs on a remote instance run on another machine.
@@ -318,15 +318,25 @@ pub(crate) async fn create(
     };
     let commands = vec![pdt_core::command_trust::of_run(&def, test)];
     crate::command_trust::check_telling(&st, &project.id, &project.repo_path, commands, what.as_deref()).await?;
+    // A new branch's worktree is made before `run_start_lock`, which every start takes (PDT-752): `git worktree add`
+    // may take a while (a large checkout, LFS, hooks). The limit is checked first so a start the limit refuses makes
+    // none; one refused after it (a run started meanwhile) leaves a worktree for a branch that wanted one anyway.
+    let worktree_id = match &place {
+        Place::Worktree(id) => Some(id.clone()),
+        Place::Main => None,
+        Place::NewBranch(branch) => {
+            if input.kind == RunKind::Run && input.stop_run_id.is_none() {
+                check_run_limit(&st, None).await?;
+            }
+            // The project's start lock, as ticket Start takes for its worktree: one worktree per branch.
+            let _project = st.ticket_start_locks.lock(&project.id).await;
+            Some(worktree_for(&st, &project, branch).await?)
+        }
+    };
     let _start = st.run_start_lock.lock().await;
     if input.kind == RunKind::Run {
         check_run_limit(&st, input.stop_run_id.as_deref()).await?;
     }
-    let worktree_id = match &place {
-        Place::Worktree(id) => Some(id.clone()),
-        Place::Main => None,
-        Place::NewBranch(branch) => Some(worktree_for(&st, &project, branch).await?),
-    };
     let (cwd, branch) = crate::runconfig::checkout_dir(&st, &project, worktree_id.as_deref()).await?;
     let tab = match input.tab {
         Some(t) => Some(t),
