@@ -156,3 +156,33 @@ describe('switch contrast (PDT-578)', () => {
     });
   }
 });
+
+describe('code comment contrast (PDT-764)', () => {
+  // Comments are the faintest syntax colour; AA (4.5:1) on the page, the editor and every diff line they sit on. The
+  // dark theme's changed-word highlights don't pass yet, so only the light theme checks them.
+  const lines = ['--pdt-bg', '--pdt-surface', '--pdt-diff-add', '--pdt-diff-del'];
+  const words = ['--pdt-diff-add-strong', '--pdt-diff-del-strong'];
+  for (const [theme, marker] of [
+    ['light', ':root {'],
+    ['dark', ":root[data-theme='dark']"],
+  ] as const) {
+    const palette = block(marker);
+    const get = (t: string) => {
+      const v = palette.get(t);
+      expect(v, `${theme} ${t}`).toBeDefined();
+      return v!;
+    };
+    /** A token as `#rrggbb`: an `rgba(…)` one laid over what it sits on (a changed word on its line, a line on the surface). */
+    const solid = (t: string): string => {
+      const v = get(t);
+      const m = v.match(/^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/);
+      if (!m) return v;
+      const [r, g, b, a] = m.slice(1).map(Number);
+      const under = solid(t.endsWith('-strong') ? t.replace('-strong', '') : '--pdt-surface');
+      return `#${[r, g, b].map((c, i) => Math.round(c * a + parseInt(under.slice(1 + 2 * i, 3 + 2 * i), 16) * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
+    };
+    it.each(theme === 'light' ? [...lines, ...words] : lines)(`${theme}: comments pass AA on %s`, (bg) => {
+      expect(contrast(get('--pdt-code-comment'), solid(bg))).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});

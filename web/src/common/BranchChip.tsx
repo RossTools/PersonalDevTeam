@@ -43,7 +43,7 @@ export function BranchChip({ branch, forge, base, onReview, className }: BranchC
       <button
         type="button"
         aria-label={`Branch ${branch}`}
-        className={cn('inline-flex max-w-full min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring hover:[&>span]:bg-accent', className)}
+        className={cn('relative touch-hit inline-flex max-w-full min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring hover:[&>span]:bg-accent', className)}
       >
         {chip}
       </button>

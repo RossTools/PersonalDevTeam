@@ -105,7 +105,7 @@ export function UpdatesList({ updates, selectedId, onSelect, onClear, loading, f
               className={u.clearedAt !== null ? 'text-muted-foreground' : undefined}
               secondary={<>{u.body && `${u.body} · `}<RelativeTime time={u.createdAt} /></>}
               trailing={onClear && (
-                <IconButton label="Clear" size="sm" onClick={() => onClear(u.id)}
+                <IconButton label={`Clear ${u.title}`} size="sm" onClick={() => onClear(u.id)}
                   className="text-muted-foreground opacity-0 group-data-hovered/row:opacity-100 group-data-focus-visible/row:opacity-100 data-focus-visible:opacity-100 pointer-coarse:opacity-100">
                   <X size={12} aria-hidden />
                 </IconButton>
