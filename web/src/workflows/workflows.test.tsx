@@ -125,6 +125,14 @@ describe('workflow page', () => {
     expect(within(steps).getByText('Tell the agent')).toBeInTheDocument();
   });
 
+  it('says quietly in the outline where a run ends, with the outcome\'s label', async () => {
+    page();
+    await userEvent.click(await screen.findByRole('radio', { name: 'Outline' }));
+    const steps = screen.getByRole('list', { name: 'Steps' });
+    expect(await within(steps).findByText('No session to tell')).toHaveTextContent('No session to tell→ ends here');
+    expect(within(steps).queryByText(/untold/)).not.toBeInTheDocument();
+  });
+
   it('asks before turning a workflow on, saying what it runs on and can do', async () => {
     const calls = page();
     await userEvent.click(await screen.findByRole('switch', { name: 'Enabled' }));

@@ -271,10 +271,9 @@ mod tests {
         let d = cut_release_for(json!({"workflow": "publish.yml", "releaseBranch": "cut/release", "preName": "Beta",
                                        "preInputs": "{\"channel\": \"beta\"}"}));
         let issues = validate(&d, crate::integrations::test_registry().catalog());
-        let open = |i: &&pdt_core::workflow::validate::Issue| {
-            i.code == "unreachable" || (i.code == "open_port" && !i.node.as_deref().is_some_and(|n| n.contains("wait")))
-        };
-        assert!(!issues.iter().any(|i| open(&i)), "{issues:?}");
+        assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
+        let open = pdt_core::workflow::validate::open_ports(&d, crate::integrations::test_registry().catalog());
+        assert!(open.iter().all(|(n, _)| n.contains("wait")), "{open:?}");
         assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
         assert!(!all(crate::integrations::test_registry()).iter().any(|b| b.id == CUT_RELEASE), "a template only");
         assert!(RETIRED.contains(&CUT_RELEASE));
@@ -320,7 +319,9 @@ mod tests {
                            "inputs": "{\"channel\": \"beta\"}"});
         let d = fill(&t.doc, &param_values(&t.params, given.as_object().unwrap()).unwrap()).unwrap();
         let issues = validate(&d, crate::integrations::test_registry().catalog());
-        assert!(!issues.iter().any(|i| i.code == "unreachable" || i.code == "open_port"), "{issues:?}");
+        assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
+        let open = pdt_core::workflow::validate::open_ports(&d, crate::integrations::test_registry().catalog());
+        assert!(open.is_empty(), "{open:?}");
         assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
         let watch = &d.node("watch").unwrap().config;
         assert_eq!(watch["dueBy"], "7:00");
@@ -346,9 +347,11 @@ mod tests {
     #[test]
     fn pr_notices_leaves_no_notice_untold() {
         let issues = validate(&pr_notices::pr_notices(), crate::integrations::test_registry().catalog());
-        let open: Vec<_> =
-            issues.iter().filter(|i| i.code == "open_port" && i.node.as_deref() == Some("tell")).collect();
-        assert!(open.iter().all(|i| !i.message.contains("untold")), "{open:?}");
+        let open = pdt_core::workflow::validate::open_ports(
+            &pr_notices::pr_notices(),
+            crate::integrations::test_registry().catalog(),
+        );
+        assert!(!open.contains(&("tell".to_string(), "untold".to_string())), "{open:?}");
         assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
     }
 }

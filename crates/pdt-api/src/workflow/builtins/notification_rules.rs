@@ -158,7 +158,9 @@ mod tests {
     fn the_defaults_change_nothing() {
         let d = notification_rules();
         let issues = validate(&d, crate::integrations::test_registry().catalog());
-        assert!(!issues.iter().any(|i| i.code == "unreachable" || i.code == "open_port"), "{issues:?}");
+        assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
+        let open = pdt_core::workflow::validate::open_ports(&d, crate::integrations::test_registry().catalog());
+        assert!(open.is_empty(), "{open:?}");
         assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
         let levels = &d.node(LEVELS_NODE).unwrap().config;
         assert_eq!(levels["levels"], json!({}), "every kind at PDT's default");

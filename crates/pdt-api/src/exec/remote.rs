@@ -137,8 +137,9 @@ pub(super) struct RemoteSide {
     pub(super) ptys: Mutex<HashMap<String, super::remote_pty::PtyRun>>,
     /// One-time tickets for a terminal's WebSocket: by ticket, the session, its link and when it expires.
     pub(super) tickets: Mutex<HashMap<String, super::remote_pty::Ticket>>,
-    /// The Codex conversations found for the owners' terminals, so two never take the same one.
-    pub(super) codex_bound: Mutex<std::collections::HashSet<String>>,
+    /// The Codex conversation found for each owner's terminal, by session, so two never take the same one. A terminal's
+    /// goes when the terminal is forgotten.
+    pub(super) codex_bound: Mutex<HashMap<String, String>>,
     outbox: Mutex<Outbox>,
     added: tokio::sync::Notify,
     /// This process: an owner that read another one's events starts again from the first.

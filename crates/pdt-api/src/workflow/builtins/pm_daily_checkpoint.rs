@@ -167,7 +167,9 @@ mod tests {
     fn the_default_runs_each_hour() {
         let d = pm_daily_checkpoint();
         let issues = validate(&d, crate::integrations::test_registry().catalog());
-        assert!(!issues.iter().any(|i| i.code == "unreachable" || i.code == "open_port"), "{issues:?}");
+        assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
+        let open = pdt_core::workflow::validate::open_ports(&d, crate::integrations::test_registry().catalog());
+        assert!(open.is_empty(), "{open:?}");
         assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
         assert_eq!(d.node("hourly").unwrap().config, json!({"every": "1h", "catchUp": true}));
         assert_eq!(d.node("update").unwrap().config["after"], "1d");

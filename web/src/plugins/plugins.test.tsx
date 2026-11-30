@@ -88,6 +88,15 @@ describe('plugins: Settings → Plugins', () => {
     expect(document.body).toHaveTextContent('Later: an Available section for plugins installed from outside PDT.');
   });
 
+  it('says why a forge’s switch is stuck on to screen readers, not only in its tooltip', async () => {
+    stubApi({ 'GET /api/integrations': catalog({ github: { forgeProjects: [{ id: 'p1', key: 'PDT', name: 'Personal Dev Team' }] } }) });
+    renderWithQuery(<PluginsPage onOpen={() => {}} />);
+    const sw = within(await screen.findByRole('group', { name: 'GitHub' })).getByRole('switch', { name: 'Use GitHub' });
+    expect(sw).toBeDisabled();
+    expect(sw).toHaveAccessibleDescription(/^GitHub is the forge of Personal Dev Team\./);
+    expect(within(screen.getByRole('group', { name: 'Discord' })).getByRole('switch')).not.toHaveAttribute('aria-describedby');
+  });
+
   it('filters by search and tab, with no category chips over the headings', async () => {
     stubApi({ 'GET /api/integrations': mixed() });
     renderWithQuery(<PluginsPage onOpen={() => {}} />);
@@ -261,6 +270,8 @@ describe('plugins: a plugin’s page', () => {
     const { unmount } = renderWithQuery(<PluginPage id="github" onBack={() => {}} />);
     expect(await screen.findByText(/GitHub is the forge of Personal Dev Team/)).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Use GitHub' })).toBeDisabled();
+    // The banner says why, and is the switch's description (PDT-764).
+    expect(screen.getByRole('switch', { name: 'Use GitHub' })).toHaveAccessibleDescription(/^GitHub is the forge of Personal Dev Team\./);
     unmount();
     vi.unstubAllGlobals();
     const calls = stubApi({ 'GET /api/integrations': catalog(), 'PUT /api/integrations': catalog({ github: off }), 'GET /api/connections': [] });
