@@ -40,9 +40,9 @@ export function PluginStatusBadge({ p }: { p: Plugin }) {
  * why: in its tooltip and its description (`reasonId` when the reason is already on screen, an unseen copy otherwise).
  */
 export function PluginSwitch({ p, pending, onChange, reasonId }: { p: Plugin; pending: boolean; onChange: (on: boolean) => void; reasonId?: string }) {
+  const ownId = useId();
   if (p.core && !p.canTurnOff) return <span className="shrink-0 text-xs text-muted-foreground">Built in</span>;
   const stuck = stuckOn(p);
-  const ownId = useId();
   return (
     // A card opens its page on click: the switch is not part of that.
     <span className="flex shrink-0" title={stuck ?? undefined} onClick={(e) => e.stopPropagation()}>
