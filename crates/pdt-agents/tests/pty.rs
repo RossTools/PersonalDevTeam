@@ -119,6 +119,10 @@ async fn kill_ends_the_process() {
 /// Starts a session running `node server.js`, which starts the server (listening on `port`) as its own child, like dev
 /// servers do, and waits until it listens. On Windows that child is detached from the console, so closing the pseudo
 /// console does not end it.
+///
+/// Both node processes note in `server.log` what happened (the parent started, the child listened, or `listen` failed,
+/// with the child's stderr), so a failed wait says which went wrong: node not starting, the shell ending early, or the
+/// port being taken (PDT-802).
 async fn start_grandchild_server(
     m: &PtyManager,
     port: u16,
@@ -126,13 +130,23 @@ async fn start_grandchild_server(
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(
         dir.path().join("server.js"),
-        "if (process.argv[2] === 'child') {\n\
-         require('net').createServer().listen(Number(process.env.P), '127.0.0.1');\n\
-         } else {\n\
-         require('child_process').spawn(process.execPath, [__filename, 'child'], \
-         { detached: process.platform === 'win32', stdio: 'ignore', windowsHide: true });\n\
-         setInterval(() => {}, 1000);\n\
-         }\n",
+        r#"const fs = require('fs');
+const log = (line) => fs.appendFileSync('server.log', line + '\n');
+if (process.argv[2] === 'child') {
+  require('net').createServer()
+    .on('error', (e) => { log('child: listen error: ' + e.message); process.exit(1); })
+    .listen(Number(process.env.P), '127.0.0.1', () => log('child: listening'));
+} else {
+  log('parent: started');
+  const stderr = fs.openSync('server.log', 'a');
+  require('child_process')
+    .spawn(process.execPath, [__filename, 'child'],
+      { detached: process.platform === 'win32', stdio: ['ignore', 'ignore', stderr], windowsHide: true })
+    .on('error', (e) => log('parent: spawn error: ' + e.message))
+    .on('exit', (code, signal) => log('parent: child exited: ' + (signal || code)));
+  setInterval(() => {}, 1000);
+}
+"#,
     )
     .unwrap();
     // The trailing echo keeps the shell from exec'ing node in its place.
@@ -140,7 +154,30 @@ async fn start_grandchild_server(
     s.cwd = dir.path().to_path_buf();
     s.env.push(("P".into(), port.to_string()));
     let exit = m.spawn(s).unwrap();
-    wait_until("the server to listen", async || tokio::net::TcpStream::connect(("127.0.0.1", port)).await).await;
+    let log = dir.path().join("server.log");
+    let seen = || {
+        let att = m.attach("a").unwrap();
+        let log = std::fs::read_to_string(&log).unwrap_or_else(|e| format!("({e})"));
+        let output = String::from_utf8_lossy(&att.scrollback).into_owned();
+        (att.exited, format!("server.log: {log:?}; terminal output: {output:?}"))
+    };
+    let what = format!("the server to listen on port {port}");
+    wait_until(&what, async || {
+        // Fail at once when the server can no longer come up, instead of waiting out the timeout.
+        let (exited, seen) = seen();
+        if let Some(code) = exited {
+            panic!("the terminal exited ({code}) before the server listened on port {port}; {seen}");
+        }
+        if seen.contains("listen error") || seen.contains("spawn error") || seen.contains("child exited") {
+            panic!("the server on port {port} failed; {seen}");
+        }
+        // Node's own word too: a connection alone could reach an orphan from an earlier test holding the port.
+        if !seen.contains("child: listening") {
+            return Err(seen);
+        }
+        tokio::net::TcpStream::connect(("127.0.0.1", port)).await.map(drop).map_err(|e| format!("{e}; {seen}"))
+    })
+    .await;
     (dir, exit)
 }
 
