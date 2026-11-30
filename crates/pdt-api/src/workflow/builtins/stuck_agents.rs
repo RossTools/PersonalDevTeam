@@ -144,7 +144,9 @@ mod tests {
     fn the_default_escalation_is_complete() {
         let d = stuck_agents();
         let issues = validate(&d, crate::integrations::test_registry().catalog());
-        assert!(!issues.iter().any(|i| i.code == "unreachable" || i.code == "open_port"), "{issues:?}");
+        assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
+        let open = pdt_core::workflow::validate::open_ports(&d, crate::integrations::test_registry().catalog());
+        assert!(open.is_empty(), "{open:?}");
         assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
         assert_eq!(d.node("nudge").unwrap().config["message"], FIRST_NUDGE);
         assert_eq!(d.node("nudges_left").unwrap().config["conditions"][0]["right"], 2);
