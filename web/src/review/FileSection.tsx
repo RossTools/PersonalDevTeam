@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, t
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
-  Alert, Badge, Button, Checkbox, CommentComposer, CommentThread, DiffStat, EmptyState, IconButton, MenuButton, RelativeTime, SectionLabel, SegmentedControl, Sheet, Skeleton, type MenuEntry,
+  Alert, Badge, Button, Checkbox, CommentComposer, CommentThread, DiffStat, EmptyState, IconButton, MenuButton, RelativeTime, SectionLabel, SegmentedControl, Sheet, Skeleton, toast, type MenuEntry,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
@@ -185,6 +185,22 @@ function FileDiff({ worktreeId, file, threads, mode, phone, composer, onComposer
   const act = (f: () => Promise<unknown>) => runAction(async () => { await f(); refresh(); });
   // For a typed comment, reply or edit: a failure rejects, so the composer keeps the text and shows why.
   const save = async (f: () => Promise<unknown>) => { await f(); refresh(); };
+  // A draft goes at once, with Undo on its toast (PDT-786): Undo writes it again (a root with its replies, which go
+  // with it), at the same lines.
+  const deleteDraft = (th: Thread, id: string) => void act(async () => {
+    const gone = id === th.root.id ? [th.root, ...th.replies] : th.replies.filter((r) => r.id === id);
+    await api.deleteReviewComment(id);
+    const again = (c: ReviewComment, parentId?: string) => api.createReviewComment(worktreeId, {
+      path: c.path, side: c.side, line: c.line, endLine: c.endLine, lineText: c.lineText, body: c.body, ...(parentId ? { parentId } : {}),
+    });
+    const undo = () => void act(async () => {
+      const [first, ...rest] = gone;
+      if (!first) return;
+      const made = await again(first, first.parentId ?? undefined);
+      for (const r of rest) await again(r, made.id);
+    });
+    toast.success('Draft comment deleted', { action: { label: 'Undo', onClick: undo } });
+  });
 
   // Where each thread is now; the ones whose lines are gone are outdated.
   const placed = useMemo(() => {
@@ -219,7 +235,7 @@ function FileDiff({ worktreeId, file, threads, mode, phone, composer, onComposer
       onReply={(text) =>
         save(() => api.createReviewComment(worktreeId, { path: th.root.path, side: th.root.side, line: th.root.line, lineText: '', body: text, parentId: th.root.id }))}
       onEdit={(id, text) => save(() => api.updateReviewComment(id, { body: text }))}
-      onDelete={(id) => void act(() => api.deleteReviewComment(id))}
+      onDelete={(id) => deleteDraft(th, id)}
     />
   );
   const composerLabel = (r: LineRange) => `Comment on ${r.endLine > r.line ? `lines ${r.line}–${r.endLine}` : `line ${r.line}`}`;

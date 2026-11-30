@@ -6,7 +6,7 @@
 // account with the user's own OAuth client is under Advanced.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Disclosure, Input, Section, Skeleton } from '@ui';
+import { Alert, Badge, Button, Disclosure, Input, Section, Skeleton, useConfirm } from '@ui';
 import { api } from '../api/client';
 import type { SignIn } from '../api/gen/SignIn';
 import type { SignInAccount } from '../api/gen/SignInAccount';
@@ -41,6 +41,7 @@ export const SLOW_SIGN_IN_MS = 90_000;
 /** Each account's sign-in, on its plugin's page. */
 export function AccountSignIn({ signIn: s }: { signIn: SignIn }) {
   const qc = useQueryClient();
+  const confirm = useConfirm();
   const [waiting, setWaiting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [ownClient, setOwnClient] = useState(false);
@@ -143,6 +144,25 @@ export function AccountSignIn({ signIn: s }: { signIn: SignIn }) {
       setError(actionError(e));
     }
   };
+  // Taking either back means the whole consent again, so each says first what stops working (PDT-786).
+  const signOut = async (a: SignInAccount) => {
+    const { ok } = await confirm({
+      title: `Sign ${a.name} out of ${s.service}?`,
+      body: `PDT${a.agents ? ' and its agents' : ''} can't use ${a.name} until you sign in with ${s.service} again.`,
+      action: 'Sign out',
+      danger: true,
+    });
+    if (ok) await act(() => api.signOutAccount(s.api, a.connectionId));
+  };
+  const stopAgents = async (a: SignInAccount) => {
+    const { ok } = await confirm({
+      title: `Stop agents using ${a.name}?`,
+      body: `Agents can't use ${a.name} until you allow them again on ${s.service}'s consent page. PDT itself stays signed in.`,
+      action: 'Stop agents',
+      danger: true,
+    });
+    if (ok) await act(() => api.forgetAgents(s.api, a.connectionId));
+  };
   const origin = window.location.origin;
   const canPaste = relayed && s.pasteCode;
   const redirectNote = <>Add <code className="text-foreground">{redirectUri(s)}</code> to your OAuth client’s authorized redirect URIs first.</>;
@@ -166,9 +186,9 @@ export function AccountSignIn({ signIn: s }: { signIn: SignIn }) {
                 {a.note && <span className="text-xs text-muted-foreground">{a.note}</span>}
                 <span className="flex-1" />
                 {a.signedIn && a.builtIn && (a.agents
-                  ? <Button size="sm" variant="secondary" onClick={() => void act(() => api.forgetAgents(s.api, a.connectionId))}>Stop agents</Button>
+                  ? <Button size="sm" variant="secondary" onClick={() => void stopAgents(a)}>Stop agents…</Button>
                   : <Button size="sm" variant="secondary" onClick={() => void consent(() => api.signInAccount(s.api, a.connectionId, origin, true))}>Allow agents</Button>)}
-                {a.signedIn && <Button size="sm" variant="secondary" onClick={() => void act(() => api.signOutAccount(s.api, a.connectionId))}>Sign out</Button>}
+                {a.signedIn && <Button size="sm" variant="secondary" onClick={() => void signOut(a)}>Sign out…</Button>}
                 <Button size="sm" variant={a.signedIn ? 'secondary' : 'primary'} disabled={!a.hasClient} onClick={() => void consent(() => api.signInAccount(s.api, a.connectionId, origin))}>
                   {a.signedIn ? 'Sign in again' : 'Sign in'}
                 </Button>

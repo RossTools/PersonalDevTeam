@@ -118,7 +118,7 @@ describe('issue links', () => {
 
   it('shows plain links apart from issues, and removes one', async () => {
     const t = ticket(1, { webLinks: [{ id: 'w1', url: 'https://docs.example.com/x', label: 'Docs' }] });
-    const calls = stub(t, { 'DELETE /api/tickets/t1/web-links/w1': ticket(1) });
+    const calls = stub(t, { 'DELETE /api/tickets/t1/web-links/w1': ticket(1), 'POST /api/tickets/t1/web-links': t });
     view();
     const list = await screen.findByRole('list', { name: 'Other links' });
     expect(within(list).getByRole('link', { name: 'Docs' })).toHaveAttribute('href', 'https://docs.example.com/x');
@@ -126,6 +126,11 @@ describe('issue links', () => {
     await userEvent.click(within(list).getByRole('button', { name: 'Link Docs' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove link' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/tickets/t1/web-links/w1')).toBe(true));
+    // Undo on the toast adds it back.
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.method === 'POST' && c.path === '/api/tickets/t1/web-links')?.body).toEqual({ url: 'https://docs.example.com/x', label: 'Docs' }),
+    );
   });
 
   it("names a chip's tracker, title and state", async () => {

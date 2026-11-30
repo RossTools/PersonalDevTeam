@@ -5,13 +5,13 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { cn } from '@ui/lib/utils';
-import { Alert, Badge, Button, Checkbox, Chip, Dialog, Field, Input, MenuButton } from '@ui';
+import { Alert, Badge, Button, Checkbox, Chip, Dialog, Field, Input, MenuButton, toast } from '@ui';
 import { api } from '../api/client';
 import { ApiError } from '../api/core';
 import type { ExternalLink } from '../api/gen/ExternalLink';
 import type { Ticket } from '../api/gen/Ticket';
 import type { WebLink } from '../api/gen/WebLink';
-import { useAction } from '../common/useAction';
+import { runAction, useAction } from '../common/useAction';
 import { PluginIcon } from '../plugins/parts';
 import type { Plugin } from '../plugins/model';
 import { issueTitle, shortKey, usePluginList } from './ExternalKeys';
@@ -101,9 +101,15 @@ export function WebLinkRows({ ticket }: { ticket: Ticket }) {
 
 function WebLinkRow({ ticket, link }: { ticket: Ticket; link: WebLink }) {
   const qc = useQueryClient();
+  // Removed at once, with Undo on its toast: it adds the same link back.
   const [remove] = useAction(async () => {
     await api.removeWebLink(ticket.id, link.id);
     invalidateTickets(qc, [ticket.id]);
+    const undo = () => void runAction(async () => {
+      await api.addWebLink(ticket.id, { url: link.url, label: link.label });
+      invalidateTickets(qc, [ticket.id]);
+    });
+    toast.success(`Removed link ${link.label}`, { action: { label: 'Undo', onClick: undo } });
   });
   return (
     <li className="flex min-w-0 items-center gap-2 text-xs">

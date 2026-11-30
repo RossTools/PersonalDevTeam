@@ -49,6 +49,24 @@ describe('worktree sizes', () => {
 });
 
 describe('Settings › Storage', () => {
+  it('says how many finished worktrees and how much space Clean all finished frees before it acts', async () => {
+    const calls = stubApi({
+      'GET /api/storage': view(),
+      'GET /api/storage/cleanup': cleanupView(),
+      'POST /api/storage/clean-finished': { cleaned: 1, freed: 3 * GB, skipped: [] },
+    });
+    renderWithQuery(<Storage />);
+    await screen.findByText('12 GB free of 500 GB');
+    await userEvent.click(screen.getByRole('button', { name: 'Clean all finished' }));
+    const dialog = await screen.findByRole('alertdialog', { name: 'Clean 1 finished worktree?' });
+    expect(dialog).toHaveTextContent('about 3.0 GB of build output');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(calls.some((c) => c.path === '/api/storage/clean-finished')).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Clean all finished' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Clean all finished' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/storage/clean-finished')).toBe(true));
+  });
+
   it('shows free space, each worktree with its ticket and size, and cleans one', async () => {
     const calls = stubApi({
       'GET /api/storage': view(),
