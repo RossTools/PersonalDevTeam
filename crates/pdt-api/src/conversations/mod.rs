@@ -546,6 +546,21 @@ pub(crate) async fn park_idle(st: &AppState, id: &str) -> bool {
     true
 }
 
+/// A conversation whose process ran on an instance that is gone, and so can't end there: its transcript says why.
+pub(crate) async fn note_stopped(st: &AppState, session: &Session, why: &str) {
+    let c = match conv(st, session).await {
+        Ok(c) => c,
+        Err(e) => {
+            tracing::warn!(session = %session.id, error = %e, "could not note why a conversation stopped");
+            return;
+        }
+    };
+    let text = format!("{} stopped: {why}.", c.agent.label());
+    c.state().stopped = Some(text.clone());
+    live::append(st, &c, None, None, AgentEvent::Error { text, retryable: false }, None).await;
+    c.push_state();
+}
+
 /// Forgets a removed session's runtime, closing its process.
 pub(crate) async fn forget(st: &AppState, id: &str) {
     let c = st.conversations.map.lock().unwrap_or_else(|e| e.into_inner()).remove(id);

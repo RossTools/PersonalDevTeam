@@ -275,6 +275,9 @@ pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -
     // end's keys for their links go; their rows go with the project. The reply doesn't say which weren't told.
     let instances = st.store.list_remote_instances(Some(&id)).await?;
     futures_util::future::join_all(instances.iter().map(|i| crate::link::revoke(&st, i, &id))).await;
+    for i in &instances {
+        crate::exec::end_link(&st, i, &format!("{} was removed from the project", i.name)).await;
+    }
     st.store.delete_project(&id).await?;
     // Its tickets' attachments are PDT's own files, not the project's.
     crate::ticket_attachments::prune(&st).await;
