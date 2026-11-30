@@ -221,7 +221,7 @@ describe('settings page', () => {
     await userEvent.click(await within(nav).findByRole('button', { name: /Alpha/ }));
     const group = within(nav).getByRole('group', { name: 'Alpha' });
     expect(within(group).getAllByRole('button').map((b) => b.textContent))
-      .toEqual(['General', 'Worktrees', 'Runs on this host', 'Agent instructions', 'Agents', 'Review', 'Pipeline and policies', 'Plugins', 'Documents', 'Remote instances', 'Danger zone']);
+      .toEqual(['General', 'Worktrees', 'Runs on this host', 'Branch names', 'Agent instructions', 'Agents', 'Review', 'Pipeline and policies', 'Plugins', 'Documents', 'Remote instances', 'Danger zone']);
     // One section per screen, under a breadcrumb.
     await userEvent.click(within(group).getByRole('button', { name: 'Review' }));
     const main = screen.getByRole('main');

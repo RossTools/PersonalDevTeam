@@ -52,6 +52,7 @@ const PROJECT_SECTIONS: readonly (SectionInfo & { repoOnly?: true })[] = [
   { label: 'General', terms: ['Name', 'Key', 'Base branch', 'Repository folder', 'GitHub'] },
   { label: 'Worktrees', terms: ['Remove worktree', 'Review changes', 'Clean build output', 'Automatic cleanup', 'Disk space'], repoOnly: true },
   { label: 'Runs on this host', terms: ['Repository configuration', 'Host overrides', 'TOML', 'Set up with an agent'], repoOnly: true },
+  { label: 'Branch names', terms: ['Branch template', 'Template', 'Types', 'Preview', 'Issue', 'Jira', 'GitHub issue', 'Ticket branch'], repoOnly: true },
   { label: 'Agent instructions', terms: ['Instructions', 'CLAUDE.md', 'AGENTS.md'] },
   { label: 'Agents', terms: ['Agent credentials', 'Agent permission mode for workflow steps'] },
   { label: 'Review', terms: ['Merge through pull requests'], repoOnly: true },
@@ -65,7 +66,7 @@ const PROJECT_SECTIONS: readonly (SectionInfo & { repoOnly?: true })[] = [
   { label: 'Danger zone', terms: ['Remove this project'] },
 ];
 
-/** A project's sections: all of them, or a Personal project's (no worktrees, runs, review or plugins). */
+/** A project's sections: all of them, or a Personal project's (no worktrees, runs, branch names, review or plugins). */
 export function projectSections(kind: string): readonly SectionInfo[] {
   return PROJECT_SECTIONS.filter((s) => kind !== 'personal' || !s.repoOnly);
 }
