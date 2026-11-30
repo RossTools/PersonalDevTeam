@@ -176,7 +176,9 @@ mod tests {
     fn the_defaults_install_when_idle() {
         let d = install_updates();
         let issues = validate(&d, crate::integrations::test_registry().catalog());
-        assert!(!issues.iter().any(|i| i.code == "unreachable" || i.code == "open_port"), "{issues:?}");
+        assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
+        let open = pdt_core::workflow::validate::open_ports(&d, crate::integrations::test_registry().catalog());
+        assert!(open.is_empty(), "{open:?}");
         assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
         let wait = &d.node("wait").unwrap().config;
         assert_eq!(wait["window"]["on"], false);

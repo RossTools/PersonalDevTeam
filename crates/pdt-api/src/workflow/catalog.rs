@@ -464,7 +464,13 @@ impl Kinds for Catalog {
         };
         let mut ports = kind.ports(config.as_ref().unwrap_or(&node.config));
         ports.retain(|p| p != ERROR_PORT);
-        Some(KindFacts { version: spec.version, trigger: spec.category == Category::Trigger, ports, config_error })
+        Some(KindFacts {
+            version: spec.version,
+            title: spec.title.clone(),
+            trigger: spec.category == Category::Trigger,
+            ports,
+            config_error,
+        })
     }
 }
 

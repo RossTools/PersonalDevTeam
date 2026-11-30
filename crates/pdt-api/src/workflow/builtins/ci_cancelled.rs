@@ -74,7 +74,9 @@ mod tests {
     fn every_port_leads_somewhere() {
         let d = ci_cancelled();
         let issues = validate(&d, crate::integrations::test_registry().catalog());
-        assert!(!issues.iter().any(|i| i.code == "unreachable" || i.code == "open_port"), "{issues:?}");
+        assert!(!issues.iter().any(|i| i.code == "unreachable"), "{issues:?}");
+        let open = pdt_core::workflow::validate::open_ports(&d, crate::integrations::test_registry().catalog());
+        assert!(open.is_empty(), "{open:?}");
         assert!(issues.iter().all(|i| i.severity != Severity::Error), "{issues:?}");
     }
 }
