@@ -248,6 +248,10 @@ pub struct PrMergeConfig {
     /// leaves by `refused` with `code` `head_moved`, and GitHub is told the commit too, so one in between is refused.
     #[serde(default)]
     pub head_sha: Option<String>,
+    /// Merge only while it targets this base branch (the one it was approved into: `{{steps.approval.base}}`). One
+    /// retargeted since leaves by `refused` with `code` `retargeted`.
+    #[serde(default)]
+    pub base: Option<String>,
 }
 
 pub struct PrMerge;
@@ -262,7 +266,8 @@ impl NodeKind for PrMerge {
             "Sets a pull request PDT didn't open to merge, as Merge does for an attempt's: auto-merge (GitHub holds it \
              until the base branch's required checks pass) or the merge queue, with the strategy the repository \
              allows (`queued`), or merged at once when GitHub can (`merged`). With `headSha`, only while its head is \
-             that commit (the one approved): `refused` with `code` `head_moved` otherwise. It never pushes to the \
+             that commit (the one approved): `refused` with `code` `head_moved` otherwise; with `base`, only while it \
+             targets that branch: `refused` with `code` `retargeted` otherwise. It never pushes to the \
              pull request's branch: one that is closed, a draft or in conflict with its base leaves by `refused` with \
              `code` and `reason`, as does a merge GitHub refuses.",
             &[("queued", "Set to merge"), ("merged", "Merged"), ("refused", "Refused")],
@@ -309,6 +314,16 @@ impl NodeKind for PrMerge {
                 return refused(
                     "head_moved",
                     format!("{repo}#{number} was pushed to since {h} was approved: its head is {}", pr.head_sha),
+                );
+            }
+            // Its base changed by an edit (no push): the user approved it into another branch (PDT-775).
+            if let Some(b) = nonblank(&c.base).filter(|b| *b != pr.base_branch) {
+                return refused(
+                    "retargeted",
+                    format!(
+                        "{repo}#{number} was approved into {b} but now targets {}: approve it again to merge it there",
+                        pr.base_branch
+                    ),
                 );
             }
             if pr.auto_merge || pr.in_merge_queue {

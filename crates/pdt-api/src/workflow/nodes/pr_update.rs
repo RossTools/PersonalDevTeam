@@ -235,19 +235,21 @@ impl NodeKind for PrApproval {
             1,
             Category::Action,
             "The user's approval of a pull request",
-            "`record`: remembers that the user approved the pull request at `headSha`, with an id of its own diff \
-             (against its merge base, as git's patch-id: line numbers left out); a pull request whose head is no \
-             longer `headSha` (pushed since) records nothing and leaves by `moved`. `forget`: the user decided \
-             otherwise since (Request changes, Close): the approval is gone. `check`: whether an approval holds for \
-             `headSha`: `kept` when it is the head approved, or its own diff is the one approved (only the base \
-             changed, as after a rebase; output `note`), `changed` when its diff changed, `none` when there is none. \
+            "`record`: remembers that the user approved the pull request at `headSha` into its base branch then, \
+             with an id of its own diff (against its merge base, as git's patch-id: line numbers left out); a pull \
+             request whose head is no longer `headSha` (pushed since) records nothing and leaves by `moved`. \
+             `forget`: the user decided otherwise since (Request changes, Close): the approval is gone. `check`: \
+             whether an approval holds for `headSha`: `kept` when it is the head approved, or its own diff is the one \
+             approved (only the base changed, as after a rebase; output `note`), with `base` the branch it was \
+             approved into; `changed` when its diff changed or it now targets another base branch (`retargeted`); \
+             `none` when there is none. \
              An approval older than 30 days, or one the user has since requested changes on in a review on the forge \
              itself, is forgotten: `none`. A diff with a file the forge shows no patch for (binary, too large) never carries an approval.",
             &[
                 ("out", "Recorded or forgotten"),
                 ("moved", "Pushed since"),
                 ("kept", "Approval holds"),
-                ("changed", "Diff changed"),
+                ("changed", "Diff or base changed"),
                 ("none", "Not approved"),
             ],
             false,
@@ -320,17 +322,15 @@ impl NodeKind for PrApproval {
             let read = forge_call(&forge, move |f| {
                 // Changes requested on the forge itself since the approval take it back (PDT-697).
                 let reviews = reviews_of(f, &r, n)?;
-                let head_now = |f: &dyn pdt_forge::Forge| {
-                    f.change_request_number(&r, n).map(|p| p.map(|p| p.head_sha).unwrap_or_default())
-                };
-                let before = head_now(f)?;
+                let before = head_and_base(f, &r, n)?;
                 // A list cut off (more files than the forge lists) is no diff: no approval is kept over it (PDT-696).
                 let files = f.change_request_files_whole(&r, n)?;
-                let after = head_now(f)?;
-                Ok((reviews, (before == h && after == h).then(|| files.and_then(|f| own_diff(&f)))))
+                let after = head_and_base(f, &r, n)?;
+                let same = before == after && before.0 == h;
+                Ok((reviews, after.1, same.then(|| files.and_then(|f| own_diff(&f)))))
             })
             .await?;
-            let (reviews, diff) = read;
+            let (reviews, base, diff) = read;
             let mark = approved["reviewsSeen"].as_u64().unwrap_or(0);
             if let Some((login, reviews)) = reviews
                 && changes_requested_since(&reviews, &login, mark)
@@ -338,13 +338,24 @@ impl NodeKind for PrApproval {
                 set(&Value::Null).await?;
                 return Ok(Outcome::next("none", json!({"changesRequested": true, "quiet": true})));
             }
+            // Retargeted since (an edit, not a push): its diff is against a branch the user never approved it into
+            // (PDT-775). An approval from before bases were recorded holds for none.
+            let approved_base = approved["base"].as_str().unwrap_or_default();
+            if approved_base != base {
+                let out = json!({"approvedHead": approved_head, "headSha": head, "approvedBase": approved_base,
+                                 "base": base, "retargeted": true});
+                return Ok(Outcome::next("changed", out));
+            }
             if approved_head == head {
-                return Ok(Outcome::next("kept", json!({"note": "Approved at this head", "headSha": head})));
+                return Ok(Outcome::next(
+                    "kept",
+                    json!({"note": "Approved at this head", "headSha": head, "base": base}),
+                ));
             }
             match (approved["diff"].as_str(), diff.flatten()) {
                 (Some(a), Some(b)) if a == b => Ok(Outcome::next(
                     "kept",
-                    json!({"note": APPROVAL_KEPT, "approvedHead": approved_head, "headSha": head}),
+                    json!({"note": APPROVAL_KEPT, "approvedHead": approved_head, "headSha": head, "base": base}),
                 )),
                 _ => Ok(Outcome::next("changed", json!({"approvedHead": approved_head, "headSha": head}))),
             }
@@ -352,8 +363,13 @@ impl NodeKind for PrApproval {
     }
 }
 
-/// Records the user's approval of #`n` at `head`, with its own diff and the newest review then (changes requested
-/// in a later one take it back); `moved` when the head is no longer `head`.
+/// A pull request's head and base branch now (both empty when the forge has none).
+fn head_and_base(f: &dyn pdt_forge::Forge, repo: &str, n: u32) -> Result<(String, String), ForgeError> {
+    Ok(f.change_request_number(repo, n)?.map(|p| (p.head_sha, p.base_branch)).unwrap_or_default())
+}
+
+/// Records the user's approval of #`n` at `head` into its base branch then, with its own diff and the newest review
+/// then (changes requested in a later one take it back); `moved` when the head is no longer `head`.
 async fn record_approval(
     forge: &std::sync::Arc<dyn pdt_forge::Forge>,
     repo: &str,
@@ -363,23 +379,21 @@ async fn record_approval(
 ) -> Result<Outcome, String> {
     let (r, h) = (repo.to_string(), head.to_string());
     let read = forge_call(forge, move |f| {
-        let head_now = |f: &dyn pdt_forge::Forge| {
-            f.change_request_number(&r, n).map(|p| p.map(|p| p.head_sha).unwrap_or_default())
-        };
-        let before = head_now(f)?;
+        let before = head_and_base(f, &r, n)?;
         let files = f.change_request_files_whole(&r, n)?;
         let reviews = reviews_of(f, &r, n)?;
-        let after = head_now(f)?;
+        let after = head_and_base(f, &r, n)?;
         let seen = reviews.map(|(_, r)| newest_review(&r)).unwrap_or(0);
-        Ok((before == h && after == h).then(|| (files.and_then(|f| own_diff(&f)), seen)).ok_or(after))
+        // The base the user saw it into: one retargeted while it was read is `changed` at the next check.
+        Ok((before.0 == h && after.0 == h).then(|| (files.and_then(|f| own_diff(&f)), seen, before.1)).ok_or(after.0))
     })
     .await?;
-    let (diff, seen) = match read {
+    let (diff, seen, base) = match read {
         Ok(read) => read,
         Err(now) => return Ok(Outcome::next("moved", json!({"headSha": now, "quiet": true}))),
     };
-    set(&json!({"headSha": head, "diff": diff, "at": now_ms(), "reviewsSeen": seen})).await?;
-    Ok(Outcome::next("out", json!({"headSha": head, "diff": diff, "quiet": true})))
+    set(&json!({"headSha": head, "base": base, "diff": diff, "at": now_ms(), "reviewsSeen": seen})).await?;
+    Ok(Outcome::next("out", json!({"headSha": head, "base": base, "diff": diff, "quiet": true})))
 }
 
 #[cfg(test)]

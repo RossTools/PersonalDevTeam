@@ -74,7 +74,7 @@
           "title": "The pull request's ticket"
         },
         {
-          "description": "Sets a pull request PDT didn't open to merge, as Merge does for an attempt's: auto-merge (GitHub holds it until the base branch's required checks pass) or the merge queue, with the strategy the repository allows (`queued`), or merged at once when GitHub can (`merged`). With `headSha`, only while its head is that commit (the one approved): `refused` with `code` `head_moved` otherwise. It never pushes to the pull request's branch: one that is closed, a draft or in conflict with its base leaves by `refused` with `code` and `reason`, as does a merge GitHub refuses.",
+          "description": "Sets a pull request PDT didn't open to merge, as Merge does for an attempt's: auto-merge (GitHub holds it until the base branch's required checks pass) or the merge queue, with the strategy the repository allows (`queued`), or merged at once when GitHub can (`merged`). With `headSha`, only while its head is that commit (the one approved): `refused` with `code` `head_moved` otherwise; with `base`, only while it targets that branch: `refused` with `code` `retargeted` otherwise. It never pushes to the pull request's branch: one that is closed, a draft or in conflict with its base leaves by `refused` with `code` and `reason`, as does a merge GitHub refuses.",
           "id": "github.pr.merge",
           "title": "Merge a GitHub pull request"
         },
@@ -94,7 +94,7 @@
           "title": "Bring a pull request up to date"
         },
         {
-          "description": "`record`: remembers that the user approved the pull request at `headSha`, with an id of its own diff (against its merge base, as git's patch-id: line numbers left out); a pull request whose head is no longer `headSha` (pushed since) records nothing and leaves by `moved`. `forget`: the user decided otherwise since (Request changes, Close): the approval is gone. `check`: whether an approval holds for `headSha`: `kept` when it is the head approved, or its own diff is the one approved (only the base changed, as after a rebase; output `note`), `changed` when its diff changed, `none` when there is none. An approval older than 30 days, or one the user has since requested changes on in a review on the forge itself, is forgotten: `none`. A diff with a file the forge shows no patch for (binary, too large) never carries an approval.",
+          "description": "`record`: remembers that the user approved the pull request at `headSha` into its base branch then, with an id of its own diff (against its merge base, as git's patch-id: line numbers left out); a pull request whose head is no longer `headSha` (pushed since) records nothing and leaves by `moved`. `forget`: the user decided otherwise since (Request changes, Close): the approval is gone. `check`: whether an approval holds for `headSha`: `kept` when it is the head approved, or its own diff is the one approved (only the base changed, as after a rebase; output `note`), with `base` the branch it was approved into; `changed` when its diff changed or it now targets another base branch (`retargeted`); `none` when there is none. An approval older than 30 days, or one the user has since requested changes on in a review on the forge itself, is forgotten: `none`. A diff with a file the forge shows no patch for (binary, too large) never carries an approval.",
           "id": "github.pr.approval",
           "title": "The user's approval of a pull request"
         },

@@ -617,6 +617,70 @@ async fn the_merge_step_refuses_a_head_other_than_the_approved_one() {
     assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "nothing merged");
 }
 
+/// PDT-775: the merge is pinned to the base approved too: one retargeted since (an edit, no push) is refused.
+#[tokio::test]
+async fn the_merge_step_refuses_a_base_other_than_the_approved_one() {
+    let env = setup().await;
+    let p = outside(18, "al", "Fix", "patch-18", 1);
+    env.gh.set_pr("patch-18", Some(ChangeRequest { base_branch: "release".into(), ..change(&p) }));
+    let doc = json!({"name": "Merge", "nodes": [
+        {"id": "go", "kind": "manual", "version": 1},
+        {"id": "merge", "kind": "github.pr.merge", "version": 1,
+         "config": {"repo": RELEASE_REPO, "number": 18, "headSha": "sha-18", "base": "main"}},
+        {"id": "end", "kind": "end", "version": 1}],
+      "edges": [{"from": "go", "to": "merge"}, {"from": "merge", "port": "refused", "to": "end"}]});
+    let body = json!({"scope": "project", "projectId": env.project, "doc": doc, "enabled": true});
+    let (s, w) = call(&env.app, "POST", "/api/workflows", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    let (_, r) = call(&env.app, "POST", &format!("/api/workflows/{}/run", w["id"].as_str().unwrap()), None).await;
+    let id = r["runId"].as_str().unwrap().to_string();
+    for _ in 0..3 {
+        pdt_api::run_workflows(&env.state).await;
+    }
+    let r = run(&env, &id).await;
+    let step = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "merge").cloned().unwrap();
+    assert_eq!((step["port"].as_str(), step["output"]["code"].as_str()), (Some("refused"), Some("retargeted")), "{r}");
+    let reason = step["output"]["reason"].as_str().unwrap();
+    assert!(reason.contains("approved into main but now targets release"), "{reason}");
+    assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "nothing merged");
+}
+
+/// PDT-775: approved into `main`, then retargeted while it waits for CI: nothing merges, and it is reviewed and asked
+/// about again; approved into its new base, it merges there.
+#[tokio::test]
+async fn a_pr_retargeted_after_approve_is_asked_about_again() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let pr = outside(19, "al", "Fix", "patch-19", 1);
+    look(&env, vec![pr.clone()]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review(&env, &session, "merge", "").await;
+    answer(&env, &run_id, &step, "approve_merge", None).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_ci");
+
+    // Its author changes its base (an edit: the head is the same), and CI passes.
+    let retargeted = ChangeRequest { base_branch: "release".into(), ..change(&pr) };
+    env.gh.set_pr("patch-19", Some(retargeted));
+    env.gh.set_runs("patch-19", vec![ci("patch-19", "sha-19", CiState::Passed)]);
+    time_passes(&env, &run_id).await;
+    let again = reviewer(&env, &mut seen).await;
+    let (_, step) = review(&env, &again, "merge", "").await;
+    assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "nothing merged");
+    let r = run(&env, &run_id).await;
+    let check = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "still_approved").cloned().unwrap();
+    assert_eq!((check["port"].as_str(), check["output"]["retargeted"].as_bool()), (Some("changed"), Some(true)));
+    assert_eq!(check["output"]["approvedBase"], "main", "{check}");
+
+    answer(&env, &run_id, &step, "approve_merge", None).await;
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "watch_wait", "set to merge");
+    let r = run(&env, &run_id).await;
+    let merge = r["steps"].as_array().unwrap().iter().rfind(|s| s["nodeId"] == "merge").cloned().unwrap();
+    assert_eq!(merge["input"]["base"], "release", "{merge}");
+    let calls = env.gh.calls.lock().unwrap().clone();
+    assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 19 squash")), "{calls:?}");
+}
+
 /// Two forks' branches of one name: CI is read on this pull request's own head, so it still merges.
 #[tokio::test]
 async fn ci_is_read_on_the_prs_own_head_when_another_pr_has_its_branch_name() {

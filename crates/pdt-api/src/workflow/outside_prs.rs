@@ -253,6 +253,21 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
             n["maxVisits"] = json!(CI_POLLS);
             n
         },
+        // The approval read again just before the merge: one retargeted since it was given (an edit, no push) is
+        // reviewed and asked about again, and the merge goes only into the base it was approved into (PDT-775).
+        {
+            let mut n = node(
+                "still_approved",
+                "github.pr.approval",
+                1710,
+                -230,
+                "Approved into its base?",
+                with_pr(json!({"headSha": "{{trigger.headSha}}", "action": "check"})),
+            );
+            n["maxVisits"] = json!(10);
+            n["retry"] = json!({"max": 5, "backoffMs": 60_000});
+            n
+        },
         {
             let mut n = node(
                 "merge",
@@ -260,7 +275,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 1840,
                 -100,
                 "Merge it",
-                with_pr(json!({"headSha": "{{trigger.headSha}}"})),
+                with_pr(json!({"headSha": "{{trigger.headSha}}", "base": "{{steps.still_approved.base}}"})),
             );
             n["maxVisits"] = json!(10);
             // Only its read of the pull request leaves by `error` (GitHub refusing the merge is `refused`): safe to
@@ -683,7 +698,12 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         json!({"from": "check_ci", "port": "merged", "to": "gone"}),
         json!({"from": "check_ci", "port": "closed", "to": "gone"}),
         json!({"from": "check_ci", "port": "none", "to": "gone"}),
-        json!({"from": "passed", "port": "true", "to": "merge"}),
+        json!({"from": "passed", "port": "true", "to": "still_approved"}),
+        json!({"from": "still_approved", "port": "kept", "to": "merge"}),
+        // None recorded: Dependabot's rule, or an Approve the forge was down to record (as before).
+        json!({"from": "still_approved", "port": "none", "to": "merge"}),
+        json!({"from": "still_approved", "port": "changed", "to": "review"}),
+        json!({"from": "still_approved", "port": "error", "to": "why"}),
         json!({"from": "passed", "port": "false", "to": "wait_ci"}),
         json!({"from": "merge", "port": "queued", "to": "watch_wait"}),
         json!({"from": "merge", "port": "merged", "to": "merging"}),
@@ -983,9 +1003,27 @@ mod tests {
             for n in ["base", "base_now", "update", "wait_ci", "check_ci", "merge", "watch"] {
                 assert_eq!(next(n, "error"), ["why"], "{n}");
             }
+            // PDT-775: the approval is read again before the merge, which goes only into the base it holds for; one
+            // retargeted since is reviewed and asked about again.
+            assert_eq!(next("passed", "true"), ["still_approved"]);
+            assert_eq!(next("still_approved", "kept"), ["merge"]);
+            assert_eq!(next("still_approved", "changed"), ["review"]);
+            assert_eq!(next("still_approved", "error"), ["why"]);
+            assert_eq!(d.node("merge").unwrap().config["base"], "{{steps.still_approved.base}}");
             // PDT-737: CI unreadable before the question still asks it.
             assert_eq!(next("ci_now", "error"), ["decide"]);
-            for n in ["approval", "approved", "base", "base_now", "update", "check_ci", "merge", "watch", "ci_now"] {
+            for n in [
+                "approval",
+                "approved",
+                "still_approved",
+                "base",
+                "base_now",
+                "update",
+                "check_ci",
+                "merge",
+                "watch",
+                "ci_now",
+            ] {
                 assert!(d.node(n).unwrap().retry.is_some(), "{n} retries first");
             }
             for from in ["check_ci", "moved"] {

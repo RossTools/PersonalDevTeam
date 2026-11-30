@@ -85,6 +85,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   changes and Close `forget` it, as does the `closed` trigger in both variants (a close or merge on GitHub), so only
   the user's last word counts. `check` drops an approval older than 30 days (`APPROVAL_MAX_AGE_MS`) and one followed
   by the user's own `changes_requested` review on the forge (a review id above the newest one at `record`).
+  An approval is also for the base branch read at `record`: `check` answers `changed` once the PR targets another
+  (one recorded without a base holds for none), the template checks again (`still_approved`) just before the merge,
+  and `github.pr.merge` takes that check's `base` and refuses (`retargeted`) a PR retargeted in between.
   What these nodes remember (the approval, the base fix a pull request was updated for) is workflow state under
   `_pdt.` keys (`schedule::RESERVED_STATE`), which `state.set` refuses, so a workflow can't forge an approval. The
   update is asked once per base fix (`github.pr.update`'s `key`).
