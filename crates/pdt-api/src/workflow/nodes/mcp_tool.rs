@@ -50,6 +50,11 @@ impl NodeKind for McpToolKind {
         )
     }
 
+    /// All of it: a tool answers with what it read, a web page or a search's results (PDT-812).
+    fn outside_output(&self) -> &'static [&'static str] {
+        &["*"]
+    }
+
     fn check(&self, config: &Value) -> Result<(), String> {
         let c: McpToolConfig = parse(config)?;
         if c.server.trim().is_empty() {

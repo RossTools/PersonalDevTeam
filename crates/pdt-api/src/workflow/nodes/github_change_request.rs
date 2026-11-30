@@ -233,6 +233,11 @@ impl NodeKind for GithubChangeRequest {
         out
     }
 
+    /// The pull request's title, which whoever opened it wrote (PDT-812).
+    fn outside_output(&self) -> &'static [&'static str] {
+        &["title"]
+    }
+
     fn check(&self, config: &Value) -> Result<(), String> {
         let c: GithubChangeRequestConfig = parse(config)?;
         check_repo(&c.repo)?;
