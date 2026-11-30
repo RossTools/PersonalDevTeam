@@ -92,7 +92,7 @@ merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}}{{steps.why.error}} 
 {{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{steps.merge.reason}} {{steps.update.reason}} \
 {{steps.ci_limit.value}}{{steps.watch_limit.value}}{{steps.base_limit.value}}\n\n\
 {{steps.check_ci.error}} {{steps.base.error}} {{steps.base_now.error}} {{steps.update.error}} \
-{{steps.merge.error}} {{steps.watch.error}}\n\n\
+{{steps.still_approved.error}} {{steps.merge.error}} {{steps.watch.error}}\n\n\
 {{steps.review.summary}}\n\n\
 Approve & merge tries again once CI passes. Request changes posts your note on it as a review. Close closes it.";
 
