@@ -3,13 +3,16 @@ import type { NewNote } from './gen/NewNote';
 import type { NoteKind } from './gen/NoteKind';
 import type { NotePatch } from './gen/NotePatch';
 import type { PmNote } from './gen/PmNote';
+import type { PmSessionInfo } from './gen/PmSessionInfo';
 import type { PmState } from './gen/PmState';
 import type { Session } from './gen/Session';
 
 /** The project manager (PDT-81): its conversations and notes. */
 export const pmApi = {
-  /** The project manager (PDT-81): its conversations, the open ones first (PDT-149). */
-  pm: () => request<PmState>('/api/pm'),
+  /** The project manager (PDT-81): its conversations, the open ones first (PDT-149), and only the `ended` newest ended ones. */
+  pm: (ended: number) => request<PmState>(`/api/pm?ended=${ended}`),
+  /** One PM conversation with its whole journal (a list has its first line). */
+  pmConversation: (id: string) => request<PmSessionInfo>(`/api/pm/sessions/${enc(id)}`),
   /** A new PM conversation beside the open ones, `text` its first message (and, without `title`, its title). */
   startPm: (text?: string, title?: string) =>
     request<Session>('/api/pm/sessions', { method: 'POST', body: JSON.stringify({ text, title }) }),

@@ -23,6 +23,7 @@ const session = (id: string, more: Partial<Session> = {}): Session => ({
 const pmState = (s: Session, lastActivity: number): PmState => ({
   current: s,
   sessions: [{ session: s, open: true, title: 'Plans', unseen: s.unseen, lastActivity, rotation: 'none', reason: null, journal: null, via: null, resetFrom: null }],
+  endedUnlisted: 0,
 });
 
 describe('usePmSummary', () => {

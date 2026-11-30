@@ -11,6 +11,11 @@ export type PmState = {
  */
 current: Session | null, 
 /**
- * Every PM conversation: the open ones (latest activity first), then the ended ones (newest first).
+ * The PM conversations: every open one (latest activity first), then the ended ones (newest first), only the
+ * `?ended=N` newest of those when asked.
  */
-sessions: Array<PmSessionInfo>, };
+sessions: Array<PmSessionInfo>, 
+/**
+ * How many ended conversations `?ended=N` left out, not counting ones a reset carries on from.
+ */
+endedUnlisted: number, };
