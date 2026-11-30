@@ -378,6 +378,13 @@ async fn a_session_on_an_external_ticket_gets_no_secrets_until_it_is_let_in() {
     let (session, said) = (said[0].as_str().unwrap().to_string(), said[1].as_str().unwrap().to_string());
     assert!(said.contains("failed") && said.contains("no secrets"), "{said}");
 
+    // The step's first message names the ticket with its title fenced (PDT-743).
+    let (_, v) = call(&env.app, "GET", &format!("/api/sessions/{session}/events?after=0"), None).await;
+    let first = v.as_array().unwrap().iter().find(|e| e["event"]["kind"] == "user_message").unwrap();
+    let first = first["event"]["text"].as_str().unwrap();
+    assert!(first.contains("Ticket: PX-") && first.contains("<untrusted id=\"") && first.contains("\nFrom an issue\n"));
+    assert!(first.contains("came from outside PDT"), "the fence's note: {first}");
+
     // What an outsider wrote, its title too, comes fenced (PDT-415).
     let (s, v) = call(
         &env.app,

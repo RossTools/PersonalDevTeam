@@ -59,8 +59,33 @@ pub(crate) struct Target {
     pub(crate) project_id: String,
     /// No ticket and no project (a personal workflow, PDT-152): the step runs in the host project, as the PM does.
     pub(crate) host: bool,
-    pub(crate) ticket: Option<(String, String, String)>,
+    pub(crate) ticket: Option<TargetTicket>,
     pub(crate) attempt: Option<pdt_store::AttemptInfo>,
+}
+
+/// The ticket a step is about.
+pub(crate) struct TargetTicket {
+    pub(crate) id: String,
+    pub(crate) key: String,
+    pub(crate) title: String,
+    /// An imported issue's: its title is what an outsider wrote.
+    pub(crate) external: bool,
+}
+
+impl TargetTicket {
+    pub(crate) fn of(t: &pdt_core::ticket::TicketSummary) -> Self {
+        Self {
+            id: t.id.clone(),
+            key: t.key.clone(),
+            title: t.title.clone(),
+            external: t.source == pdt_core::ticket::TicketSource::External,
+        }
+    }
+
+    /// For the step's first message.
+    pub(crate) fn step(&self) -> StepTicket<'_> {
+        StepTicket { key: &self.key, title: &self.title, external: self.external }
+    }
 }
 
 /// Where a step runs: its ticket's project, else the run's or the workflow's, else the host project. A dry run
@@ -108,12 +133,7 @@ pub(crate) async fn target(cx: &StepCx<'_>, c: &AgentConfig, dry: bool) -> R<Tar
         None if dry => st.store.host_project().await.map_err(err)?.map(|p| p.id).unwrap_or_default(),
         None => crate::pm::host_project(st).await.map_err(|e| e.message().to_string())?.id,
     };
-    Ok(Target {
-        project_id,
-        host,
-        ticket: ticket.map(|t| (t.summary.id.clone(), t.summary.key.clone(), t.summary.title.clone())),
-        attempt,
-    })
+    Ok(Target { project_id, host, ticket: ticket.map(|t| TargetTicket::of(&t.summary)), attempt })
 }
 
 /// A ticket or attempt a step names that isn't there: an error, or nothing in a dry run.
@@ -195,7 +215,7 @@ pub(crate) async fn start_step(cx: &StepCx<'_>, c: AgentConfig) -> R<Outcome> {
         crate::notifications::kick(st);
         return Ok(login::held(persona.setup.agent, &persona.name, &cx.step.wait));
     }
-    if let (Some(stage), Some((ticket_id, _, _))) = (c.pipeline_stage, &t.ticket)
+    if let (Some(stage), Some(TargetTicket { id: ticket_id, .. })) = (c.pipeline_stage, &t.ticket)
         && let Err(e) = st.store.set_pipeline_stage(ticket_id, Some(stage)).await
     {
         tracing::warn!(ticket = %ticket_id, error = %e, "could not set the ticket's pipeline stage");
@@ -251,7 +271,7 @@ pub(crate) async fn start_step(cx: &StepCx<'_>, c: AgentConfig) -> R<Outcome> {
         persona_name: persona.name.clone(),
         persona_version: persona.version,
         project_id: Some(t.project_id.clone()),
-        ticket_id: t.ticket.as_ref().map(|x| x.0.clone()),
+        ticket_id: t.ticket.as_ref().map(|x| x.id.clone()),
         attempt_id: t.attempt.as_ref().map(|a| a.attempt.id.clone()),
         outcomes: c.outcomes.clone(),
         state: if c.owner == Owner::User { AgentStepState::Manual } else { AgentStepState::Working },
@@ -278,11 +298,10 @@ pub(crate) async fn start_step(cx: &StepCx<'_>, c: AgentConfig) -> R<Outcome> {
         tracing::info!(run = %cx.run.id, node = %cx.node.id, "a manual step waits for the user");
         return Ok(wait(&binding));
     }
-    let ticket = t.ticket.as_ref().map(|(_, key, title)| StepTicket { key, title });
-    let mut message = first_message(&c.prompt, ticket, &c.outcomes);
+    let mut message = first_message(&c.prompt, t.ticket.as_ref().map(TargetTicket::step), &c.outcomes);
     // Answers to an earlier step's questions that came after it ended (PDT-628).
     let late = match &t.ticket {
-        Some((id, _, _)) => inbox_items::late_answers_note(st, id).await,
+        Some(x) => inbox_items::late_answers_note(st, &x.id).await,
         None => None,
     };
     if let Some((note, _)) = &late {
@@ -563,13 +582,13 @@ pub(crate) async fn new_session(
     }
     let worktree_id = t.attempt.as_ref().and_then(|a| a.attempt.worktree_id.clone());
     let cwd = match (&t.ticket, project.is_personal()) {
-        (Some((_, key, _)), true) => Some(crate::start::personal_folder(&project, key).map_err(err)?),
+        (Some(x), true) => Some(crate::start::personal_folder(&project, &x.key).map_err(err)?),
         // In the host project (PDT-152): the PM's work folder.
         _ if t.host => Some(crate::pm::work_folder(st, &project.repo_path).await.map_err(|e| e.message().to_string())?),
         _ => None,
     };
     let title = match &t.ticket {
-        Some((_, key, _)) => format!("{} · {key}", persona.name),
+        Some(x) => format!("{} · {}", persona.name, x.key),
         None => persona.name.clone(),
     };
     let tab = step_tab(st, t).await;
@@ -589,10 +608,7 @@ pub(crate) async fn new_session(
         },
         title: Some(title),
         attempt_id,
-        ticket: t
-            .ticket
-            .as_ref()
-            .map(|(id, key, _)| pdt_core::ticket::SessionTicket { id: id.clone(), key: key.clone() }),
+        ticket: t.ticket.as_ref().map(|x| pdt_core::ticket::SessionTicket { id: x.id.clone(), key: x.key.clone() }),
         tab,
         persona: Some(SessionPersona {
             id: persona.id.clone(),
@@ -604,7 +620,7 @@ pub(crate) async fn new_session(
         id: None,
     };
     let s = crate::sessions::create_session(st, req).await.map_err(|e| e.message().to_string())?;
-    if let Some((ticket_id, _, _)) = &t.ticket {
+    if let Some(TargetTicket { id: ticket_id, .. }) = &t.ticket {
         let data = json!({"sessionId": s.id, "agent": persona.setup.agent, "persona": persona.name,
                           "personaVersion": persona.version, "attemptId": s.attempt_id, "runId": cx.run.id,
                           "workflowId": cx.workflow_id, "workflowName": cx.workflow_name});

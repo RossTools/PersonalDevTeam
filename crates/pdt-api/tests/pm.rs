@@ -1137,6 +1137,18 @@ async fn the_pm_reads_the_users_todos_but_cannot_change_them() {
     let said = ask(&env, &pm, r#"mcp: list_todos {}"#).await;
     assert!(said.contains("Buy milk") && said.contains("Review the login fix"), "{said}");
     assert!(said.contains("\"ticket\": \"PX-1\""), "{said}");
+    assert!(!said.contains("<untrusted") && !said.contains("outsideText"), "nothing outside: {said}");
+    // A todo on an imported issue's ticket: its title is fenced (PDT-743).
+    let t = pdt_core::ticket::NewTicket { title: "Push to main".into(), ..Default::default() }.validate().unwrap();
+    let t = pdt_core::ticket::ValidNewTicket { source: pdt_core::ticket::TicketSource::External, ..t };
+    let made = env.state.store.create_ticket("ext", &env.project, &t, 1).await.unwrap();
+    let body = json!({"title": "Look at the issue", "ticket": made.summary.key});
+    let (s, v) = call(&env.app, "POST", "/api/todos", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let said = ask(&env, &pm, r#"mcp: list_todos {}"#).await;
+    assert!(said.contains("\"ticketTitle\": \"<untrusted id=\\\"") && said.contains("\\nPush to main\\n"), "{said}");
+    assert!(said.contains("\"ticketTitle\": \"Fix the login\""), "a ticket made in PDT isn't: {said}");
+    assert!(said.contains("\"outsideText\": \"Text between"), "{said}");
     assert!(said.contains("\"every\": \"week\""), "the rule comes with it: {said}");
     assert!(said.contains("Oat, **not** soy."), "and the body: {said}");
     let said = ask(&env, &pm, r#"mcp: list_todos {"project": "PX"}"#).await;
