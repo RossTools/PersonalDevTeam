@@ -30,33 +30,43 @@ const run = (over: Partial<Run> = {}): Run => ({
   url: null, dataDir: null, cwd: '/r/p1', exitCode: null, error: null, detached: false, createdAt: 0, updatedAt: 0, instance: null, ...over,
 });
 
+const S = { kind: 'session', id: 's1' } as const;
+const R = { kind: 'run', id: 'r1' } as const;
+const T = { kind: 'ticket', id: 't1' } as const;
+
 describe('closePrompt', () => {
   it('asks before closing a finished conversation, whose history would be deleted', () => {
-    const p = closePrompt(sessionInfo(session()));
+    const p = closePrompt(S, sessionInfo(session()));
     expect(p).toMatchObject({ title: 'Close Chat?', action: 'Close and remove', danger: true });
     expect(p?.body).toContain('conversation history is deleted');
   });
 
   it('asks before closing an interrupted conversation or a stopped agent terminal', () => {
-    expect(closePrompt(sessionInfo(session({ status: 'interrupted' })))).not.toBeNull();
-    expect(closePrompt(sessionInfo(session({ mode: 'terminal' }))))
+    expect(closePrompt(S, sessionInfo(session({ status: 'interrupted' })))).not.toBeNull();
+    expect(closePrompt(S, sessionInfo(session({ mode: 'terminal' }))))
       .toMatchObject({ body: expect.stringContaining('resumed') });
   });
 
   it('asks to stop a running session', () => {
-    expect(closePrompt(sessionInfo(session({ status: 'running' })))).toMatchObject({ action: 'Stop and close' });
-    expect(closePrompt(sessionInfo(session({ kind: 'shell', agent: null, mode: 'terminal', status: 'running' }))))
+    expect(closePrompt(S, sessionInfo(session({ status: 'running' })))).toMatchObject({ action: 'Stop and close' });
+    expect(closePrompt(S, sessionInfo(session({ kind: 'shell', agent: null, mode: 'terminal', status: 'running' }))))
       .toMatchObject({ action: 'Stop and close' });
   });
 
   it('closes a stopped shell, a stopped run and other tabs without asking', () => {
-    expect(closePrompt(sessionInfo(session({ kind: 'shell', agent: null, mode: 'terminal' })))).toBeNull();
-    expect(closePrompt(runInfo(run()))).toBeNull();
-    expect(closePrompt(ticketInfo(ticket(1, { attempt: null })))).toBeNull();
-    expect(closePrompt(null)).toBeNull();
+    expect(closePrompt(S, sessionInfo(session({ kind: 'shell', agent: null, mode: 'terminal' })))).toBeNull();
+    expect(closePrompt(R, runInfo(run()))).toBeNull();
+    expect(closePrompt(T, ticketInfo(ticket(1, { attempt: null })))).toBeNull();
+    expect(closePrompt({ kind: 'changes', id: 'w1' }, null)).toBeNull();
+  });
+
+  it("asks before closing a session or run whose details haven't loaded", () => {
+    expect(closePrompt(S, null)).toMatchObject({ title: 'Close this session?', action: 'Close and remove', danger: true });
+    expect(closePrompt(R, undefined)).toMatchObject({ title: 'Close this run?', danger: true });
+    expect(closePrompt(T, null)).toBeNull();
   });
 
   it('asks to stop an active run', () => {
-    expect(closePrompt(runInfo(run({ state: 'ready' })))).toMatchObject({ action: 'Stop and close' });
+    expect(closePrompt(R, runInfo(run({ state: 'ready' })))).toMatchObject({ action: 'Stop and close' });
   });
 });
