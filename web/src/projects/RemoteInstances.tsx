@@ -120,6 +120,9 @@ function PlacementRules({ project, instances }: { project: Project; instances: R
   const [label, setLabel] = useState('');
   const [instance, setInstance] = useState(instances[0]?.instanceId ?? '');
   const rules = q.data?.rules ?? [];
+  // Removing a rule takes its row away: focus goes on to the next rule's ✕, or the Label field.
+  const keep = useKeepFocus();
+  const labelField = useRef<HTMLInputElement>(null);
   const [save, saving] = useAction(async (next: PlacementSettings) => {
     qc.setQueryData(projectKeys.placement(project.id), await api.putPlacement(project.id, next));
   });
@@ -146,7 +149,11 @@ function PlacementRules({ project, instances }: { project: Project; instances: R
                 size="sm"
                 label={`Remove the rule for ${r.label}`}
                 disabled={saving}
-                onClick={() => void save({ rules: rules.filter((x) => x.label !== r.label) })}
+                onClick={(e) => {
+                  const li = e.target.closest('li');
+                  keep(li, itemInPlaceOf(li, () => labelField.current));
+                  void save({ rules: rules.filter((x) => x.label !== r.label) });
+                }}
               >
                 <X />
               </IconButton>
@@ -155,7 +162,7 @@ function PlacementRules({ project, instances }: { project: Project; instances: R
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <Input mono value={label} placeholder="windows" maxLength={64} aria-label="Label" className="w-40" onChange={(e) => setLabel(e.target.value)} />
+        <Input ref={labelField} mono value={label} placeholder="windows" maxLength={64} aria-label="Label" className="w-40" onChange={(e) => setLabel(e.target.value)} />
         <Select<string>
           aria-label="Instance"
           options={instances.map((i) => ({ value: i.instanceId, label: i.name }))}

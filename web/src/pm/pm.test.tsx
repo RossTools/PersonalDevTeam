@@ -179,6 +179,7 @@ describe('the PM', () => {
     await userEvent.clear(field);
     await userEvent.type(field, 'Cutover{Enter}');
     await waitFor(() => expect(calls).toContainEqual({ method: 'PATCH', path: '/api/pm/sessions/c1', body: { title: 'Cutover' } }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Conversation actions' }), 'focus goes back to the menu').toHaveFocus());
     await userEvent.click(screen.getByRole('button', { name: 'Conversation actions' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Close…' }));
     const dialog = await screen.findByRole('alertdialog');

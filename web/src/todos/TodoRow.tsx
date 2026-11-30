@@ -52,6 +52,7 @@ export function TodoRow({ todo: t, now, group, showProject, projects, highlighte
   onDropHere?: (id: string, where: 'before' | 'after') => void;
 }) {
   const [editing, setEditing] = useState(false);
+  const titleButton = useRef<HTMLButtonElement>(null);
   const [over, setOver] = useState<'before' | 'after' | null>(null);
   const [picking, setPicking] = useState(false);
   const anchor = useRef<Element | null>(null);
@@ -155,9 +156,11 @@ export function TodoRow({ todo: t, now, group, showProject, projects, highlighte
             maxLength={500}
             onCommit={(title) => { setEditing(false); onPatch({ title }); }}
             onCancel={() => setEditing(false)}
+            returnFocus={() => titleButton.current}
           />
         ) : (
           <button
+            ref={titleButton}
             type="button"
             title={`${onOpen ? 'Click to open' : 'Click to edit'}${onMove ? ' · Alt+↑/↓ to reorder' : ''}`}
             onClick={onOpen ?? (() => setEditing(true))}

@@ -1,4 +1,4 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { Button } from '@ui/Button';
 import { Toaster } from '@ui/Toaster';
@@ -70,10 +70,11 @@ function PlaceDemo() {
 function RenameDemo() {
   const [name, setName] = useState('Claude A');
   const [editing, setEditing] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
   return editing ? (
-    <InlineRename label="Tab name" initial={name} onCommit={(v) => { setName(v); setEditing(false); }} onCancel={() => setEditing(false)} className="w-40" />
+    <InlineRename label="Tab name" initial={name} onCommit={(v) => { setName(v); setEditing(false); }} onCancel={() => setEditing(false)} returnFocus={() => button.current} className="w-40" />
   ) : (
-    <Button size="sm" variant="ghost" onClick={() => setEditing(true)}>{name} (click to rename)</Button>
+    <Button ref={button} size="sm" variant="ghost" onClick={() => setEditing(true)}>{name} (click to rename)</Button>
   );
 }
 

@@ -24,13 +24,13 @@ export function useKeepFocus(): (from: Element | null | undefined, to: Refocus['
     const p = pending.current;
     if (!p || p.from.isConnected) return;
     pending.current = null;
-    // What takes focus may render a pass later (a List's new rows do): look for a few frames.
+    // What takes focus may render a pass later (a List's new rows do), or still be disabled while its save finishes:
+    // look for a few frames.
     let tries = 10;
     const look = () => {
       if (!focusLost()) return;
-      const to = p.to();
-      if (to) to.focus({ preventScroll: true });
-      else if (--tries > 0) requestAnimationFrame(look);
+      p.to()?.focus({ preventScroll: true });
+      if (focusLost() && --tries > 0) requestAnimationFrame(look);
     };
     look();
   }, []);
@@ -58,4 +58,9 @@ export function itemInPlaceOf(item: Element | null, fallback?: () => HTMLElement
     const items = list?.isConnected ? [...list.children] : [];
     return items[Math.min(at, items.length - 1)]?.querySelector<HTMLElement>('button') ?? fallback?.();
   };
+}
+
+/** For `useKeepFocus`: the button in the page named `label` (a menu's button, which takes no ref). */
+export function buttonNamed(label: string): () => HTMLElement | null {
+  return () => document.querySelector<HTMLElement>(`button[aria-label="${label}"]`);
 }

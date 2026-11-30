@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import { Input } from '@ui/Input';
+import { useKeepFocus } from './focusLost';
 
 export interface InlineRenameProps {
   /** Accessible name ("Tab name", "Workspace name", "New workspace name"). */
@@ -14,20 +15,28 @@ export interface InlineRenameProps {
   onCommit: (value: string) => void;
   /** Called on Escape, or when Enter/blur leaves nothing to save (empty or unchanged). */
   onCancel: () => void;
+  /**
+   * Where keyboard focus goes once the field has gone after Enter or Escape: what opened it (the pencil, the tab, the
+   * row, the menu's button). Leaving it by clicking elsewhere keeps focus where the click put it.
+   */
+  returnFocus: () => HTMLElement | null | undefined;
   size?: 'sm' | 'md';
   className?: string;
 }
 
 /**
  * A text field that edits a name in place: focused with its text selected; Enter or blur commits, Escape cancels.
- * Finishes once (blur after Enter does nothing).
+ * Finishes once (blur after Enter does nothing). Finished by keyboard, focus goes to `returnFocus` once the caller has
+ * taken the field away.
  */
-export function InlineRename({ label, initial = '', draft, placeholder, maxLength = 100, onCommit, onCancel, size = 'sm', className }: InlineRenameProps) {
+export function InlineRename({ label, initial = '', draft, placeholder, maxLength = 100, onCommit, onCancel, returnFocus, size = 'sm', className }: InlineRenameProps) {
   const [value, setValue] = useState(draft ?? initial);
   const done = useRef(false);
-  const finish = (save: boolean) => {
+  const keep = useKeepFocus();
+  const finish = (save: boolean, from?: Element) => {
     if (done.current) return;
     done.current = true;
+    if (from) keep(from, returnFocus);
     const v = value.trim();
     if (save && v && v !== initial) onCommit(v);
     else onCancel();
@@ -47,11 +56,11 @@ export function InlineRename({ label, initial = '', draft, placeholder, maxLengt
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
           e.preventDefault();
-          finish(true);
+          finish(true, e.currentTarget);
         } else if (e.key === 'Escape') {
           e.preventDefault();
           e.stopPropagation();
-          finish(false);
+          finish(false, e.currentTarget);
         }
       }}
       className={className}

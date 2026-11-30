@@ -1,6 +1,6 @@
 // The phone's drawer (PDT-112): the project, the views, the workspaces (folding open to their tabs), the agents,
 // the theme switch, and Settings with the host's connection state. Opened from ☰ only.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Plus, Settings } from 'lucide-react';
 import { Button, IconButton, ListHeading, Select, Sheet, StatusDot, TreeView, type ThemePref, type TreeChildren, type TreeNode } from '@ui';
 import { cn } from '@ui/lib/utils';
@@ -38,6 +38,7 @@ export function PhoneDrawer({ open, onOpenChange, view, onView, counts, dots, ws
   onTheme: (pref: ThemePref) => void;
 }) {
   const [adding, setAdding] = useState(false);
+  const newButton = useRef<HTMLButtonElement>(null);
   const close = () => { setAdding(false); onOpenChange(false); };
   useBackCloses(open, close);
   const choose = (v: ViewId) => { onView(v); close(); };
@@ -103,7 +104,7 @@ export function PhoneDrawer({ open, onOpenChange, view, onView, counts, dots, ws
           <ListHeading
             className="px-2"
             trailing={
-              <IconButton label="New workspace" size="sm" noTooltip className="size-5" onClick={() => setAdding(true)}>
+              <IconButton ref={newButton} label="New workspace" size="sm" noTooltip className="size-5" onClick={() => setAdding(true)}>
                 <Plus aria-hidden />
               </IconButton>
             }
@@ -118,6 +119,7 @@ export function PhoneDrawer({ open, onOpenChange, view, onView, counts, dots, ws
                 // Creating one opens it, so the drawer closes.
                 onCommit={(name) => { close(); void runAction(() => ws.createWorkspace(name)); }}
                 onCancel={() => setAdding(false)}
+                returnFocus={() => newButton.current}
               />
             </div>
           )}

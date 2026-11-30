@@ -85,7 +85,21 @@ describe('Remote instances (the owner)', () => {
     await userEvent.click(screen.getByRole('button', { name: /Add rule/ }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'PUT', path: '/api/projects/p/placement', body: { rules: [{ label: 'windows', instance: winBox.instanceId }] } }));
     expect(await screen.findByText('→ win-box')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Remove the rule for windows' })).toBeInTheDocument();
+  });
+
+  it('moves focus on when a placement rule is removed', async () => {
+    const rule = (label: string) => ({ label, instance: winBox.instanceId });
+    stubApi({
+      'GET /api/projects/p/remote-instances': view({ instances: [winBox] }),
+      'GET /api/projects/p/placement': { rules: [rule('linux'), rule('windows')] },
+      'PUT /api/projects/p/placement': (c) => c.body as object,
+    });
+    renderWithQuery(<RemoteInstances project={project} />);
+    // The last rule's ✕ hands focus to the one before it; the only one's to the Label field.
+    await userEvent.click(await screen.findByRole('button', { name: 'Remove the rule for windows' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Remove the rule for linux' })).toHaveFocus());
+    await userEvent.click(screen.getByRole('button', { name: 'Remove the rule for linux' }));
+    await waitFor(() => expect(screen.getByRole('textbox', { name: 'Label' })).toHaveFocus());
   });
 
   it('sets how many tickets an instance takes at once, beside its own cap', async () => {
