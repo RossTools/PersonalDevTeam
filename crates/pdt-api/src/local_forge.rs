@@ -637,7 +637,7 @@ fn push_to(repo: &std::path::Path, remote: &str, spec: &str) -> Result<pdt_git::
 fn catch_up(repo: &std::path::Path, remote: &str, base: &str) -> Result<String, String> {
     known_remote(repo, remote).map_err(|e| e.to_string())?;
     let tracking = format!("refs/remotes/{remote}/{base}");
-    pdt_git::fetch(repo, remote, &format!("+refs/heads/{base}:{tracking}"), pdt_git::BACKGROUND_REMOTE_TIMEOUT)
+    pdt_git::fetch_refspec(repo, remote, &format!("+refs/heads/{base}:{tracking}"), pdt_git::BACKGROUND_REMOTE_TIMEOUT)
         .map_err(|e| e.to_string())?;
     let tip = pdt_git::rev_parse(repo, &tracking).ok_or_else(|| format!("`{remote}` has no `{base}`"))?;
     let old = pdt_git::rev_parse(repo, &format!("refs/heads/{base}")).ok_or_else(|| format!("no local `{base}`"))?;
