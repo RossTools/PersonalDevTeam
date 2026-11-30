@@ -64,7 +64,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Text from outside is fenced.** Issue and PR text (titles too, a linked issue's on any ticket: `get_ticket`,
   `link_issue`; an external ticket's title wherever an agent reads it, through `untrusted::Outside`: searches, the
   overview, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
-  Inbox items about it; a PR's title and its
+  Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
+  its own fence); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
   its job names fenced too), a ticket comment a workflow step wrote in a run that `untrusted_run` says outside input
   started, or whose run is gone (`get_ticket`), the messages of a session `untrusted::triaging` says reads outside

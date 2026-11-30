@@ -8,7 +8,7 @@ use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::Outcome;
 use crate::workflow::nodes::agent::AgentConfig;
 use pdt_core::session::AgentKind;
-use pdt_core::workflow::agent::{AgentStep, AgentStepState, StepTicket, first_message};
+use pdt_core::workflow::agent::{AgentStep, AgentStepState, first_message};
 use pdt_core::workflow::api::{Step, StepStatus};
 use serde_json::{Value, json};
 
@@ -176,8 +176,8 @@ async fn retry(st: &AppState, a: AgentStep, label: &str) -> R<bool> {
         Some(t) => st.store.get_ticket_summary(t).await.map_err(err)?,
         None => None,
     };
-    let ticket = ticket.as_ref().map(|t| StepTicket { key: &t.key, title: &t.title });
-    let task = first_message(&c.prompt, ticket, &c.outcomes);
+    let ticket = ticket.as_ref().map(super::TargetTicket::of);
+    let task = first_message(&c.prompt, ticket.as_ref().map(super::TargetTicket::step), &c.outcomes);
     a.state = AgentStepState::Working;
     a.updated_at = now_ms();
     st.store.put_agent_step(&a).await.map_err(err)?;
