@@ -245,7 +245,7 @@ async fn settings_list_every_kind_and_keep_inbox_kinds_findable() {
 /// Reads the stream until `want` shows up in what it sent.
 async fn read_until(body: &mut Body, want: &str) -> String {
     let mut seen = String::new();
-    let found = tokio::time::timeout(Duration::from_secs(5), async {
+    let found = tokio::time::timeout(common::wait::timeout(), async {
         while !seen.contains(want) {
             match body.frame().await {
                 Some(Ok(f)) => {

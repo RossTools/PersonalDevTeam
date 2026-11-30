@@ -432,7 +432,7 @@ async fn an_open_sheet_is_live_both_ways() {
     assert_eq!(s, StatusCode::OK);
     let mut got = String::new();
     while !got.contains("event: diffs") {
-        let frame = tokio::time::timeout(Duration::from_secs(5), body.frame()).await.expect("an event in time");
+        let frame = tokio::time::timeout(common::wait::timeout(), body.frame()).await.expect("an event in time");
         if let Some(Ok(f)) = frame
             && let Some(d) = f.data_ref()
         {

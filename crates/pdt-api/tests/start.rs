@@ -599,10 +599,13 @@ async fn a_slow_fetch_in_one_project_holds_up_no_other_start() {
     let upstream = tmp.path().join("upstream");
     git(tmp.path(), &["clone", "-q", "--bare", &env.repo.to_string_lossy(), &upstream.to_string_lossy()]);
     git(&env.repo, &["remote", "add", "origin", &upstream.to_string_lossy()]);
-    // Fetching from it takes 3 s (Start gives a fetch up to 10), and leaves a mark when it begins.
+    // Fetching from it leaves a mark when it begins, then waits until the test releases it (Start gives a fetch up
+    // to 10 s): it is still fetching for as long as the test needs, however slow the machine.
     let fetching = tmp.path().join("fetching");
-    let mark = fetching.to_string_lossy().replace('\\', "/");
-    git(&env.repo, &["config", "remote.origin.uploadpack", &format!("touch '{mark}'; sleep 3; git-upload-pack")]);
+    let release = tmp.path().join("release");
+    let [mark, go] = [&fetching, &release].map(|p| p.to_string_lossy().replace('\\', "/"));
+    let pack = format!("touch '{mark}'; while [ ! -e '{go}' ]; do sleep 0.05; done; git-upload-pack");
+    git(&env.repo, &["config", "remote.origin.uploadpack", &pack]);
     let other = tmp.path().join("other repo");
     std::fs::create_dir_all(&other).unwrap();
     git(&other, &["init", "-q", "-b", "main"]);
@@ -617,7 +620,6 @@ async fn a_slow_fetch_in_one_project_holds_up_no_other_start() {
     let slow = ticket(&env, json!({"title": "Slow", "stage": "ready"})).await;
 
     let no_session = json!({"agent": "claude", "noSession": true});
-    let began = std::time::Instant::now();
     let slow_start = {
         let (app, body) = (env.app.clone(), no_session.clone());
         tokio::spawn(async move { call(&app, "POST", &format!("/api/tickets/{slow}/start"), Some(body)).await })
@@ -626,11 +628,12 @@ async fn a_slow_fetch_in_one_project_holds_up_no_other_start() {
     wait_until("the slow Start's fetch", async || fetching.exists()).await;
     let (s, v) = start(&env, &quick, no_session).await;
     assert_eq!(s, StatusCode::CREATED, "{v}");
-    assert!(began.elapsed() < std::time::Duration::from_secs(2), "the other project's Start didn't wait for the fetch");
+    // The fetch can't end before the release, so the other project's Start didn't wait for it.
     assert!(!slow_start.is_finished(), "the slow Start is still fetching");
+    std::fs::write(&release, "").unwrap();
     let (s, v) = slow_start.await.unwrap();
     assert_eq!(s, StatusCode::CREATED, "{v}");
-    assert!(began.elapsed() >= std::time::Duration::from_secs(3), "it fetched");
+    assert!(pdt_git::rev_parse(&env.repo, "origin/main").is_some(), "it fetched");
     env.state.ptys.shutdown().await;
 }
 
