@@ -202,14 +202,22 @@ describe('TerminalView', () => {
     expect(h.sock!.sent).toEqual(['ls\r', '\x1b[3;1R']);
   });
 
-  it('shows a quiet indicator while reconnecting and when the session ended', () => {
+  it('shows a quiet indicator while reconnecting and when the session ended, in one status that stays mounted', () => {
     render(<TerminalView sessionId="s1" sessionStatus="running" />);
-    expect(screen.queryByText(/Reconnecting/)).not.toBeInTheDocument();
+    // Mounted before it has anything to say: screen readers skip a live region that arrives with its text.
+    const status = screen.getByRole('status');
+    expect(status).toHaveTextContent('');
     act(() => (h.sock!.handlers.onStatus as (s: string) => void)('reconnecting'));
-    expect(screen.getByText('Reconnecting…')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Reconnecting…');
     act(() => (h.sock!.handlers.onStatus as (s: string) => void)('ended'));
-    expect(screen.queryByText(/Reconnecting/)).not.toBeInTheDocument();
-    expect(screen.getByText('Session ended.')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toBe(status);
+    expect(status).toHaveTextContent('Session ended.');
+  });
+
+  it('turns on xterm\'s screen reader mode, so screen readers get the output', () => {
+    render(<TerminalView sessionId="s1" />);
+    expect(h.term!.options.screenReaderMode).toBe(true);
   });
 
   it('explains an ended session whose terminal kept nothing, and not one that shows its last screen', () => {
