@@ -36,7 +36,8 @@ Pairing is for one project. To let the same instance work on another project, pa
 If an instance is renamed, the other end shows the new name once they next talk. If its remote access address
 changes (a new Tailscale machine name, say), each end tells the other its new address and switches to it once it
 answers there. If both instances' addresses change while they can't reach each other, they stay **offline**: remove
-the remote instance on the owner, leave the project on the remote instance, and pair them again.
+the remote instance on the owner, leave the project on the remote instance, and pair them again. Pairing again with
+the same project keeps the checkout it had there, so its tickets' worktrees are still found.
 
 An instance has a project either as its own or as a remote project, never both: joining a project whose repository
 it already has as its own is refused, and so is adding a remote project's repository as its own.
@@ -197,12 +198,14 @@ last heard from.
 
 - **Open on <owner>** opens the project's board on the owner.
 - **Pause** stops this instance taking work for the project; **Resume** starts it again.
-- **Leave…** stops working on the project and revokes the link; the owner keeps the project. If the owner can't be
-  reached, PDT says so: remove this instance from the project on the owner too.
+- **Leave…** stops working on the project and revokes the link; the owner keeps the project. Tick **Also delete the
+  checkout** to remove the project's checkout and its worktrees from this machine too; otherwise they stay on disk.
+  If the owner can't be reached, PDT says so: remove this instance from the project on the owner too.
 - **Removed by its owner** means the owner removed this instance, or the project, while the two couldn't reach each
   other. Nothing more comes from the owner; **Leave…** to finish.
-- **Checkout** is the folder the project's checkout and worktrees go in. Change it before the first ticket runs here;
-  a checkout already made stays where it is.
+- **Checkout** is the folder the project's checkout and worktrees go in. Change it before the first ticket runs here:
+  once the checkout is made its folder can't change. To move it, leave the project (deleting the checkout) and join it
+  again.
 - **Secrets** kept here for the project: the owner's agents here use them, and they never leave this machine. Add one
   with its name and value; **Remove…** takes it off the project.
 - **Update channel**: when the owner updates this instance, it checks on the owner's channel unless you switch on
