@@ -37,8 +37,9 @@ When all six are done, PDT says **You're set up.** with **Go to the board** and 
   **Documents**, **Workflows**, **Personas**, **Files** (a checkout's files; see
   [Files](../using-pdt/workspaces-and-sessions.md#files)) and **Settings**.
 - Each project has a **workspace**: a strip of tabs for its sessions, runs and tickets.
-- Your own [todos](../using-pdt/todos.md) sit in a panel on the right: **Ctrl+]** then **t** (**⌘.** on a Mac).
-- Keyboard shortcuts are **Ctrl+]** then a key: **b** opens the board, **l** the tickets.
+- Your own [todos](../using-pdt/todos.md) sit in a panel on the right: **Ctrl+Shift+D** (**⌘.** on a Mac).
+- **Ctrl+Shift+P** opens the command palette (**⌘K** on a Mac). Other shortcuts are **Ctrl+]** then a key: **b** opens
+  the board, **l** the tickets, **?** lists them all.
 
 ## Next
 

@@ -77,7 +77,7 @@ function NameStep({ step, onDone }: { step: Extract<PaletteStep, { kind: 'input'
 }
 
 /**
- * The command palette (Ctrl+] k, ⌘K on macOS): a filterable list of everything to go to and do. Enter (or a click)
+ * The command palette (Ctrl+Shift+P or Ctrl+] k, ⌘K on macOS): a filterable list of everything to go to and do. Enter (or a click)
  * runs the highlighted item and closes; an item with a second step (Move tab to workspace…) swaps the list. Escape
  * clears the filter, then goes back a step, then closes; focus returns to what had it.
  */

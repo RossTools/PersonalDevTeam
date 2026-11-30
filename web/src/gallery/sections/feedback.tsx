@@ -41,7 +41,7 @@ function DialogDemo() {
         <p className="text-sm text-muted-foreground">The body: a form, a list, anything. Escape, the backdrop or × closes it.</p>
       </Dialog>
       <Dialog trigger={<Button variant="ghost">Dialog with trigger</Button>} title="Keyboard shortcuts" size="sm">
-        <p className="text-sm">Press Ctrl+] then one key.</p>
+        <p className="text-sm">Press Ctrl+] then one key, or Ctrl+Shift+P for the palette.</p>
       </Dialog>
     </>
   );
