@@ -81,6 +81,10 @@ async fn an_unanswered_check_is_not_missing() {
     let c = run_host_checks(&st).await;
     assert!(c.devin.found && !c.devin.ok && c.devin.detail.starts_with("could not check devin"), "{:?}", c.devin);
     assert!(c.agents_inconclusive());
+    // The app reads it, to say "couldn't check" rather than "not logged in" (PDT-769); an answered check leaves it out.
+    let json = serde_json::to_value(&c).unwrap();
+    assert_eq!(json["devin"]["inconclusive"], serde_json::json!(true), "{json}");
+    assert!(json["claude"].get("inconclusive").is_none(), "{json}");
 
     st.platform.devin_program = fake(tmp.path(), "devin2", "Logged in (via Devin).", 0);
     let c = run_host_checks(&st).await;

@@ -14,6 +14,14 @@ export const isAcp = (agent: string | null | undefined): agent is AcpKind => !!a
 /** The built-in agents' names. */
 export const BUILTIN_LABEL: Record<BuiltinAgent, string> = { claude: 'Claude', codex: 'Codex', devin: 'Devin' };
 
+/** The built-in agents' product names, for lists of what is installed (Get started, Checks, Programs). */
+export const PRODUCT_NAME: Record<BuiltinAgent, string> = { claude: 'Claude Code', codex: 'Codex', devin: 'Devin' };
+
+/** Pure: an agent's product name: a built-in's (`Claude Code`), else the ACP agent's label. */
+export function agentProductName(agent: AgentKind, acp: Pick<AcpAgentView, 'agent' | 'label'>[] | undefined): string {
+  return isAcp(agent) ? agentLabel(agent, acp) : PRODUCT_NAME[agent];
+}
+
 /** Pure: an agent's name: a built-in's, else the ACP agent's label from `acp`, else its id. */
 export function agentLabel(agent: AgentKind, acp: Pick<AcpAgentView, 'agent' | 'label'>[] | undefined): string {
   if (!isAcp(agent)) return BUILTIN_LABEL[agent];
