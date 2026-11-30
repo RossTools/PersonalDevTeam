@@ -444,10 +444,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   never downloaded from outside issues or PRs, and a text attachment on an external ticket reaches agents fenced
   (`get_ticket`).
 - **The Files view never leaves its checkout or touches `.git`.** Paths are cleaned (`files::clean_path`: no `..`,
-  no `.git` however spelt, `.git.` and `GIT~1` included), checked, and then read and written only through a handle
+  no `.git` in any segment however spelt, `.git.` and `GIT~1` included), checked (`files::contained`: a symlink
+  that resolves outside the checkout or into any `.git` folder in it is outside), and then read and written only through a handle
   on the checkout (`files::checkout_dir`, cap-std), never by plain path, so a folder swapped for a symlink after
   the check still can't lead out. The review diff reads the same way. Downloads (`files_download`) too: a `.zip`
-  never holds a `.git` folder's files or follows a linked folder, and both stream (a file through a reader, a zip
+  never holds a `.git` folder's files (nor a link that resolves into one) or follows a linked folder, and both stream (a file through a reader, a zip
   written on the blocking pool into a bounded channel), so neither ever sits whole in memory. Listing a folder for its
   `.zip` stops as soon as it passes `MAX_ZIP_BYTES` or `MAX_ZIP_FILES`, or the request is dropped (`SetOnDrop`), so a
   huge folder or a closed tab never keeps a blocking thread walking it. The UI's `check=1` request keeps its listing

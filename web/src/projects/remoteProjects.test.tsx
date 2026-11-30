@@ -6,7 +6,7 @@ import type { RemoteInstanceView } from '../api/gen/RemoteInstanceView';
 import type { RemoteProjectView } from '../api/gen/RemoteProjectView';
 import { toast } from '@ui';
 import { renderWithQuery, Reply, stubApi, stubClipboard } from '../test-utils';
-import { AddProjectForm } from './AddProjectForm';
+import { AddProjectDialog } from './AddProjectDialog';
 import { minutesLeft, RemoteInstances } from './RemoteInstances';
 import { RemoteProjectsPage } from './RemoteProjectsPage';
 
@@ -328,13 +328,13 @@ describe('Remote projects (the remote instance)', () => {
   });
 
   it('joins with the owner\'s address and code from Add project, and shows why it was refused', async () => {
-    const onJoined = vi.fn();
+    const onClose = vi.fn();
     let n = 0;
     const calls = stubApi({
       'GET /api/host/settings': { settings: {}, remote: { active: true } },
       'POST /api/remote-projects': () => (n++ === 0 ? new Reply(403, { code: 'pairing_code', message: 'that pairing code is wrong or has expired: show a new one' }) : remote),
     });
-    renderWithQuery(<AddProjectForm initialMode="remote" onJoined={onJoined} />);
+    renderWithQuery(<AddProjectDialog onClose={onClose} onAdded={() => {}} mode="remote" />);
     await userEvent.type(screen.getByRole('textbox', { name: "Owner's address" }), 'studio.example.ts.net');
     await userEvent.type(screen.getByRole('textbox', { name: 'Pairing code' }), 'abcd-efgh');
     await waitFor(() => expect(screen.getByRole('button', { name: 'Join project' })).toBeEnabled());
@@ -342,18 +342,18 @@ describe('Remote projects (the remote instance)', () => {
     expect(await screen.findByText(/that pairing code is wrong/)).toBeInTheDocument();
     expect(calls).toContainEqual({ method: 'POST', path: '/api/remote-projects', body: { ownerAddress: 'studio.example.ts.net', code: 'abcd-efgh' } });
     await userEvent.click(screen.getByRole('button', { name: 'Join project' }));
-    await waitFor(() => expect(onJoined).toHaveBeenCalled());
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
   });
 
   it('offers no Join while remote access is off, only a way to turn it on, which closes the dialog', async () => {
     window.history.replaceState(null, '', '/projects');
-    const onLeave = vi.fn();
+    const onClose = vi.fn();
     stubApi({ 'GET /api/host/settings': { settings: {}, remote: { active: false } } });
-    renderWithQuery(<AddProjectForm initialMode="remote" onLeave={onLeave} />);
+    renderWithQuery(<AddProjectDialog onClose={onClose} onAdded={() => {}} mode="remote" />);
     expect(await screen.findByText("Remote access is off, so other instances can't reach this one.")).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Join project' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: /Turn on remote access/ }));
-    expect(onLeave).toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalled();
     await waitFor(() => expect(window.location.pathname).toBe('/settings/host/remote-access'));
   });
 

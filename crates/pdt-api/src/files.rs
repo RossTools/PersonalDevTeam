@@ -112,7 +112,8 @@ pub(crate) fn outside() -> ApiError {
     ApiError::bad_request(codes::PATH_OUTSIDE, "that path is outside the checkout")
 }
 
-/// `raw` as clean `/`-separated segments, refusing anything that could leave the checkout or reach `.git`.
+/// `raw` as clean `/`-separated segments, refusing anything that could leave the checkout or reach a `.git` folder
+/// (the checkout's, a submodule's or a nested repo's).
 pub(crate) fn clean_path(raw: &str) -> Result<String, ApiError> {
     let mut parts = Vec::new();
     for seg in raw.split(['/', '\\']) {
@@ -123,7 +124,7 @@ pub(crate) fn clean_path(raw: &str) -> Result<String, ApiError> {
             s => parts.push(s),
         }
     }
-    if parts.first().is_some_and(|s| is_git_name(s)) {
+    if parts.iter().any(|s| is_git_name(s)) {
         return Err(outside());
     }
     Ok(parts.join("/"))
@@ -140,15 +141,11 @@ pub(crate) fn is_git_name(seg: &str) -> bool {
     lower.strip_prefix("git~").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// A path to write, as `clean_path` takes it but with no `.git` anywhere in it (a submodule's or a nested repo's),
-/// and naming something.
+/// A path to write, as `clean_path` takes it, naming something.
 pub(crate) fn clean_write_path(raw: &str) -> Result<String, ApiError> {
     let rel = clean_path(raw)?;
     if rel.is_empty() {
         return Err(ApiError::invalid("name a file"));
-    }
-    if rel.split('/').any(is_git_name) {
-        return Err(outside());
     }
     Ok(rel)
 }
@@ -167,6 +164,9 @@ fn plain_files(dir: &Dir, rel: &str) -> Vec<String> {
         .flatten()
         .filter_map(|e| {
             let name = e.file_name().to_string_lossy().into_owned();
+            if is_git_name(&name) {
+                return None;
+            }
             let dir = e.file_type().ok()?.is_dir();
             Some(if dir { format!("{prefix}{name}/.") } else { format!("{prefix}{name}") })
         })
@@ -203,14 +203,24 @@ pub(crate) async fn resolve(st: &AppState, project_id: &str, q: &FilesQuery) -> 
     Ok((Checkout::Here { path: PathBuf::from(&project.repo_path), plain: !project.has_repo() }, rel))
 }
 
-/// Refuses a path that resolves (through symlinks) outside the checkout. Missing paths pass: git may list a deleted
-/// file. Blocking.
+/// Refuses a path that resolves (through symlinks) outside the checkout or into a `.git` folder in it (a link to
+/// `.git/config`). Missing paths pass: git may list a deleted file. Blocking.
 pub(crate) fn contained(checkout: &FsPath, rel: &str) -> Result<PathBuf, ApiError> {
     let root = std::fs::canonicalize(checkout).map_err(|e| ApiError::io_404("checkout", "opening the checkout", e))?;
     let full = checkout.join(rel);
-    match std::fs::canonicalize(&full) {
-        Ok(real) if !real.starts_with(&root) => Err(outside()),
-        _ => Ok(full),
+    if leads_away(&root, &full) {
+        return Err(outside());
+    }
+    Ok(full)
+}
+
+/// Whether `full` resolves (through symlinks) outside `root`, the canonical checkout, or into a `.git` folder under
+/// it. A missing path doesn't. Blocking.
+pub(crate) fn leads_away(root: &FsPath, full: &FsPath) -> bool {
+    let Ok(real) = std::fs::canonicalize(full) else { return false };
+    match real.strip_prefix(root) {
+        Ok(inside) => inside.components().any(|c| is_git_name(&c.as_os_str().to_string_lossy())),
+        Err(_) => true,
     }
 }
 
@@ -592,6 +602,8 @@ mod tests {
             ".git./config",
             ".git ",
             "GIT~1/HEAD",
+            "nested/.git/config",
+            "sub/GIT~2/HEAD",
         ] {
             assert!(clean_path(bad).is_err(), "{bad}");
         }
@@ -607,6 +619,29 @@ mod tests {
             ["", "/", ".git/HEAD", "sub/.git/config", "sub/.GIT", "x/.git./y", "x/.git /y", "../x", "sub/GIT~12/x"]
         {
             assert!(clean_write_path(bad).is_err(), "{bad}");
+        }
+    }
+
+    /// A link that stays inside the checkout but leads into a `.git` folder (its own or a nested repo's) is refused
+    /// as if it led out.
+    #[cfg(unix)]
+    #[test]
+    fn a_link_into_a_git_folder_is_outside() {
+        let tmp = tempfile::tempdir().unwrap();
+        let checkout = tmp.path().join("checkout");
+        std::fs::create_dir_all(checkout.join(".git")).unwrap();
+        std::fs::create_dir_all(checkout.join("nested").join(".git")).unwrap();
+        std::fs::write(checkout.join(".git").join("config"), "secret").unwrap();
+        std::fs::write(checkout.join("nested").join(".git").join("config"), "secret").unwrap();
+        std::fs::write(checkout.join("ok.txt"), "ok").unwrap();
+        std::os::unix::fs::symlink(".git/config", checkout.join("cfglink")).unwrap();
+        std::os::unix::fs::symlink("nested/.git", checkout.join("gitdir")).unwrap();
+        std::os::unix::fs::symlink("ok.txt", checkout.join("oklink")).unwrap();
+        for bad in ["cfglink", "gitdir", "gitdir/config"] {
+            assert_eq!(contained(&checkout, bad).unwrap_err().code(), "path_outside", "{bad}");
+        }
+        for good in ["ok.txt", "oklink", "nested", "missing.txt"] {
+            assert!(contained(&checkout, good).is_ok(), "{good}");
         }
     }
 

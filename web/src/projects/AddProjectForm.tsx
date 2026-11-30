@@ -9,7 +9,7 @@ import type { CloneJob } from '../api/gen/CloneJob';
 import type { Project } from '../api/gen/Project';
 import { invalidateProjects, projectKeys, useClones } from './queries';
 import { useHostSettings } from '../host/queries';
-import { JoinRemoteProjectForm } from './JoinRemoteProjectForm';
+import { useJoinRemoteProjectForm, type FormSubmit } from './JoinRemoteProjectForm';
 
 export type AddProjectMode = 'path' | 'clone' | 'personal' | 'remote';
 type Mode = AddProjectMode;
@@ -30,17 +30,20 @@ const modes = [
 /**
  * Adds a project from a folder on this host, by cloning a repository URL into the Projects folder, or as a Personal
  * project with no repository (PDT makes its folder); or joins a remote project of another instance (`onJoined`;
- * `onLeave` runs before it goes to turn remote access on).
+ * `onLeave` runs before it goes to turn remote access on). `frame` lays out the form and its submit button, which names
+ * what it does (Add project, Clone and add, Join project): the dialog puts the button in its footer.
  */
-export function AddProjectForm({ onAdded, onJoined, onLeave, autoFocus = false, initialMode = 'path' }: {
+export function AddProjectForm({ onAdded, onJoined, onLeave, frame, autoFocus = false, initialMode = 'path' }: {
   onAdded?: (p: Project) => void;
   onJoined?: () => void;
   onLeave?: () => void;
+  frame: (body: ReactNode, submit: FormSubmit | null) => ReactNode;
   autoFocus?: boolean;
   initialMode?: Mode;
 }) {
   const qc = useQueryClient();
   const errorId = useId();
+  const formId = useId();
   const [mode, setMode] = useState<Mode>(initialMode);
   const [name, setName] = useState('');
   const [key, setKey] = useState('');
@@ -48,6 +51,7 @@ export function AddProjectForm({ onAdded, onJoined, onLeave, autoFocus = false, 
   const [url, setUrl] = useState('');
   const [parentDir, setParentDir] = useState('');
   const host = useHostSettings();
+  const join = useJoinRemoteProjectForm({ autoFocus, onJoined: () => onJoined?.(), onLeave });
   const done = (p: Project) => {
     setName('');
     setKey('');
@@ -114,15 +118,10 @@ export function AddProjectForm({ onAdded, onJoined, onLeave, autoFocus = false, 
   // Two columns on phones too: four cards one under another push the form off the screen.
   const choose = <ChoiceCardGroup aria-label="Add a project" size="sm" options={modes} value={mode} onChange={setMode} className="grid-cols-2 sm:grid-cols-2" />;
   if (mode === 'remote') {
-    return (
-      <div className="flex flex-col gap-3 p-2">
-        {choose}
-        <JoinRemoteProjectForm autoFocus={autoFocus} onJoined={() => onJoined?.()} onLeave={onLeave} />
-      </div>
-    );
+    return frame(<div className="flex flex-col gap-3 p-2">{choose}{join.body}</div>, join.submit);
   }
-  return (
-    <form onSubmit={submit} aria-label="Add project" className="flex flex-col gap-3 p-2">
+  return frame(
+    <form id={formId} onSubmit={submit} aria-label="Add project" className="flex flex-col gap-3 p-2">
       {choose}
       {mode === 'path' ? (
         <>
@@ -174,10 +173,8 @@ export function AddProjectForm({ onAdded, onJoined, onLeave, autoFocus = false, 
         ? <CloneEnded key={c.id} job={c} onDismiss={() => cancel.mutate(c.id)} />
         : <CloneProgress key={c.id} job={c} onCancel={() => cancel.mutate(c.id)} />)}
       {failed && <Alert id={errorId} tabIndex={-1} tone="error">{m.error?.message}</Alert>}
-      <Button variant="primary" type="submit" pending={m.isPending}>
-        {mode !== 'clone' ? 'Add project' : clone.isPending ? 'Cloning…' : 'Clone and add'}
-      </Button>
-    </form>
+    </form>,
+    { form: formId, action: mode !== 'clone' ? 'Add project' : clone.isPending ? 'Cloning…' : 'Clone and add', pending: m.isPending },
   );
 }
 
@@ -186,7 +183,7 @@ export function folderName(path: string): string {
   return path.trim().split(/[\\/]+/).filter(Boolean).pop() ?? '';
 }
 
-/** A clone under way: where it goes, git's latest progress, and Cancel (which removes what it cloned so far). */
+/** A clone under way: where it goes, git's latest progress, and Stop (which cancels it and removes what it cloned so far). */
 function CloneProgress({ job, onCancel }: { job: CloneJob; onCancel: () => void }) {
   return (
     <div role="group" aria-label={`Cloning ${job.name}`} className="flex items-center gap-2 rounded-md border p-2 text-sm">
@@ -195,7 +192,7 @@ function CloneProgress({ job, onCancel }: { job: CloneJob; onCancel: () => void 
         <span className="truncate">Cloning into <span className="font-mono">{job.dest}</span></span>
         <span className="truncate font-mono text-xs text-muted-foreground" aria-live="polite">{job.progress || 'Starting…'}</span>
       </div>
-      <Button size="sm" variant="ghost" onClick={onCancel}>Cancel</Button>
+      <Button size="sm" variant="ghost" onClick={onCancel}>Stop</Button>
     </div>
   );
 }
