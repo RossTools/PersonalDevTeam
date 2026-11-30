@@ -418,6 +418,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **The secret tools are no way round the agent's sandbox.** `run_with_secrets` and `write_secret_file` run in pdtd, so
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
   `.git` and off symlinks (pdt-api `vault.rs` `session_path`). Don't mark them non-asking or let the PM act for them.
+- **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
+  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), and every route that turns a branch
+  into a worktree folder checks it first (`exec::remote::valid_branch`: `worktree_path` only replaces `/`). A bundle
+  request names at most `MAX_HAVE` commits (one `git cat-file` each), a received bundle stops at `MAX_BUNDLE`, and
+  pdtd removes the bundle files a previous run left at startup (pdt-api `exec/git_sync.rs`).
 - **A forwarded secret lives only in its call on the remote instance.** For a remote session the owner asks first and
   sends its values in `/link/exec/secrets` (pdt-api `exec/secrets.rs`); the remote instance redacts with a `Redactor`
   of the call's own and must never give them to its store's redactor (it would keep them), store them, log the

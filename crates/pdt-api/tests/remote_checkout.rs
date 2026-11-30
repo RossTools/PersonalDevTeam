@@ -96,3 +96,46 @@ async fn pairing_again_ends_the_old_links_agents_and_keeps_the_checkout() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_owner_sends_is_checked_before_it_names_a_folder_or_a_command() {
+    let p = paired().await;
+    let (_, v) = call(&p.owner.app, "GET", &format!("/api/projects/{}/remote-instances", p.project), None).await;
+    let link = v["instances"][0]["linkId"].as_str().unwrap().to_string();
+    let raw = p.owner.state.secrets.get(&format!("project-link:{link}")).unwrap().unwrap();
+    let bytes: [u8; 32] = base64::engine::general_purpose::STANDARD.decode(raw).unwrap().try_into().unwrap();
+    let key = ed25519_dalek::SigningKey::from_bytes(&bytes);
+    let signed = async |path: &str, body: serde_json::Value| {
+        let raw = serde_json::to_vec(&body).unwrap();
+        let headers = pdt_api::link::sign_headers(&key, path, &link, &p.project, &raw, 1, now_ms());
+        let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        call_with(&p.remote.app, "POST", path, Some(body), &headers).await
+    };
+
+    // A session id that isn't a UUID would name a folder outside `sessions`.
+    let escape = p.remote.tmp.path().join("escaped");
+    for id in ["../../escaped", escape.to_str().unwrap()] {
+        let open = json!({
+            "sessionId": id, "agent": "claude", "title": "x", "ticketKey": null, "branch": null, "base": "main",
+            "externalId": null, "hasHistory": false, "model": null, "permissionMode": "ask",
+            "credentials": "subscription", "instructions": {"text": "x", "fileName": "CLAUDE.md"}, "mcp": null,
+        });
+        let (s, v) = signed("/api/link/exec/open", open).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{id}: {v}");
+    }
+    assert!(!escape.exists());
+
+    // A branch that would leave `.worktrees` is refused by removing and by git, as by making one.
+    for branch in ["..\\..\\x", "C:\\x", "../x"] {
+        let remove = json!({"branch": branch, "force": true, "deleteBranch": true});
+        let (s, v) = signed("/api/link/exec/remove-worktree", remove).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
+        let (s, v) = signed("/api/link/exec/git", json!({"branch": branch, "op": {"op": "head"}})).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
+    }
+
+    // A bundle request names a handful of commits, not one process each for thousands.
+    let have: Vec<String> = (0..1000).map(|i| format!("{i:040x}")).collect();
+    let (s, v) = signed("/api/link/exec/git/branch", json!({"branch": "main", "have": have})).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+}

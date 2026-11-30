@@ -44,6 +44,7 @@ mod terminals;
 pub(crate) use ci::{start as start_remote_ci, stop as stop_remote_ci};
 pub(crate) use files::{FilesOp, download, files};
 pub(crate) use git_sync::pull_branch;
+pub use git_sync::sweep_bundles;
 pub use owner::resume_pollers;
 pub(crate) use owner::{
     attempt_instance, branch_head, end_link, has_changes, instance as remote_instance, is_routed, joined_instance,

@@ -70,9 +70,7 @@ pub(super) async fn kill(st: &AppState, link_id: &str, session: &str) {
 /// must be there.
 async fn folder(st: &AppState, link: &OwnerLink, branch: Option<&str>, base: &str) -> Result<PathBuf, ApiError> {
     let Some(branch) = branch else { return ensure_checkout(st, link, base).await };
-    pdt_core::worktree::NewWorktree { branch: branch.to_string(), base: None }
-        .validate()
-        .map_err(|e| ApiError::invalid(e.to_string()))?;
+    super::remote::valid_branch(branch)?;
     let path = worktree_path(&super::checkout_dir(st, link), branch);
     if !path.is_dir() {
         return Err(ApiError::conflict(
@@ -119,7 +117,7 @@ pub(crate) async fn open_route(
     // A previous run's terminal (kept for its scrollback) makes way.
     st.remove_pty(&s.id).await;
     s.cwd = cwd_text.clone();
-    let dir = st.data_dir.join("sessions").join(&s.id);
+    let dir = super::remote::session_dir(&st, &s.id)?;
     let instructions = match &req.instructions {
         Some(i) => {
             let file = write_instructions(&dir, &i.file_name, &i.text)
