@@ -8,6 +8,7 @@ use crate::{
 };
 use pdt_core::pr::{CiJob, CiRun, CiState, GITHUB_ACTIONS};
 use pdt_core::workflow_runs::WorkflowRun;
+use pdt_forge::ci::numeric_id;
 use pdt_forge::{CiCapabilities, CiConfig, CiProvider, ForgeError, JobsRetryError};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -65,6 +66,11 @@ pub fn parse_job(j: &Value) -> Option<CiJob> {
     })
 }
 
+/// A run's id in an API path: a number (PDT-756).
+fn run_id(id: &str) -> Result<&str, ForgeError> {
+    numeric_id("GitHub Actions", "run", id)
+}
+
 impl CiProvider for GithubActions {
     fn id(&self) -> &str {
         GITHUB_ACTIONS
@@ -84,12 +90,13 @@ impl CiProvider for GithubActions {
         Ok(parse_runs(&self.api.get(&path)?)?)
     }
     fn jobs(&self, repo: &str, run: &CiRun) -> Result<Vec<CiJob>, ForgeError> {
-        let (id, attempt) = (&run.id, run.attempt);
+        let (id, attempt) = (run_id(&run.id)?, run.attempt);
         let v = self.api.get(&format!("repos/{repo}/actions/runs/{id}/attempts/{attempt}/jobs?per_page=100"))?;
         Ok(job_list(&v)?.iter().filter_map(parse_job).collect())
     }
     fn job_log_tail(&self, repo: &str, _run: &CiRun, job: &CiJob, lines: usize) -> Result<String, ForgeError> {
-        match self.api.call("GET", &format!("repos/{repo}/actions/jobs/{}/logs", job.id), None, false) {
+        let path = format!("repos/{repo}/actions/jobs/{}/logs", numeric_id(self.label(), "job", &job.id)?);
+        match self.api.call("GET", &path, None, false) {
             Ok(res) => Ok(log_tail_lines(&res.body, lines)),
             // Logs expire (and a job that never started has none): say so instead of failing.
             Err(GhError::Status(404 | 410, _)) => Ok("(no log: GitHub has none for this job)".into()),
@@ -98,7 +105,7 @@ impl CiProvider for GithubActions {
     }
     fn retry(&self, repo: &str, run: &CiRun, failed_only: bool) -> Result<(), ForgeError> {
         let what = if failed_only { "rerun-failed-jobs" } else { "rerun" };
-        self.api.send_json("POST", &format!("repos/{repo}/actions/runs/{}/{what}", run.id), json!({}))?;
+        self.api.send_json("POST", &format!("repos/{repo}/actions/runs/{}/{what}", run_id(&run.id)?), json!({}))?;
         Ok(())
     }
     /// One job on its own (`POST /actions/jobs/{id}/rerun`): GitHub runs it again with the jobs it needs, in a new
@@ -107,7 +114,7 @@ impl CiProvider for GithubActions {
     /// refused.
     fn retry_jobs(&self, repo: &str, run: &CiRun, job_ids: &[String]) -> Result<(), JobsRetryError> {
         if let [id] = job_ids {
-            let path = format!("repos/{repo}/actions/jobs/{}/rerun", encode(id));
+            let path = format!("repos/{repo}/actions/jobs/{}/rerun", numeric_id(self.label(), "job", id)?);
             self.api.send_json("POST", &path, json!({})).map_err(ForgeError::from)?;
             return Ok(());
         }
@@ -173,7 +180,9 @@ impl CiProvider for GithubActions {
         Ok(list.iter().filter_map(parse_workflow_run).collect())
     }
     fn workflow_run(&self, repo: &str, id: &str) -> Result<Option<WorkflowRun>, ForgeError> {
-        match self.api.get(&format!("repos/{repo}/actions/runs/{}", encode(id))) {
+        // An id that isn't a number names no run.
+        let Ok(id) = run_id(id) else { return Ok(None) };
+        match self.api.get(&format!("repos/{repo}/actions/runs/{id}")) {
             Ok(v) => Ok(parse_workflow_run(&v)),
             Err(GhError::Status(404, _)) => Ok(None),
             Err(e) => Err(e.into()),

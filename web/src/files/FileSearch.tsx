@@ -1,13 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { CaseSensitive, Regex, Search, WholeWord, X } from 'lucide-react';
-import { Alert, Badge, Disclosure, EmptyState, IconButton, Input, Spinner } from '@ui';
+import { Badge, Disclosure, EmptyState, IconButton, Input, Spinner } from '@ui';
 import { api } from '../api/client';
 import type { FileSearchQuery } from '../api/files';
 import type { SearchFile } from '../api/gen/SearchFile';
 import type { SearchLine } from '../api/gen/SearchLine';
 import type { Place } from '../common/PlacePicker';
 import { useDebounced } from '../common/useDebounced';
+import { LoadError } from '../common/QueryStatus';
 import type { FolderViewState } from './useFolderView';
 import { fileKeys } from './queries';
 
@@ -55,7 +56,7 @@ export function FileSearch({ state, place, children }: { state: FolderViewState;
           {!searching || (r.isFetching && !r.data && !r.isError) ? (
             <p className="flex items-center gap-1.5 px-2 text-xs text-muted-foreground"><Spinner decorative /> Searching…</p>
           ) : r.isError ? (
-            <div className="px-1"><Alert tone="error">{r.error.message}</Alert></div>
+            <LoadError what="The search" error={r.error} onRetry={() => void r.refetch()} className="mx-1" />
           ) : r.data ? (
             <Results files={r.data.files} capped={r.data.capped} timedOut={r.data.timedOut} busy={r.isFetching} state={state} />
           ) : null}

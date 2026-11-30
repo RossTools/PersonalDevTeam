@@ -8,6 +8,7 @@ import { AttachmentImage, AttachmentLink } from '../common/AttachmentViews';
 import { downloadUrl } from '../common/download';
 import { actionError, runAction } from '../common/useAction';
 import { POLL } from '../common/poll';
+import { LoadError } from '../common/QueryStatus';
 import { formatBytes } from '../common/text';
 import { OverviewSection } from './TicketParts';
 import { ticketKeys } from './queries';
@@ -152,7 +153,7 @@ export function TicketAttachments({ ticketId }: { ticketId: string }) {
   });
   return (
     <OverviewSection title="Attachments" actions={<AttachButton onFiles={(f) => void add(f)} />}>
-      {list.length === 0 && uploads.length === 0 && (
+      {q.isSuccess && list.length === 0 && uploads.length === 0 && (
         <EmptyState size="inline">None. Paste or drop screenshots and logs into a comment or the description.</EmptyState>
       )}
       {list.length > 0 && (
@@ -183,7 +184,7 @@ export function TicketAttachments({ ticketId }: { ticketId: string }) {
         </ul>
       )}
       <UploadList uploads={uploads} onDismiss={dismiss} />
-      {q.isError && <p role="alert" className="text-xs text-destructive">{actionError(q.error)}</p>}
+      <LoadError what="Attachments" error={q.error} onRetry={() => void q.refetch()} />
     </OverviewSection>
   );
 }

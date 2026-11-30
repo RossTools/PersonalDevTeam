@@ -635,22 +635,14 @@ fn failed_run(
                 .cloned()
                 .ok_or("name the run's provider (`ci_runs` gives it)")?,
         };
-        let known = read(&p).unwrap_or_default().into_iter().find(|r| r.id == id);
-        let own = known.is_some();
-        // A run no longer among the branch's recent ones (or another branch's): its first attempt.
-        let run = known.unwrap_or_else(|| CiRun {
-            provider: p.id().to_string(),
-            id: id.to_string(),
-            attempt: 1,
-            name: String::new(),
-            state: CiState::Failed,
-            url: String::new(),
-            head_sha: String::new(),
-            branch: branch.unwrap_or_default().to_string(),
-            created_at: String::new(),
-            failed_jobs: vec![],
-        });
-        return Ok((p, run, own));
+        if let Some(run) = read(&p).unwrap_or_default().into_iter().find(|r| r.id == id) {
+            return Ok((p, run, true));
+        }
+        // A run no longer among the branch's recent ones, the merge queue's, or another branch's (a fork's pull
+        // request's): looked up, never made up from the id an agent gave (PDT-756).
+        let run = other_run(p.as_ref(), repo, id)?;
+        let run = run.ok_or(format!("{} has no run {id} in {repo}: `ci_runs` lists the branch's", p.label()))?;
+        return Ok((p, run, false));
     }
     let b = branch.ok_or("this session has no branch: name a run")?;
     let mut newest: Option<(Arc<dyn CiProvider>, CiRun)> = None;
@@ -662,6 +654,22 @@ fn failed_run(
         }
     }
     newest.map(|(p, r)| (p, r, true)).ok_or(format!("no CI run on {b} has failed"))
+}
+
+/// Run `id` of `p` that isn't one of the branch's recent runs: a merge-queue run, else the run by its id where `p`
+/// reads runs by id (GitHub Actions); None when it has none.
+fn other_run(p: &dyn CiProvider, repo: &str, id: &str) -> Result<Option<CiRun>, String> {
+    let label = |e: ForgeError| format!("{}: {e}", p.label());
+    if p.capabilities().merge_queue
+        && let Some(r) = p.queue_runs(repo).map_err(label)?.into_iter().find(|r| r.id == id)
+    {
+        return Ok(Some(r));
+    }
+    match p.workflow_run(repo, id) {
+        Ok(w) => Ok(w.map(|w| w.run)),
+        Err(ForgeError::Unsupported(_)) => Ok(None),
+        Err(e) => Err(label(e)),
+    }
 }
 
 impl Action for CiFailedLogs {

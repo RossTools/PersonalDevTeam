@@ -128,6 +128,15 @@ fn unsupported<T>(provider: &str, what: &str) -> Result<T, ForgeError> {
     Err(ForgeError::Unsupported(format!("{provider} has no {what}")))
 }
 
+/// `id` as one segment of an API path when it is a number, as GitHub Actions' and GitLab's run and job ids are, else
+/// refused: an id an agent gave (`../`, `?`, `#`) must not reach another endpoint of the same API (PDT-756).
+pub fn numeric_id<'a>(provider: &str, what: &str, id: &'a str) -> Result<&'a str, ForgeError> {
+    if !id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()) {
+        return Ok(id);
+    }
+    Err(ForgeError::Refused(format!("{provider} has no {what} {id:?}: its {what} ids are numbers")))
+}
+
 /// The failed jobs' names of `run` ([`CiProvider::jobs`]).
 pub fn failed_job_names(p: &dyn CiProvider, repo: &str, run: &CiRun) -> Result<Vec<String>, ForgeError> {
     Ok(p.jobs(repo, run)?.into_iter().filter(|j| j.state == pdt_core::pr::CiState::Failed).map(|j| j.name).collect())

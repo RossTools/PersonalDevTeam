@@ -250,24 +250,31 @@ pub async fn install(st: &AppState, def: &AcpAgentDef) -> Result<Installed, ApiE
     let release = acp_registry::release(&doc, &registry_id, &platform)
         .map_err(|e| ApiError::conflict(codes::NOT_INSTALLABLE, e.to_string()))?;
     let data_dir = st.data_dir.clone();
-    if let Some(i) = installed(&data_dir, &registry_id).filter(|i| i.version == release.version) {
+    let (dir, version) = (data_dir.clone(), release.version.clone());
+    let current = tokio::task::spawn_blocking(move || installed(&dir, &registry_id).filter(|i| i.version == version))
+        .await
+        .map_err(|e| ApiError::internal(e.to_string()))?;
+    if let Some(i) = current {
         return Ok(i);
     }
     let bytes =
         st.toolchains.get(&release.archive, acp_registry::MAX_ARCHIVE_BYTES).await.map_err(|e| {
             ApiError::upstream(codes::DOWNLOAD_FAILED, format!("could not download {}: {e}", def.label))
         })?;
-    let sha = hex::encode(sha2::Sha256::digest(&bytes));
-    if sha != release.sha256 {
-        return Err(ApiError::upstream(
-            codes::CHECKSUM_MISMATCH,
-            format!("the download of {} does not match the registry's sha256, so it was not installed", def.label),
-        ));
-    }
-    let installed = tokio::task::spawn_blocking(move || put_in_place(&data_dir, &release, &bytes))
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?
-        .map_err(|e| ApiError::internal_as(&format!("could not install {} (PDT's log says why)", def.label), e))?;
+    // Hashing up to a GiB and unpacking both block, so neither runs on a runtime thread.
+    let label = def.label.clone();
+    let installed = tokio::task::spawn_blocking(move || {
+        if hex::encode(sha2::Sha256::digest(&bytes)) != release.sha256 {
+            return Err(ApiError::upstream(
+                codes::CHECKSUM_MISMATCH,
+                format!("the download of {label} does not match the registry's sha256, so it was not installed"),
+            ));
+        }
+        put_in_place(&data_dir, &release, &bytes)
+            .map_err(|e| ApiError::internal_as(&format!("could not install {label} (PDT's log says why)"), e))
+    })
+    .await
+    .map_err(|e| ApiError::internal(e.to_string()))??;
     tracing::info!(agent = %def.id, version = %installed.version, "installed an ACP agent's program");
     Ok(installed)
 }
