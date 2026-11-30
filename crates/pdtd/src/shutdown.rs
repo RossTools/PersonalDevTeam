@@ -47,6 +47,8 @@ pub async fn serve(listener: TcpListener, app: axum::Router, state: AppState) ->
         tracing::info!("shutting down");
         st.shutting_down.store(true, std::sync::atomic::Ordering::SeqCst);
         st.wake_resume_waiters();
+        // Before anything else: git would otherwise outlive pdtd, and its request hold the drain open.
+        pdt_api::shutdown_clones(&st).await;
         match st.store.mark_running_interrupted(jiff::Timestamp::now().as_millisecond()).await {
             Ok(n) => tracing::info!(sessions = n, "marked running sessions interrupted"),
             Err(e) => tracing::error!(error = %e, "failed to mark sessions interrupted"),

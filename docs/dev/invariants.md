@@ -28,6 +28,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the same Team ID and bundle id. Pinning a key or changing it:
   [SDLC.md](../SDLC.md) "Release signing". Downloads follow redirects only to https, and pdt-host extracts an update
   into a fresh owner-only folder (`install::staging_beside`), never one with a fixed name another user could prepare.
+- **A clone by URL is never left half-made where the user's retry goes.** git writes into a staging folder beside the
+  destination (`.pdt-cloning-<repo>`), renamed into place once complete; each clone under way has a record in the
+  data folder's `clones/`. Shutdown cancels the clones (`shutdown_clones`: git killed, staging removed) before
+  anything else, and startup removes the staging folders of records a killed pdtd left (`remove_unfinished_clones`,
+  only folders named as staging folders, never in a rehearsal). Adding a staging folder by path is refused
+  (`clone_unfinished`).
 - **CI and the release build run third-party actions only by commit SHA.** A tag can be moved to other code, which
   would build or upload a different release whose checksums still match. `scripts/check-action-pins.sh` enforces it;
   [SDLC.md](../SDLC.md) "Dependabot" says how to pin one.

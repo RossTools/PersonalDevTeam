@@ -25,26 +25,34 @@ pub struct CloneWatch<'a> {
 /// helper and SSH agent still work. A failed clone leaves no folder behind.
 pub fn clone(url: &str, dest: &Path) -> Result<(), GitError> {
     let cancel = AtomicBool::new(false);
-    clone_watched(url, dest, CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} })
+    clone_watched(url, dest, dest, CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} })
 }
 
 /// [`clone`], reporting git's progress, killed when it goes `watch.stall` without any or `watch.cancel` is set
 /// ([`GitError::Cancelled`]). A clone that fails, stalls or is cancelled leaves no folder behind.
-pub fn clone_watched(url: &str, dest: &Path, watch: CloneWatch<'_>) -> Result<(), GitError> {
+///
+/// Git writes into `staging` (a folder beside `dest`, or `dest` itself), which is renamed to `dest` once the clone is
+/// complete: a clone cut short (the process stopped) is never left at `dest`. A `staging` left by an earlier clone
+/// is removed first.
+pub fn clone_watched(url: &str, dest: &Path, staging: &Path, watch: CloneWatch<'_>) -> Result<(), GitError> {
     let ssh = std::env::var("GIT_SSH_COMMAND")
         .unwrap_or_else(|_| "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new".to_string());
-    clone_with_ssh(url, dest, &ssh, watch)
+    clone_with_ssh(url, dest, staging, &ssh, watch)
 }
 
-fn clone_with_ssh(url: &str, dest: &Path, ssh: &str, watch: CloneWatch<'_>) -> Result<(), GitError> {
+fn clone_with_ssh(url: &str, dest: &Path, staging: &Path, ssh: &str, watch: CloneWatch<'_>) -> Result<(), GitError> {
     if dest.exists() {
         return Err(GitError::Command(format!("{} already exists", dest.display())));
     }
     let parent = dest.parent().ok_or_else(|| GitError::Command(format!("no parent folder for {}", dest.display())))?;
     std::fs::create_dir_all(parent).map_err(|e| GitError::Command(format!("creating {}: {e}", parent.display())))?;
-    let result = run_clone(url, dest, parent, ssh, watch);
+    if staging != dest && staging.exists() {
+        remove_soon(staging);
+    }
+    let result = run_clone(url, staging, parent, ssh, watch)
+        .and_then(|()| if staging == dest { Ok(()) } else { rename_soon(staging, dest) });
     if result.is_err() {
-        remove_soon(dest);
+        remove_soon(staging);
     }
     result
 }
@@ -55,6 +63,22 @@ fn remove_soon(dest: &Path) {
     for _ in 0..20 {
         if std::fs::remove_dir_all(dest).is_ok() || !dest.exists() {
             return;
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+}
+
+/// Moves a finished clone into place, trying again for a few seconds for the same reason as [`remove_soon`].
+fn rename_soon(from: &Path, to: &Path) -> Result<(), GitError> {
+    let mut tries = 0;
+    loop {
+        if to.exists() {
+            return Err(GitError::Command(format!("{} already exists", to.display())));
+        }
+        match std::fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(_) if tries < 20 => tries += 1,
+            Err(e) => return Err(GitError::Command(format!("moving the clone to {}: {e}", to.display()))),
         }
         std::thread::sleep(Duration::from_millis(250));
     }
@@ -234,7 +258,7 @@ mod tests {
         // `file://` makes git transfer (and report) objects rather than copy the folder.
         let url = format!("file://{}", src.to_string_lossy().replace('\\', "/"));
         let watch = CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut progress };
-        clone_watched(&url, &tmp.path().join("copy"), watch).unwrap();
+        clone_watched(&url, &tmp.path().join("copy"), &tmp.path().join("copy"), watch).unwrap();
         assert!(lines.iter().any(|l| l.starts_with("Cloning into")), "{lines:?}");
     }
 
@@ -248,7 +272,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let watch = CloneWatch { stall: Duration::from_secs(1), cancel: &cancel, progress: &mut |_| {} };
         let started = Instant::now();
-        let r = clone_with_ssh("ssh://example.invalid/o/r.git", &dest, SILENT_SSH, watch);
+        let r = clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, SILENT_SSH, watch);
         assert!(matches!(&r, Err(GitError::Command(m)) if m.contains("stalled")), "{r:?}");
         assert!(started.elapsed() < Duration::from_secs(10), "killed, not waited out");
         assert!(!dest.exists());
@@ -266,11 +290,35 @@ mod tests {
                 cancel.store(true, Ordering::Relaxed);
             });
             let watch = CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} };
-            clone_with_ssh("ssh://example.invalid/o/r.git", &dest, SILENT_SSH, watch)
+            clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, SILENT_SSH, watch)
         });
         assert!(matches!(r, Err(GitError::Cancelled)), "{r:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(!dest.exists());
+    }
+
+    #[test]
+    fn a_staged_clone_lands_at_dest_only_when_done() {
+        let tmp = tempfile::tempdir().unwrap();
+        let src = repo(tmp.path());
+        let (dest, staging) = (tmp.path().join("copy"), tmp.path().join(".copy.cloning"));
+        // What a clone cut short by a restart left: it is replaced, not in the way.
+        std::fs::create_dir_all(staging.join(".git")).unwrap();
+        let cancel = AtomicBool::new(false);
+        let mut seen_dest = false;
+        let mut progress = |_: &str| seen_dest |= dest.exists();
+        let url = format!("file://{}", src.to_string_lossy().replace('\\', "/"));
+        let watch = CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut progress };
+        clone_watched(&url, &dest, &staging, watch).unwrap();
+        assert!(!seen_dest, "nothing is at dest while git works");
+        assert!(dest.join("README.md").is_file());
+        assert!(!staging.exists());
+
+        let (dest, staging) = (tmp.path().join("cut"), tmp.path().join(".cut.cloning"));
+        let watch = CloneWatch { stall: Duration::from_secs(1), cancel: &cancel, progress: &mut |_| {} };
+        let r = clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &staging, SILENT_SSH, watch);
+        assert!(r.is_err());
+        assert!(!dest.exists() && !staging.exists());
     }
 
     #[test]
