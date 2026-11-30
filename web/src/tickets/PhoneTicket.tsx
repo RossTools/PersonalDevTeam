@@ -1,6 +1,7 @@
 // A ticket on a phone (PDT-119): a full screen in place of the peek. The header reads its state at a
 // glance; the Overview stacks into one column with the details folded at the top; the bottom bar holds Comment… and
-// the stage's primary action, everything else is under the top bar's ⋯.
+// the stage's primary action (on the Changes tab, the review's Approve · Merge… · Send), everything else is under the
+// top bar's ⋯.
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, Pencil } from 'lucide-react';
@@ -208,10 +209,13 @@ export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDelete
           </TabPanel>
         }
       />
-      <div role="group" aria-label="Ticket actions" className="flex shrink-0 gap-2 border-t border-border bg-card px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
-        <Button variant="secondary" size="lg" className="min-w-0 flex-1" aria-haspopup="dialog" onClick={() => setCommenting(true)}>Comment…</Button>
-        {actions.map(action)}
-      </div>
+      {/* The Changes tab has the review's own bar at the bottom (Approve, Merge…, Send) in place of this one. */}
+      {!(tab === 'changes' && attempt?.worktreeId) && (
+        <div role="group" aria-label="Ticket actions" className="flex shrink-0 gap-2 border-t border-border bg-card px-2 pt-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
+          <Button variant="secondary" size="lg" className="min-w-0 flex-1" aria-haspopup="dialog" onClick={() => setCommenting(true)}>Comment…</Button>
+          {actions.map(action)}
+        </div>
+      )}
       <Sheet side="bottom" title="Comment" open={commenting} onOpenChange={setCommenting}>
         <CommentComposer ticketId={t.id} rows={4} autoFocus className="" onSent={() => setCommenting(false)} />
       </Sheet>

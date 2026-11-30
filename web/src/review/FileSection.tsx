@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, t
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
-  Alert, Badge, Button, Checkbox, CommentComposer, CommentThread, DiffStat, EmptyState, IconButton, RelativeTime, SectionLabel, SegmentedControl, Sheet, Skeleton,
+  Alert, Badge, Button, Checkbox, CommentComposer, CommentThread, DiffStat, EmptyState, IconButton, MenuButton, RelativeTime, SectionLabel, SegmentedControl, Sheet, Skeleton, type MenuEntry,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
@@ -77,6 +77,12 @@ export function FileSection(p: FileSectionProps) {
   const [rendered, setRendered] = useViewState(changesState(p.worktreeId, `rendered:${file.path}`), false);
   const [wholeFile, setWholeFile] = useViewState(changesState(p.worktreeId, `wholeFile:${file.path}`), false);
 
+  // A phone's ⋯: the options the header shows beside Viewed on a wider screen.
+  const options: MenuEntry[] = show ? [
+    ...(markdown ? [{ label: 'Rendered', checked: rendered, onSelect: () => setRendered(!rendered) }] : []),
+    ...(markdown && rendered ? [] : [{ label: 'Whole file', checked: wholeFile, onSelect: () => setWholeFile(!wholeFile) }]),
+  ] : [];
+
   // The height it had when last drawn, to hold its place while it isn't.
   const height = useRef<number | null>(null);
   useEffect(() => {
@@ -99,40 +105,52 @@ export function FileSection(p: FileSectionProps) {
       onFocus={() => setFocused(true)}
       onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setFocused(false); }}
     >
-      <header className="sticky top-0 z-(--pdt-z-sticky) flex flex-wrap items-center gap-x-2 gap-y-1 border-b border-border bg-surface-2 px-2 py-1">
+      <header className={cn(
+        'sticky top-0 z-(--pdt-z-sticky) flex items-center gap-x-2 border-b border-border bg-surface-2 px-2 py-1',
+        // On a phone, one row whatever the name: it truncates, and the options go under ⋯.
+        !p.phone && 'flex-wrap gap-y-1',
+      )}>
         <IconButton
           label={collapsed ? `Expand ${file.path}` : `Collapse ${file.path}`}
           noTooltip
           size="sm"
           aria-expanded={!collapsed}
           onClick={() => p.onCollapsed(!collapsed)}
+          className="shrink-0"
         >
           {collapsed ? <ChevronRight aria-hidden /> : <ChevronDown aria-hidden />}
         </IconButton>
         <span className={cn('min-w-0 truncate font-mono text-xs', file.status === 'deleted' && 'line-through')} title={file.path} data-testid="file-name">
           {file.oldPath ? `${file.oldPath} → ` : ''}{file.path}
         </span>
-        {file.untracked ? <Badge title="Not added to git yet">untracked</Badge>
-          : file.uncommitted && <Badge tone="waiting" title="Changed in the worktree, not committed yet">Uncommitted</Badge>}
-        {file.generated && <Badge title="Marked linguist-generated, or a lockfile">generated</Badge>}
-        {!file.binary && <DiffStat added={file.added} removed={file.removed} className="text-xs" />}
-        <span className="ml-auto flex items-center gap-2">
-          {show && markdown && (
-            <SegmentedControl<'diff' | 'rendered'>
-              aria-label="Show"
-              size="sm"
-              value={rendered ? 'rendered' : 'diff'}
-              onChange={(v) => setRendered(v === 'rendered')}
-              options={[{ value: 'diff', label: 'Diff' }, { value: 'rendered', label: 'Rendered' }]}
-            />
-          )}
-          {show && !(markdown && rendered) && (
-            <Button size="sm" variant="ghost" aria-pressed={wholeFile} onClick={() => setWholeFile(!wholeFile)}>
-              {wholeFile ? 'Changes only' : 'Whole file'}
-            </Button>
-          )}
-          <Checkbox checked={p.viewed} onChange={p.onViewed}>Viewed</Checkbox>
-        </span>
+        {file.untracked ? <Badge title="Not added to git yet" className="shrink-0">untracked</Badge>
+          : file.uncommitted && <Badge tone="waiting" title="Changed in the worktree, not committed yet" className="shrink-0">Uncommitted</Badge>}
+        {file.generated && <Badge title="Marked linguist-generated, or a lockfile" className="shrink-0">generated</Badge>}
+        {!file.binary && <DiffStat added={file.added} removed={file.removed} className="shrink-0 text-xs" />}
+        {p.phone ? (
+          <span className="ml-auto flex shrink-0 items-center">
+            <Checkbox aria-label="Viewed" checked={p.viewed} onChange={p.onViewed} className="size-control-touch justify-center" />
+            {options.length > 0 && <MenuButton label={`Options for ${file.path}`} entries={() => options} className="size-control-touch" />}
+          </span>
+        ) : (
+          <span className="ml-auto flex items-center gap-2">
+            {show && markdown && (
+              <SegmentedControl<'diff' | 'rendered'>
+                aria-label="Show"
+                size="sm"
+                value={rendered ? 'rendered' : 'diff'}
+                onChange={(v) => setRendered(v === 'rendered')}
+                options={[{ value: 'diff', label: 'Diff' }, { value: 'rendered', label: 'Rendered' }]}
+              />
+            )}
+            {show && !(markdown && rendered) && (
+              <Button size="sm" variant="ghost" aria-pressed={wholeFile} onClick={() => setWholeFile(!wholeFile)}>
+                {wholeFile ? 'Changes only' : 'Whole file'}
+              </Button>
+            )}
+            <Checkbox checked={p.viewed} onChange={p.onViewed}>Viewed</Checkbox>
+          </span>
+        )}
       </header>
       {!collapsed && hidden !== null && !show && (
         <div className="flex items-center gap-3 px-4 py-3 text-xs text-muted-foreground">

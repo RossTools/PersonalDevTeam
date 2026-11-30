@@ -121,6 +121,23 @@ describe('phone ticket: the primary action by stage', () => {
     await waitFor(() => expect(calls.find((c) => c.path === '/api/inbox/g1/answer')?.body).toEqual({ choice: 'merge' }));
   });
 
+  it("gives the bottom bar to the review on the Changes tab", async () => {
+    stub(inProgress, {
+      'GET /api/worktrees/w1/changes': {
+        worktreeId: 'w1', branch: attempt.branch, base: 'main', mergeBase: 'abcdef1234', head: 'fff', dirty: false,
+        attemptId: 'a1', ticketId: 't1', attemptActive: true, approved: false, files: [],
+      },
+      'GET /api/worktrees/w1/comments': [],
+    });
+    renderWithQuery(<Harness t={inProgress} />);
+    expect(bar()).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: /Changes/ }));
+    expect(await screen.findByRole('toolbar', { name: 'Review' })).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Ticket actions' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    expect(bar()).toBeInTheDocument();
+  });
+
   it('shows only Comment… on a Done ticket', () => {
     stub(ticket(1, { stage: 'done' }));
     renderWithQuery(<Harness t={ticket(1, { stage: 'done' })} />);
