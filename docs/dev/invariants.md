@@ -522,6 +522,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 
 ## Code and data
 
+- **A log a process writes to on its own is opened to append and capped while it runs** (pdt-agents `log_file`:
+  `create_append`, `keep_tail`). `keep_tail` shortens the file in place; a writer that doesn't append would carry on
+  at its old offset and leave a hole of zeros the size of what was cut. A followed log is cut only by its follower,
+  which moves its position with the cut so nothing shows twice; another cutter would make it read the file again
+  from the start. Its readers read from the end (`tail_bytes`, `tail_lines`, `RevLines`), never the whole file.
 - **Transactions go through sqlx's `Transaction`** (`Store::write_tx`, `pool.begin`), never a hand-written `BEGIN`.
   The pool's `after_release` closes any connection still in a transaction (pdt-store `health.rs`): after a full disk
   SQLite rolls a transaction back itself, sqlx's own ROLLBACK then fails, and the connection would refuse every later

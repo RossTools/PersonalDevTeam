@@ -5,6 +5,7 @@ pub mod detached;
 pub mod hooks;
 pub mod instructions;
 pub mod launch;
+pub mod log_file;
 pub mod mcp;
 mod output_file;
 pub mod proc;

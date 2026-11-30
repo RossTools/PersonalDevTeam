@@ -371,9 +371,13 @@ impl Files {
     }
 
     /// What the file is now, to restore it from later; none when it is larger than [`MAX_BACKUP`]. A sheet's comes
-    /// from its live model, the one edits apply to.
+    /// from its live model, the one edits apply to, once its file shows it is small enough (PDT-783: a big sheet
+    /// isn't serialized to find out).
     fn backup(&self, reference: &str) -> ProviderResult<Option<Vec<u8>>> {
         let (path, kind) = path_of(reference)?;
+        if std::fs::metadata(&path).map_err(io_failed)?.len() > MAX_BACKUP as u64 {
+            return Ok(None);
+        }
         let bytes = match kind {
             DocumentKind::Doc => {
                 let doc = self.doc_lock(reference);

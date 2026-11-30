@@ -287,10 +287,9 @@ async fn log_tail(st: &AppState) -> Vec<String> {
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| n.starts_with(&format!("{}.", pdt_core::brand::DAEMON_BIN)))
             .max()?;
-        let bytes = std::fs::read(dir.join(newest)).ok()?;
         // The end is enough: a day's log can be large.
-        let from = bytes.len().saturating_sub(256 * 1024);
-        Some(br::tail(&String::from_utf8_lossy(&bytes[from..]), br::LOG_LINES))
+        let bytes = pdt_agents::log_file::tail_bytes(&dir.join(newest), 256 * 1024).ok()?;
+        Some(br::tail(&String::from_utf8_lossy(&bytes), br::LOG_LINES))
     })
     .await
     .ok()

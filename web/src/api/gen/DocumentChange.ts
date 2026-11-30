@@ -8,7 +8,8 @@ import type { AgentBy } from "./AgentBy";
  */
 export type DocumentChange = { id: string, documentId: string, at: number, 
 /**
- * The tool that made it: `document_create`, `doc_edit`, `sheet_edit` or `document_link`.
+ * The tool that made it: `document_create`, `doc_edit`, `sheet_edit` or `document_link`; `restore` for the
+ * user's Restore of an earlier change (PDT-783).
  */
 tool: string, 
 /**
@@ -24,10 +25,14 @@ version: string | null,
  */
 diff: string | null, 
 /**
- * The agent session that made it (its persona and ticket).
+ * The agent session that made it (its persona and ticket); none for the user's (a restore).
  */
-agent: AgentBy, 
+agent: AgentBy | null, 
 /**
  * PDT keeps what the document was before it ([`DocumentBackup`]), so the user can restore that.
  */
-restorable: boolean, };
+restorable: boolean, 
+/**
+ * When the user last put the document back as it was before this change.
+ */
+restoredAt: number | null, };

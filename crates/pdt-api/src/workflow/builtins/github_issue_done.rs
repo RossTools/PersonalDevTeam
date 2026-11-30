@@ -4,6 +4,10 @@ use super::*;
 
 /// Its built-in id (`builtin:` workflows).
 pub const ID: &str = "github-issue-done";
+/// The comment Done closes an issue with: the ticket, nothing about when the fix ships, since every user's project
+/// gets it (PDT-792).
+const FIXED: &str = "Fixed in {{trigger.ticketKey}}.";
+
 pub(super) const BUILTIN: Builtin =
     Builtin { id: ID, enabled: true, category: Category::Issues, doc: github_issue_done };
 
@@ -29,7 +33,7 @@ pub(super) fn github_issue_done() -> WorkflowDoc {
              "config": trigger("wont_do")},
             {"id": "fixed", "kind": "github.close", "version": 1, "position": {"x": 320, "y": 0},
              "title": "Close as completed", "config": {"ticket": "{{trigger.ticketId}}", "reason": "completed",
-                "comment": "Fixed in {{trigger.ticketKey}}; it ships in the next PDT release."}},
+                "comment": FIXED}},
             {"id": "dropped", "kind": "github.close", "version": 1, "position": {"x": 320, "y": 160},
              "title": "Close as not planned", "config": {"ticket": "{{trigger.ticketId}}", "reason": "not_planned",
                 "comment": "{{trigger.ticketKey}} won't be done, so this is closed as not planned."}},
@@ -42,4 +46,21 @@ pub(super) fn github_issue_done() -> WorkflowDoc {
             {"from": "dropped", "port": "unlinked", "to": "end"},
         ],
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn comment(node: &str) -> String {
+        let n = github_issue_done().nodes.into_iter().find(|n| n.id == node).unwrap();
+        n.config["comment"].as_str().unwrap().to_owned()
+    }
+
+    /// PDT-792: the issue is a user's own, so the comments name the ticket and nothing of PDT's releases.
+    #[test]
+    fn closing_comments_name_only_the_ticket() {
+        assert_eq!(comment("fixed"), "Fixed in {{trigger.ticketKey}}.");
+        assert_eq!(comment("dropped"), "{{trigger.ticketKey}} won't be done, so this is closed as not planned.");
+    }
 }

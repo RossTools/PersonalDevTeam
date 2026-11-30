@@ -1,7 +1,7 @@
 //! A conversation's runtime: its live agent process, the events it sends (stored in order, fanned out to viewers) and the
 //! activity derived from them.
 
-use super::terminal::{import_anchor, read_transcript};
+use super::terminal::{import_anchor, transcript_history};
 use super::{Conv, ConvState, acp_agent, adapter_error, adapter_for, login_path_env, scrubbed};
 use crate::error::ApiError;
 use crate::log_err::LogErr;
@@ -84,23 +84,7 @@ async fn repair_gaps(st: &AppState, session: &Session, c: &Conv) {
     if !matches!(st.store.history_from(&session.id).await, Ok(None)) {
         return;
     }
-    let Some(transcript) = read_transcript(st, session).await else { return };
-    let cwd = session.cwd.clone();
-    let history = tokio::task::spawn_blocking(move || {
-        pdt_core::conversation::claude::history_events(&transcript, None, Some(&cwd)).map(|events| {
-            events
-                .into_iter()
-                .filter_map(|out| match out {
-                    pdt_core::conversation::claude::MapOut::Event { item_id, turn_id, event } => {
-                        Some((item_id, turn_id, event))
-                    }
-                    _ => None,
-                })
-                .collect::<Vec<_>>()
-        })
-    })
-    .await;
-    let Ok(Ok(history)) = history else { return };
+    let Some(Ok(history)) = transcript_history(st, session, None).await else { return };
     let stored = match st.store.session_item_ids(&session.id).await {
         Ok(s) => s,
         Err(e) => {

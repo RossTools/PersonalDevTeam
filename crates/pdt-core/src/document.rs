@@ -108,7 +108,8 @@ pub struct DocumentChange {
     pub document_id: String,
     #[ts(type = "number")]
     pub at: i64,
-    /// The tool that made it: `document_create`, `doc_edit`, `sheet_edit` or `document_link`.
+    /// The tool that made it: `document_create`, `doc_edit`, `sheet_edit` or `document_link`; `restore` for the
+    /// user's Restore of an earlier change (PDT-783).
     pub tool: String,
     /// What it did, for people (`Edited (2 edits)`, `Linked to PDT-12`).
     pub summary: String,
@@ -118,12 +119,19 @@ pub struct DocumentChange {
     /// A text document's unified diff.
     #[serde(default)]
     pub diff: Option<String>,
-    /// The agent session that made it (its persona and ticket).
-    pub agent: AgentBy,
+    /// The agent session that made it (its persona and ticket); none for the user's (a restore).
+    pub agent: Option<AgentBy>,
     /// PDT keeps what the document was before it ([`DocumentBackup`]), so the user can restore that.
     #[serde(default)]
     pub restorable: bool,
+    /// When the user last put the document back as it was before this change.
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub restored_at: Option<i64>,
 }
+
+/// The tool name of the change a Restore records.
+pub const RESTORE_TOOL: &str = "restore";
 
 /// The most bytes of an unasked change's diff PDT keeps (16 KB; PDT-710): the rest is counted, and the version or the
 /// kept copy has the whole document.
