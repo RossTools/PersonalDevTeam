@@ -114,7 +114,7 @@ async fn a_shell_on_the_remote_instance_is_usable_from_the_owner() {
     drop(gz);
 
     // It stays the owner's: the remote instance runs it for the owner and lists it read-only, never as its own.
-    let rows = p.remote.state.store.list_exec_sessions(None).await.unwrap();
+    let rows = p.remote.state.store.list_open_exec_sessions(None).await.unwrap();
     assert_eq!((rows.len(), rows[0].agent.as_str()), (1, "shell"), "{rows:?}");
     let (_, listed) = call(&p.remote.app, "GET", "/api/remote-projects", None).await;
     assert_eq!(listed[0]["running"][0]["live"], true, "{listed}");
@@ -126,6 +126,12 @@ async fn a_shell_on_the_remote_instance_is_usable_from_the_owner() {
     assert!(s.is_success(), "{v}");
     read_until(&mut again, "\"type\":\"exit\"").await;
     wait_until("the session ended", async || session(&p, &id).await["status"] == "finished").await;
+    // There its row ends too, without its pdt-mcp token, and the remote project's page no longer lists it.
+    let row = async || p.remote.state.store.get_exec_session(&id).await.unwrap();
+    wait_until("its row there ended", async || row().await.is_some_and(|e| e.ended_at.is_some())).await;
+    assert_eq!(row().await.unwrap().token, "");
+    let (_, listed) = call(&p.remote.app, "GET", "/api/remote-projects", None).await;
+    assert_eq!(listed[0]["running"], json!([]), "{listed}");
 
     // Restarted: it runs there again.
     let (s, v) =
@@ -238,7 +244,7 @@ async fn a_remote_shell_opens_only_in_the_remote_projects_folders() {
         assert_eq!(s, why, "{branch}: {v}");
     }
     // The folder the row names is ignored: it runs in the checkout.
-    let rows = p.remote.state.store.list_exec_sessions(None).await.unwrap();
+    let rows = p.remote.state.store.list_open_exec_sessions(None).await.unwrap();
     assert_eq!(rows.len(), 1, "{rows:?}");
     assert_eq!(rows[0].cwd, p.checkout.to_string_lossy());
     // Unsigned, nothing runs.

@@ -148,7 +148,8 @@ approvals and workflows don't know the difference. On the remote instance (`exec
 own adapter in the remote project's checkout (`remote_projects.checkout_path`, default `<data dir>/checkouts/<owner's
 project id>`, or `<link id>` where an older one already is; cloned from the owner's `origin` on first use, one at a
 time per link and into a staging folder renamed into place), writes the session's instructions and pdt-mcp config (its own
-address, the owner's token and tools, none of its own MCP servers), records an `exec_sessions` row, and numbers each
+address, the owner's token and tools, none of its own MCP servers), records an `exec_sessions` row (its end clears the token, and rows ended over ten minutes ago are pruned at each end and
+at startup: `exec::remote::ended`), and numbers each
 output in an in-memory outbox per link. The owner reads it with a long poll per joined instance (`owner::poll_loop`,
 `/link/exec/events`, cursor `remote_instances.events_boot/events_after`): what it took is forgotten there, a new
 remote boot starts the numbering again, and a process the remote no longer lists ends as exited. Events for a session

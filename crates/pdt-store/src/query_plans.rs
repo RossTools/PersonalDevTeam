@@ -123,6 +123,19 @@ async fn the_polled_queries_search_indexes() {
             &["SCAN runs USING INDEX runs_active"],
         ),
         ("UPDATE notifications SET read_at = ? WHERE read_at IS NULL AND session_id = ?".into(), &[]),
+        // PDT-754: `list_open_exec_sessions` for a link (the remote-projects poll) and for every link, and
+        // `prune_exec_sessions`.
+        (
+            "SELECT session_id FROM exec_sessions WHERE link_id = ? AND ended_at IS NULL \
+             ORDER BY created_at DESC, session_id"
+                .into(),
+            &[],
+        ),
+        (
+            "SELECT session_id FROM exec_sessions WHERE ended_at IS NULL ORDER BY created_at DESC, session_id".into(),
+            &["SCAN exec_sessions USING INDEX exec_sessions_open"],
+        ),
+        ("DELETE FROM exec_sessions WHERE ended_at IS NOT NULL AND ended_at < ?".into(), &[]),
     ];
     for (sql, allowed) in &cases {
         let plan = plan(&store, sql).await;

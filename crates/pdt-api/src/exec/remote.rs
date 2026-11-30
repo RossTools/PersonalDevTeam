@@ -396,6 +396,24 @@ pub(super) fn mcp_server(
     Ok(server)
 }
 
+/// How long an ended session's row stays: hook reports its agent sent as it stopped are still passed on to the owner.
+const ENDED_KEPT: Duration = Duration::from_secs(10 * 60);
+
+/// Records that a session this instance ran for an owner ended (its pdt-mcp token goes), and forgets the ones that
+/// ended a while ago.
+pub(super) async fn ended(st: &AppState, session: &str) {
+    if let Err(e) = st.store.end_exec_session(session, now_ms()).await {
+        tracing::warn!(session = %session, error = %e, "could not record a remote session's end");
+    }
+    prune_ended(st).await;
+}
+
+pub(super) async fn prune_ended(st: &AppState) {
+    if let Err(e) = st.store.prune_exec_sessions(now_ms() - ENDED_KEPT.as_millis() as i64).await {
+        tracing::warn!(error = %e, "could not forget the owners' ended sessions");
+    }
+}
+
 /// Numbers one process's outputs into the outbox, until it ends.
 async fn forward(st: AppState, session: String, proc: String, link_id: String, mut rx: EventStream) {
     while let Some(out) = rx.recv().await {
@@ -410,8 +428,8 @@ async fn forward(st: AppState, session: String, proc: String, link_id: String, m
                 }
                 mine
             };
-            if mine && let Err(e) = st.store.end_exec_session(&session, now_ms()).await {
-                tracing::warn!(session = %session, error = %e, "could not record a remote session's end");
+            if mine {
+                ended(&st, &session).await;
             }
         }
     }
@@ -655,7 +673,7 @@ pub(crate) async fn remove_worktree_route(
     let (link, req): (OwnerLink, RemoveWorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let repo = checkout_dir(&st, &link);
     let path = worktree_path(&repo, &req.branch);
-    let rows = st.store.list_exec_sessions(Some(&link.link_id)).await?;
+    let rows = st.store.list_open_exec_sessions(Some(&link.link_id)).await?;
     let busy = {
         let running = st.exec.remote.running();
         let ptys = super::remote_pty::alive(&st, &link.link_id);
@@ -839,7 +857,7 @@ pub(crate) async fn hosted_busy(st: &AppState) -> Vec<String> {
         Err(e) => return vec![format!("the remote projects could not be read ({e})")],
     };
     let owner = |link: &str| owners.get(link).cloned().unwrap_or_else(|| "an owner".into());
-    let rows = match st.store.list_exec_sessions(None).await {
+    let rows = match st.store.list_open_exec_sessions(None).await {
         Ok(rows) => rows,
         Err(e) => return vec![format!("the owners' sessions could not be read ({e})")],
     };
@@ -881,11 +899,10 @@ pub struct RunningView {
 
 /// What this instance runs for the owner on `link_id`.
 pub(crate) async fn running_view(st: &AppState, link_id: &str) -> Vec<RunningView> {
-    let rows = st.store.list_exec_sessions(Some(link_id)).await.unwrap_or_default();
+    let rows = st.store.list_open_exec_sessions(Some(link_id)).await.unwrap_or_default();
     let ptys = super::remote_pty::alive(st, link_id);
     let running = st.exec.remote.running();
     rows.into_iter()
-        .filter(|e| e.ended_at.is_none() || running.contains_key(&e.session_id))
         .map(|e| RunningView {
             live: running.get(&e.session_id).is_some_and(|r| r.live.is_alive()) || ptys.contains(&e.session_id),
             session_id: e.session_id,
