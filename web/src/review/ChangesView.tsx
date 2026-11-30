@@ -79,7 +79,7 @@ const within = (el: HTMLElement, offset: number) => (offset > 0 && offset < el.o
  * changed" (PDT-303): the review bar, then every changed file in order, each under a sticky header, with comment
  * threads inline. The file list beside it is a navigator: a click scrolls to the file, and the file in view is
  * highlighted as the page scrolls. `ticket` is given in the ticket tab; a changes tab reads the attempt's own. On a
- * phone the page is the same, with a "Jump to file" menu instead of the list.
+ * phone the page is the same, with a "Jump to file" menu instead of the list and the review bar at the bottom.
  */
 export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket?: Ticket }) {
   const qc = useQueryClient();
@@ -291,8 +291,30 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
     try { localStorage.setItem(LIST_KEY, listHidden ? 'shown' : 'hidden'); } catch { /* storage blocked */ }
   };
 
+  const badges = (
+    <>
+      {t?.attempt?.pr && <PrBadge pr={t.attempt.pr} attemptMerged={t.attempt.state === 'merged'} />}
+      {c.dirty && <Badge tone="waiting" title="The worktree has changes that aren't committed">Uncommitted</Badge>}
+    </>
+  );
+  // On a phone it is the screen's bottom bar (the ticket's own gives way to it), and its badges join the summary row.
+  const reviewBar = (
+    <ReviewBar
+      drafts={drafts}
+      onSend={() => void sendFeedback()}
+      sending={sending}
+      attemptActive={c.attemptActive}
+      approved={c.approved}
+      onApprove={approve}
+      onMerge={() => setMerging(true)}
+      leading={badges}
+      phone={phone}
+    />
+  );
+
   const toolbar = (
     <div className="flex shrink-0 items-center gap-2 border-b border-border px-2 py-1 text-meta text-muted-foreground">
+      {phone && <span className="flex shrink-0 items-center gap-1">{badges}</span>}
       {!phone && files.length > 0 && (
         <IconButton label={listHidden ? 'Show the file list' : 'Hide the file list'} size="sm" aria-pressed={!listHidden} onClick={toggleList}>
           {listHidden ? <PanelLeftOpen aria-hidden /> : <PanelLeftClose aria-hidden />}
@@ -305,7 +327,7 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
       <span className="ml-auto flex shrink-0 items-center gap-2">
         {phone && files.length > 0 && (
           <MenuButton label="Jump to file" entries={() => files.map((f) => ({ label: f.path, onSelect: () => pick(f.path) }))}>
-            <Button size="sm" variant="ghost">Jump to file <ChevronDown aria-hidden /></Button>
+            <Button size="sm" variant="ghost" aria-label="Jump to file">Jump <ChevronDown aria-hidden /></Button>
           </MenuButton>
         )}
         {!narrow && files.length > 0 && (
@@ -325,7 +347,9 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
   );
 
   const page = files.length === 0 ? (
-    <EmptyState>{c.dirty ? 'Only ignored files changed.' : `Nothing changed on ${c.branch} yet.`}</EmptyState>
+    <div className="min-h-0 flex-1">
+      <EmptyState>{c.dirty ? 'Only ignored files changed.' : `Nothing changed on ${c.branch} yet.`}</EmptyState>
+    </div>
   ) : (
     <div
       ref={scroller}
@@ -369,21 +393,7 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" onKeyDown={onKeyDown}>
-      <ReviewBar
-        drafts={drafts}
-        onSend={() => void sendFeedback()}
-        sending={sending}
-        attemptActive={c.attemptActive}
-        approved={c.approved}
-        onApprove={approve}
-        onMerge={() => setMerging(true)}
-        leading={
-          <>
-            {t?.attempt?.pr && <PrBadge pr={t.attempt.pr} attemptMerged={t.attempt.state === 'merged'} />}
-            {c.dirty && <Badge tone="waiting" title="The worktree has changes that aren't committed">Uncommitted</Badge>}
-          </>
-        }
-      />
+      {!phone && reviewBar}
       {toolbar}
       {/* The page keeps its place in the tree when the list is hidden, so it keeps its scroll and drawn diffs. */}
       {phone ? page : (
@@ -405,6 +415,7 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
           end={page}
         />
       )}
+      {phone && reviewBar}
       {merging && t && c.attemptId && <MergeDialog ticket={t} attemptId={c.attemptId} onClose={() => setMerging(false)} />}
     </div>
   );

@@ -149,5 +149,7 @@ to merge the base in and resolve them. Or just tell the agent in its session.
 
 ## On a phone
 
-The Changes view is the same page, with sticky file headers. **Jump to file** goes straight to a file. Tap a line
-number, tap another to extend the pick, then **+** to comment.
+The Changes view is the same page, with sticky file headers. **Jump** goes straight to a file. Each file's header
+keeps to one row: its checkbox marks it viewed, and its **⋯** holds **Whole file** (and **Rendered** for Markdown).
+The review's actions sit at the bottom of the screen: **Approve** and **Merge…**, and **Send** once you have draft
+comments. Tap a line number, tap another to extend the pick, then **+** to comment.
