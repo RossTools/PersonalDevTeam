@@ -89,14 +89,10 @@ pub(crate) struct CreateSession {
 pub(crate) async fn create_session(st: &AppState, req: CreateSession) -> Result<Session, ApiError> {
     let valid = req.valid;
     let project = st.project(&valid.project_id).await?;
-    if let Some(agent) = valid.agent {
-        if agent.is_acp() {
-            crate::conversations::acp_agent(st, agent).await?;
-        }
-        // A switched-off agent starts nothing new (PDT-270); its sessions already running carry on.
-        if let Some(why) = st.store.get_host_settings().await?.agent_off(agent) {
-            return Err(ApiError::bad_request(codes::AGENT_OFF, why));
-        }
+    if let Some(agent) = valid.agent
+        && agent.is_acp()
+    {
+        crate::conversations::acp_agent(st, agent).await?;
     }
     let (worktree_id, mut cwd, place, instance) = match &valid.worktree_id {
         Some(wid) => {
@@ -122,6 +118,15 @@ pub(crate) async fn create_session(st: &AppState, req: CreateSession) -> Result<
         && instance.as_ref().is_none_or(|i| &i.id != asked)
     {
         return Err(ApiError::invalid(format!("worktree {wid} isn't on that instance")));
+    }
+    // A switched-off agent starts nothing new (PDT-270); its sessions already running carry on. One that runs here is
+    // also refused by name when its program is missing or its login is known to have failed (PDT-788), before the
+    // row or the process is made.
+    if let Some(agent) = valid.agent {
+        match &instance {
+            None => crate::agent_installed::ensure(st, agent).await?,
+            Some(_) => crate::agent_installed::ensure_on(st, agent).await?,
+        }
     }
     if let Some(dir) = &req.cwd {
         if let Some(i) = &instance {

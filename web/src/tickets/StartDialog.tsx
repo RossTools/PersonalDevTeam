@@ -152,7 +152,7 @@ export function StartDialog({ ticketId, placement, onClose, onStarted }: StartDi
         onStarted(await api.startTicket(t.id, body));
         onClose();
       } catch (e) {
-        if (e instanceof ApiError && (e.code === 'agent_not_found' || e.code === 'agent_off')) {
+        if (e instanceof ApiError && (e.code === 'agent_not_found' || e.code === 'agent_off' || e.code === 'agent_logged_out')) {
           setAgentRefused(e.message);
           return true;
         }
