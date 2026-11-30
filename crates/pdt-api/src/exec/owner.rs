@@ -334,8 +334,9 @@ pub(super) fn ensure_poller(st: &AppState, link_id: &str) {
 
 /// The link to `i` ended (it was removed, it left, or it paired again), its row already gone: everything the owner
 /// followed there ends, saying `why`. Its sessions end (a conversation notes why in its transcript), its terminals,
-/// runs and CI runs too, and its poller stops.
+/// runs and CI runs too, its poller stops, and its offline notification clears.
 pub(crate) async fn end_link(st: &AppState, i: &RemoteInstance, why: &str) {
+    crate::offline_instances::forget(st, &i.link_id).await;
     let ended = end_routes(st, &i.link_id, why).await;
     super::ci::end_link(st, &i.link_id, why);
     super::runs::end_link(st, i, why).await;

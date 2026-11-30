@@ -12,4 +12,8 @@ projects: Array<string>,
 /**
  * What it needs, when it needs updating ("update win-box to v0.7.3").
  */
-needed: string | null, };
+needed: string | null, 
+/**
+ * Why the update this instance last asked it for failed there (it didn't install), as it reported it.
+ */
+updateFailed: string | null, };

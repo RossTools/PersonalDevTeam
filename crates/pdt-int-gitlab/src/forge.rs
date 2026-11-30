@@ -417,7 +417,7 @@ impl Forge for GitlabApi {
                     u32_of(&v["iid"]).ok_or_else(|| GlError::BadAnswer("no merge request iid in the answer".into()))?;
                 Ok(OpenedChangeRequest { number, url: s(&v, "web_url") })
             }
-            Err(GlError::Status(code @ (400 | 409 | 422), m)) => Err(ForgeError::Failed(format!(
+            Err(GlError::Status(code @ (400 | 409 | 422), m)) => Err(ForgeError::Refused(format!(
                 "GitLab refused the merge request ({code}: {m}). Is {} pushed, with commits {} doesn't have?",
                 new.head, new.base
             ))),

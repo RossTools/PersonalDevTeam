@@ -828,6 +828,41 @@ async fn relay(
     Ok(res)
 }
 
+/// What this instance runs for its owners that an update would stop: their agents whose process runs, their terminals
+/// and their runs, each named with its owner ("studio's Claude · Fix login runs here"). Their activity is the owner's
+/// to know, so a live agent counts whether or not it is in a turn. A store error counts as busy.
+pub(crate) async fn hosted_busy(st: &AppState) -> Vec<String> {
+    let mut out = Vec::new();
+    let owners: HashMap<String, String> = match st.store.list_remote_projects().await {
+        Ok(p) => p.into_iter().map(|(_, l)| (l.link_id, l.owner_name)).collect(),
+        Err(e) => return vec![format!("the remote projects could not be read ({e})")],
+    };
+    let owner = |link: &str| owners.get(link).cloned().unwrap_or_else(|| "an owner".into());
+    let rows = match st.store.list_exec_sessions(None).await {
+        Ok(rows) => rows,
+        Err(e) => return vec![format!("the owners' sessions could not be read ({e})")],
+    };
+    let live: Vec<String> = {
+        let running = st.exec.remote.running();
+        let ptys = st.exec.remote.ptys.lock().unwrap_or_else(|e| e.into_inner());
+        rows.iter()
+            .filter(|e| {
+                running.get(&e.session_id).is_some_and(|r| r.live.is_alive())
+                    || (ptys.contains_key(&e.session_id) && st.ptys.is_running(&e.session_id))
+            })
+            .map(|e| e.session_id.clone())
+            .collect()
+    };
+    for e in rows.iter().filter(|e| live.contains(&e.session_id)) {
+        let what = if e.terminal { "terminal" } else { "agent" };
+        out.push(format!("{}'s {what} {} · {} runs here", owner(&e.link_id), e.agent, e.title));
+    }
+    for (link, name, branch) in super::runs::driven_runs(st) {
+        out.push(format!("{}'s run {name} · {branch} runs here", owner(&link)));
+    }
+    out
+}
+
 /// A session this instance runs for an owner, as its remote project's page lists it (read-only).
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

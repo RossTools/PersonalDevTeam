@@ -111,7 +111,7 @@ fn a_401_github_takes_back_when_asked_again_does_not_mark_the_login() {
     t.on("POST", GQL, Response::new(401, r#"{"message":"Bad credentials"}"#));
     t.ok("GET", &format!("{API}/user"), r#"{"login":"me"}"#);
     let e = g.change_request("o/r", "b").unwrap_err();
-    assert!(matches!(&e, ForgeError::Failed(m) if m.contains("401") && m.contains("Bad credentials")), "{e:?}");
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("401") && m.contains("Bad credentials")), "{e:?}");
     assert_eq!((g.login_needed(), g.login_rejected_at()), (false, None));
 }
 
@@ -201,7 +201,7 @@ fn a_repo_that_refuses_the_login_is_not_a_rejected_login() {
     let runs = format!("{API}/repos/o/r/actions/runs?branch=b&per_page={RUN_LIMIT}");
     t.on("GET", &runs, Response::new(403, r#"{"message":"Resource not accessible by personal access token"}"#));
     let e = g.branch_runs("o/r", "b").unwrap_err();
-    assert!(matches!(&e, ForgeError::Failed(m) if m.contains("403") && m.contains("not accessible")), "{e:?}");
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("403") && m.contains("not accessible")), "{e:?}");
     assert_eq!((g.login_needed(), g.login_rejected_at()), (false, None));
     let _ = g.branch_runs("o/r", "b");
     assert_eq!(t.sent().len(), 2, "still calling");
@@ -880,7 +880,7 @@ fn merges_without_auto_merge_go_straight_in() {
         Response::new(405, r#"{"message":"Required status check \"ci\" is expected."}"#),
     );
     let e = g.merge("o/r", 7, Some(MergeStrategy::Squash)).unwrap_err();
-    assert!(matches!(&e, ForgeError::Failed(m) if m.contains("Required status check")), "{e:?}");
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("Required status check")), "{e:?}");
 }
 
 #[test]

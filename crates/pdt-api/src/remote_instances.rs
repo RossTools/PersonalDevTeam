@@ -75,7 +75,7 @@ pub struct RemoteInstancesView {
 
 pub(crate) fn view_of(i: RemoteInstance, me: Side<'_>, now: i64) -> RemoteInstanceView {
     let compatible = pdt_core::link::compatible(me.protocol, i.protocol);
-    let state = pdt_core::link::state(i.last_seen_at, compatible, i.paused, now);
+    let state = i.state(me.protocol, now);
     let problem = (!compatible).then(|| {
         let them = Side { name: &i.name, protocol: i.protocol, version: &i.version };
         pdt_core::link::incompatible_message(them, me)

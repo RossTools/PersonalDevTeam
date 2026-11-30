@@ -89,7 +89,7 @@
           "title": "Close a GitHub pull request"
         },
         {
-          "description": "Updates a pull request with its base branch: Dependabot's gets a `@dependabot rebase` comment, any other the forge's update-branch (it merges the base in, where the repository allows it). Once per `key` (the base's fix): asked before, it leaves by `already` and does nothing. `updated` once asked; `moved` when its head isn't `headSha`; `gone` when it isn't open; `refused` (with `reason`) when the forge won't.",
+          "description": "Updates a pull request with its base branch: Dependabot's gets a `@dependabot rebase` comment, any other the forge's update-branch (it merges the base in, where the repository allows it). Once per `key` (the base's fix): asked before, it leaves by `already` and does nothing. `updated` once asked; `moved` when its head isn't `headSha`; `gone` when it isn't open; `refused` (with `reason`) when the forge says no. The forge unreachable or failing is an error (its retry, then `error`).",
           "id": "github.pr.update",
           "title": "Bring a pull request up to date"
         },
@@ -99,7 +99,7 @@
           "title": "The user's approval of a pull request"
         },
         {
-          "description": "Reads the pull request's failed checks (`workflow: job`) on its head and the base branch's latest finished run of each, through the project's CI providers. Every failure fails on the base too: `inherited`, with `checks`, the open ticket that looks like the fix (`fix`: one that mentions an advisory in the base's failed logs, or a failed job) and `note` (`Waiting on main · PDT-639`). Any that passes there, or never ran there: `own`, with `own`. Nothing failing on its head: `none`. Closed, merged or gone: `gone`.",
+          "description": "Reads the pull request's failed checks (`workflow: job`) on its head and the base branch's latest finished run of each, through the project's CI providers. Every failure fails on the base too: `inherited`, with `checks`, the open ticket that looks like the fix (`fix`: one that mentions an advisory in the base's failed logs, or a failed job), `note` (`Waiting on main · PDT-639`) and, with `waitMs`, `until` (when a wait for the base ends). Any that passes there, or never ran there: `own`, with `own`. Nothing failing on its head: `none`. Closed, merged or gone: `gone`.",
           "id": "github.pr.base_ci",
           "title": "Failures from the base branch?"
         },

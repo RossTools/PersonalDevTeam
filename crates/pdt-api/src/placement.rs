@@ -6,9 +6,9 @@ use crate::routes::{AppState, now_ms};
 use axum::Json;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
-use pdt_core::link::{InstanceFacts, LinkState, RemoteInstance};
+use pdt_core::link::{InstanceFacts, RemoteInstance};
 use pdt_core::pickup::{InstancePool, Place};
-use pdt_core::placement::{Candidate, Placed, PlacementError, PlacementSettings};
+use pdt_core::placement::{Away, Candidate, Placed, PlacementError, PlacementSettings};
 use pdt_core::project::Project;
 
 /// What placement needs to know of a project, read once: its joined instances, label rules, the repository's needs
@@ -18,6 +18,8 @@ pub(crate) struct Placer {
     rules: Vec<pdt_core::placement::LabelRule>,
     repo: Vec<pdt_core::placement::RepoRule>,
     own: Option<InstanceFacts>,
+    /// The link protocol this instance speaks: an instance speaking another needs an update.
+    protocol: u32,
     now: i64,
 }
 
@@ -40,7 +42,7 @@ impl Placer {
         } else {
             Some(crate::link::facts(st, crate::link::Agents::Cached).await)
         };
-        Ok(Placer { instances, rules, repo, own, now: now_ms() })
+        Ok(Placer { instances, rules, repo, own, protocol: st.link.protocol(), now: now_ms() })
     }
 
     /// Where a ticket with `labels` goes, from the Start dialog's `runs_on`, the project's label rules and the
@@ -54,15 +56,11 @@ impl Placer {
         let candidates: Vec<Candidate<'_>> = self
             .instances
             .iter()
-            .map(|i| {
-                let state = pdt_core::link::state(i.last_seen_at, true, i.paused, self.now);
-                Candidate {
-                    id: &i.instance_id,
-                    name: &i.name,
-                    facts: i.facts.as_ref(),
-                    available: state == LinkState::Connected,
-                    paused: state == LinkState::Paused,
-                }
+            .map(|i| Candidate {
+                id: &i.instance_id,
+                name: &i.name,
+                facts: i.facts.as_ref(),
+                away: Away::of(i.state(self.protocol, self.now)),
             })
             .collect();
         pdt_core::placement::place(runs_on, labels, &self.rules, &self.repo, &candidates, self.own.as_ref())
@@ -74,7 +72,7 @@ impl Placer {
         match self.place(labels, None) {
             Ok(Placed::Owner) => Place::Owner,
             Ok(Placed::Remote { id, .. }) => Place::Instance { name: name(&id).unwrap_or_else(|| id.clone()), id },
-            Err(PlacementError::Unavailable { id, name, paused }) => Place::Waiting { id, name, paused },
+            Err(PlacementError::Unavailable { id, name, away }) => Place::Waiting { id, name, away },
             Err(e) => Place::NoInstance { why: e.to_string() },
         }
     }
@@ -142,7 +140,14 @@ mod tests {
     fn without_remote_instances_everything_runs_here_whatever_the_repository_needs() {
         let repo = vec![RepoRule { labels: vec!["windows".into()], os: Some("windows".into()), tools: vec![] }];
         let mac = InstanceFacts { os: "macos".into(), ..Default::default() };
-        let placer = Placer { instances: vec![], rules: vec![], repo, own: Some(mac), now: 0 };
+        let placer = Placer {
+            instances: vec![],
+            rules: vec![],
+            repo,
+            own: Some(mac),
+            protocol: pdt_core::link::PROTOCOL,
+            now: 0,
+        };
         let labels = vec!["windows".to_string()];
         assert_eq!(placer.place(&labels, None), Ok(Placed::Owner));
         assert_eq!(placer.place(&labels, Some("owner")), Ok(Placed::Owner));

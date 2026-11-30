@@ -8,7 +8,7 @@ export type WaitConfig = {
  */
 ms: number | string | null, 
 /**
- * Wait until this time (ms since the epoch).
+ * Wait until this time (ms since the epoch). With an event too, the wait ends by then at the latest (`done`).
  */
 until: number | string | null, 
 /**
