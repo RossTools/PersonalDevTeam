@@ -11,7 +11,7 @@ import { InlineRename } from '../common/InlineRename';
 import { runAction } from '../common/useAction';
 import { accepts, dragTab, dropped, type Dropped } from './dnd';
 import { tabMenu } from './menus';
-import { directKey } from './keys';
+import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { SessionTicketChip } from './SessionTicketChip';
 import { itemOf } from './model';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
@@ -124,6 +124,7 @@ export const WorkspaceBar = memo(function WorkspaceBar({ ws, renamingTabId, setR
   plusRef?: Ref<HTMLButtonElement>;
 }) {
   const w = ws.workspace;
+  const newTabKey = shortcutLabel('newTab', useKeymap());
   // Keep the current tab in view when it changes from elsewhere (sidebar, palette, keys): on a phone the strip
   // shows about one tab.
   const strip = useRef<HTMLDivElement>(null);
@@ -198,7 +199,7 @@ export const WorkspaceBar = memo(function WorkspaceBar({ ws, renamingTabId, setR
         ))}
       </div>
       {/* Outside the scrolling strip, so it stays in sight however many tabs there are. */}
-      <IconButton ref={plusRef} label="New tab" size="sm" shortcut={<Kbd>{directKey('newTab')}</Kbd>} disabled={!w} onClick={onNewTab}>
+      <IconButton ref={plusRef} label="New tab" size="sm" shortcut={newTabKey ? <Kbd>{newTabKey}</Kbd> : undefined} disabled={!w} onClick={onNewTab}>
         <Plus aria-hidden />
       </IconButton>
       {onOverview && <IconButton label="Tab overview" noTooltip disabled={!w} onClick={onOverview}><LayoutGrid aria-hidden /></IconButton>}

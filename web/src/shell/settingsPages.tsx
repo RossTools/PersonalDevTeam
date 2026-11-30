@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { routePath, type SettingsPage } from './route';
-import { AllConnectionsPage, McpServersPage, NotificationSettingsPage, PluginPage, PluginsPage, RemoteProjectsPage, SecretsPage } from './screens';
+import { AllConnectionsPage, KeyboardShortcutsPage, McpServersPage, NotificationSettingsPage, PluginPage, PluginsPage, RemoteProjectsPage, SecretsPage } from './screens';
 import { navigate } from './router';
 
 /** The Settings pages of their own (not a project's sections or this host's): every kind but these three. */
@@ -23,6 +23,7 @@ type Entry<P> = {
 // Each Settings page of its own: a new one is its screen, its kind in route.ts (and SettingsNav), and one entry here.
 const PAGES: { [K in OwnSettingsPage['kind']]: Entry<Extract<OwnSettingsPage, { kind: K }>> } = {
   connections: { title: () => 'All connections', screen: (_, ctx) => <AllConnectionsPage onOpen={ctx.openPlugin} onPlugins={() => navigate(routePath({ view: 'settings', page: { kind: 'plugins', id: null } }))} /> },
+  'keyboard-shortcuts': { title: () => 'Keyboard shortcuts', screen: () => <KeyboardShortcutsPage /> },
   'mcp-servers': { title: () => 'MCP servers', screen: () => <McpServersPage /> },
   notifications: { title: () => 'Notifications', screen: () => <NotificationSettingsPage /> },
   plugins: {
