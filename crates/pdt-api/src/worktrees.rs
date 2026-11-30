@@ -154,7 +154,7 @@ pub(crate) async fn remove(
 
 /// Removes a worktree (see `remove`): 409 `worktree_busy` while a session or run uses it, `worktree_attempt` while a
 /// ticket's active attempt works in it, `worktree_dirty` with uncommitted changes unless `force`,
-/// `branch_not_deleted` when only the branch stayed.
+/// `branch_not_deleted` when only the branch stayed. One on a remote instance that is gone is only forgotten.
 pub(crate) async fn remove_worktree(st: &AppState, id: &str, force: bool, delete_branch: bool) -> Result<(), ApiError> {
     let id = id.to_string();
     let wt = st.store.get_worktree(&id).await?.or_404("worktree")?;
@@ -178,9 +178,15 @@ pub(crate) async fn remove_worktree(st: &AppState, id: &str, force: bool, delete
     if active_run {
         return Err(ApiError::conflict(codes::WORKTREE_BUSY, "stop this branch's runs first"));
     }
-    let branch_error = match crate::exec::worktree_instance(st, &wt).await? {
-        Some(i) => crate::exec::remove_worktree(st, &i, &wt.branch, force, delete_branch).await?,
-        None => {
+    let branch_error = match crate::exec::worktree_instance(st, &wt).await {
+        Ok(Some(i)) => crate::exec::remove_worktree(st, &i, &wt.branch, force, delete_branch).await?,
+        // Its instance was removed or left (and dropped the project there): only the owner's row is left to go.
+        Err(e) if e.code() == codes::REMOTE_PROJECT => {
+            tracing::info!(worktree = %id, error = %e.message(), "forgetting a worktree on an instance that is gone");
+            None
+        }
+        Err(e) => return Err(e),
+        Ok(None) => {
             let (repo, path, branch) = (PathBuf::from(&project.repo_path), PathBuf::from(&wt.path), wt.branch.clone());
             tokio::task::spawn_blocking(move || remove_on_disk(&repo, &path, &branch, force, delete_branch))
                 .await

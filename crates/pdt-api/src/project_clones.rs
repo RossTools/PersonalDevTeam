@@ -1,6 +1,11 @@
 //! Add project by URL (PDT-712): the clone runs as a job of its own, so a page that reloads or closes doesn't strand
 //! it. The request waits for it and answers with the project; the clones under way are listed with git's progress,
 //! and one can be cancelled (git is killed, its folder removed).
+//!
+//! Git writes into a hidden staging folder beside the destination (`.pdt-cloning-<repo>`), renamed into place once
+//! the clone is complete, and each clone under way is recorded in the data folder's `clones/` (PDT-779). A pdtd
+//! that stops cancels its clones; one that was killed leaves the records, and the next start removes their staging
+//! folders. So a restart mid-clone never leaves a half-made repository where the retry goes.
 
 use crate::error::{ApiError, codes};
 use crate::projects::{add, ensure_parent, projects_dir};
@@ -32,7 +37,7 @@ impl CloneJobs {
     }
 
     /// Registers `job`, unless another clone already goes into its folder or the folder exists. The clone under way
-    /// is checked first: git makes its folder at once, and "add it by path" would be the wrong advice for it.
+    /// is checked first: "add it by path" would be the wrong advice for a folder it is about to make.
     fn start(&self, job: CloneJob) -> Result<Arc<Running>, ApiError> {
         let mut map = self.map();
         if map.values().any(|r| r.job.lock().unwrap_or_else(|e| e.into_inner()).dest == job.dest) {
@@ -61,13 +66,101 @@ impl CloneJobs {
     }
 }
 
-/// Takes a job off the list when its clone is over, however it ended.
-struct Done(Arc<CloneJobs>, String);
+/// Takes a job off the list, and its record out of the data folder, when its clone is over, however it ended.
+struct Done(Arc<CloneJobs>, String, Option<PathBuf>);
 
 impl Drop for Done {
     fn drop(&mut self) {
+        if let Some(record) = &self.2 {
+            let _ = std::fs::remove_file(record);
+        }
         self.0.map().remove(&self.1);
     }
+}
+
+/// The start of a staging folder's name: what marks a folder as a PDT clone that isn't finished.
+fn staging_prefix() -> String {
+    format!(".{}-cloning-", pdt_core::brand::SLUG)
+}
+
+/// Where git writes a clone into `dest` until it is complete.
+fn staging_for(dest: &std::path::Path) -> PathBuf {
+    let name = dest.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    dest.with_file_name(format!("{}{name}", staging_prefix()))
+}
+
+/// Whether `path` is (or is inside) the staging folder of a clone that never finished.
+pub(crate) fn is_unfinished_clone(path: &std::path::Path) -> bool {
+    let prefix = staging_prefix();
+    path.ancestors().any(|a| a.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&prefix)))
+}
+
+/// The data folder's records of the clones under way, one file per clone holding its staging folder's path.
+fn records_dir(st: &AppState) -> PathBuf {
+    st.data_dir.join("clones")
+}
+
+/// Records a clone's staging folder, so a pdtd that is killed before it ends has the next start remove it.
+fn record(st: &AppState, id: &str, staging: &std::path::Path) -> Option<PathBuf> {
+    let dir = records_dir(st);
+    let file = dir.join(id);
+    match std::fs::create_dir_all(&dir).and_then(|()| std::fs::write(&file, staging.to_string_lossy().as_bytes())) {
+        Ok(()) => Some(file),
+        Err(e) => {
+            tracing::warn!(error = %e, file = %file.display(), "could not record a clone under way");
+            None
+        }
+    }
+}
+
+/// At startup: removes the staging folders of the clones the previous pdtd left unfinished (it was killed, or its
+/// machine stopped), and their records. Only folders named as staging folders are ever removed.
+pub async fn remove_unfinished_clones(st: &AppState) {
+    let dir = records_dir(st);
+    let removed = tokio::task::spawn_blocking(move || {
+        let Ok(entries) = std::fs::read_dir(&dir) else { return 0 };
+        let mut removed = 0;
+        for entry in entries.flatten() {
+            let file = entry.path();
+            if let Ok(staging) = std::fs::read_to_string(&file) {
+                let staging = PathBuf::from(staging.trim());
+                let ours = staging.file_name().is_some_and(|n| n.to_string_lossy().starts_with(&staging_prefix()));
+                if ours && staging.exists() {
+                    match std::fs::remove_dir_all(&staging) {
+                        Ok(()) => removed += 1,
+                        Err(e) => {
+                            tracing::warn!(error = %e, folder = %staging.display(), "could not remove an unfinished clone");
+                            continue;
+                        }
+                    }
+                }
+            }
+            let _ = std::fs::remove_file(&file);
+        }
+        removed
+    })
+    .await
+    .unwrap_or(0);
+    if removed > 0 {
+        tracing::info!(clones = removed, "removed clones the previous run left unfinished");
+    }
+}
+
+/// pdtd is stopping: cancels every clone under way (git is killed, its staging folder removed, the request that
+/// started it answers `clone_cancelled`) and waits a few seconds for them to end.
+pub async fn shutdown_clones(st: &AppState) {
+    let running: Vec<Arc<Running>> = st.clone_jobs.map().values().cloned().collect();
+    if running.is_empty() {
+        return;
+    }
+    for r in &running {
+        r.cancel.store(true, Ordering::SeqCst);
+    }
+    let until = tokio::time::Instant::now() + std::time::Duration::from_secs(8);
+    while !st.clone_jobs.map().is_empty() && tokio::time::Instant::now() < until {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    tracing::info!(clones = running.len(), "cancelled the clones under way");
 }
 
 pub(crate) async fn clone(
@@ -115,7 +208,8 @@ async fn run(
     key: Option<String>,
 ) -> Result<(StatusCode, Json<Project>), ApiError> {
     let id = running.job.lock().unwrap_or_else(|e| e.into_inner()).id.clone();
-    let _done = Done(st.clone_jobs.clone(), id);
+    let staging = staging_for(&dest);
+    let _done = Done(st.clone_jobs.clone(), id.clone(), record(&st, &id, &staging));
     let target = dest.clone();
     let job = running.clone();
     let cloned = tokio::task::spawn_blocking(move || {
@@ -126,7 +220,7 @@ async fn run(
             cancel: &running.cancel,
             progress: &mut progress,
         };
-        pdt_git::clone_watched(&url, &target, watch)
+        pdt_git::clone_watched(&url, &target, &staging, watch)
     })
     .await
     .map_err(ApiError::internal)?;
@@ -212,11 +306,22 @@ mod tests {
         assert!(busy.message().contains("already being cloned"), "{}", busy.message());
         jobs.start(job("c", s)).unwrap();
         assert_eq!(jobs.list().iter().map(|j| j.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
-        drop(Done(jobs.clone(), "a".into()));
+        drop(Done(jobs.clone(), "a".into(), None));
         assert_eq!(jobs.list().len(), 1);
         let there = jobs.start(job("b", r)).err().unwrap();
         assert!(there.message().contains("add it by path"), "{}", there.message());
         std::fs::remove_dir(r).unwrap();
         jobs.start(job("b", r)).unwrap();
+    }
+
+    #[test]
+    fn staging_folders_sit_beside_the_clone_and_are_told_apart() {
+        let dest = std::env::temp_dir().join("work").join("hang");
+        let staging = staging_for(&dest);
+        assert_eq!(staging.parent(), dest.parent());
+        assert_eq!(staging.file_name().unwrap(), ".pdt-cloning-hang");
+        assert!(is_unfinished_clone(&staging));
+        assert!(is_unfinished_clone(&staging.join("src")));
+        assert!(!is_unfinished_clone(&dest));
     }
 }
