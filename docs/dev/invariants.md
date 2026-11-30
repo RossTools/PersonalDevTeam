@@ -427,7 +427,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `create_ticket`, `edit_ticket`) is resolved and must be inside the session's folder, the temporary folder or the
   data folder (`ticket_attachment::outside_roots`), and passes `ticket_attachment::path_refusal`: no dotfiles,
   no key or credential folders, nothing in the data folder but conversation and ticket attachments. Both compare
-  without case on macOS and Windows. A session that triages outside input attaches nothing (`ticket_attachments::read_files`). Attachments are
+  without case on macOS and Windows. A session on another instance attaches only `pasted:N` images (its folder is a
+  path on that machine, never read here). A session that triages outside input attaches nothing (`ticket_attachments::read_files`). Attachments are
   never downloaded from outside issues or PRs, and a text attachment on an external ticket reaches agents fenced
   (`get_ticket`).
 - **The Files view never leaves its checkout or touches `.git`.** Paths are cleaned (`files::clean_path`: no `..`,
