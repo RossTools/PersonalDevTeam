@@ -233,6 +233,7 @@ pub(crate) async fn open_route(
             let still = ptys.get(&id).is_some_and(|r| r.proc == p);
             if still {
                 ptys.remove(&id);
+                st2.exec.remote.codex_bound.lock().unwrap_or_else(|e| e.into_inner()).remove(&id);
             }
             still
         };
@@ -258,7 +259,8 @@ async fn codex_conversation(st: &AppState, session: &str, proc: &str) -> Option<
             .filter(|(id, _)| id.as_str() != session)
             .filter_map(|(_, r)| r.codex_fresh.as_ref().filter(|(_, _, k)| *k == key).map(|(at, _, _)| *at))
             .collect();
-        (fresh, folder, peers, st.exec.remote.codex_bound.lock().unwrap_or_else(|e| e.into_inner()).clone())
+        let claimed = st.exec.remote.codex_bound.lock().unwrap_or_else(|e| e.into_inner()).values().cloned().collect();
+        (fresh, folder, peers, claimed)
     };
     let gap = i64::try_from(st.codex_spawn_spacing.as_millis()).unwrap_or(i64::MAX);
     if peers.iter().any(|p| (p - fresh).abs() < gap) {
@@ -271,7 +273,7 @@ async fn codex_conversation(st: &AppState, session: &str, proc: &str) -> Option<
     })
     .await
     .ok()??;
-    st.exec.remote.codex_bound.lock().unwrap_or_else(|e| e.into_inner()).insert(found.clone());
+    st.exec.remote.codex_bound.lock().unwrap_or_else(|e| e.into_inner()).insert(session.to_string(), found.clone());
     Some(found)
 }
 

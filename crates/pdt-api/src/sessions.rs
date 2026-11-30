@@ -1042,12 +1042,13 @@ async fn remove_locked(st: &AppState, id: &str) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// Forgets what pdtd keeps in memory per session (its activity, pdt-mcp's records, the user's pending yeses) once the
-/// session is deleted.
+/// Forgets what pdtd keeps in memory per session (its activity, pdt-mcp's records, the user's pending yeses, its
+/// conversation's gap check and "always allow" choices) once the session is deleted.
 fn forget_runtime(st: &AppState, id: &str) {
     crate::activity::forget(st, id);
     crate::mcp::forget(st, id);
     st.grants.forget(id);
+    st.conversations.forget_session(id);
 }
 
 /// How long closing a tab waits for its session's process to exit after the kill.
