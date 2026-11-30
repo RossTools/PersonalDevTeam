@@ -346,8 +346,9 @@ impl StartTicket {
             ),
             None => None,
         };
-        // A base reaches git as a revision; one starting with `-` would read as an option.
-        if nonblank(&self.base).is_some_and(|b| b.starts_with('-')) {
+        // A base reaches git as a revision and is fetched as a branch: one starting with `-` would read as an option,
+        // and `src:dst` or a leading `+` as a refspec that overwrites a ref (PDT-746). A commit id is a branch name too.
+        if nonblank(&self.base).is_some_and(|b| !crate::branch_name::valid_branch_name(&b) || b.starts_with('+')) {
             return Err(TicketValidationError::Invalid("the base must be a branch or commit".into()));
         }
         let from_session = nonblank(&self.from_session);
@@ -711,6 +712,10 @@ mod tests {
             serde_json::json!({"agent": "claude", "branch": "a b"}),
             serde_json::json!({"agent": "claude", "branch": "x..y"}),
             serde_json::json!({"agent": "claude", "base": " --output=/tmp/x"}),
+            serde_json::json!({"agent": "claude", "base": "+refs/pull/1/head:refs/remotes/origin/main"}),
+            serde_json::json!({"agent": "claude", "base": "refs/pull/1/head:main"}),
+            serde_json::json!({"agent": "claude", "base": "+main"}),
+            serde_json::json!({"agent": "claude", "base": "main~1"}),
             serde_json::json!({"agent": "claude", "cols": 19}),
             serde_json::json!({"agent": "claude", "cols": 501}),
             serde_json::json!({"agent": "claude", "rows": 4}),

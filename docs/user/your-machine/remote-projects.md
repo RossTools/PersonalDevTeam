@@ -168,7 +168,8 @@ secrets** and **write a secret file** running there, in the ticket's worktree:
   command's output comes back with the value replaced by `[secret:NAME]`.
 - **Secrets kept on the remote instance** are for what belongs to that machine: a code-signing certificate, a token
   for a tool signed in there. Add them on the remote instance, under the project in **Settings › Remote projects**.
-  They stay in its keychain and are never sent to the owner or anywhere else.
+  They stay in its keychain and are never sent to the owner or anywhere else: the remote instance replaces their
+  values with `[secret:NAME]` in everything its sessions and runs send back, even when a command prints one later.
 - **On a name clash**, the remote instance's own secret wins, and the owner doesn't send its value.
 
 The owner's **Settings › Secrets** lists both: its own, and under **On remote instances** the names of those kept on

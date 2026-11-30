@@ -64,7 +64,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Text from outside is fenced.** Issue and PR text (titles too, a linked issue's on any ticket: `get_ticket`,
   `link_issue`; an external ticket's title wherever an agent reads it, through `untrusted::Outside`: searches, the
   overview, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
-  Inbox items about it; a PR's title and its
+  Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
+  its own fence); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
   its job names fenced too), a ticket comment a workflow step wrote in a run that `untrusted_run` says outside input
   started, or whose run is gone (`get_ticket`), the messages of a session `untrusted::triaging` says reads outside
@@ -426,15 +427,23 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
   `.git` and off symlinks (pdt-api `vault.rs` `session_path`). Don't mark them non-asking or let the PM act for them.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
-  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), and every route that turns a branch
+  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), joining refuses a link or project
+  id that isn't a UUID (they name `checkouts/<id>` and the link's keychain account), and every route that turns a branch
   into a worktree folder checks it first (`exec::remote::valid_branch`: `worktree_path` only replaces `/`). A bundle
   request names at most `MAX_HAVE` commits (one `git cat-file` each), a received bundle stops at `MAX_BUNDLE`, and
   pdtd removes the bundle files a previous run left at startup (pdt-api `exec/git_sync.rs`).
+- **On the owner, a remote instance's event reaches a session only through the link it runs on.** `exec::owner::route`
+  drops an event whose link isn't its route's (while a process isn't known yet, any process's would pass), and one
+  for a session with no route attaches only to a session of the link's own project: the instance id is whatever the
+  other end said at pairing. Run and CI events check their link the same way (`exec/runs.rs`, `exec/ci.rs`).
 - **A forwarded secret lives only in its call on the remote instance.** For a remote session the owner asks first and
   sends its values in `/link/exec/secrets` (pdt-api `exec/secrets.rs`); the remote instance redacts with a `Redactor`
   of the call's own and must never give them to its store's redactor (it would keep them), store them, log the
   request or put them in an error. Its own secrets serve only remote projects their `projects` name, win a name clash,
   and only their names cross the link (the heartbeat, the reply's `local`).
+- **A remote instance redacts what it sends its owner with its own redactor.** The owner's knows only the owner's
+  values, so `RemoteSide::push` / `push_run` (pdt-api `exec/remote.rs`) run the store's redactor over each session
+  event and run report (run output decoded first) before it is buffered; a new way to send output goes through them.
 - **Tokens are never returned by the API or logged**, and follow a redirect only to the same host. The forges'
   `get_pages` follows a `Link: next` page only on the API's own host, since `call` sends the token to any whole URL.
 - **An MCP server's sign-in addresses are https (or loopback http) before PDT uses them**: its authorization

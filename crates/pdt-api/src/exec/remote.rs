@@ -17,6 +17,7 @@ use pdt_agents::adapter::{
     event_channel,
 };
 use pdt_core::link::OwnerLink;
+use pdt_core::secret::Redactor;
 use pdt_core::worktree::{WORKTREES_DIR, worktree_path};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -122,6 +123,39 @@ impl Item {
         }
     }
 
+    fn set_seq(&mut self, seq: i64) {
+        match self {
+            Item::Session(e) => e.seq = seq,
+            Item::Run(e) => e.seq = seq,
+        }
+    }
+
+    /// The item without this instance's secrets' values (PDT-745): the owner's redactor knows only its own, so a value
+    /// an agent here printed (`cat .env` after `write_secret_file`) would otherwise be stored there as it is. Run output
+    /// is redacted chunk by chunk, so a value split across two chunks still gets through.
+    fn redacted(self, r: &Redactor) -> Item {
+        use super::runs::{RunOut, WireRunEvent};
+        if r.is_empty() {
+            return self;
+        }
+        match self {
+            Item::Session(mut e) => {
+                e.out = r.typed(&e.out);
+                Item::Session(e)
+            }
+            Item::Run(WireRunEvent { seq, run_id, proc, out }) => {
+                let out = match out {
+                    RunOut::Output { step, data } => RunOut::Output { step, data: redacted_output(r, data) },
+                    RunOut::Finished { state, code, error } => {
+                        RunOut::Finished { state, code, error: error.map(|e| r.string(&e)) }
+                    }
+                    other => other,
+                };
+                Item::Run(WireRunEvent { seq, run_id, proc, out })
+            }
+        }
+    }
+
     /// The bytes of run output it carries.
     fn output_bytes(&self) -> usize {
         match self {
@@ -171,26 +205,42 @@ impl RemoteSide {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    pub(super) fn push(&self, link_id: &str, session_id: &str, proc: &str, out: WireOut) {
+    /// Numbers a session's output for the owner on `link_id`, redacted of this instance's secrets (`r`).
+    pub(super) fn push(&self, r: &Redactor, link_id: &str, session_id: &str, proc: &str, out: WireOut) {
         let (session_id, proc) = (session_id.to_string(), proc.to_string());
-        self.push_item(link_id, |seq| Item::Session(WireEvent { seq, session_id, proc, out }));
+        self.push_item(link_id, Item::Session(WireEvent { seq: 0, session_id, proc, out }).redacted(r));
     }
 
-    /// Numbers a run's report for the owner on `link_id`.
-    pub(super) fn push_run(&self, link_id: &str, run_id: &str, proc: &str, out: super::runs::RunOut) {
+    /// Numbers a run's report for the owner on `link_id`, redacted of this instance's secrets (`r`).
+    pub(super) fn push_run(&self, r: &Redactor, link_id: &str, run_id: &str, proc: &str, out: super::runs::RunOut) {
         let (run_id, proc) = (run_id.to_string(), proc.to_string());
-        self.push_item(link_id, |seq| Item::Run(super::runs::WireRunEvent { seq, run_id, proc, out }));
+        self.push_item(link_id, Item::Run(super::runs::WireRunEvent { seq: 0, run_id, proc, out }).redacted(r));
     }
 
-    fn push_item(&self, link_id: &str, item: impl FnOnce(i64) -> Item) {
+    fn push_item(&self, link_id: &str, mut item: Item) {
         {
             let mut o = self.outbox.lock().unwrap_or_else(|e| e.into_inner());
             o.next += 1;
-            let seq = o.next;
-            o.push(link_id, item(seq));
+            item.set_seq(o.next);
+            o.push(link_id, item);
         }
         self.added.notify_waiters();
     }
+}
+
+/// Base64 terminal output with known values replaced in its text (bytes that aren't UTF-8 are kept as they are).
+fn redacted_output(r: &Redactor, data: String) -> String {
+    let b64 = &base64::engine::general_purpose::STANDARD;
+    let Ok(bytes) = b64.decode(&data) else { return data };
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut changed = false;
+    for chunk in bytes.utf8_chunks() {
+        let text = r.text(chunk.valid());
+        changed |= matches!(text, std::borrow::Cow::Owned(_));
+        out.extend_from_slice(text.as_bytes());
+        out.extend_from_slice(chunk.invalid());
+    }
+    if changed { b64.encode(out) } else { data }
 }
 
 /// A remote project's request from its owner, checked, with its body.
@@ -432,7 +482,7 @@ pub(super) async fn prune_ended(st: &AppState) {
 async fn forward(st: AppState, session: String, proc: String, link_id: String, mut rx: EventStream) {
     while let Some(out) = rx.recv().await {
         let exited = matches!(out, pdt_agents::adapter::AdapterOutput::Exited { .. });
-        st.exec.remote.push(&link_id, &session, &proc, out.into());
+        st.exec.remote.push(st.store.redactor(), &link_id, &session, &proc, out.into());
         if exited {
             let mine = {
                 let mut running = st.exec.remote.running();
@@ -976,5 +1026,42 @@ mod tests {
         let mut big = Outbox { next: 0, items: VecDeque::new(), output: 0 };
         big.push("l", output(1, BATCH_OUTPUT + 1));
         assert_eq!(big.read("l", 0).len(), 1);
+    }
+
+    /// What an agent or a run here prints reaches the owner without this instance's secrets' values (PDT-745).
+    #[test]
+    fn pushed_items_are_redacted_of_this_instances_secrets() {
+        use base64::Engine;
+        let b64 = &base64::engine::general_purpose::STANDARD;
+        let r = Redactor::default();
+        r.set("API_KEY", "hunter2-remote-value");
+        let side = RemoteSide::default();
+        let delta = WireOut::Delta {
+            item_id: "i".into(),
+            field: DeltaField::Markdown,
+            text: "API_KEY=hunter2-remote-value".into(),
+        };
+        side.push(&r, "l", "s", "p", delta);
+        // Terminal output, with bytes that aren't UTF-8 either side of the value.
+        let printed = [b"\xff".as_slice(), b"key: hunter2-remote-value\n", b"\xfe"].concat();
+        let out = RunOut::Output { step: "command".into(), data: b64.encode(&printed) };
+        side.push_run(&r, "l", "r", "p", out);
+        let error = Some("failed with hunter2-remote-value".into());
+        side.push_run(
+            &r,
+            "l",
+            "r",
+            "p",
+            RunOut::Finished { state: pdt_core::run::RunState::Failed, code: Some(1), error },
+        );
+
+        let read = side.outbox.lock().unwrap().read("l", 0);
+        assert_eq!(read.iter().map(Item::seq).collect::<Vec<_>>(), [1, 2, 3]);
+        let Item::Session(WireEvent { out: WireOut::Delta { text, .. }, .. }) = &read[0] else { panic!() };
+        assert_eq!(text, "API_KEY=[secret:API_KEY]");
+        let Item::Run(WireRunEvent { out: RunOut::Output { data, .. }, .. }) = &read[1] else { panic!() };
+        assert_eq!(b64.decode(data).unwrap(), b"\xffkey: [secret:API_KEY]\n\xfe");
+        let Item::Run(WireRunEvent { out: RunOut::Finished { error, .. }, .. }) = &read[2] else { panic!() };
+        assert_eq!(error.as_deref(), Some("failed with [secret:API_KEY]"));
     }
 }

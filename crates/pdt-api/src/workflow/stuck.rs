@@ -14,8 +14,8 @@ use crate::routes::{AppState, now_ms};
 use pdt_core::conversation::SessionMode;
 use pdt_core::session::{Session, SessionKind, SessionStatus};
 use pdt_core::workflow::agent::{
-    AgentStep, AgentStepState, BranchState, Escalation, LOOP_LIMIT, STALLED, STOPPED, StepTicket, TIMED_OUT,
-    first_message, nudge_message, restart_message, resumable_step, stuck_nudge_message,
+    AgentStep, AgentStepState, BranchState, Escalation, LOOP_LIMIT, STALLED, STOPPED, TIMED_OUT, first_message,
+    nudge_message, restart_message, resumable_step, stuck_nudge_message,
 };
 use pdt_core::workflow::api::{NewLogEvent, Run, Step, StepStatus, Workflow};
 use pdt_core::workflow::events::{self as ev, AgentStuck};
@@ -312,8 +312,7 @@ pub(crate) async fn restart_stalled(st: &AppState, mut a: AgentStep, step: &Step
     let persona = step_persona(st, &c.persona).await?;
     super::agent::agent_on(st, &persona).await?;
     let t = target_of(st, &a, &run).await?;
-    let ticket = t.ticket.as_ref().map(|(_, key, title)| StepTicket { key, title });
-    let first = first_message(&c.prompt, ticket, &c.outcomes);
+    let first = first_message(&c.prompt, t.ticket.as_ref().map(super::agent::TargetTicket::step), &c.outcomes);
     let message = fresh_session_message(st, &first, why, Some(&a), &t).await;
     let old = a.session_id.clone();
     let attempt_for_session = (c.session == SessionChoice::Reuse).then(|| a.attempt_id.clone()).flatten();
@@ -346,7 +345,7 @@ pub(crate) async fn restart_stalled(st: &AppState, mut a: AgentStep, step: &Step
 /// Where a stalled step runs, from its binding.
 async fn target_of(st: &AppState, a: &AgentStep, run: &Run) -> R<Target> {
     let ticket = match &a.ticket_id {
-        Some(t) => st.store.get_ticket_summary(t).await.map_err(err)?.map(|t| (t.id, t.key, t.title)),
+        Some(t) => st.store.get_ticket_summary(t).await.map_err(err)?.map(|t| super::agent::TargetTicket::of(&t)),
         None => None,
     };
     let attempt = match &a.attempt_id {
