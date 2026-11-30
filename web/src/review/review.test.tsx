@@ -298,6 +298,27 @@ describe('ChangesView', () => {
     expect(await screen.findByText('Sent 1 comment to the agent.')).toBeInTheDocument();
   });
 
+  it('deletes a draft comment and its replies at once, and Undo writes them again at the same lines', async () => {
+    const root = comment({ line: 2, endLine: 3, lineText: 'B', body: 'Rename this' });
+    const reply = comment({ id: 'c2', parentId: 'c1', body: 'And this' });
+    const calls = stub({
+      'DELETE /api/review-comments/c1': undefined,
+      'POST /api/worktrees/w1/comments': (call: Call) => comment({ id: (call.body as { parentId?: string }).parentId ? 'c4' : 'c3' }),
+    }, changes(), [root, reply]);
+    renderWithQuery(<ChangesView worktreeId="w1" ticket={t1} />);
+    const login = await findRegion('src/login.ts');
+    await within(login).findByText('Rename this');
+    await userEvent.click(within(login).getAllByRole('button', { name: 'Delete' })[0]!);
+    await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/review-comments/c1')).toBe(true));
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/comments')).toHaveLength(2));
+    const posted = calls.filter((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/comments').map((c) => c.body);
+    expect(posted).toEqual([
+      { path: 'src/login.ts', side: 'new', line: 2, endLine: 3, lineText: 'B', body: 'Rename this' },
+      { path: 'src/login.ts', side: 'new', line: 2, endLine: 2, lineText: 'gone line', body: 'And this', parentId: 'c3' },
+    ]);
+  });
+
   it('anchors a thread under its line in its own file, and a new comment goes to that file', async () => {
     const calls = stub({ 'POST /api/worktrees/w1/comments': comment({ id: 'c2', line: 3, endLine: 3, body: 'Why c?' }) }, changes(),
       [comment({ line: 2, endLine: 2, lineText: 'B', body: 'Rename this' })]);

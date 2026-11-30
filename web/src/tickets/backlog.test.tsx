@@ -439,4 +439,21 @@ describe('backlog', () => {
     await userEvent.click(within(saved).getByRole('row', { name: /Everything/ }));
     await waitFor(() => expect(lastList(calls)).toEqual({ limit: '100', project: project.id }));
   });
+
+  it('deletes a saved filter with Undo on its toast', async () => {
+    localStorage.setItem('pdt.tickets.savedFilters', JSON.stringify([
+      { id: 'fa', name: 'Mine', projectId: null, filters: {} },
+      { id: 'fb', name: 'Hot', projectId: null, filters: {} },
+    ]));
+    stub();
+    renderWithQuery(<Harness />);
+    const saved = await screen.findByRole('grid', { name: 'Saved filters' });
+    await userEvent.pointer({ keys: '[MouseRight]', target: within(saved).getByRole('row', { name: /Mine/ }) });
+    await userEvent.click(within(await screen.findByRole('menu', { name: 'Saved filter Mine' })).getByRole('menuitem', { name: 'Delete' }));
+    await waitFor(() => expect(within(saved).queryByRole('row', { name: /Mine/ })).toBeNull());
+    expect(JSON.parse(localStorage.getItem('pdt.tickets.savedFilters')!).map((f: { id: string }) => f.id)).toEqual(['fb']);
+    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    expect(await within(saved).findByRole('row', { name: /Mine/ })).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem('pdt.tickets.savedFilters')!).map((f: { id: string }) => f.id)).toEqual(['fa', 'fb']);
+  });
 });

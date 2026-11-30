@@ -47,7 +47,8 @@ can take gigabytes per worktree. Worktrees stay after a ticket is done, so PDT c
   build output apart. Sizes are measured in the background every half hour; **Measure again** does it now.
 - **Clean** removes a worktree's build output (the project's [build output folders](../automation/run-configuration.md#storage)
   that git ignores), never your code or uncommitted work. Its next build starts from scratch.
-- **Clean all finished** cleans every Done or Won't do ticket's worktree at once.
+- **Clean all finished** cleans every Done or Won't do ticket's worktree at once, after saying how many and how much
+  space it frees.
 - On its own, PDT cleans a finished ticket's worktree two days after it is done. Change that per project in its
   **Worktrees** settings with **Clean build output after**, and set **Remove worktree after** to remove the worktree
   itself too (its branch stays; a worktree with uncommitted changes is kept). Worktrees a ticket still works in, and
