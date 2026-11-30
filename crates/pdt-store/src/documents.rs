@@ -17,6 +17,9 @@ pub const KEPT_BACKUPS: i64 = 10;
 /// The most bytes of kept copies PDT holds across all documents (PDT-783): past it, the oldest copies go first.
 pub const BACKUP_BUDGET: i64 = 256 * 1024 * 1024;
 
+/// How many documents' links one query reads (well under SQLite's limit on bound values).
+const LINKS_CHUNK: usize = 500;
+
 const SELECT: &str = "SELECT d.id, d.title, d.kind, d.provider, d.provider_ref, d.url, d.actor, d.agent, d.created_at, \
                       d.updated_at FROM documents d";
 
@@ -150,36 +153,43 @@ impl Store {
         Ok(out)
     }
 
+    /// Fills the documents' projects and tickets: two queries per chunk of documents, however many there are (PDT-753).
     async fn fill_links(&self, docs: &mut [Document]) -> Result<(), StoreError> {
-        for d in docs {
-            d.projects = sqlx::query(
-                "SELECT p.id, p.key, p.name FROM document_projects dp JOIN projects p ON p.id = dp.project_id \
-                 WHERE dp.document_id = ? ORDER BY p.name",
-            )
-            .bind(&d.id)
-            .fetch_all(&self.pool)
-            .await?
-            .iter()
-            .map(|r| Ok(DocumentProject { id: r.try_get("id")?, key: r.try_get("key")?, name: r.try_get("name")? }))
-            .collect::<Result<_, StoreError>>()?;
-            d.tickets = sqlx::query(
-                "SELECT t.id, p.key || '-' || t.number AS key, t.title, t.project_id FROM document_tickets dt \
-                 JOIN tickets t ON t.id = dt.ticket_id JOIN projects p ON p.id = t.project_id \
-                 WHERE dt.document_id = ? ORDER BY p.key, t.number",
-            )
-            .bind(&d.id)
-            .fetch_all(&self.pool)
-            .await?
-            .iter()
-            .map(|r| {
-                Ok(DocumentTicket {
+        for chunk in docs.chunks_mut(LINKS_CHUNK) {
+            let at: std::collections::HashMap<String, usize> =
+                chunk.iter().enumerate().map(|(i, d)| (d.id.clone(), i)).collect();
+            let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT dp.document_id, p.id, p.key, p.name FROM document_projects dp \
+                 JOIN projects p ON p.id = dp.project_id WHERE dp.document_id IN (",
+            );
+            let mut ids = qb.separated(", ");
+            for d in chunk.iter() {
+                ids.push_bind(&d.id);
+            }
+            qb.push(") ORDER BY p.name");
+            for r in qb.build().fetch_all(&self.pool).await? {
+                let p = DocumentProject { id: r.try_get("id")?, key: r.try_get("key")?, name: r.try_get("name")? };
+                chunk[at[&r.try_get::<String, _>("document_id")?]].projects.push(p);
+            }
+            let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(
+                "SELECT dt.document_id, t.id, p.key || '-' || t.number AS key, t.title, t.project_id \
+                 FROM document_tickets dt JOIN tickets t ON t.id = dt.ticket_id JOIN projects p ON p.id = t.project_id \
+                 WHERE dt.document_id IN (",
+            );
+            let mut ids = qb.separated(", ");
+            for d in chunk.iter() {
+                ids.push_bind(&d.id);
+            }
+            qb.push(") ORDER BY p.key, t.number");
+            for r in qb.build().fetch_all(&self.pool).await? {
+                let t = DocumentTicket {
                     id: r.try_get("id")?,
                     key: r.try_get("key")?,
                     title: r.try_get("title")?,
                     project_id: r.try_get("project_id")?,
-                })
-            })
-            .collect::<Result<_, StoreError>>()?;
+                };
+                chunk[at[&r.try_get::<String, _>("document_id")?]].tickets.push(t);
+            }
         }
         Ok(())
     }
@@ -794,6 +804,8 @@ mod tests {
 
         let all = store.list_documents(&DocumentFilter::default()).await.unwrap();
         assert_eq!(all.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["d1", "d2"]);
+        assert_eq!((all[0].projects.len(), all[0].tickets.len()), (1, 1), "each listed document gets its own links");
+        assert_eq!((all[1].projects.len(), all[1].tickets.len()), (0, 0));
         let f = |f: DocumentFilter| {
             let store = store.clone();
             async move { store.list_documents(&f).await.unwrap().into_iter().map(|d| d.id).collect::<Vec<_>>() }

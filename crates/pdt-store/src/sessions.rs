@@ -100,6 +100,13 @@ pub(crate) fn instance_ref(r: &SqliteRow) -> Result<Option<pdt_core::placement::
     Ok(id.map(|id| pdt_core::placement::InstanceRef { name: name.unwrap_or_else(|| id.clone()), id, last_seen_at }))
 }
 
+/// The ids `list_recent_sessions` lists (binds: the project three times, then how many ended ones). Each part searches
+/// an index: the ended ones walk `sessions_recent` newest first rather than sorting the project's history (PDT-753).
+pub(crate) const RECENT_SESSION_IDS: &str = "SELECT id FROM sessions WHERE status = 'running' AND +project_id = ? \
+     UNION SELECT w.session_id FROM workspace_tabs w CROSS JOIN sessions x ON x.id = w.session_id WHERE x.project_id = ? \
+     UNION SELECT * FROM (SELECT id FROM sessions WHERE project_id = ? AND status <> 'running' \
+     ORDER BY COALESCE(ended_at, created_at) DESC, id DESC LIMIT ?)";
+
 impl Store {
     pub async fn insert_session(&self, s: &Session) -> Result<(), StoreError> {
         sqlx::query(
@@ -148,14 +155,9 @@ impl Store {
     /// A project's sessions for a list that stays small however many have ended: every running one, every one a tab
     /// holds, and the `ended` most recently ended others; oldest first.
     pub async fn list_recent_sessions(&self, project_id: &str, ended: i64) -> Result<Vec<Session>, StoreError> {
-        let sql = format!(
-            "{SELECT} WHERE s.project_id = ? AND (s.status = 'running' \
-             OR s.id IN (SELECT session_id FROM workspace_tabs WHERE session_id IS NOT NULL) \
-             OR s.id IN (SELECT id FROM sessions WHERE project_id = ? AND status <> 'running' \
-             ORDER BY COALESCE(ended_at, created_at) DESC, id DESC LIMIT ?)) \
-             ORDER BY s.created_at, s.id"
-        );
+        let sql = format!("{SELECT} WHERE s.id IN ({RECENT_SESSION_IDS}) ORDER BY s.created_at, s.id");
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(project_id)
             .bind(project_id)
             .bind(project_id)
             .bind(ended.max(0))

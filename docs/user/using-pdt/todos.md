@@ -26,7 +26,7 @@ Open todos are grouped by when they're due: **Overdue**, **Today**, **Tomorrow**
 **No date**. **Move to today** moves every overdue todo to today.
 
 - **Tick the box** to finish a todo. It moves to **Completed** a moment later; **Clear** there deletes the finished
-  ones. A repeating todo comes back with its next due date.
+  ones. A repeating todo comes back with its next due date. Completed keeps the 200 most recently finished todos.
 - **Click the title** to open the todo large, with its notes (Markdown, saved as you type) and the same controls.
   **Back** or **Escape** returns to the list.
 - **Drag** a todo, or press **Alt+↑** / **Alt+↓**, to reorder it.

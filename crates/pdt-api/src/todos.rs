@@ -34,21 +34,24 @@ pub(crate) async fn filter(
         Some(p) => Some(project(st, p).await?),
         None => None,
     };
-    Ok(TodoFilter { project_id, done })
+    Ok(TodoFilter { project_id, done, recent_done: None })
 }
 
 #[derive(Debug, Default, Deserialize)]
 pub(crate) struct ListQuery {
     project: Option<String>,
     done: Option<bool>,
+    /// Only the `N` latest done todos (every open one still comes).
+    #[serde(rename = "recentDone")]
+    recent_done: Option<i64>,
 }
 
-/// `GET /api/todos?project=&done=`.
+/// `GET /api/todos?project=&done=&recentDone=`.
 pub(crate) async fn list(
     State(st): State<AppState>,
     ApiQuery(q): ApiQuery<ListQuery>,
 ) -> Result<Json<Vec<Todo>>, ApiError> {
-    let f = filter(&st, q.project.as_deref(), q.done).await?;
+    let f = TodoFilter { recent_done: q.recent_done, ..filter(&st, q.project.as_deref(), q.done).await? };
     Ok(Json(st.store.list_todos(&f).await?))
 }
 

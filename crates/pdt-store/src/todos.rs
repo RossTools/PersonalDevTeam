@@ -117,6 +117,8 @@ pub struct TodoFilter {
     /// Only this project's todos.
     pub project_id: Option<String>,
     pub done: Option<bool>,
+    /// Only this many done todos, the latest done (the polled list: done todos pile up, a repeating one each time).
+    pub recent_done: Option<i64>,
 }
 
 impl Store {
@@ -125,10 +127,21 @@ impl Store {
         let mut qb = QueryBuilder::<Sqlite>::new(SELECT);
         qb.push(" WHERE 1 = 1");
         if let Some(p) = &f.project_id {
-            qb.push(" AND t.project_id = ").push_bind(p.clone());
+            // With `recent_done`, `todos_by_project` would read every done todo of the project: `+` keeps it off.
+            qb.push(if f.recent_done.is_some() { " AND +t.project_id = " } else { " AND t.project_id = " })
+                .push_bind(p.clone());
         }
         if let Some(done) = f.done {
             qb.push(" AND t.done = ").push_bind(done);
+        }
+        if let Some(n) = f.recent_done {
+            // Open ones search `todos_by_position`, done ones walk `todos_done` latest first (PDT-753).
+            qb.push(" AND t.id IN (SELECT id FROM todos WHERE done = 0 UNION ALL SELECT * FROM (SELECT id FROM todos ");
+            qb.push("WHERE done = 1");
+            if let Some(p) = &f.project_id {
+                qb.push(" AND project_id = ").push_bind(p.clone());
+            }
+            qb.push(" ORDER BY done_at DESC, id DESC LIMIT ").push_bind(n.max(0)).push("))");
         }
         qb.push(" ORDER BY t.done, CASE WHEN t.done THEN -t.done_at ELSE t.position END, t.created_at");
         let rows = qb.build().fetch_all(&self.pool).await?;
@@ -282,10 +295,21 @@ mod tests {
         assert_eq!(all[0].ticket_title.as_deref(), Some("Fix it"));
         assert_eq!((all[1].project_key.as_ref(), all[1].ticket_key.as_ref()), (None, None));
 
-        let f = |project: Option<&str>, done: Option<bool>| TodoFilter { project_id: project.map(String::from), done };
+        let f = |project: Option<&str>, done: Option<bool>| TodoFilter {
+            project_id: project.map(String::from),
+            done,
+            ..Default::default()
+        };
         assert_eq!(ids(store.list_todos(&f(Some("p"), None)).await.unwrap()), ["a"]);
         assert_eq!(ids(store.list_todos(&f(None, Some(true))).await.unwrap()), ["d", "c"]);
         assert_eq!(ids(store.list_todos(&f(None, Some(false))).await.unwrap()), ["a", "b"]);
+        // The polled list: every open todo, and only the latest done.
+        let recent = |n| TodoFilter { recent_done: Some(n), ..Default::default() };
+        assert_eq!(ids(store.list_todos(&recent(1)).await.unwrap()), ["a", "b", "d"]);
+        assert_eq!(ids(store.list_todos(&recent(0)).await.unwrap()), ["a", "b"]);
+        assert_eq!(ids(store.list_todos(&recent(5)).await.unwrap()), ["a", "b", "d", "c"]);
+        let in_p = TodoFilter { project_id: Some("p".into()), recent_done: Some(5), ..Default::default() };
+        assert_eq!(ids(store.list_todos(&in_p).await.unwrap()), ["a"]);
 
         let mut b = store.get_todo("b").await.unwrap().unwrap();
         b.position = 0.5;
