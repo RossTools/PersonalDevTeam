@@ -220,6 +220,11 @@ async fn join(
         Ok(o) => o,
         Err(e) => return Err(undo(ApiError::upstream(codes::LINK_UNREACHABLE, format!("{owner_url}: {e}"))).await),
     };
+    // The link and project ids name folders here (`checkouts/<id>`) and the link's keychain account: UUIDs only.
+    if uuid::Uuid::try_parse(&reply.link_id).is_err() || uuid::Uuid::try_parse(&reply.project.id).is_err() {
+        let e = ApiError::upstream(codes::LINK_UNREACHABLE, format!("{owner_url}: it sent an id that isn't a UUID"));
+        return Err(undo(e).await);
+    }
     if !pdt_core::link::compatible(st.link.protocol(), owner.protocol) {
         let me = link::hello(&st).await?;
         let them = pdt_core::link::Side { name: &owner.name, protocol: owner.protocol, version: &owner.version };
