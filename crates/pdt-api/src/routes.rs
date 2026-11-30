@@ -572,6 +572,7 @@ pub fn router(state: AppState, web_dir: Option<PathBuf>) -> Router {
         .merge(crate::install_updates::router())
         .merge(crate::issue_links::router())
         .merge(crate::issues::router())
+        .merge(crate::keymap::router())
         .merge(crate::link::router())
         .merge(crate::local_forge::router())
         .merge(crate::mcp::router())

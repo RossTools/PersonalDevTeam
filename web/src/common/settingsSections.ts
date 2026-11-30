@@ -40,6 +40,7 @@ export const HOST_SECTIONS: readonly SectionInfo[] = [
 /** The host's other pages, each a single screen. */
 export const HOST_PAGES = [
   { id: 'notifications', label: 'Notifications', terms: ['Desktop notifications', 'Toasts', 'Updates'] },
+  { id: 'keyboard-shortcuts', label: 'Keyboard shortcuts', terms: ['Keys', 'Keymap', 'Hotkeys', 'Prefix', 'Ctrl+]', 'Command palette'] },
   { id: 'plugins', label: 'Plugins', terms: ['Integrations'] },
   { id: 'connections', label: 'All connections', terms: ['Connections'] },
   { id: 'secrets', label: 'Secrets', terms: ['Keychain', 'Tokens'] },

@@ -12,6 +12,7 @@ import { InboxList } from './InboxList';
 import { InboxView } from './InboxView';
 import { structuredQuestion, structuredQuestionItem } from './fixtures';
 import { after, dismissable, grouped, questionsOf, SECTION_OF, step } from './model';
+import { NO_CHANGES, setOverrides } from '../keymap/keymap';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -758,6 +759,21 @@ describe('inbox', () => {
     expect(screen.getByRole('button', { name: /^Dismiss/ })).toBeInTheDocument();
     fireEvent.keyDown(window, { key: 'e' });
     await waitFor(() => expect(calls.find((c) => c.path === '/api/sessions/sess/requests/r7')?.body).toEqual({ answer: { type: 'deny' } }));
+  });
+
+  it("dismisses the agent's own question on a changed Dismiss key, changed after it showed", async () => {
+    const calls = stubApi({ 'POST /api/sessions/sess/requests/r7': undefined, 'GET /api/inbox': { items: [], total: 0 } });
+    renderWithQuery(<InboxView items={[asking]} selectedId={asking.id} onSelect={() => {}} />);
+    setOverrides({ prefix: null, keys: { 'inbox.dismiss': 'D' } });
+    try {
+      fireEvent.keyDown(window, { key: 'e' });
+      fireEvent.keyDown(window, { key: 'd' });
+      await waitFor(() => expect(calls.find((c) => c.path === '/api/sessions/sess/requests/r7')?.body).toEqual({ answer: { type: 'deny' } }));
+      // The old key did nothing: one answer, from the new one.
+      expect(calls.filter((c) => c.path.startsWith('/api/sessions/'))).toHaveLength(1);
+    } finally {
+      setOverrides(NO_CHANGES);
+    }
   });
 
   it('says so when an approval was answered elsewhere or expired', async () => {

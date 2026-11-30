@@ -23,8 +23,9 @@ it beside the list, laid out the same for every kind:
   **Stop** or **Won't do** on the right.
 
 Keys: **j** / **k** down and up, **Enter** the main action, **o** open its ticket, **e** dismiss, **1**–**9** pick a
-question's choice, **y** / **n** allow or deny an approval, **u** undo your last answer. After an answer, a snooze or
-an undo, the keyboard focus moves to the title of the item now showing, so **Tab** carries on from there.
+question's choice, **y** / **n** allow or deny an approval, **u** undo your last answer (Settings › **Keyboard
+shortcuts** changes the keys for moving, opening, dismissing and undo). After an answer, a snooze or an undo, the
+keyboard focus moves to the title of the item now showing, so **Tab** carries on from there.
 
 ## Undo, and answers that ask twice
 

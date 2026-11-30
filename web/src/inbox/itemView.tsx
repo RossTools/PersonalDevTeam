@@ -28,6 +28,7 @@ import { useAnswersHeld } from '../common/answerGuard';
 import { answerApproval, approveCommand } from './approval';
 import { DecideRows, useRowsDecision } from '../common/DecideRows';
 import { pdtApproval } from '../conversation/PdtProposal';
+import { inboxKeyLabel } from '../keymap/keymap';
 import { pdtTool } from '../conversation/pdtTools';
 import { nonBlank } from '../common/guards';
 import { capitalize, formatBytes } from '../common/text';
@@ -47,6 +48,8 @@ export interface ItemAction {
   danger?: boolean;
   /** Its key, shown on the desktop: `↵` for the primary one unless it has its own. */
   kbd?: string;
+  /** The item's Dismiss, which the Inbox's Dismiss key runs (PDT's own, or one that answers the agent). */
+  dismisses?: boolean;
   disabled?: boolean;
   pending?: boolean;
   /** The phone gives it a row of its own, under the rest (a long label: Always allow in this session). */
@@ -144,7 +147,7 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
   const targets = inboxTargets(item);
   const withNote = (choice: string) => void answer({ choice, ...(note.trim() ? { text: note } : {}) });
   const plain = (choice: string) => void answer({ choice });
-  const dismissAction: ItemAction[] = dismissable(item) ? [{ id: 'dismiss', title: 'Dismiss', kbd: 'e', end: true, run: dismiss }] : [];
+  const dismissAction: ItemAction[] = dismissable(item) ? [{ id: 'dismiss', title: 'Dismiss', kbd: inboxKeyLabel('dismiss'), dismisses: true, end: true, run: dismiss }] : [];
   const workflow = nonBlank(item.body.workflow);
   const persona = item.personaName ?? 'The agent';
   // A command waiting on the user's approval is approved in place (PDT-611); approving closes the notice.
@@ -303,7 +306,7 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
             actions: [
               { id: 'send', title: 'Send answers', short: 'Send', primary: true, disabled: !all, run: send },
               // It answers the agent (not PDT's Dismiss), so a phone keeps it in the bar.
-              { id: 'decline', title: 'Dismiss', kbd: 'e', end: true, run: () => approve({ type: 'deny' }) },
+              { id: 'decline', title: 'Dismiss', kbd: inboxKeyLabel('dismiss'), dismisses: true, end: true, run: () => approve({ type: 'deny' }) },
             ],
             hint: `${answered} of ${questions.length} answered`,
             onKey: numberKeys(questions.map((q) => ({ choices: q.options.map((o) => o.label), multiple: q.multiSelect }))),

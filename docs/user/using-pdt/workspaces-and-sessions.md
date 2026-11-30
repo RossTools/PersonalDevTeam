@@ -195,6 +195,8 @@ own before running it.
   **Ctrl+Tab** and **Ctrl+Shift+Tab** also switch tabs when PDT runs as an installed app (a browser tab keeps them
   for itself). The program in the terminal still gets the plain **Ctrl** key (**Ctrl+P**, **Ctrl+A**…), and
   **Ctrl+Shift+C** / **V** are left alone.
+- These are the defaults: change any of them, or the prefix, in Settings › **Keyboard shortcuts** (see
+  [Settings](../your-machine/settings.md#keyboard-shortcuts)).
 
 On a phone or tablet, a key bar above the keyboard adds **Esc**, **Tab**, **Ctrl** (sticky: tap it, then the key),
 **^C**, the arrows, **⌃]** and **⌨** (hide or show the keyboard). Drag to scroll back; long-press to select a word and
