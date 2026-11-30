@@ -143,6 +143,16 @@ describe('Start dialog', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("says the server's refusal of an agent whose login failed", async () => {
+    const message = "Claude isn't logged in. Run `claude` in a terminal and log in with `/login`.";
+    stub(ready, () => new Reply(409, { code: 'agent_logged_out', message }));
+    const { onClose } = open();
+    const dialog = await screen.findByRole('dialog', { name: 'Start ALP-1' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Start' }));
+    expect(await within(dialog).findByText(message)).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it('checks a logged-out agent again from its warning, which goes once it is logged in', async () => {
     const tool = (found: boolean, ok: boolean) => ({ found, ok, detail: '' });
     const checks = (claude: boolean) => ({ claude: tool(true, claude), codex: tool(true, true), devin: tool(false, false), git: tool(true, true), tailscale: tool(true, true), checkedAt: 1 });

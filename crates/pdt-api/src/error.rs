@@ -24,6 +24,7 @@ use ts_rs::TS;
 /// - 500 `internal` ([`ApiError::internal`]) and the few failures of PDT's own setup (`git_missing`, `spawn_failed`).
 pub mod codes {
     pub const AGENT_ERROR: &str = "agent_error";
+    pub const AGENT_LOGGED_OUT: &str = "agent_logged_out";
     pub const AGENT_NOT_FOUND: &str = "agent_not_found";
     pub const AGENT_NOT_RUNNING: &str = "agent_not_running";
     pub const AGENT_OFF: &str = "agent_off";
