@@ -4,6 +4,7 @@
 
 use crate::api::{GitlabApi, GlError, project_path, s};
 use pdt_core::pr::{CiJob, CiRun, CiState};
+use pdt_forge::ci::numeric_id;
 use pdt_forge::transport::encode;
 use pdt_forge::{CiCapabilities, CiConfig, CiProvider, ForgeError};
 use serde_json::{Value, json};
@@ -119,6 +120,11 @@ impl GitlabCi {
     }
 }
 
+/// A pipeline's id in an API path: a number (PDT-756).
+fn pipeline_id(id: &str) -> Result<&str, ForgeError> {
+    numeric_id("GitLab CI", "pipeline", id)
+}
+
 impl CiProvider for GitlabCi {
     fn id(&self) -> &str {
         GITLAB_CI
@@ -151,11 +157,13 @@ impl CiProvider for GitlabCi {
         Ok(runs)
     }
     fn jobs(&self, repo: &str, run: &CiRun) -> Result<Vec<CiJob>, ForgeError> {
-        let jobs = self.api.get_pages(&format!("{}/pipelines/{}/jobs?per_page=100", project_path(repo), run.id))?;
+        let path = format!("{}/pipelines/{}/jobs?per_page=100", project_path(repo), pipeline_id(&run.id)?);
+        let jobs = self.api.get_pages(&path)?;
         Ok(jobs.iter().filter_map(parse_job).collect())
     }
     fn job_log_tail(&self, repo: &str, _run: &CiRun, job: &CiJob, lines: usize) -> Result<String, ForgeError> {
-        match self.api.call("GET", &format!("{}/jobs/{}/trace", project_path(repo), job.id), None, false) {
+        let path = format!("{}/jobs/{}/trace", project_path(repo), numeric_id(self.label(), "job", &job.id)?);
+        match self.api.call("GET", &path, None, false) {
             Ok(res) => Ok(log_tail(&res.body, lines)),
             // Logs expire (and a job that never started has none): say so instead of failing.
             Err(GlError::Status(404 | 410, _)) => Ok("(no log: GitLab has none for this job)".into()),
@@ -169,7 +177,8 @@ impl CiProvider for GitlabCi {
             self.api.send_json("POST", &format!("{}/pipeline", project_path(repo)), json!({"ref": run.branch}))?;
             return Ok(());
         }
-        self.api.send_json("POST", &format!("{}/pipelines/{}/retry", project_path(repo), run.id), json!({}))?;
+        let path = format!("{}/pipelines/{}/retry", project_path(repo), pipeline_id(&run.id)?);
+        self.api.send_json("POST", &path, json!({}))?;
         Ok(())
     }
     /// A new pipeline on `git_ref`, with `inputs` as its CI/CD variables. GitLab has one pipeline configuration per
