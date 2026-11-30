@@ -42,6 +42,16 @@ fn key_taken() -> ApiError {
     ApiError::conflict(codes::KEY_TAKEN, "another project already uses this key")
 }
 
+/// 409 `key_taken` when another project has `key`. The store's unique key catches a race past it.
+pub(crate) async fn refuse_taken_key(st: &AppState, key: Option<&str>) -> Result<(), ApiError> {
+    if let Some(k) = key
+        && st.store.project_keys().await?.iter().any(|t| t == k)
+    {
+        return Err(key_taken());
+    }
+    Ok(())
+}
+
 pub(crate) async fn list(State(st): State<AppState>) -> Result<Json<Vec<Project>>, ApiError> {
     Ok(Json(with_forge(&st, st.store.list_projects().await?).await))
 }
@@ -99,11 +109,7 @@ pub(crate) async fn add(
         }
         None => None,
     };
-    if let Some(k) = &key
-        && st.store.project_keys().await?.iter().any(|t| t == k)
-    {
-        return Err(key_taken());
-    }
+    refuse_taken_key(st, key.as_deref()).await?;
     crate::remote_projects::refuse_if_remote(st, &info.root).await?;
     let project = Project {
         id: uuid::Uuid::now_v7().to_string(),
@@ -146,11 +152,7 @@ pub(crate) async fn create(
 
 /// A Personal project: no repository, its folder `<data dir>/personal/<id>`.
 async fn add_personal(st: &AppState, name: String, key: Option<String>) -> Result<Project, ApiError> {
-    if let Some(k) = &key
-        && st.store.project_keys().await?.iter().any(|t| t == k)
-    {
-        return Err(key_taken());
-    }
+    refuse_taken_key(st, key.as_deref()).await?;
     let id = uuid::Uuid::now_v7().to_string();
     let dir = st.data_dir.join("personal").join(&id);
     std::fs::create_dir_all(&dir).map_err(|e| ApiError::io("making the project's folder", e))?;

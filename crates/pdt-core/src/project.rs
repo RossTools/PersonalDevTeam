@@ -128,6 +128,16 @@ pub struct CloneProject {
     #[serde(default)]
     #[ts(optional)]
     pub key: Option<String>,
+    /// The clone's job id (letters, digits and `-`, up to 64), so the page that starts it can tell its own job on
+    /// the list; one is made when absent.
+    #[serde(default)]
+    #[ts(optional)]
+    pub id: Option<String>,
+}
+
+/// A clone job id the client chose: 1–64 letters, digits and `-` (a UUID).
+pub fn valid_clone_id(id: &str) -> bool {
+    (1..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
 /// A clone under way (`GET /api/projects/clones`). It runs on whether or not the page that started it stays open;
@@ -146,6 +156,34 @@ pub struct CloneJob {
     pub progress: String,
     #[ts(type = "number")]
     pub started_at: i64,
+    /// How it ended, once it has. A finished clone stays listed a while with it, so a page reloaded meanwhile still
+    /// hears; a cancelled one leaves the list at once.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub result: Option<CloneResult>,
+}
+
+/// How a clone ended: `{ok: true, projectId}`, or `{ok: false, error: {code, message}}` as the request answered.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CloneResult {
+    pub ok: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub project_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub error: Option<CloneError>,
+    #[ts(type = "number")]
+    pub finished_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct CloneError {
+    pub code: String,
+    pub message: String,
 }
 
 /// Brings a local branch of the main checkout up to date with `origin` (PDT-56): `POST /api/projects/{id}/pull`.
@@ -316,6 +354,14 @@ mod tests {
             base_branch: branch.map(Into::into),
             key: None,
             kind: None,
+        }
+    }
+
+    #[test]
+    fn a_clone_id_is_a_short_token() {
+        assert!(valid_clone_id("01a22b4d-f471-77e4-b2f4-be26910bc096"));
+        for bad in ["", "a/b", "a b", "../x", &"a".repeat(65)] {
+            assert!(!valid_clone_id(bad), "{bad}");
         }
     }
 

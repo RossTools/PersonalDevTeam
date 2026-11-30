@@ -227,10 +227,53 @@ async fn clone_by_url_adds_the_project() {
     )
     .await;
     assert_eq!(s, StatusCode::CREATED, "a missing folder whose parent exists is created: {v}");
+    let second = v["id"].clone();
+    // A key in use is refused before git starts: nothing is downloaded, and the job id is the client's.
+    let elsewhere = env.tmp.path().join("elsewhere");
+    let (s, v) = call(
+        &env.app,
+        "POST",
+        "/api/projects/clone",
+        Some(json!({"url": env.repo.to_string_lossy(), "parentDir": elsewhere.to_string_lossy(), "key": "repo"})),
+    )
+    .await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("key_taken")), "{v}");
+    assert!(!elsewhere.join("repo").exists() && !elsewhere.join(".pdt-cloning-repo").exists());
+    // An empty repository is cloned, refused and removed; the message names the URL, not the deleted folder.
+    let empty = env.tmp.path().join("src").join("empty");
+    std::fs::create_dir_all(&empty).unwrap();
+    git(&empty, &["init", "-q"]);
+    let (s, v) = call(
+        &env.app,
+        "POST",
+        "/api/projects/clone",
+        Some(json!({"url": empty.to_string_lossy(), "parentDir": elsewhere.to_string_lossy(), "id": "job-empty"})),
+    )
+    .await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("no_commits")), "{v}");
+    let message = v["message"].as_str().unwrap();
+    assert!(message.starts_with(&*empty.to_string_lossy()) && !message.contains("elsewhere"), "{message}");
+    assert!(!elsewhere.join("empty").exists());
+    // Finished clones stay listed with how they ended, for a page that reloaded meanwhile.
     let (s, v) = call(&env.app, "GET", "/api/projects/clones", None).await;
-    assert_eq!((s, v), (StatusCode::OK, json!([])), "a finished clone is off the list");
+    assert_eq!(s, StatusCode::OK);
+    let results: Vec<&Value> = v.as_array().unwrap().iter().map(|j| &j["result"]).collect();
+    assert_eq!(results.len(), 4, "the two added and the two that failed once git started: {v}");
+    assert!(results.iter().any(|r| r["ok"] == json!(true) && r["projectId"] == second), "{v}");
+    let job = v.as_array().unwrap().iter().find(|j| j["id"] == "job-empty").unwrap();
+    assert_eq!(
+        (job["result"]["ok"].as_bool(), job["result"]["error"]["code"].as_str()),
+        (Some(false), Some("no_commits"))
+    );
+    // DELETE dismisses a finished one.
+    let (s, _) = call(&env.app, "DELETE", "/api/projects/clones/job-empty", None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let (_, v) = call(&env.app, "GET", "/api/projects/clones", None).await;
+    assert!(v.as_array().unwrap().iter().all(|j| j["id"] != "job-empty"), "{v}");
     let (s, _) = call(&env.app, "DELETE", "/api/projects/clones/nope", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
+    let (s, v) = call(&env.app, "POST", "/api/projects/clone", Some(json!({"url": "x/r", "id": "../x"}))).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")), "{v}");
     let (s, v) = call(&env.app, "POST", "/api/projects/clone", Some(json!({"url": "--upload-pack=x"}))).await;
     assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")));
 }

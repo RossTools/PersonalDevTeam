@@ -410,6 +410,10 @@ async fn an_instance_has_a_project_local_or_remote_never_both() {
         call(&remote.app, "POST", "/api/projects", Some(json!({"name": "Again", "repoPath": repo.to_string_lossy()})))
             .await;
     assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("remote_project")), "{v}");
+    // Nor cloned: refused before anything else (a relative folder, refused next, keeps git from ever starting).
+    let body = json!({"url": "https://github.com/someone/valley", "parentDir": "relative/dir"});
+    let (s, v) = call(&remote.app, "POST", "/api/projects/clone", Some(body)).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("remote_project")), "{v}");
 
     // Pairing an instance with itself is refused.
     let c = code(&owner, &p).await;
