@@ -58,7 +58,7 @@ it's reviewed again; when it's merged or closed on GitHub, the question goes awa
   requests' pushes don't count against the wait). Once the base
   passes those checks, PDT brings the pull request up to date: Dependabot's gets an `@dependabot rebase` comment (once
   for each fix of the base), any other gets its base merged in, where GitHub allows it. A failure the base doesn't
-  have still asks **Didn't merge** at once, as does a base that is still broken a week after the wait began, and
+  have (or one PDT can't tell, when it can't read which jobs failed on the base) still asks **Didn't merge** at once, as does a base that is still broken a week after the wait began, and
   GitHub refusing the update (a conflict, or a fork's branch it may not push to).
 - **GitHub or CI is down** (or answers with a server error). PDT tries again for a few minutes. If it still can't reach
   them, your **Approve & merge**
