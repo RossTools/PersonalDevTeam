@@ -133,7 +133,7 @@ change it). A project can set its own.
 ### Bug reports
 
 **Send reports to**: where **Report a bug…** sends a report about PDT: **Automatic** (a GitHub issue on PDT's
-repository), **GitHub issue**, **Local ticket** (a draft ticket here, nothing sent anywhere) or **Off**. A GitHub issue is
+repository, or a local ticket on an instance with PDT's own repository as a project), **GitHub issue**, **Local ticket** (a draft ticket here, nothing sent anywhere) or **Off**. A GitHub issue is
 filed as your GitHub login once you've connected GitHub in **Settings › Plugins › GitHub** (or with the update
 token, if you've saved one). Without either, **Open on GitHub** opens PDT's bug form on GitHub with your report filled in, and copies the diagnostics for you to paste, so you
 send it yourself. The report form shows what it includes before you send it. Its log excerpt is cleaned of secrets,
@@ -203,7 +203,9 @@ Each project has its own sections. A personal project (one without a repository)
   and its **Repository folder**.
 - **Worktrees**: the checkouts PDT made for its branches, each with its ticket and size. Open one's changes,
   **Clean** its build output or remove it. **Clean build output after** and **Remove worktree after** set the
-  [automatic cleanup](your-data.md#disk-space) of finished tickets' worktrees.
+  [automatic cleanup](your-data.md#disk-space) of finished tickets' worktrees. **On Won't do** says what happens when a
+  ticket goes to **Won't do** or its attempt is abandoned: **Clean up at once** (its worktree, branch and workspace),
+  **Keep for some days** or **Keep**. Work not committed or not pushed is always kept.
 - **Runs on this host**: what **Run** and **Test** start, from the repository's file plus overrides kept on this
   machine. See [Run configuration](../automation/run-configuration.md).
 - **Branch names**: the template a ticket's branch is named from when work starts, with a live preview. See
@@ -213,8 +215,11 @@ Each project has its own sections. A personal project (one without a repository)
 - **Agents**: **Agent credentials** for this project, and the **Agent permission mode for workflow steps**.
 - **Review**: **Merge through pull requests**: **Merge…** only turns on auto-merge for the pull request, and never
   merges on your machine.
-- **Pipeline and policies**: who may merge, approvals, how many tickets run at once, auto-start, whether the PM
-  acts without asking, and whether [agents change documents without asking](../using-pdt/documents.md#let-agents-change-documents-without-asking). See [Workflows](../automation/workflows.md#pipeline-settings) and
+- **Pipeline and policies**: who may merge, approvals, whether **An automated merge waits for green CI**, **When to
+  resolve conflicts** (at merge time or immediately), how many tickets run at once, auto-start, **Hot areas** (where
+  auto-start runs one ticket at a time), whether the PM acts without asking, whether
+  [agents change documents without asking](../using-pdt/documents.md#let-agents-change-documents-without-asking), and
+  whether **Triaged tickets** wait in your Inbox for approval. See [Workflows](../automation/workflows.md#pipeline-settings) and
   [Personas and approvals](../automation/personas-and-approvals.md#approvals-and-merging).
 - **Plugins**: which Jira project, Buildkite pipeline or other service this project's issues and CI live in.
 - **Documents**: the [documents](../using-pdt/documents.md) linked to the project, with **Add**, and its own

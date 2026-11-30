@@ -71,6 +71,14 @@ impl Action for Board {
         format!("read board {} ({})", c.board, c.connection)
     }
 
+    fn outside_output(&self) -> &'static [&'static str] {
+        OUTSIDE_LIST
+    }
+
+    fn tool_output(&self, out: Self::Output) -> Result<Value, String> {
+        fenced(out, OUTSIDE_LIST)
+    }
+
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, c: JiraBoardConfig) -> BoxFut<'a, Result<JiraBoardOutput, String>> {
         Box::pin(async move {
             self.check(&c)?;

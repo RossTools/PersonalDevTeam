@@ -58,7 +58,7 @@ the **Network** screen.
 
 ## An agent isn't found
 
-**Settings › This host › Checks**, or **Agents on this machine** in **Get started**, says **not found** or **Missing**,
+**Settings › This host › Checks**, or **Agents on this machine** in **Get started**, says **not found** or **Not installed**,
 or **Start** on a ticket and the PM say **No agent is installed yet** (with **Open Get started**):
 
 1. Check the agent runs in a terminal: `claude --version`, `codex --version` or `devin --version`.
