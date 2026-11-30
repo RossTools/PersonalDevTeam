@@ -78,6 +78,7 @@ mod remote_runs;
 mod remote_secrets;
 mod remote_terminals;
 mod retired_builtins;
+mod retired_connections;
 mod review;
 mod runconfig;
 mod runs;

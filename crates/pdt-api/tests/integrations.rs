@@ -391,8 +391,10 @@ async fn a_schedule_takes_a_baseline_then_fires_once_per_slot() {
     let env = setup(vec![]).await;
     let wf = create(
         &env,
-        json!({"name": "Every minute", "nodes": [
-            {"id": "tick", "kind": "schedule", "version": 1, "config": {"every": "1m", "runKey": "t:{{trigger.slot}}"}},
+        // Once a year, so no new slot comes while the test runs (an every-minute one flaked on the minute's turn).
+        json!({"name": "New year", "nodes": [
+            {"id": "tick", "kind": "schedule", "version": 1,
+             "config": {"cron": "0 0 1 1 *", "timezone": "UTC", "runKey": "t:{{trigger.slot}}"}},
             {"id": "end", "kind": "end", "version": 1}],
           "edges": [{"from": "tick", "to": "end"}]}),
     )
@@ -403,8 +405,8 @@ async fn a_schedule_takes_a_baseline_then_fires_once_per_slot() {
     let mark = st["_pdt.schedule.tick"].clone();
     let slot = mark["slot"].as_i64().unwrap();
 
-    // Pretend the previous slot was the last one handled (as if a minute went by).
-    let back = json!({"slot": slot - 60_000, "at": mark["at"].as_i64().unwrap()});
+    // Pretend the previous slot was the last one handled (as if a year went by).
+    let back = json!({"slot": slot - 365 * 86_400_000, "at": mark["at"].as_i64().unwrap()});
     env.state.store.set_workflow_state(&wf, "_pdt.schedule.tick", &back, false, 0).await.unwrap();
     pdt_api::run_workflows(&env.state).await;
     pdt_api::run_workflows(&env.state).await;
