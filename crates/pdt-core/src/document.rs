@@ -3,6 +3,7 @@
 //! (title, kind, which provider holds it and the provider's reference) and its links; the content stays with the
 //! provider. Pure: the types, titles, provider ids, settings and the design doc template.
 
+use crate::secret::Redactor;
 use crate::ticket::{Actor, AgentBy};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -141,11 +142,13 @@ pub const CHANGES_PAGE: u32 = 20;
 /// The most changes one page holds.
 pub const CHANGES_PAGE_MAX: u32 = 100;
 
-/// `diff` cut to at most `max` bytes, at the end of a line where there is one, with a last line that says how much
-/// more there was. A diff within `max` stays whole.
-pub fn cap_diff(diff: &str, max: usize) -> String {
+/// `diff` redacted, then cut to at most `max` bytes, at the end of a line where there is one, with a last line that
+/// says how much more there was; the cut keeps no start of a known value (redact before cutting, PDT-785). A diff
+/// within `max` stays whole.
+pub fn cap_diff(diff: &str, max: usize, redactor: &Redactor) -> String {
+    let diff = redactor.string(diff);
     if diff.len() <= max {
-        return diff.to_string();
+        return diff;
     }
     let mut end = max;
     while !diff.is_char_boundary(end) {
@@ -154,8 +157,8 @@ pub fn cap_diff(diff: &str, max: usize) -> String {
     if let Some(nl) = diff[..end].rfind('\n') {
         end = nl + 1;
     }
-    let kb = (diff.len() - end).div_ceil(1024);
-    let kept = &diff[..end];
+    let kept = redactor.string_cut(&diff[..end], true);
+    let kb = (diff.len() - kept.len()).div_ceil(1024);
     let sep = if kept.is_empty() || kept.ends_with('\n') { "" } else { "\n" };
     format!("{kept}{sep}… {kb} KB more of the diff not kept\n")
 }
@@ -1065,14 +1068,28 @@ mod tests {
 
     #[test]
     fn a_change_diff_is_cut_at_a_line_with_a_note() {
-        assert_eq!(cap_diff("-a\n+b\n", 100), "-a\n+b\n", "within the cap it stays whole");
+        let r = Redactor::default();
+        assert_eq!(cap_diff("-a\n+b\n", 100, &r), "-a\n+b\n", "within the cap it stays whole");
         let long = format!("-a\n{}\n", "+".repeat(3000));
-        assert_eq!(cap_diff(&long, 1024), "-a\n… 3 KB more of the diff not kept\n");
+        assert_eq!(cap_diff(&long, 1024, &r), "-a\n… 3 KB more of the diff not kept\n");
         let one = "+".repeat(3000);
-        let cut = cap_diff(&one, 1024);
+        let cut = cap_diff(&one, 1024, &r);
         assert!(cut.starts_with(&"+".repeat(1024)) && cut.ends_with("\n… 2 KB more of the diff not kept\n"), "{cut}");
         let wide = "é".repeat(1000);
-        assert!(cap_diff(&wide, 1001).starts_with(&"é".repeat(500)), "cut on a character's boundary");
+        assert!(cap_diff(&wide, 1001, &r).starts_with(&"é".repeat(500)), "cut on a character's boundary");
+    }
+
+    #[test]
+    fn a_change_diff_is_redacted_before_it_is_cut() {
+        let r = Redactor::default();
+        r.set("T", "hunter2-value");
+        let whole = format!("+{}hunter2-value\n", "x".repeat(10));
+        assert_eq!(cap_diff(&whole, 100, &r), "+xxxxxxxxxx[secret:T]\n", "a diff within the cap is redacted");
+        // One long line with the value across the cut: none of it is kept.
+        let one = format!("+{}hunter2-value{}", "x".repeat(1018), "y".repeat(2000));
+        let cut = cap_diff(&one, 1024, &r);
+        assert!(!cut.contains("hunt"), "{cut}");
+        assert!(cut.starts_with(&format!("+{}", "x".repeat(1018))) && cut.ends_with("KB more of the diff not kept\n"));
     }
 
     #[test]

@@ -179,7 +179,7 @@ pub(crate) async fn start(
     let text = input.text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     let title = match input.title.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
         Some(t) => clean_title(t).ok_or_else(|| ApiError::invalid("a title is 1 to 100 characters"))?,
-        None => pm::conversation_title(text.as_deref().unwrap_or("")),
+        None => pm::conversation_title(&st.store.redactor().text(text.as_deref().unwrap_or(""))),
     };
     Ok((StatusCode::CREATED, Json(new_session(&st, title, text, None).await?)))
 }
@@ -202,7 +202,7 @@ pub async fn start_conversation(
     let text = text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
     let title = match title.map(str::trim).filter(|t| !t.is_empty()) {
         Some(t) => clean_title(t).ok_or_else(|| ApiError::invalid("a title is 1 to 100 characters"))?,
-        None => pm::conversation_title(text.as_deref().unwrap_or("")),
+        None => pm::conversation_title(&st.store.redactor().text(text.as_deref().unwrap_or(""))),
     };
     new_session(st, title, text, Some(via)).await
 }
@@ -413,7 +413,7 @@ pub(crate) async fn user_wrote(st: &AppState, s: &Session, text: &str) {
     if s.title != pm::NEW_TITLE || text.trim().is_empty() || !is_pm_session(st, s).await {
         return;
     }
-    if let Err(e) = st.store.rename_session(&s.id, &pm::conversation_title(text)).await {
+    if let Err(e) = st.store.rename_session(&s.id, &pm::conversation_title(&st.store.redactor().text(text))).await {
         tracing::warn!(session = %s.id, error = %e, "could not title a PM conversation");
     }
 }
