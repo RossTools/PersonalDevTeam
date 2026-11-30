@@ -143,8 +143,9 @@ pub(crate) async fn create_session(st: &AppState, req: CreateSession) -> Result<
         && valid.agent == Some(AgentKind::Codex)
         && valid.mode == SessionMode::Terminal;
     let fresh_started_at = if codex { Some(wait_for_fresh_codex_slot(st, &cwd).await) } else { None };
-    // Untitled, it is named after its first message (PDT-683), only that one (PDT-739).
-    let (title, auto_title) = new_title(req.title, &place, valid.initial_prompt.as_deref(), project.is_host());
+    // Untitled, it is named after its first message (PDT-683), only that one (PDT-739), redacted (PDT-785).
+    let first = valid.initial_prompt.as_deref().map(|p| st.store.redactor().string(p));
+    let (title, auto_title) = new_title(req.title, &place, first.as_deref(), project.is_host());
     let session = Session {
         id: req.id.unwrap_or_else(|| uuid::Uuid::now_v7().to_string()),
         project_id: project.id,
@@ -732,9 +733,10 @@ pub(crate) async fn settle_exit(st: &AppState, id: &str) {
 }
 
 /// The user wrote `text` to session `s`: their first message to one made untitled names it (PDT-683); no later one
-/// does, and a rename the user made first, or meanwhile, stays (PDT-739).
+/// does, and a rename the user made first, or meanwhile, stays (PDT-739). A secret in it never reaches the title
+/// (PDT-785): the message is redacted before it is cut to one.
 pub(crate) async fn user_wrote(st: &AppState, s: &Session, text: &str) {
-    let title = title_from_message(text);
+    let title = title_from_message(&st.store.redactor().text(text));
     if let Err(e) = st.store.title_from_first_message(&s.id, title.as_deref()).await {
         tracing::warn!(session = %s.id, error = %e, "could not title a conversation after its first message");
     }

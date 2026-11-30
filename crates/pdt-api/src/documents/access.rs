@@ -142,7 +142,7 @@ pub(crate) async fn backup(st: &AppState, d: &Document) -> Option<DocumentBackup
 }
 
 /// Keeps a change an agent made without asking: on the document's changes, and in the history of the ticket the agent
-/// works on, with the diff (cut to [`CHANGE_DIFF_MAX`]: the version or the kept copy has the rest), so the user can
+/// works on, with the diff (redacted, then cut to [`CHANGE_DIFF_MAX`]: the version or the kept copy has the rest), so the user can
 /// review it and roll it back.
 pub(crate) async fn record(st: &AppState, s: &Session, d: &Document, c: Change) {
     let agent = crate::mcp::tools::agent_of(st, s).await;
@@ -154,7 +154,7 @@ pub(crate) async fn record(st: &AppState, s: &Session, d: &Document, c: Change) 
         tool: c.tool.into(),
         summary: c.summary,
         version: c.version,
-        diff: c.diff.filter(|d| !d.trim().is_empty()).map(|d| cap_diff(&d, CHANGE_DIFF_MAX)),
+        diff: c.diff.filter(|d| !d.trim().is_empty()).map(|d| cap_diff(&d, CHANGE_DIFF_MAX, st.store.redactor())),
         agent: Some(agent.clone()),
         restorable: c.backup.is_some(),
         restored_at: None,
@@ -215,7 +215,7 @@ pub(crate) async fn restore(
                 &String::from_utf8_lossy(&now.bytes),
                 &String::from_utf8_lossy(&backup.bytes),
             );
-            Some(diff).filter(|d| !d.trim().is_empty()).map(|d| cap_diff(&d, CHANGE_DIFF_MAX))
+            Some(diff).filter(|d| !d.trim().is_empty()).map(|d| cap_diff(&d, CHANGE_DIFF_MAX, st.store.redactor()))
         }
         _ => None,
     };
