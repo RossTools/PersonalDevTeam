@@ -135,6 +135,8 @@ export function TerminalView({ sessionId, url, sessionStatus, polledAt, composin
       macOptionClickForcesSelection: true,
       // registerDecoration (the wrapped-link underline) is a proposed API.
       allowProposedApi: true,
+      // Screen readers read the output and hear what is printed (PDT-762).
+      screenReaderMode: true,
       // OSC 8 hyperlinks (Claude Code sends them for URLs because pdtd sets FORCE_HYPERLINK), wrapped lines included.
       // xterm underlines only the hovered row of a wrapped link; the underliner does the other rows.
       linkHandler: {
@@ -396,6 +398,14 @@ export function TerminalView({ sessionId, url, sessionStatus, polledAt, composin
     sockRef.current?.retry();
   }, [sessionStatus, polledAt]);
 
+  const line = dropped && (status === 'reconnecting' || status === 'connecting')
+    ? { text: 'Not connected: input not sent', tone: 'text-failed' }
+    : status === 'reconnecting'
+      ? { text: 'Reconnecting…', tone: 'text-waiting' }
+      : status === 'ended' && !dimmed
+        ? { text: 'Session ended.', tone: 'text-muted-foreground' }
+        : null;
+
   return (
     <div className="relative flex min-h-0 flex-1 flex-col bg-bg">
       <div className="relative min-h-0 flex-1">
@@ -404,15 +414,11 @@ export function TerminalView({ sessionId, url, sessionStatus, polledAt, composin
         <div className={`absolute inset-0 overflow-hidden p-1${dimmed ? ' opacity-60' : ''}`} data-dimmed={dimmed || undefined}>
           <div ref={host} data-testid="terminal" className="h-full w-full" />
         </div>
-        {dropped && (status === 'reconnecting' || status === 'connecting') ? (
-          <p role="status" className="absolute right-2 top-1 text-xs text-failed">Not connected: input not sent</p>
-        ) : (
-          status === 'reconnecting' && <p className="absolute right-2 top-1 text-xs text-waiting">Reconnecting…</p>
-        )}
+        {/* Always mounted, so screen readers hear each line that comes into it (PDT-762). */}
+        <p role="status" className={`absolute right-2 top-1 text-xs ${line?.tone ?? ''}`}>{line?.text}</p>
         {status === 'ended' && blank && emptyEnded && (
           <div className="absolute inset-0 flex items-center justify-center">{emptyEnded}</div>
         )}
-        {status === 'ended' && !dimmed && <p className="absolute right-2 top-1 text-xs text-muted-foreground">Session ended.</p>}
         {touchSelection && (
           <div role="toolbar" aria-label="Selection" className="absolute left-1/2 top-2 flex -translate-x-1/2 gap-1 rounded-lg border border-border bg-surface p-1 shadow-popover">
             <Button size="sm" variant="primary" onClick={copyTouchSelection}>Copy</Button>
