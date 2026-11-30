@@ -15,7 +15,10 @@ import { projectKeys, useRemoteProjects } from './queries';
 import { AutoSaveText } from '../common/AutoSave';
 import { LINK_STATE, capOf } from './RemoteInstances';
 
-/** Where this instance keeps the project's checkout and worktrees; empty goes back to the default folder. */
+/**
+ * Where this instance keeps the project's checkout and worktrees; empty goes back to the default folder. Once the
+ * checkout is made it stays there (its worktrees and sessions are in it): leaving the project can delete it.
+ */
 function CheckoutFolder({ r }: { r: RemoteProjectView }) {
   const qc = useQueryClient();
   const [path, setPath] = useState<string | null>(null);
@@ -34,9 +37,11 @@ function CheckoutFolder({ r }: { r: RemoteProjectView }) {
         className="min-w-72 flex-1"
         value={path ?? r.checkoutPath}
         maxLength={1024}
+        readOnly={r.hasCheckout}
         onChange={(e) => setPath(e.target.value)}
       />
-      {path !== null && path !== r.checkoutPath && (
+      {r.hasCheckout && <span className="text-muted-foreground">made here; leave the project to move it</span>}
+      {!r.hasCheckout && path !== null && path !== r.checkoutPath && (
         <Button size="sm" pending={saving} onClick={() => void save()}>Save</Button>
       )}
     </div>
@@ -161,15 +166,16 @@ function RemoteProjectRow({ r, onGone }: { r: RemoteProjectView; onGone: (row: E
     await refresh();
   });
   const [remove, removing] = useAction(async () => {
-    const { ok } = await confirm({
+    const { ok, checked } = await confirm({
       title: `Leave ${r.project.name}?`,
       body: `This instance stops working on ${r.project.name} for ${owner}, and the keys that link them are revoked. ${owner} keeps the project; joining again needs a new code.`,
       action: 'Leave project',
       danger: true,
+      checkbox: r.hasCheckout ? { label: <>Also delete the checkout and its worktrees (<code>{r.checkoutPath}</code>)</> } : undefined,
     });
     if (!ok) return;
     onGone(row.current);
-    const { told } = await api.leaveRemoteProject(r.project.id);
+    const { told } = await api.leaveRemoteProject(r.project.id, checked);
     if (!told) toast.info(`${owner} couldn't be told; remove this instance from ${r.project.name} there too.`);
     await refresh();
   });
