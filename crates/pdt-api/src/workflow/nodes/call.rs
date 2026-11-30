@@ -21,6 +21,9 @@ pub struct CallConfig {
 
 pub const KIND: &str = "workflow.call";
 
+/// In a call step's wait: the input it called its workflow with took in outside text (PDT-812).
+pub const OUTSIDE: &str = "outside";
+
 pub struct Call;
 
 impl NodeKind for Call {
@@ -47,12 +50,12 @@ impl NodeKind for Call {
                 return Ok(Outcome::would("done", format!("run workflow {} with {}", c.workflow, c.input)));
             }
             let child = crate::workflow::engine::start_child(cx, &c.workflow, c.input).await?;
-            Ok(Outcome::Wait {
-                wait: json!({"run": child}),
-                until: None,
-                timeout_port: None,
-                output: json!({"runId": child}),
-            })
+            // Input with outside text makes all of the child's trigger outside (`untrusted::called_with_outside`).
+            let mut wait = json!({"run": child});
+            if cx.outside_input {
+                wait[OUTSIDE] = json!(true);
+            }
+            Ok(Outcome::Wait { wait, until: None, timeout_port: None, output: json!({"runId": child}) })
         })
     }
 }
