@@ -65,8 +65,8 @@ pub struct FakeForge {
     pub reviews_submitted: Mutex<Vec<(String, u32, ReviewVerdict, String)>>,
     /// Change requests closed: repo and number.
     pub closed_changes: Mutex<Vec<(String, u32)>>,
-    /// [`Forge::update_change_request_branch`] fails with this.
-    pub update_branch_error: Mutex<Option<String>>,
+    /// [`Forge::update_change_request_branch`] fails with this (a [`ForgeError::Refused`] for GitHub saying no).
+    pub update_branch_error: Mutex<Option<ForgeError>>,
     /// Files by (repo, branch, path) ([`Forge::file`]); [`Forge::write_file`] writes here too.
     pub repo_files: Mutex<HashMap<(String, String, String), String>>,
     /// Branches made by [`Forge::create_branch`] (a branch with files counts too): repo and branch.
@@ -410,7 +410,7 @@ impl Forge for FakeForge {
         self.call(format!("update-branch {repo} {number} {}", head.unwrap_or("-")));
         self.failing()?;
         if let Some(e) = self.update_branch_error.lock().unwrap().clone() {
-            return Err(ForgeError::Failed(e));
+            return Err(e);
         }
         Ok(())
     }

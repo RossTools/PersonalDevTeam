@@ -75,7 +75,9 @@ pub struct FiledIssue {
 fn forge_error(e: ForgeError) -> ApiError {
     match e {
         ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
-        ForgeError::Failed(m) | ForgeError::NotReady(m) => ApiError::upstream(codes::FORGE_ERROR, m),
+        ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {
+            ApiError::upstream(codes::FORGE_ERROR, m)
+        }
         ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
     }
 }

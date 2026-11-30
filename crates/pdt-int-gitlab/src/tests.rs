@@ -195,7 +195,7 @@ fn a_merge_without_a_train_merges_when_the_pipeline_succeeds() {
         Response::new(405, r#"{"message":"405 Method Not Allowed"}"#),
     );
     let e = g.merge_head("team/app", 12, None, Some("abc")).unwrap_err();
-    assert!(matches!(&e, ForgeError::Failed(m) if m.contains("head of !12 moved")), "{e:?}");
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("head of !12 moved")), "{e:?}");
     let e = g.merge("team/app", 12, None).unwrap_err();
     assert!(e.to_string().contains("can't merge !12 now"), "{e}");
 }
@@ -500,7 +500,7 @@ fn a_refused_token_marks_the_login_until_the_user_signs_in_again() {
 
     // One refused call that GitLab takes back when asked again leaves the login alone.
     t.on("GET", &format!("{P}/issues/1"), refused()).ok("GET", &format!("{API}/user"), r#"{"username":"alexk"}"#);
-    assert!(matches!(g.issue("team/app", 1), Err(ForgeError::Failed(_))));
+    assert!(matches!(g.issue("team/app", 1), Err(ForgeError::Refused(_))));
     assert!(g.login_rejected_at().is_none());
 
     let none = GitlabApi::new(t.clone());

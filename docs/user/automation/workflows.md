@@ -339,7 +339,7 @@ Any trigger can be narrowed to some projects, or to when a condition holds (the 
   **Check disk space** (by how full the fullest disk PDT uses is: enough space, low, almost full), and questions
   about the ticket's attempt: **An agent on the attempt?**, **Anything to merge?**, **Resolve at merge time?**.
 - **Ask the user**: a gate (see [Gates](#gates)).
-- **Waits**: **Wait** (for a time, or an event with a time limit), **Wait until PDT is idle** (no agent working,
+- **Waits**: **Wait** (for a time, or an event with a time limit and, optionally, a time it ends by at the latest), **Wait until PDT is idle** (no agent working,
   inside a time window if you set one, or until a time limit) and **Check PDT is healthy**.
 - **Flow**: **Run a workflow** (and wait for it), **End** (end the run here).
 

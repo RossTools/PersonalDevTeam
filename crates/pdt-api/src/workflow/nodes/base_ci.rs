@@ -131,6 +131,10 @@ pub struct BaseCiConfig {
     /// Its base branch; the pull request's when left out.
     #[serde(default)]
     pub base: Option<String>,
+    /// How long the base may be waited for: `until` is then (from this read).
+    #[serde(default)]
+    #[ts(type = "number | null")]
+    pub wait_ms: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
@@ -156,6 +160,10 @@ pub struct BaseCiOutput {
     pub fix_title: Option<String>,
     /// What it waits on, for the run's row: `Waiting on main · PDT-639`.
     pub note: String,
+    /// When a wait for the base ends (ms since the epoch), with `waitMs`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub until: Option<i64>,
 }
 
 pub struct BaseCi;
@@ -174,9 +182,9 @@ impl NodeKind for BaseCi {
             "Reads the pull request's failed checks (`workflow: job`) on its head and the base branch's latest \
              finished run of each, through the project's CI providers. Every failure fails on the base too: \
              `inherited`, with `checks`, the open ticket that looks like the fix (`fix`: one that mentions an \
-             advisory in the base's failed logs, or a failed job) and `note` (`Waiting on main · PDT-639`). Any that \
-             passes there, or never ran there: `own`, with `own`. Nothing failing on its head: `none`. Closed, merged \
-             or gone: `gone`.",
+             advisory in the base's failed logs, or a failed job), `note` (`Waiting on main · PDT-639`) and, with \
+             `waitMs`, `until` (when a wait for the base ends). Any that passes there, or never ran there: `own`, with \
+             `own`. Nothing failing on its head: `none`. Closed, merged or gone: `gone`.",
             &[
                 ("inherited", "Only the base's failures"),
                 ("own", "Its own failures"),
@@ -225,6 +233,9 @@ impl NodeKind for BaseCi {
                 fix: None,
                 fix_title: None,
                 note: format!("Waiting on {base}"),
+                until: c
+                    .wait_ms
+                    .map(|ms| crate::routes::now_ms().saturating_add(i64::try_from(ms).unwrap_or(i64::MAX))),
             };
             if split.inherited.is_empty() && split.own.is_empty() {
                 return Ok(Outcome::next("none", out));

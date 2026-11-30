@@ -78,7 +78,7 @@ pub struct WaitConfig {
     /// Wait this long.
     #[ts(type = "number | string | null")]
     pub ms: Option<Tpl<u64>>,
-    /// Wait until this time (ms since the epoch).
+    /// Wait until this time (ms since the epoch). With an event too, the wait ends by then at the latest (`done`).
     #[ts(type = "number | string | null")]
     pub until: Option<Tpl<i64>>,
     /// Wait for an event; `timeoutMs` bounds it.
@@ -96,6 +96,16 @@ pub struct WaitConfig {
 
 pub struct Wait;
 
+/// When an event wait wakes without its event, and by which port: `timeout` after `timeoutMs`, or `done` at `until`
+/// when that comes first.
+fn event_deadline(timeout: Option<i64>, until: Option<i64>) -> (Option<i64>, &'static str) {
+    match (timeout, until) {
+        (Some(t), Some(u)) if t < u => (Some(t), "timeout"),
+        (_, Some(u)) => (Some(u), "done"),
+        (t, None) => (t, "timeout"),
+    }
+}
+
 impl NodeKind for Wait {
     fn spec(&self) -> KindSpec {
         spec::<WaitConfig, Value>(
@@ -103,8 +113,8 @@ impl NodeKind for Wait {
             1,
             Category::Wait,
             "Wait",
-            "Waits for a while, until a time, or for an event (then `event`, or `timeout`). Its `note` says on the \
-             run's row in Runs what it waits on.",
+            "Waits for a while, until a time, or for an event (then `event`, or `timeout`; with `until` too, `done` \
+             once that time comes first). Its `note` says on the run's row in Runs what it waits on.",
             &[("done", "Time is up"), ("event", "The event came"), ("timeout", "No event in time")],
             false,
         )
@@ -133,11 +143,12 @@ impl NodeKind for Wait {
             };
             let now = now_ms();
             if let Some(e) = c.event {
-                let until = c.timeout_ms.map(|ms| now + i64::try_from(ms).unwrap_or(i64::MAX / 2));
+                let timeout = c.timeout_ms.map(|ms| now + i64::try_from(ms).unwrap_or(i64::MAX / 2));
+                let (until, port) = event_deadline(timeout, c.until.as_ref().and_then(|t| t.value().copied()));
                 return Ok(Outcome::Wait {
                     wait: json!({"event": e.wait()}),
                     until,
-                    timeout_port: Some("timeout".into()),
+                    timeout_port: Some(port.into()),
                     output,
                 });
             }
@@ -156,5 +167,20 @@ impl NodeKind for Wait {
                 output,
             })
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_event_wait_ends_at_its_timeout_or_its_until_whichever_comes_first() {
+        assert_eq!(event_deadline(Some(10), None), (Some(10), "timeout"));
+        assert_eq!(event_deadline(None, None), (None, "timeout"));
+        assert_eq!(event_deadline(Some(10), Some(20)), (Some(10), "timeout"));
+        assert_eq!(event_deadline(Some(30), Some(20)), (Some(20), "done"));
+        assert_eq!(event_deadline(Some(20), Some(20)), (Some(20), "done"));
+        assert_eq!(event_deadline(None, Some(20)), (Some(20), "done"));
     }
 }
