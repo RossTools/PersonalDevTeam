@@ -154,6 +154,24 @@ describe('folder view', () => {
     vi.restoreAllMocks();
   });
 
+  it('cancels preparing a folder, which stops its check and downloads nothing', async () => {
+    const saved: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { saved.push(this.getAttribute('href')!); });
+    stubApi({
+      'GET /api/projects/p/worktrees': [],
+      'GET /api/projects/p/files?path=': [entry('build', true)],
+      'GET /api/projects/p/files/download?path=build&zip=1&check=1': () => new Promise<void>(() => {}),
+    });
+    renderWithQuery(<Harness />);
+    await userEvent.click(within(await screen.findByRole('row', { name: /build/ })).getByRole('button', { name: 'Download build as .zip' }));
+    expect(await screen.findByText('Preparing build.zip…')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByText('Preparing build.zip…')).not.toBeInTheDocument());
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(saved).toEqual([]);
+    vi.restoreAllMocks();
+  });
+
   it('shows an error when the checkout cannot be listed', async () => {
     stubApi({ 'GET /api/projects/p/worktrees': [], 'GET /api/projects/p/files?path=': new Reply(404, { code: 'not_found', message: 'checkout is missing' }) });
     renderWithQuery(<Harness />);

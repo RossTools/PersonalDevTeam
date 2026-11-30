@@ -13,8 +13,9 @@ use axum::response::{IntoResponse, Response};
 use cap_std::fs::Dir;
 use serde::Deserialize;
 use std::io::Write;
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 /// The most a folder's files may add up to in one `.zip`.
 pub const MAX_ZIP_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -270,8 +271,47 @@ impl Drop for SetOnDrop {
     }
 }
 
+/// A folder's files for its `.zip`, with their sizes.
+type ZipFiles = Vec<(String, u64)>;
+
+/// Which folder a listing is of: the checkout, the folder in it, and whether it holds what `.gitignore` leaves out.
+#[derive(Debug, Clone, PartialEq)]
+struct Listed {
+    checkout: std::path::PathBuf,
+    rel: String,
+    all: bool,
+}
+
+/// How long a check's listing waits for the download that follows it.
+const KEEP_CHECKED: Duration = Duration::from_secs(60);
+/// The most checked listings kept at once (each up to [`MAX_ZIP_FILES`] paths).
+const MAX_CHECKED: usize = 4;
+
+/// The listings checks made lately: the UI checks a folder before the browser downloads it, and the download takes the
+/// check's listing rather than listing a big folder a second time. Each is taken once.
+static CHECKED: Mutex<Vec<(Listed, Instant, ZipFiles)>> = Mutex::new(Vec::new());
+
+/// Keeps a check's listing of `key` for the download that follows (the oldest goes when there are too many).
+fn keep_checked(key: Listed, files: ZipFiles) {
+    let mut kept = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(k, at, _)| *k != key && at.elapsed() < KEEP_CHECKED);
+    if kept.len() >= MAX_CHECKED {
+        kept.remove(0);
+    }
+    kept.push((key, Instant::now(), files));
+}
+
+/// The listing a check of `key` kept, if it is recent: once, so a later download lists the folder afresh.
+fn take_checked(key: &Listed) -> Option<ZipFiles> {
+    let mut kept = CHECKED.lock().unwrap_or_else(|e| e.into_inner());
+    kept.retain(|(_, at, _)| at.elapsed() < KEEP_CHECKED);
+    let i = kept.iter().position(|(k, _, _)| k == key)?;
+    Some(kept.remove(i).2)
+}
+
 /// A folder as a `.zip`, zipped on the blocking pool while the response streams it. Refused up front when its files
-/// add up to more than [`MAX_ZIP_BYTES`] or number more than [`MAX_ZIP_FILES`].
+/// add up to more than [`MAX_ZIP_BYTES`] or number more than [`MAX_ZIP_FILES`]. A check keeps its listing for the
+/// download that follows it, which zips what the check listed (files changed since are read as they are now).
 async fn folder(
     checkout: std::path::PathBuf,
     rel: String,
@@ -283,11 +323,16 @@ async fn folder(
     let prefix = if rel.is_empty() { String::new() } else { format!("{rel}/") };
     let gone = Arc::new(AtomicBool::new(false));
     let stop = SetOnDrop(gone.clone());
+    let key = Listed { checkout: checkout.clone(), rel: rel.clone(), all: ignored || personal };
+    let listed = key.clone();
     let (dir, files) = tokio::task::spawn_blocking(move || -> Result<(Dir, Vec<(String, u64)>), ApiError> {
         contained(&checkout, &rel)?;
         let dir = checkout_dir(&checkout)?;
         if !dir.metadata(at(&rel)).map_err(not_found)?.is_dir() {
             return Err(ApiError::invalid("that is a file: download it as it is"));
+        }
+        if !check && let Some(files) = take_checked(&listed) {
+            return Ok((dir, files));
         }
         let hint = if ignored { ", or leave out ignored files" } else { "" };
         let too_large = |what: String| {
@@ -297,7 +342,7 @@ async fn folder(
                 format!("this folder holds more than {what}. Download a smaller folder{hint}"),
             )
         };
-        match zip_files(&checkout, &dir, &rel, ignored || personal, CAPS, &gone)? {
+        match zip_files(&checkout, &dir, &rel, listed.all, CAPS, &gone)? {
             Ok(files) => Ok((dir, files)),
             Err(Stopped::TooBig) => Err(too_large("2 GB of files; a download is at most 2 GB".into())),
             Err(Stopped::TooMany) => {
@@ -311,6 +356,7 @@ async fn folder(
     .map_err(ApiError::internal)??;
     drop(stop);
     if check {
+        keep_checked(key, files);
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let (tx, rx) = tokio::sync::mpsc::channel::<std::io::Result<Bytes>>(4);
@@ -444,5 +490,19 @@ mod tests {
         assert_eq!(list(CAPS, true), Err(Stopped::Gone));
         drop(dir);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn a_checked_listing_is_taken_once_by_the_same_folder() {
+        let at = |rel: &str, all| Listed {
+            checkout: std::env::temp_dir().join(format!("pdt-checked-{}", std::process::id())),
+            rel: rel.into(),
+            all,
+        };
+        keep_checked(at("src", false), vec![("src/a".into(), 1)]);
+        assert_eq!(take_checked(&at("src", true)), None, "not the listing with ignored files");
+        assert_eq!(take_checked(&at("lib", false)), None);
+        assert_eq!(take_checked(&at("src", false)), Some(vec![("src/a".to_string(), 1)]));
+        assert_eq!(take_checked(&at("src", false)), None, "taken once");
     }
 }
