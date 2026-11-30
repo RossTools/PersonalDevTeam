@@ -199,7 +199,8 @@ runs that address gets access to your files, and asks you to type the address's 
 continue only when it's your own machine. If your browser blocks the
 window, allow pop-ups for PDT and click **Sign in with Google** again.
 
-Sign in once for each Google account. **Sign out** takes PDT's access back; you can also remove it in your Google
+Sign in once for each Google account. **Sign out…** takes PDT's access back, after asking (signing in again means
+Google's consent page again); you can also remove it in your Google
 Account (**Security › Third-party apps with account access**).
 
 ### Signing in on a work network
@@ -226,7 +227,7 @@ folder's address; blank: My Drive).
 
 Agents use a Google account only once you allow them: click **Allow agents** beside it and agree on Google's page (a
 second consent, for PDT's agents). Until then, agents' document tools say they may not use that account's Docs and
-Sheets, and never act with your own sign-in. **Stop agents** takes the permission away again; your own sign-in stays. Signing the account in again as a different
+Sheets, and never act with your own sign-in. **Stop agents…** takes the permission away again, after asking; your own sign-in stays. Signing the account in again as a different
 Google account takes the agents' permission away too: allow agents again for the new one.
 
 ### Use your own OAuth client

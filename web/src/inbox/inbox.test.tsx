@@ -859,12 +859,20 @@ describe('inbox', () => {
     });
     const calls = stubApi({
       'GET /api/inbox': { items: [], total: 0 },
+      'GET /api/storage': {
+        disks: [], lowDiskGb: 20, criticalDiskGb: 5, autoStartPaused: false, pickupPause: null, measuring: false,
+        projects: [{ projectId: 'p', name: 'App', key: 'APP', buildOutput: { paths: [], detected: true, error: null },
+          settings: { cleanAfterDays: 2, removeAfterDays: 0, wontDo: 'now', wontDoAfterDays: 7 }, total: 0, build: 0,
+          worktrees: [{ id: 'w1', branch: 'b', path: '/w', missing: false, size: null,
+            ticket: { id: 't1', key: 'APP-1', title: 'Done', stage: 'done', finished: true } }] }],
+      },
       'POST /api/storage/clean-finished': { cleaned: 2, freed: 3221225472, skipped: [] },
     });
     renderWithQuery(<InboxView items={[low]} selectedId="low_disk" onSelect={() => {}} />);
     expect(screen.getByRole('region', { name: 'Low disk space' })).toHaveTextContent('12 GB free');
     expect(dismissable(low)).toBe(false);
     await userEvent.click(screen.getByRole('button', { name: 'Clean all finished' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog', { name: 'Clean 1 finished worktree?' })).getByRole('button', { name: 'Clean all finished' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/storage/clean-finished')).toBe(true));
     fireEvent.keyDown(window, { key: 'Enter' });
     await waitFor(() => expect(window.location.pathname).toBe('/settings/host/storage'));
