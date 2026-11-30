@@ -92,10 +92,7 @@ describe('design system rules', () => {
       'src/plugins/AllConnectionsPage.tsx',
       'src/plugins/PluginsPage.tsx',
       'src/shell/RightPanel.tsx',
-      'src/tickets/TicketConversation.tsx',
-      'src/todos/DuePicker.tsx',
       'src/todos/TodoRow.tsx',
-      'src/workflows/NewWorkflowDialog.tsx',
       'src/workspaces/WorkspaceBar.tsx',
     ]);
   });
@@ -158,8 +155,35 @@ describe('design system rules', () => {
     expectOnly(offenders(/(\.charAt\(0\)|\[0\]|\.slice\(0,\s*1\))\.toUpperCase\(\)/), ['src/common/text.ts']);
   });
 
-  it('sizes a Button with its size and compact, not an h-5 or h-6 class', () => {
-    expect(offenders(/<Button\b[^>]*\bclassName=[^>]*(?<![\w-])(h|size)-[56](?![\w-])/)).toEqual([]);
+  it('sizes a Button or IconButton with its size and compact, not an h-5 or h-6 class', () => {
+    expect(offenders(/<(Icon)?Button\b[^>]*\bclassName=[^>]*(?<![\w-])(h|size)-[56](?![\w-])/)).toEqual([]);
+  });
+
+  it('builds controls from @ui, not a raw <button>', () => {
+    // A list of things to open is a List of ListRows, a menu in a popover a MenuList, a choice of a few a
+    // SegmentedControl, and anything that navigates a Link. A hidden submit button is fine. These files still
+    // hand-style theirs and wait to move.
+    expectOnly(offenders(/<button\b(?![^>]*\bhidden\b)/, outsideUi), [
+      'src/common/AttachmentViews.tsx',
+      'src/common/BranchChip.tsx',
+      'src/common/PlacePicker.tsx',
+      'src/common/TicketKey.tsx',
+      'src/documents/BesidePanel.tsx',
+      'src/documents/DocumentPage.tsx',
+      'src/files/FileSearch.tsx',
+      'src/gallery/sections/overlays.tsx',
+      'src/host/StorageSettings.tsx',
+      'src/plugins/AllConnectionsPage.tsx',
+      'src/shell/RightPanel.tsx',
+      'src/terminal/TerminalView.tsx',
+      'src/tickets/Board.tsx',
+      'src/tickets/PhoneTicket.tsx',
+      'src/todos/DuePicker.tsx',
+      'src/todos/QuickAdd.tsx',
+      'src/todos/TodoRow.tsx',
+      'src/workflows/OutlineView.tsx',
+      'src/workspaces/WorkspaceBar.tsx',
+    ]);
   });
 
   it('keeps React Aria, Base UI, React Flow and the primitives behind @ui', () => {

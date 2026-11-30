@@ -101,7 +101,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
         </ContextMenu>
       )}
       <SessionTicketChip session={info?.session} className="flex" />
-      <IconButton label={`Close ${title}`} size="sm" noTooltip className="size-5" onClick={() => void runAction(() => ws.closeTab(tab))}>
+      <IconButton label={`Close ${title}`} size="xs" noTooltip onClick={() => void runAction(() => ws.closeTab(tab))}>
         <X aria-hidden />
       </IconButton>
     </div>

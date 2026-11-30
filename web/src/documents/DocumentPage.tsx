@@ -150,15 +150,15 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
               {d.projects.map((p) => (
                 <span key={p.id} className="inline-flex items-center gap-1 rounded-sm bg-accent py-0.5 pr-0.5 pl-1.5 text-xs text-foreground">
                   <ProjectKey projectKey={p.key} /> {p.name}
-                  <IconButton label={`Unlink ${p.name}`} size="sm" variant="ghost" className="size-5" onClick={() => unlinkProject(p.id)}><X aria-hidden /></IconButton>
+                  <IconButton label={`Unlink ${p.name}`} size="xs" variant="ghost" onClick={() => unlinkProject(p.id)}><X aria-hidden /></IconButton>
                 </span>
               ))}
               {d.tickets.map((t) => (
                 <span key={t.id} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm bg-accent py-0.5 pr-0.5 pl-1.5 text-xs text-foreground">
-                  <button type="button" className="min-w-0 truncate hover:underline" onClick={() => openTicket({ id: t.id, projectId: t.projectId })} title={t.title}>
-                    <TicketKey ticketKey={t.key} /> {t.title}
-                  </button>
-                  <IconButton label={`Unlink ${t.key}`} size="sm" variant="ghost" className="size-5" onClick={() => unlinkTicket(t.id)}><X aria-hidden /></IconButton>
+                  <Link tone="quiet" className="min-w-0 gap-1" onClick={() => openTicket({ id: t.id, projectId: t.projectId })} title={t.title}>
+                    <TicketKey ticketKey={t.key} /> <span className="truncate">{t.title}</span>
+                  </Link>
+                  <IconButton label={`Unlink ${t.key}`} size="xs" variant="ghost" onClick={() => unlinkTicket(t.id)}><X aria-hidden /></IconButton>
                 </span>
               ))}
               {unlinked.length > 0 && (

@@ -307,12 +307,12 @@ describe('routes (PDT-111)', () => {
     const main = screen.getByRole('main');
     expect(await within(main).findByRole('region', { name: 'General' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
-    await userEvent.click(within(nav).getByRole('button', { name: 'All connections' }));
+    await userEvent.click(within(nav).getByRole('row', { name: 'All connections' }));
     expect(here()).toBe('/settings/connections');
     expect(await within(main).findByRole('heading', { name: 'All connections' })).toBeInTheDocument();
     // This host's group is closed on a project's page.
     await userEvent.click(within(nav).getByRole('button', { name: 'This host' }));
-    await userEvent.click(within(nav).getByRole('button', { name: 'Checks' }));
+    await userEvent.click(within(nav).getByRole('row', { name: 'Checks' }));
     expect(here()).toBe('/settings/host/checks');
     await back();
     expect(await within(main).findByRole('heading', { name: 'All connections' })).toBeInTheDocument();

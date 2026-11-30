@@ -480,9 +480,9 @@ describe('workspaces', () => {
     expect(alpha).toHaveTextContent('ALP');
     expect(alpha).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(alpha);
-    await userEvent.click(within(within(nav).getByRole('group', { name: 'Alpha' })).getByRole('button', { name: 'General' }));
+    await userEvent.click(within(within(nav).getByRole('group', { name: 'Alpha' })).getByRole('row', { name: 'General' }));
     expect(window.location.pathname).toBe('/settings/projects/ALP/general');
-    expect(within(within(nav).getByRole('group', { name: 'Alpha' })).getByRole('button', { name: 'General' })).toHaveAttribute('aria-current', 'page');
+    expect(within(within(nav).getByRole('group', { name: 'Alpha' })).getByRole('row', { name: 'General' })).toHaveAttribute('data-current', 'true');
     expect(await within(screen.getByRole('main')).findByRole('textbox', { name: /^(Project )?key$/i })).toHaveValue('ALP');
     expect(screen.getByRole('button', { name: 'Add project' })).toBeInTheDocument();
   });

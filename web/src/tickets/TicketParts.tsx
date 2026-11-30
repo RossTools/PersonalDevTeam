@@ -98,7 +98,7 @@ export function TicketTitle({ ticket, className }: { ticket: Pick<Ticket, 'id' |
   return (
     <span className={cn('group/title flex min-w-0 items-center gap-1', className)}>
       <span className="min-w-0 truncate" title={shown} onDoubleClick={() => setDraft(ticket.title)}>{shown}</span>
-      <IconButton label="Edit title" size="sm" noTooltip disabled={saving !== null} className="size-5 shrink-0" onClick={() => setDraft(ticket.title)}>
+      <IconButton label="Edit title" size="xs" noTooltip disabled={saving !== null} className="shrink-0" onClick={() => setDraft(ticket.title)}>
         <Pencil aria-hidden />
       </IconButton>
     </span>

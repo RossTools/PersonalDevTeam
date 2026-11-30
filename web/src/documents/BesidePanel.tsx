@@ -152,7 +152,7 @@ function TabStrip({ data, tabs: act, trailing }: {
                   <span className="min-w-0 truncate">{t.document.title}</span>
                 </button>
               </ContextMenu>
-              <IconButton label={`Close ${t.document.title}`} size="sm" variant="ghost" className="size-5 shrink-0" onClick={() => act.close(id)}>
+              <IconButton label={`Close ${t.document.title}`} size="xs" variant="ghost" className="shrink-0" onClick={() => act.close(id)}>
                 <X aria-hidden />
               </IconButton>
             </div>

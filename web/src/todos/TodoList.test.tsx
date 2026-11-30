@@ -380,14 +380,14 @@ describe('TodoList with due dates', () => {
       ];
       for (const [name] of picks) {
         const dialog = await openPicker('Todo none');
-        expect(within(dialog).queryByRole('button', { name: 'No date' }), 'nothing to clear').toBeNull();
-        await userEvent.click(within(dialog).getByRole('button', { name: new RegExp(`^${name}(?!,)`) }));
+        expect(within(dialog).queryByRole('menuitem', { name: /^No date/ }), 'nothing to clear').toBeNull();
+        await userEvent.click(within(dialog).getByRole('menuitem', { name: new RegExp(`^${name}`) }));
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       }
       expect(sent('PATCH', '/api/todos/none')).toEqual(picks.map(([, p]) => p));
 
       const dialog = await openPicker('Todo late');
-      await userEvent.click(within(dialog).getByRole('button', { name: 'No date' }));
+      await userEvent.click(within(dialog).getByRole('menuitem', { name: /^No date/ }));
       await waitFor(() => expect(sent('PATCH', '/api/todos/late')).toEqual([{ dueOn: '' }]));
     });
 
@@ -518,7 +518,7 @@ describe('TodoList with due dates', () => {
       await userEvent.click(screen.getByRole('button', { name: 'Repeat' }));
       const picker = await screen.findByRole('dialog', { name: /^Due date: / });
       await userEvent.click(within(picker).getByRole('button', { name: 'Back' }));
-      await userEvent.click(within(screen.getByRole('dialog', { name: /^Due date: / })).getByRole('button', { name: /^Next week(?!,)/ }));
+      await userEvent.click(within(screen.getByRole('dialog', { name: /^Due date: / })).getByRole('menuitem', { name: /^Next week/ }));
       await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
       await userEvent.type(box(), ' soon');
       await userEvent.keyboard('{Enter}');
@@ -546,7 +546,7 @@ describe('TodoList with due dates', () => {
       await screen.findByText('Todo late');
       await userEvent.click(box());
       await userEvent.click(screen.getByRole('button', { name: 'Date' }));
-      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Due date: New todo' })).getByRole('button', { name: /^Today(?!,)/ }));
+      await userEvent.click(within(await screen.findByRole('dialog', { name: 'Due date: New todo' })).getByRole('menuitem', { name: /^Today/ }));
       expect(await screen.findByRole('button', { name: 'No date' }), 'the Date tag, set').toBeInTheDocument();
       await userEvent.type(box(), 'Pay rent{Enter}');
       await waitFor(() => expect(sent('POST', '/api/todos')).toEqual([{ title: 'Pay rent', dueOn: '2026-10-23' }]));

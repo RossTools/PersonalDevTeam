@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Plus, Search } from 'lucide-react';
-import { Badge, Disclosure, EmptyState, IconButton, Input, ListHeading } from '@ui';
-import { cn } from '@ui/lib/utils';
+import { Badge, Disclosure, EmptyState, IconButton, Input, List, ListHeading, ListRow } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { ProjectKey } from '../common/BranchChip';
 import { HOST_PAGES, HOST_SECTIONS, projectSections, sectionMatches, shownSection, type SectionInfo } from '../common/settingsSections';
@@ -87,22 +86,24 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject, heading
           {hostShown.map((s) => {
             const slug = sectionSlug(s.label);
             return (
-              <Item key={slug} current={hostSlug === slug} onPress={() => onGo({ kind: 'host', section: slug })}
-                badge={slug === 'network' && restart ? <Badge tone="waiting">restart</Badge> : null}>
-                {s.label}
-              </Item>
+              <Item key={slug} id={slug} label={s.label} current={hostSlug === slug} onPress={() => onGo({ kind: 'host', section: slug })}
+                badge={slug === 'network' && restart ? <Badge tone="waiting">restart</Badge> : null} />
             );
           })}
         </Group>
       )}
-      {pagesShown.map((p) => (
-        <Item key={p.id} top current={page.kind === p.id} onPress={() => onGo(pageFor(p.id))}>{p.label}</Item>
-      ))}
+      {pagesShown.length > 0 && (
+        <List aria-label="Host pages">
+          {pagesShown.map((p) => (
+            <Item key={p.id} id={p.id} label={p.label} top current={page.kind === p.id} onPress={() => onGo(pageFor(p.id))} />
+          ))}
+        </List>
+      )}
       <ListHeading
         as="h3"
         className="px-2"
         trailing={
-          <IconButton label="Add project" size="sm" noTooltip className="size-5" onClick={onAddProject}>
+          <IconButton label="Add project" size="xs" noTooltip onClick={onAddProject}>
             <Plus aria-hidden />
           </IconButton>
         }
@@ -117,16 +118,16 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject, heading
             {shown.map((s) => {
               const ss = sectionSlug(s.label);
               return (
-                <Item key={ss} current={slug === ss} onPress={() => onGo({ kind: 'project', key: p.key, section: ss })}>{s.label}</Item>
+                <Item key={ss} id={ss} label={s.label} current={slug === ss} onPress={() => onGo({ kind: 'project', key: p.key, section: ss })} />
               );
             })}
           </Group>
         );
       })}
       {phone && (
-        <Item top onPress={onAddProject}>
-          <span className="flex items-center gap-2"><Plus aria-hidden className="size-4 text-muted-foreground" />Add project</span>
-        </Item>
+        <List aria-label="Add a project">
+          <Item id="add-project" label="Add project" top leading={<Plus aria-hidden className="size-4 text-muted-foreground" />} onPress={onAddProject} />
+        </List>
       )}
     </nav>
   );
@@ -152,35 +153,34 @@ function Group({ label, trailing, expanded, onToggle, children }: {
       onOpenChange={onToggle}
       aria-label={label}
       triggerClassName="font-semibold hover:bg-accent"
-      panelClassName="flex flex-col gap-0.5 pt-0.5"
+      panelClassName="pt-0.5"
     >
-      {children}
+      <List aria-label={label}>{children}</List>
     </Disclosure>
   );
 }
 
-function Item({ current = false, top = false, badge, onPress, children }: {
+function Item({ id, label, current = false, top = false, leading, badge, onPress }: {
+  id: string;
+  label: string;
   current?: boolean;
   /** A page of its own at the top level, not a group's section. */
   top?: boolean;
+  leading?: ReactNode;
   badge?: ReactNode;
   onPress: () => void;
-  children: ReactNode;
 }) {
   return (
-    <button
-      type="button"
-      aria-current={current ? 'page' : undefined}
-      onClick={onPress}
-      className={cn(
-        'flex min-h-7 w-full items-center gap-2 rounded-md pr-2 text-left text-sm hover:bg-accent pointer-coarse:min-h-control-touch',
-        top ? 'pl-2 font-semibold' : 'pl-7',
-        current && 'bg-accent font-medium',
-      )}
-    >
-      <span className="min-w-0 flex-1 truncate">{children}</span>
-      {/* A space, so the name reads "Network restart". */}
-      {badge && <>{' '}{badge}</>}
-    </button>
+    <ListRow
+      id={id}
+      title={label}
+      // "Network restart": the badge is part of the row's name.
+      textValue={badge ? `${label} restart` : label}
+      leading={leading}
+      trailing={badge ?? undefined}
+      current={current}
+      onAction={onPress}
+      className={top ? 'font-semibold' : 'pl-7'}
+    />
   );
 }

@@ -96,9 +96,9 @@ describe('ticket Conversation', () => {
     const older = session('s1', { title: 'First try' });
     const onOpen = vi.fn();
     render([terminal, newest, older], { onOpen });
-    const group = await screen.findByRole('group', { name: 'Sessions' });
+    const group = await screen.findByRole('radiogroup', { name: 'Sessions' });
     // The first conversation in the ticket's (newest first) list is shown.
-    expect(await within(group).findByRole('button', { name: /Coder/ })).toHaveAttribute('aria-pressed', 'true');
+    expect(await within(group).findByRole('radio', { name: /Coder/ })).toBeChecked();
     await waitFor(() => expect(server()?.url).toMatch(/\/api\/sessions\/s2\/events/));
     act(() => {
       server().open();
@@ -109,10 +109,10 @@ describe('ticket Conversation', () => {
       server().send({ type: 'ready' });
     });
     expect(screen.getByText('ALP-1: Fix it')).toBeInTheDocument();
-    await userEvent.click(within(group).getByRole('button', { name: /First try/ }));
+    await userEvent.click(within(group).getByRole('radio', { name: /First try/ }));
     await waitFor(() => expect(server().url).toMatch(/\/api\/sessions\/s1\/events/));
     // A terminal session is opened in its own tab.
-    await userEvent.click(within(group).getByRole('button', { name: /Old terminal/ }));
+    await userEvent.click(within(group).getByRole('radio', { name: /Old terminal/ }));
     expect(screen.getByText(/runs in the agent's terminal/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Open its tab' }));
     expect(onOpen).toHaveBeenCalledWith({ id: 's3', projectId: project.id });
