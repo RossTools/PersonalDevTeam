@@ -65,7 +65,10 @@ pdt-host ──starts, watches, updates──▶ pdtd ◀──HTTP + WebSocket�
   the remote waits a few seconds for a new run. `/link/revoke` (owner →
   remote) and `/link/leave` (remote → owner) end a link at the other end; deleting a project revokes each of its
   links. An end that can't be reached is ended here anyway (the reply says `told: false`); a request on a link an end
-  no longer has is refused with `link_revoked`. A remote instance asks owners it hasn't heard from for 90 s whether they
+  no longer has is refused with `link_revoked`. On the owner, every way a link ends (Remove, `/link/leave`, pairing
+  the same instance again, deleting the project) calls `exec::end_link` once the row is gone: the routes, sessions,
+  runs and CI runs on it end, and its event poller stops (a poller that finds its link's row gone does the same and is
+  never restarted). A worktree on an instance that is gone is only forgotten. A remote instance asks owners it hasn't heard from for 90 s whether they
   still have its link (`/link/status`, the same loop), and marks one refused that way removed (`removed_at`).
   Names and addresses can change after pairing: the remote instance takes the owner's name from each heartbeat; each
   end sends its own remote-access address (`own_url`) in what it sends (the heartbeat's body and reply, the status

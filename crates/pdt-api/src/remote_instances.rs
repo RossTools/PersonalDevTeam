@@ -156,7 +156,7 @@ async fn patch(
 
 /// Removes a joined instance: it is told (so it drops the remote project and its key), and the owner's key and row
 /// go. An instance that can't be reached is removed all the same (its key no longer signs anything this one takes),
-/// and the reply says it wasn't told: it finds out when it next asks.
+/// and the reply says it wasn't told: it finds out when it next asks. What ran there for the owner ends here.
 async fn remove(
     State(st): State<AppState>,
     ApiPath((id, link_id)): ApiPath<(String, String)>,
@@ -167,6 +167,7 @@ async fn remove(
     };
     let told = link::revoke(&st, &i, &p.id).await;
     st.store.delete_remote_instance(&i.link_id).await?;
+    crate::exec::end_link(&st, &i, &format!("{} was removed from the project", i.name)).await;
     tracing::info!(project = %p.key, instance = %i.name, told, "removed a remote instance");
     Ok(Json(LinkEnded { told }))
 }
