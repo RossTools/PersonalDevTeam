@@ -143,9 +143,7 @@ pub async fn watch_pickup(st: &AppState) {
         let now_connected: HashSet<String> = instances
             .iter()
             .filter(|i| {
-                i.project_id == p.id
-                    && pdt_core::link::state(i.last_seen_at, true, i.paused, now)
-                        == pdt_core::link::LinkState::Connected
+                i.project_id == p.id && i.state(st.link.protocol(), now) == pdt_core::link::LinkState::Connected
             })
             .map(|i| i.instance_id.clone())
             .collect();

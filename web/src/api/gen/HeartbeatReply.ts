@@ -22,4 +22,8 @@ cap: number | null,
 /**
  * The remote instance's address now (its remote access): the owner moves to it once it answers there.
  */
-url: string | null, };
+url: string | null, 
+/**
+ * Why the update the owner last asked for failed there (it didn't install), until the owner asks again.
+ */
+updateFailed: string | null, };

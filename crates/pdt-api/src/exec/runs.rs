@@ -127,6 +127,9 @@ pub(crate) enum RunOut {
 /// A run this instance drives for an owner.
 struct Driven {
     link_id: String,
+    /// The run's name and branch (what an update would stop, as it says).
+    name: String,
+    branch: String,
     proc: String,
     kind: RunKind,
     port: Option<u16>,
@@ -152,6 +155,14 @@ impl RunsSide {
     fn driven(&self) -> std::sync::MutexGuard<'_, HashMap<String, Driven>> {
         self.driven.lock().unwrap_or_else(|e| e.into_inner())
     }
+}
+
+/// The runs driven here for owners: by link, each one's name and branch.
+pub(super) fn driven_runs(st: &AppState) -> Vec<(String, String, String)> {
+    let d = st.exec.runs.driven();
+    let mut out: Vec<_> = d.values().map(|r| (r.link_id.clone(), r.name.clone(), r.branch.clone())).collect();
+    out.sort();
+    out
 }
 
 // ---- The owner's end ----
@@ -618,7 +629,15 @@ pub(crate) async fn start_route(
     };
     st.exec.runs.driven().insert(
         run.id.clone(),
-        Driven { link_id: link.link_id.clone(), proc: req.proc.clone(), kind: req.kind, port, forwarders: vec![] },
+        Driven {
+            link_id: link.link_id.clone(),
+            name: run.name.clone(),
+            branch: run.branch.clone(),
+            proc: req.proc.clone(),
+            kind: req.kind,
+            port,
+            forwarders: vec![],
+        },
     );
     let p = Arc::new(ToOwner { st: st.clone(), link_id: link.link_id.clone(), run_id: run.id.clone(), proc: req.proc });
     let started = Started { cwd: run.cwd.clone(), url: run.url.clone() };

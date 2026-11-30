@@ -16,7 +16,7 @@ const view = (o: Partial<InstancesUpdateView> = {}): InstancesUpdateView => ({
   channel: 'stable',
   instances: [{
     instanceId: 'i1', name: 'win-box', version: '0.6.9', protocol: 0, state: 'incompatible', projects: ['VAL'],
-    needed: 'update win-box to v0.7.3 to link it with studio',
+    needed: 'update win-box to v0.7.3 to link it with studio', updateFailed: null,
   }],
   ...o,
 });
@@ -43,6 +43,15 @@ describe('Updates → Remote instances', () => {
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/host/update/instances/i1', body: { force: true } }));
     expect(calls).toContainEqual({ method: 'POST', path: '/api/host/update/instances/i1', body: { force: false } });
     expect(await screen.findByText(/win-box is installing v0.7.3/)).toBeInTheDocument();
+  });
+
+  it('says when the update it asked for failed there', async () => {
+    const [i] = view().instances;
+    stubApi({ 'GET /api/host/update/instances': view({ instances: [{ ...i, updateFailed: 'the download failed: 404' }] }) });
+    renderWithQuery(<InstanceUpdates />);
+    const section = await screen.findByRole('region', { name: 'Remote instances' });
+    expect(await within(section).findByText("The update didn't install on win-box")).toBeInTheDocument();
+    expect(section).toHaveTextContent('the download failed: 404');
   });
 
   it('shows nothing without remote instances', async () => {
