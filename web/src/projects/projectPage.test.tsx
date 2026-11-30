@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../api/gen/Project';
 import { githubLinks, renderWithQuery, Reply, stubApi, type Call } from '../test-utils';
+import { projectSections } from '../common/settingsSections';
 import { AddProjectForm } from './AddProjectForm';
 import { ProjectPage } from './ProjectPage';
 import { projectKeys } from './queries';
@@ -176,6 +177,15 @@ describe('ProjectPage', () => {
     expect(within(sections).queryByText('Review')).toBeNull();
     expect(within(sections).getByText('Agents')).toBeInTheDocument();
     expect(calls.some((c) => c.path.includes('/branches') || c.path.includes('/worktrees') || c.path.includes('/run-config'))).toBe(false);
+  });
+  it('lists every section it shows in the settings sidebar and search, in the same order', () => {
+    stubApi(base);
+    for (const p of [project, { ...project, kind: 'personal' } satisfies Project]) {
+      const { unmount } = renderWithQuery(<ProjectPage project={p} onRemoved={() => {}} drill />);
+      const shown = within(screen.getByRole('grid', { name: 'Sections' })).getAllByRole('row').map((r) => r.textContent);
+      expect(shown).toEqual(projectSections(p.kind).map((s) => s.label));
+      unmount();
+    }
   });
 });
 

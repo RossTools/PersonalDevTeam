@@ -175,3 +175,15 @@ pub(super) fn reconcile(st: &AppState, i: &RemoteInstance, alive: &[String], sen
         let _ = w.done.send(Ended { state: CiState::Cancelled, code: None, why });
     }
 }
+
+/// The link `link_id` ended (its instance was removed or left): its CI runs are cancelled, saying `why`.
+pub(super) fn end_link(st: &AppState, link_id: &str, why: &str) {
+    let gone: Vec<Watched> = {
+        let mut map = st.exec.ci.map();
+        let ids: Vec<String> = map.iter().filter(|(_, w)| w.link_id == link_id).map(|(id, _)| id.clone()).collect();
+        ids.iter().filter_map(|id| map.remove(id)).collect()
+    };
+    for w in gone {
+        let _ = w.done.send(Ended { state: CiState::Cancelled, code: None, why: Some(why.to_string()) });
+    }
+}

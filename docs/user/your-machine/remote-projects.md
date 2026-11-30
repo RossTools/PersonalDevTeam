@@ -59,6 +59,10 @@ or off the tailnet), it is removed here all the same and PDT says it couldn't be
 remote project shows **removed by its owner**, and you leave it there to finish. Removing the project revokes each of
 its remote instances the same way; one that can't be reached shows **removed by its owner** once it is back.
 
+Sessions, terminals, runs and tests that were running on an instance end on the owner when it is removed, leaves the
+project or is paired again; a conversation says why. A ticket whose worktree was on it can still be finished: its
+worktree is forgotten on the owner.
+
 An instance that left the project while the owner couldn't be reached says so when it is checked: "win-box left the
 project; remove it here too".
 

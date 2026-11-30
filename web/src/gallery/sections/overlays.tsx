@@ -44,7 +44,7 @@ const tabEntries = (log: (s: string) => () => void, set: (s: string) => void): M
       { label: 'Session id', onSelect: log('Copied id') },
     ],
   },
-  { label: 'Close tab', icon: <X aria-hidden />, danger: true, shortcut: 'Ctrl+] x', onSelect: log('Close tab') },
+  { label: 'Close tab', icon: <X aria-hidden />, danger: true, shortcut: 'Ctrl+Shift+X', onSelect: log('Close tab') },
 ];
 
 const places: CommandItem[] = [

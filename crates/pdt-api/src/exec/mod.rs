@@ -46,8 +46,8 @@ pub(crate) use files::{FilesOp, download, files};
 pub(crate) use git_sync::pull_branch;
 pub use owner::resume_pollers;
 pub(crate) use owner::{
-    attempt_instance, branch_head, has_changes, instance as remote_instance, is_routed, joined_instance, make_worktree,
-    open as open_remote, remove_worktree, update_base, worktree_instance,
+    attempt_instance, branch_head, end_link, has_changes, instance as remote_instance, is_routed, joined_instance,
+    make_worktree, open as open_remote, remove_worktree, update_base, worktree_instance,
 };
 pub use remote::RunningView;
 pub(crate) use remote::{checkout_dir, close_link, is_relayed, relay_mcp, running_view};
@@ -112,6 +112,11 @@ impl ExecRuntime {
     /// them).
     pub fn set_poll_timing(&self, wait: std::time::Duration, retry: std::time::Duration) {
         self.owner.set_timing(wait, retry);
+    }
+
+    /// How many links the owner reads events from now (tests check that one stops).
+    pub fn pollers(&self) -> usize {
+        self.owner.pollers()
     }
 
     /// Forgets the remote worktrees' Changes kept here (tests: reading without them).

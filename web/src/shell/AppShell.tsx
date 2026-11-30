@@ -177,7 +177,7 @@ export function AppShell() {
   const [todosSheetOpen, setTodosSheetOpen] = useState(false);
   // A todo is open in the phone's sheet: it takes the whole screen (PDT-227).
   const [todoOpenInSheet, setTodoOpenInSheet] = useState(false);
-  // Bumped when Ctrl+] t opens the todo list: its add box takes the focus.
+  // Bumped when Ctrl+] t (or Ctrl+Shift+D) opens the todo list: its add box takes the focus.
   const [todoAddSeq, setTodoAddSeq] = useState(0);
   // A todo a due reminder opened (PDT-140).
   const [todoFocus, setTodoFocus] = useState<TodoFocus | null>(null);
@@ -1070,7 +1070,7 @@ export function AppShell() {
             ) : !ws.workspacesLoaded ? (
               <Skeleton className="m-4 h-32 w-auto" label="Loading the workspace" />
             ) : (
-              <EmptyState>{ws.tab ? 'Loading…' : 'No tabs here. Press + to start an agent or a shell (Ctrl+] c).'}</EmptyState>
+              <EmptyState>{ws.tab ? 'Loading…' : 'No tabs here. Press + to start an agent or a shell (Ctrl+Shift+O).'}</EmptyState>
             )}
             </ErrorBoundary>
             </ViewScopeContext.Provider>

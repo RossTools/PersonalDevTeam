@@ -224,6 +224,8 @@ async fn run() -> anyhow::Result<()> {
     // Bindings are decided now; the sessions themselves restart in the background once pdtd is serving, because
     // fresh Codex launches in one folder are spaced out and must not delay the health check.
     let plan = plan_resume_interrupted(&state).await;
+    // Before serving, so a retry of a clone the previous pdtd was killed during finds its folder free.
+    pdt_api::remove_unfinished_clones(&state).await;
     // Conversations need no restart: a turn the previous run left running ends as interrupted, open requests expire.
     pdt_api::recover_conversations(&state).await;
     // Sessions on remote instances ran on there: their events waited for this owner.

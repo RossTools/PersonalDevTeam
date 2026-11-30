@@ -414,6 +414,13 @@ pub(super) async fn reconcile(st: &AppState, i: &RemoteInstance, alive: &[String
     }
 }
 
+/// The link to `i` ended (it was removed or left): its active runs are stopped here, saying `why`.
+pub(super) async fn end_link(st: &AppState, i: &RemoteInstance, why: &str) {
+    for run in active_on(st, i).await {
+        stopped_here(st, &run.id, Some(why.to_string())).await;
+    }
+}
+
 // ---- The remote instance's end ----
 
 /// The runs this instance drives for the owner on `link_id`.

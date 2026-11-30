@@ -96,9 +96,18 @@ function changesInfo(w: Worktree): ItemInfo {
 /**
  * What closing an item's tab asks, or null when it just closes. Closing removes a session or run: an agent session
  * (conversation or terminal) always asks, running or not, since its history can't be brought back (PDT-711); a shell
- * or run asks only while it runs.
+ * or run asks only while it runs. A session or run whose details haven't loaded yet (right after a reload) asks
+ * too, since what closing it loses isn't known (PDT-784).
  */
-export function closePrompt(i: ItemInfo | null | undefined): ConfirmOptions | null {
+export function closePrompt(item: Item, i: ItemInfo | null | undefined): ConfirmOptions | null {
+  if (!i && (item.kind === 'session' || item.kind === 'run')) {
+    return {
+      title: `Close this ${item.kind}?`,
+      body: `Closing the tab stops the ${item.kind} if it's running and removes it. Files in its folder stay.`,
+      action: 'Close and remove',
+      danger: true,
+    };
+  }
   if (i?.session) {
     const s = i.session;
     const running = s.status === 'running';
@@ -295,7 +304,8 @@ export function useWorkspaces(routed?: RoutedChoice) {
   /** Closes a tab. A session or run goes with its tab (the daemon stops and removes it), so it asks first ([`closePrompt`]). */
   const closeTab = useCallback(
     async (t: Tab) => {
-      const prompt = closePrompt(info(itemOf(t)));
+      const item = itemOf(t);
+      const prompt = closePrompt(item, info(item));
       if (prompt) {
         const { ok } = await confirm(prompt);
         if (!ok) return;

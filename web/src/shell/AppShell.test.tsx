@@ -158,6 +158,21 @@ describe('command palette', () => {
     expect(within(screen.getByRole('region', { name: 'Workspaces' })).getByRole('row', { name: /Release/ })).toHaveAttribute('data-current', 'true');
   });
 
+  it('opens with Ctrl+Shift+P, even from a focused terminal', async () => {
+    stubWorkspaces();
+    renderWithQuery(<AppShell />);
+    await screen.findByRole('tab', { name: /Claude A/ });
+    const terminal = document.createElement('textarea');
+    const seen = vi.fn();
+    terminal.addEventListener('keydown', seen);
+    document.body.append(terminal);
+    terminal.focus();
+    await userEvent.keyboard('{Control>}{Shift>}P{/Shift}{/Control}');
+    expect(await screen.findByRole('dialog', { name: 'Command palette' })).toBeInTheDocument();
+    expect(seen).not.toHaveBeenCalledWith(expect.objectContaining({ key: 'P' }));
+    terminal.remove();
+  });
+
   it('closes the current tab through the workspaces API', async () => {
     const calls = stubWorkspaces({ 'DELETE /api/tabs/ta': undefined });
     renderWithQuery(<AppShell />);
@@ -221,7 +236,7 @@ describe('settings page', () => {
     await userEvent.click(await within(nav).findByRole('button', { name: /Alpha/ }));
     const group = within(nav).getByRole('group', { name: 'Alpha' });
     expect(within(group).getAllByRole('button').map((b) => b.textContent))
-      .toEqual(['General', 'Worktrees', 'Runs on this host', 'Agent instructions', 'Agents', 'Review', 'Pipeline and policies', 'Plugins', 'Documents', 'Remote instances', 'Danger zone']);
+      .toEqual(['General', 'Worktrees', 'Runs on this host', 'Branch names', 'Agent instructions', 'Agents', 'Review', 'Pipeline and policies', 'Plugins', 'Documents', 'Remote instances', 'Danger zone']);
     // One section per screen, under a breadcrumb.
     await userEvent.click(within(group).getByRole('button', { name: 'Review' }));
     const main = screen.getByRole('main');
