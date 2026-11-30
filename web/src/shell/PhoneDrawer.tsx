@@ -2,10 +2,10 @@
 // the theme switch, and Settings with the host's connection state. Opened from ☰ only.
 import { useRef, useState } from 'react';
 import { Plus, Settings } from 'lucide-react';
-import { Button, IconButton, ListHeading, Select, Sheet, StatusDot, TreeView, type ThemePref, type TreeChildren, type TreeNode } from '@ui';
+import { Button, IconButton, ListHeading, Select, Sheet, StatusDot, TreeView, UnseenDot, type ThemePref, type TreeChildren, type TreeNode } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { Tab } from '../api/gen/Tab';
-import { AgentDot, AgentLabel, itemState, UnseenDot } from '../common/AgentState';
+import { AgentDot, AgentLabel, itemState } from '../common/AgentState';
 import { InlineRename } from '../common/InlineRename';
 import { runAction } from '../common/useAction';
 import { itemOf } from '../workspaces/model';
@@ -95,7 +95,7 @@ export function PhoneDrawer({ open, onOpenChange, view, onView, counts, dots, ws
                 <Icon aria-hidden />
                 <span className="min-w-0 flex-1 truncate text-left">{label}</span>
                 {n > 0 && <span aria-hidden className="text-meta tabular-nums">{n}</span>}
-                {dot && <span aria-hidden className="size-2 rounded-full bg-primary" />}
+                {dot && <UnseenDot decorative />}
               </Button>
             );
           })}

@@ -26,6 +26,7 @@ export * from './HoverCard';
 
 // Status and feedback
 export * from './StatusDot';
+export * from './UnseenDot';
 export * from './Badge';
 export * from './IconTile';
 export * from './Chip';

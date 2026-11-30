@@ -1,5 +1,6 @@
 import { cn } from '@ui/lib/utils';
 import { StatusDot } from '@ui/StatusDot';
+import { UnseenDot } from '@ui/UnseenDot';
 import type { Activity } from '../api/gen/Activity';
 import type { BackgroundTask } from '../api/gen/BackgroundTask';
 import type { RunState } from '../api/gen/RunState';
@@ -114,11 +115,6 @@ export function rollup(states: AgentStateValue[]): AgentStateValue | null {
   }
   if (worst) return { ...worst, unseen };
   return unseen ? state('idle', null, 'muted', true) : null;
-}
-
-/** The accent dot: the item became idle or needs you since anyone last looked. */
-export function UnseenDot({ className }: { className?: string }) {
-  return <span role="img" aria-label="unseen" className={cn('inline-block size-1.5 shrink-0 rounded-full bg-primary', className)} />;
 }
 
 /** The hover of a state: a Background one lists its tasks. */

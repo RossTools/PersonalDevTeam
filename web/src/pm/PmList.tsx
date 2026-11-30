@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { listRows } from '../common/focusLost';
 import { Plus } from 'lucide-react';
-import { IconButton, List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, WatchMark, useMenuAt } from '@ui';
+import { IconButton, List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, UnseenDot, WatchMark, useMenuAt } from '@ui';
 import { useAllWatches } from '../common/Watch';
 import { plural } from '../common/text';
 import { InlineRename } from '../common/InlineRename';
@@ -75,7 +75,7 @@ export function PmList({ selection, onSelect, onNew }: {
             ) : info.title}
             current={shown === info.session.id}
             bold={unread}
-            trailing={unread ? <span role="img" aria-label="New reply" className="size-2 rounded-full bg-primary" />
+            trailing={unread ? <UnseenDot label="New reply" />
               : info.session.activity === 'working' ? <Spinner decorative className="size-3 text-muted-foreground" /> : undefined}
             secondary={<>
               {watching(info.session.id) > 0 && (

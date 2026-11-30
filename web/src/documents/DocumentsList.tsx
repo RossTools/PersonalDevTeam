@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { FileDown, ListFilter, Search, X } from 'lucide-react';
-import { Button, Dialog, EmptyState, IconButton, Input, List, ListRow, MenuButton, RelativeTime, Skeleton, type MenuEntry } from '@ui';
+import { FileDown, ListFilter, Search } from 'lucide-react';
+import { Button, Chip, Dialog, EmptyState, IconButton, Input, List, ListRow, MenuButton, RelativeTime, Skeleton, type MenuEntry } from '@ui';
 import type { Document } from '../api/gen/Document';
 import type { DocumentFilter } from '../api/gen/DocumentFilter';
 import type { DocumentKind } from '../api/gen/DocumentKind';
@@ -161,10 +161,7 @@ export function DocumentsList({ filters, selectedId, onOpen, onNew, onImport }: 
           </Button>
         </MenuButton>
         {active.map((c) => (
-          <span key={c.key} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm bg-accent py-0.5 pr-0.5 pl-1.5 text-xs">
-            <span className="min-w-0 truncate">{c.label}</span>
-            <IconButton label={`Clear the filter ${c.label}`} size="xs" variant="ghost" onClick={c.clear}><X aria-hidden /></IconButton>
-          </span>
+          <Chip key={c.key} onRemove={c.clear} removeLabel={`Clear the filter ${c.label}`}>{c.label}</Chip>
         ))}
       </div>
       {pickingTicket && (

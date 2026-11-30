@@ -23,17 +23,21 @@ export function StatusDot({
   status,
   pulse = false,
   label,
+  title,
   className,
 }: {
   status: Status;
   pulse?: boolean;
   label?: string;
+  /** Hover text (the label is the accessible name). */
+  title?: string;
   className?: string;
 }) {
   return (
     <span
       role="img"
       aria-label={label ?? status}
+      title={title}
       data-status={status}
       data-pulse={pulse && status === 'running' ? '' : undefined}
       className={cn(

@@ -82,7 +82,9 @@
   icon on a tinted square (a list row's kind) an `IconTile`; a kind over an item a `Badge pill`. Rows to keep or drop
   before an action are a `CheckTable`. An agent's question, wherever it shows, is a `QuestionCard` (`multiple` for
   several picks). A count is a `Badge count` (`tone="solid"` for what waits on the user,
-  `size="sm"` on an icon or in a chip). A phone screen's big bottom buttons are `Button size="lg"` (48px,
+  `size="sm"` on an icon or in a chip). A state is a `StatusDot`; something new or unread an `UnseenDot` (`label` names
+  it, `decorative` where its control already says so), never a hand-made `rounded-full` dot. A chip that can be
+  removed (a link, an active filter) is `Chip` with `onRemove` and `removeLabel`. A phone screen's big bottom buttons are `Button size="lg"` (48px,
   `h-control-lg`); a touch-sized control written by hand is `h-control-touch`/`size-control-touch`, never `h-11`.
 - **Touch.** Long press opens the same menu as right-click (`MenuTrigger trigger="contextMenu"`). Drag data is
   `text/plain` with a `pdt:<kind>:<id>` value (Android Chrome drops custom types); draggable rows carry a

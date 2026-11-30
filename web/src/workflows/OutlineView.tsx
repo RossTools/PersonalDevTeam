@@ -2,7 +2,8 @@
 // rows, Enter opens a step's panel, each step's ⋯ menu adds, moves and removes.
 import { useRef, type KeyboardEvent, type ReactNode } from 'react';
 import { CornerDownRight, Plus } from 'lucide-react';
-import { Button, EmptyState, MenuButton, Popover, SectionLabel, type MenuEntry } from '@ui';
+import { Button, EmptyState, MenuButton, Popover, SectionLabel, StatusDot, type MenuEntry, type Status } from '@ui';
+import type { FlowStatus } from '@ui/FlowGraph';
 import { cn } from '@ui/lib/utils';
 import type { KindSpec } from '../api/gen/KindSpec';
 import type { WorkflowCheck } from '../api/gen/WorkflowCheck';
@@ -28,8 +29,9 @@ export interface OutlineViewProps {
 
 const row = 'flex min-h-control-md w-full items-center gap-2 rounded-md px-2 py-1 text-left text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-control-touch';
 
-const STATUS_DOT: Record<string, string> = {
-  running: 'bg-running', waiting: 'bg-waiting', failed: 'bg-failed', succeeded: 'bg-running', skipped: 'bg-idle',
+/** A step's run status as its dot: succeeded is green, skipped grey. */
+const STATUS_DOT: Record<FlowStatus, Status> = {
+  running: 'running', waiting: 'waiting', failed: 'failed', succeeded: 'running', skipped: 'idle',
 };
 
 /** "Add step" in a branch or after a step: the catalog in a popover. */
@@ -116,10 +118,10 @@ export function OutlineView({ doc, onChange, catalog, check, selected, onSelect,
             <span className="flex shrink-0 text-muted-foreground [&_svg]:size-4"><KindIcon category={kindOf(catalog, node.kind)?.category} /></span>
             <span className="min-w-0 truncate font-medium">{title}</span>
             <span className="min-w-0 truncate font-mono text-meta text-muted-foreground">{it.id}</span>
-            {status && <span role="img" aria-label={status} className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[status])} />}
+            {status && <StatusDot status={STATUS_DOT[status]} label={status} />}
             {issues.length > 0 && (
-              <span role="img" aria-label={issues.map((i) => i.message).join('; ')} title={issues.map((i) => i.message).join('\n')}
-                className={cn('ml-auto size-2 shrink-0 rounded-full', issues.some((i) => i.severity === 'error') ? 'bg-failed' : 'bg-waiting')} />
+              <StatusDot status={issues.some((i) => i.severity === 'error') ? 'failed' : 'waiting'} label={issues.map((i) => i.message).join('; ')}
+                title={issues.map((i) => i.message).join('\n')} className="ml-auto" />
             )}
           </button>
           {/* Read-only, its one entry (Edit) is the row's own tap. */}
