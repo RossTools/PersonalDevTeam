@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { buttonNamed } from '../common/focusLost';
 import { BriefcaseBusiness, FileStack } from 'lucide-react';
 import { Button, EmptyState, List, ListRow, MenuButton, PromptBox, RelativeTime, Skeleton, ViewHeader, absoluteTime } from '@ui';
 import { api, ApiError } from '../api/client';
@@ -92,6 +93,7 @@ function Conversation({ info, previous, phone, onSelect, onNew, onReset }: {
       initial={info.title}
       onCommit={(t) => { setRenaming(false); rename(s.id, t); }}
       onCancel={() => setRenaming(false)}
+      returnFocus={buttonNamed(phone ? 'Screen actions' : 'Conversation actions')}
     />
   );
   return (

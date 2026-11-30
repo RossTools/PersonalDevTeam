@@ -495,6 +495,50 @@ describe('ChangesView on a phone', () => {
     expect(screen.getByTestId('changes-page').scrollTop).toBe(2000);
   });
 
+  it('puts the review bar at the bottom: Approve and Merge…, and Send only once there are drafts', async () => {
+    asPhone();
+    stub();
+    const { unmount } = renderWithQuery(<ChangesView worktreeId="w1" ticket={t1} />);
+    const bar = await screen.findByRole('toolbar', { name: 'Review' });
+    expect(within(bar).getAllByRole('button').map((b) => b.textContent?.trim())).toEqual(['Approve', 'Merge…']);
+    // Last in the column, below the page.
+    expect(bar.compareDocumentPosition(screen.getByTestId('changes-page')) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy();
+    unmount();
+    vi.unstubAllGlobals();
+    asPhone();
+    const calls = stub({ 'POST /api/worktrees/w1/feedback': { sessionId: 's1', sent: 2 } }, changes({ dirty: true }), [comment(), comment({ id: 'c2' })]);
+    renderWithQuery(<ChangesView worktreeId="w1" ticket={t1} />);
+    const send = await screen.findByRole('button', { name: 'Send feedback (2 draft comments)' });
+    expect(send).toHaveTextContent('Send (2)');
+    // Uncommitted moves to the summary row.
+    expect(within(screen.getByRole('toolbar', { name: 'Review' })).queryByText('Uncommitted')).not.toBeInTheDocument();
+    expect(screen.getByText('Uncommitted')).toBeInTheDocument();
+    await userEvent.click(send);
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/feedback')).toBe(true));
+  });
+
+  it('offers no review bar for a worktree without an active attempt and no drafts', async () => {
+    asPhone();
+    stub({}, changes({ attemptId: null, ticketId: null, attemptActive: false }));
+    renderWithQuery(<ChangesView worktreeId="w1" />);
+    await findRegion('src/login.ts');
+    expect(screen.queryByRole('toolbar', { name: 'Review' })).not.toBeInTheDocument();
+  });
+
+  it('keeps each file header to Viewed (a box without its label) and ⋯ for Whole file', async () => {
+    asPhone();
+    stub();
+    renderWithQuery(<ChangesView worktreeId="w1" ticket={t1} />);
+    const login = await findRegion('src/login.ts');
+    const viewed = within(login).getByRole('checkbox', { name: 'Viewed' });
+    expect(viewed.closest('label')).not.toHaveTextContent('Viewed');
+    expect(within(login).queryByRole('button', { name: 'Whole file' })).not.toBeInTheDocument();
+    await userEvent.click(within(login).getByRole('button', { name: 'Options for src/login.ts' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Whole file' }));
+    await userEvent.click(within(login).getByRole('button', { name: 'Options for src/login.ts' }));
+    expect(await screen.findByRole('menuitem', { name: /Whole file.*Chosen/ })).toBeInTheDocument();
+  });
+
   it('shows threads inline and writes a new comment in a bottom sheet', async () => {
     asPhone();
     const calls = stub({ 'POST /api/worktrees/w1/comments': comment({ id: 'c2', line: 3, endLine: 3, body: 'Why c?' }) }, changes(),

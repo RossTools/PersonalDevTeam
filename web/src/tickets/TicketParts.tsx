@@ -68,6 +68,7 @@ export function TicketTitle({ ticket, className }: { ticket: Pick<Ticket, 'id' |
   // The text being edited (the title, or what was typed before a failed save), or null when not editing.
   const [draft, setDraft] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  const pencil = useRef<HTMLButtonElement>(null);
   const save = async (title: string) => {
     setDraft(null);
     setSaving(title);
@@ -91,6 +92,7 @@ export function TicketTitle({ ticket, className }: { ticket: Pick<Ticket, 'id' |
         className={cn('w-full min-w-48', className)}
         onCommit={(t) => void save(t)}
         onCancel={() => setDraft(null)}
+        returnFocus={() => pencil.current}
       />
     );
   }
@@ -98,7 +100,8 @@ export function TicketTitle({ ticket, className }: { ticket: Pick<Ticket, 'id' |
   return (
     <span className={cn('group/title flex min-w-0 items-center gap-1', className)}>
       <span className="min-w-0 truncate" title={shown} onDoubleClick={() => setDraft(ticket.title)}>{shown}</span>
-      <IconButton label="Edit title" size="sm" noTooltip disabled={saving !== null} className="size-5 shrink-0" onClick={() => setDraft(ticket.title)}>
+      {/* Not disabled while it saves: a disabled button can't take back the focus the field had. */}
+      <IconButton ref={pencil} label="Edit title" size="sm" noTooltip className="size-5 shrink-0" onClick={() => { if (saving === null) setDraft(ticket.title); }}>
         <Pencil aria-hidden />
       </IconButton>
     </span>

@@ -74,6 +74,10 @@ kept: only the base changed**. If its own changes are different (a new commit, a
 you're asked again. A file GitHub shows no changes for (a binary file, or one too large) always asks again, as does a pull request with
 more than 1,000 files.
 
+Your approval is for the branch the pull request targets when you give it. If its author changes its base branch
+afterwards, nothing merges: just before merging, PDT reads the approval again, and a pull request that now targets
+another branch is reviewed again and you're asked again. **Approve & merge** then merges it into its new base.
+
 These take the approval back, so the next update is reviewed and asked about again:
 - **Request changes** or **Close** in your Inbox.
 - Closing the pull request on GitHub (even if it is reopened later), or requesting changes on it in a review of your own
