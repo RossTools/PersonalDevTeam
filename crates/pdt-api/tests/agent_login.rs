@@ -304,3 +304,67 @@ async fn a_weak_login_phrase_the_check_confirms_shows_how_to_log_in() {
     conversation::wait_events(&env.app, &id, "the login notice", |all| login_notices(all) == 1).await;
     conversation::wait_session(&env.app, &id, "activity", "idle").await;
 }
+
+/// PDT-788: while the agent's login item is open, a new session of it is refused by name with how to log in, before
+/// anything is made: a session of its own, and Start (no branch or worktree). A shell still starts.
+#[tokio::test]
+async fn a_known_logged_out_agent_starts_no_new_session() {
+    let env = setup().await;
+    let wf = review_workflow(&env).await;
+    let run = run_now(&env, &wf, &ticket(&env, "One").await).await;
+    login_item(&env, 1).await;
+    let before = sessions(&env).await.len();
+    let body = json!({"projectId": env.project, "kind": "agent_tui", "agent": "claude", "cols": 80, "rows": 24,
+                      "mode": "conversation", "initialPrompt": "hi"});
+    let (s, v) = call(&env.app, "POST", "/api/sessions", Some(body.clone())).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("agent_logged_out")), "{v}");
+    let message = v["message"].as_str().unwrap();
+    assert!(message.starts_with("Claude isn't logged in.") && message.contains("/login"), "{message}");
+    assert!(message.contains("Check again"), "how to clear it: {message}");
+    assert_eq!(sessions(&env).await.len(), before, "no session");
+    let t = ticket(&env, "Two").await;
+    let (s, v) = call(&env.app, "POST", &format!("/api/tickets/{t}/start"), Some(json!({"agent": "claude"}))).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("agent_logged_out")), "{v}");
+    let (_, wts) = call(&env.app, "GET", &format!("/api/projects/{}/worktrees", env.project), None).await;
+    assert_eq!(wts, json!([]), "no worktree");
+    let shell = json!({"projectId": env.project, "kind": "shell", "cols": 80, "rows": 24});
+    let (s, v) = call(&env.app, "POST", "/api/sessions", Some(shell)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // Logged in: the next session checks the login at once instead of waiting for the watch, the item closes and the
+    // waiting step goes on.
+    std::fs::remove_file(&env.marker).unwrap();
+    let (s, v) = call(&env.app, "POST", "/api/sessions", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    assert!(!inbox(&env).await.iter().any(|i| i["kind"] == "agent_login"), "the item closed");
+    tick_until(&env, "the run's end", || async {
+        let (_, r) = call(&env.app, "GET", &format!("/api/workflow-runs/{run}"), None).await;
+        (r["status"] == "succeeded").then_some(r)
+    })
+    .await;
+    env.state.ptys.shutdown().await;
+}
+
+/// A blind item (the login check said logged in all along) still refuses new sessions: only Check again clears it.
+#[tokio::test]
+async fn a_blind_login_item_refuses_until_check_again() {
+    let env = setup().await;
+    // A sure login error while the agent's own check says it is logged in.
+    std::fs::remove_file(&env.marker).unwrap();
+    failed_turn(&env, "Failed to authenticate. API Error: 401 authentication_error").await;
+    let item = tick_until(&env, "the blind login item", || async {
+        inbox(&env).await.into_iter().find(|i| i["kind"] == "agent_login")
+    })
+    .await;
+    assert_eq!(item["body"]["blind"], true, "{item:#}");
+    let id = item["id"].as_str().unwrap().to_string();
+    let body = json!({"projectId": env.project, "kind": "agent_tui", "agent": "claude", "cols": 80, "rows": 24,
+                      "mode": "conversation"});
+    let (s, v) = call(&env.app, "POST", "/api/sessions", Some(body.clone())).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("agent_logged_out")), "{v}");
+    let (s, v) =
+        call(&env.app, "POST", &format!("/api/inbox/{id}/answer"), Some(json!({"choice": "check_again"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (s, v) = call(&env.app, "POST", "/api/sessions", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    env.state.ptys.shutdown().await;
+}

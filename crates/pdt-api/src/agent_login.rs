@@ -45,6 +45,21 @@ pub(crate) async fn logged_out(st: &AppState, agent: AgentKind) -> bool {
     open_item(st, agent).await.is_some()
 }
 
+/// Whether a new session of the agent is refused for its login (PDT-788): its item is open, and its login check, run
+/// now, doesn't say it is logged in. Once it does, the item closes and the steps waiting for it go on, as at the
+/// watch's next pass. A `blind` item's check said logged in all along: it waits for Check again.
+pub(crate) async fn refuses_new_sessions(st: &AppState, agent: AgentKind) -> bool {
+    let Some(item) = open_item(st, agent).await else { return false };
+    if item.body.get("blind").and_then(Value::as_bool) == Some(true)
+        || crate::checks::agent_logged_in(st, agent).await != Some(true)
+    {
+        return true;
+    }
+    // Boxed: a step that goes on makes its session, whose check comes back here.
+    Box::pin(resume(st, agent, &item, "check")).await;
+    false
+}
+
 /// A session's error said its agent isn't logged in. Once that is sure (the error's own words, else the agent's login
 /// check), the agent's item is open and the session's step waits for the login. Whether it was sure: else the turn is
 /// one like any other.

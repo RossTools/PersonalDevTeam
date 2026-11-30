@@ -190,7 +190,7 @@ async fn concurrent_restarts_start_exactly_one_run() {
 }
 
 #[tokio::test]
-async fn missing_program_is_400_and_leaves_no_row() {
+async fn a_missing_program_is_refused_by_name_and_leaves_no_row() {
     let tmp = tempfile::tempdir().unwrap();
     let (_, mut state, pid, _) = setup(tmp.path()).await;
     state.platform.codex_program = "pdt-no-such-codex-xyz".into();
@@ -202,8 +202,10 @@ async fn missing_program_is_400_and_leaves_no_row() {
         Some(json!({"projectId": pid, "kind": "agent_tui", "agent": "codex", "mode": "terminal", "cols": 80, "rows": 24})),
     )
     .await;
-    assert_eq!((s, v["code"].as_str().unwrap()), (StatusCode::BAD_REQUEST, "program_not_found"));
-    assert!(v["message"].as_str().unwrap().contains("pdt-no-such-codex-xyz"));
+    // Said by name before anything is made, never as the program's path (PDT-788).
+    assert_eq!((s, v["code"].as_str().unwrap()), (StatusCode::CONFLICT, "agent_not_found"), "{v}");
+    let message = v["message"].as_str().unwrap();
+    assert!(message.starts_with("Codex isn't installed") && !message.contains("pdt-no-such-codex-xyz"), "{message}");
     let (_, list) = call(&app, "GET", &format!("/api/projects/{pid}/sessions"), None).await;
     assert!(list.as_array().unwrap().is_empty());
 }
