@@ -214,6 +214,8 @@ async fn run() -> anyhow::Result<()> {
         async move {
             pdt_api::update::sync_token_state(&st).await;
             pdt_api::forge_login::load(&st).await;
+            // Connections of retired kinds (AWS, Azure) and their keychain items go.
+            pdt_api::forget_retired_connections(&st).await;
             // The secrets' values, so they are redacted from the start.
             pdt_api::vault::load_known(&st).await;
         }

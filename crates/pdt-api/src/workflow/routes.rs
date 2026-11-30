@@ -591,7 +591,7 @@ pub(crate) async fn get_event(State(st): State<AppState>, Path(id): Path<String>
 
 // ---- connections ----
 
-fn secret_account(id: &str) -> String {
+pub(crate) fn secret_account(id: &str) -> String {
     format!("connection:{id}")
 }
 
