@@ -30,6 +30,8 @@ const OPEN_TIMEOUT: Duration = Duration::from_secs(120);
 const WORKTREE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// How long a git look or update there may take (a fetch, a merge, a push).
 const GIT_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+/// How long reading a branch's head there may take (only a `rev-parse`; the local forge asks on every read).
+const HEAD_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Where a remote session's outputs go on the owner: its conversation's sink, or (a terminal) nowhere but its exit.
 pub(super) struct Route {
@@ -625,7 +627,7 @@ pub(crate) async fn has_changes(
 /// A remote branch's head there (None when it has none).
 pub(crate) async fn branch_head(st: &AppState, i: &RemoteInstance, branch: &str) -> Result<Option<String>, String> {
     let req = GitReq { branch: branch.into(), op: GitOp::Head };
-    let v: Value = call(st, i, GIT_PATH, &req, GIT_TIMEOUT).await.map_err(|e| format!("{}: {}", i.name, e.text()))?;
+    let v: Value = call(st, i, GIT_PATH, &req, HEAD_TIMEOUT).await.map_err(|e| format!("{}: {}", i.name, e.text()))?;
     Ok(v["head"].as_str().map(String::from))
 }
 
