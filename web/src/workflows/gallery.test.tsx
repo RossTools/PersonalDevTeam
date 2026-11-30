@@ -109,11 +109,11 @@ describe('new workflow gallery', () => {
     open();
     await screen.findByRole('button', { name: /^Mine/ });
     const nav = screen.getByRole('navigation', { name: 'Categories' });
-    expect(within(nav).queryByRole('button', { name: /Tickets/ })).toBeNull();
-    await userEvent.click(within(nav).getByRole('button', { name: /CI & pull requests/ }));
+    expect(within(nav).queryByRole('row', { name: /Tickets/ })).toBeNull();
+    await userEvent.click(within(nav).getByRole('row', { name: /CI & pull requests/ }));
     expect(screen.getByRole('button', { name: /Tell the agent when CI fails/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Triage new GitHub issues/ })).toBeNull();
-    await userEvent.click(within(nav).getByRole('button', { name: /^All/ }));
+    await userEvent.click(within(nav).getByRole('row', { name: /^All/ }));
     await userEvent.type(screen.getByRole('textbox', { name: 'Search templates' }), 'zzz');
     expect(screen.getByText(/No templates match/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Start from scratch' }));

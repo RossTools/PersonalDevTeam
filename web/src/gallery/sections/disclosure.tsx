@@ -97,7 +97,7 @@ function render() {
       </Row>
       <Row label="SectionLabel · ListHeading">
         <div className="flex w-64 flex-col rounded-md border border-border">
-          <ListHeading trailing={<IconButton label="New note" size="sm" noTooltip className="size-5"><Plus aria-hidden /></IconButton>}>Notes</ListHeading>
+          <ListHeading trailing={<IconButton label="New note" size="xs" noTooltip><Plus aria-hidden /></IconButton>}>Notes</ListHeading>
           <div className="px-3 py-1 text-sm">A note</div>
           <ListHeading as="h3">Needs you <Badge size="sm" count={2} /></ListHeading>
           <div className="px-3 py-1 text-sm">An item</div>

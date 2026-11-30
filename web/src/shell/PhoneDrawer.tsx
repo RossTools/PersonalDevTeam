@@ -104,7 +104,7 @@ export function PhoneDrawer({ open, onOpenChange, view, onView, counts, dots, ws
           <ListHeading
             className="px-2"
             trailing={
-              <IconButton ref={newButton} label="New workspace" size="sm" noTooltip className="size-5" onClick={() => setAdding(true)}>
+              <IconButton ref={newButton} label="New workspace" size="xs" noTooltip onClick={() => setAdding(true)}>
                 <Plus aria-hidden />
               </IconButton>
             }

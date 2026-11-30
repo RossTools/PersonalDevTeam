@@ -1,7 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, FilePlus2, FileSpreadsheet, FileText, Link2, PanelRight, Unlink } from 'lucide-react';
-import { Button, IconButton, MenuButton } from '@ui';
+import { Button, IconButton, Link, MenuButton } from '@ui';
+import { routePath } from '../shell/route';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
 import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
@@ -30,9 +31,9 @@ function DocumentRow({ doc, provider, beside, onUnlink }: {
   return (
     <li className="flex min-w-0 items-center gap-2 text-xs">
       <KindIcon kind={doc.kind} />
-      <button type="button" className="min-w-0 flex-1 truncate text-left hover:underline focus-visible:underline focus-visible:outline-none" title={doc.title} onClick={() => openDocument(doc.id)}>
-        {doc.title}
-      </button>
+      <Link href={routePath({ view: 'documents', doc: doc.id })} tone="quiet" title={doc.title} className="min-w-0 flex-1">
+        <span className="truncate">{doc.title}</span>
+      </Link>
       <span className="shrink-0 text-meta text-muted-foreground">{provider}</span>
       <MenuButton label={`Open ${doc.title} beside a conversation`} placement="bottom end" entries={() => besideEntries(beside, doc.id)}>
         <IconButton label={`Open ${doc.title} beside a conversation`} size="sm" variant="ghost"><PanelRight aria-hidden /></IconButton>

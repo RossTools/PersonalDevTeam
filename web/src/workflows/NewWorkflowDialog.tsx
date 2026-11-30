@@ -3,7 +3,7 @@
 // enabled. PDT's built-in workflows sit in their own collapsed group at the end, to add one back (or copy it).
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, ChoiceCard, Dialog, Disclosure, EmptyState, Field, Input, Link, SectionLabel, Select, Sheet, Skeleton, Switch, Textarea } from '@ui';
+import { Alert, Badge, Button, ChoiceCard, Dialog, Disclosure, EmptyState, Field, Input, Link, List, ListRow, SectionLabel, Select, Sheet, Skeleton, Switch, Textarea } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import { ConnectionPicker } from '../connections/ConnectionPicker';
@@ -196,9 +196,13 @@ export function NewWorkflowDialog({ projects, templateId, onClose, onCreated, on
     </div>
   ) : (
     <nav aria-label="Categories" className="flex flex-col gap-0.5 overflow-auto border-r border-border pr-2">
-      {filters.map((f) => <FilterRow key={f.id} label={f.label} count={f.count} on={filter === f.id} onPick={() => setFilter(f.id)} />)}
+      <List aria-label="Categories" onAction={(id) => setFilter(id as GalleryFilter)}>
+        {filters.map((f) => <FilterRow key={f.id} id={f.id} label={f.label} count={f.count} on={filter === f.id} />)}
+      </List>
       <hr className="mx-1 my-2 border-border" />
-      <FilterRow label="Built-in" count={g.counts.builtin} on={filter === 'builtin'} onPick={() => setFilter('builtin')} />
+      <List aria-label="Built-in" onAction={() => setFilter('builtin')}>
+        <FilterRow id="builtin" label="Built-in" count={g.counts.builtin} on={filter === 'builtin'} />
+      </List>
     </nav>
   );
 
@@ -272,19 +276,13 @@ export function NewWorkflowDialog({ projects, templateId, onClose, onCreated, on
   );
 }
 
-function FilterRow({ label, count, on, onPick }: { label: string; count: number; on: boolean; onPick: () => void }) {
+function FilterRow({ id, label, count, on }: { id: string; label: string; count: number; on: boolean }) {
   return (
-    <button
-      type="button"
-      aria-current={on ? 'true' : undefined}
-      onClick={onPick}
-      className={cn(
-        'flex w-full items-center rounded-md px-2.5 py-1.5 text-left text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring',
-        on ? 'bg-accent font-medium' : 'hover:bg-muted',
-      )}
-    >
-      <span className="flex-1">{label}</span>
-      <span className="text-muted-foreground">{count || ''}</span>
-    </button>
+    <ListRow
+      id={id}
+      title={label}
+      trailing={count ? <span className="text-muted-foreground">{count}</span> : undefined}
+      current={on}
+    />
   );
 }

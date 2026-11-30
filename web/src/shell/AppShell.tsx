@@ -207,7 +207,7 @@ export function AppShell() {
   const personaId = route.view === 'personas' ? route.personaId : null;
   const setPersonaId = useCallback((personaId: string | null) => go({ view: 'personas', personaId }), []);
   // The PM's conversations as the shell needs them: a reply streaming in re-renders only the PM's own views.
-  const pm = usePmSummary();
+  const pm = usePmSummary({ poll: true });
   // The PM view's conversation (PDT-149): `current` is the newest open one (the list, on a phone).
   const pmSelection: PmSelection = route.view === 'pm' ? route.pm : 'current';
   const setPmSelection = useCallback((pm: PmSelection) => go({ view: 'pm', pm }), []);
@@ -231,7 +231,7 @@ export function AppShell() {
   const openDoc = useCallback((id: string) => go({ view: 'documents', doc: id }), []);
   const [docDialog, setDocDialog] = useState<'new' | 'import' | null>(null);
   const confirm = useConfirm();
-  const inbox = useInbox();
+  const inbox = useInbox({ poll: true });
   const inboxItems = inbox.data?.items ?? NONE;
   // The Inbox picks an item by itself when none is shown (or the one shown has gone): that replaces the path. On a
   // phone `/inbox` is the list, where a tap opens an item (a new entry).

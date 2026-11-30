@@ -101,7 +101,7 @@ export function TicketTitle({ ticket, className }: { ticket: Pick<Ticket, 'id' |
     <span className={cn('group/title flex min-w-0 items-center gap-1', className)}>
       <span className="min-w-0 truncate" title={shown} onDoubleClick={() => setDraft(ticket.title)}>{shown}</span>
       {/* Not disabled while it saves: a disabled button can't take back the focus the field had. */}
-      <IconButton ref={pencil} label="Edit title" size="sm" noTooltip className="size-5 shrink-0" onClick={() => { if (saving === null) setDraft(ticket.title); }}>
+      <IconButton ref={pencil} label="Edit title" size="xs" noTooltip className="shrink-0" onClick={() => { if (saving === null) setDraft(ticket.title); }}>
         <Pencil aria-hidden />
       </IconButton>
     </span>

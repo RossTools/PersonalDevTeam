@@ -46,7 +46,7 @@ export function PmList({ selection, onSelect, onNew }: {
     <div className="flex flex-col gap-0.5 py-1">
       <ListHeading
         trailing={
-          <IconButton label="New conversation" size="sm" noTooltip className="size-5" onClick={onNew}>
+          <IconButton label="New conversation" size="xs" noTooltip onClick={onNew}>
             <Plus aria-hidden />
           </IconButton>
         }

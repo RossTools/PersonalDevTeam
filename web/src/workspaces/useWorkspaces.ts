@@ -184,7 +184,7 @@ export function useWorkspaces(routed?: RoutedChoice) {
   useEffect(() => {
     if (workspacesQ.data) pruneTabViewStates(workspacesQ.data.flatMap((w) => w.tabs.map((t) => t.id)));
   }, [workspacesQ.data]);
-  const sessionQs = useQueries({ queries: projectList.map((p) => sessionsQuery(p.id)) });
+  const sessionQs = useQueries({ queries: projectList.map((p) => sessionsQuery(p.id, { poll: true })) });
   const runQs = useQueries({ queries: projectList.map((p) => runsQuery(p.id)) });
 
   // Query data keeps its identity while polls bring nothing new, so these change only when something did (reading

@@ -3,8 +3,7 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
-import { cn } from '@ui/lib/utils';
-import { Button, EmptyState, useConfirm } from '@ui';
+import { Button, EmptyState, SegmentedControl, useConfirm } from '@ui';
 import { api } from '../api/client';
 import type { AttemptSession } from '../api/gen/AttemptSession';
 import type { Session } from '../api/gen/Session';
@@ -113,29 +112,28 @@ export function TicketConversation({ ticket: t, socketFactory }: {
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {sessions.length > 1 && (
-        <div role="group" aria-label="Sessions" className="flex shrink-0 items-center gap-1 overflow-x-auto border-b border-border px-3 py-1.5">
-          {sessions.map((s) => {
-            const l = all.find((x) => x.id === s.id);
-            const state = stateOf(s, l);
-            return (
-              <button
-                key={s.id}
-                type="button"
-                aria-pressed={s.id === chosen.id}
-                onClick={() => setPicked(s.id)}
-                className={cn(
-                  'flex max-w-64 shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs outline-none hover:bg-muted',
-                  'focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-control-touch',
-                  s.id === chosen.id ? 'bg-accent font-medium text-foreground' : 'text-muted-foreground',
-                )}
-              >
-                <AgentDot state={state} />
-                <SessionKindIcon session={l ?? { kind: 'agent_tui', agent: s.agent }} />
-                <span className="min-w-0 truncate">{l?.title ?? s.title}</span>
-                {state.label && <span className="shrink-0 text-meta text-muted-foreground">{state.label}</span>}
-              </button>
-            );
-          })}
+        <div className="flex shrink-0 overflow-x-auto border-b border-border px-3 py-1.5">
+          <SegmentedControl
+            aria-label="Sessions"
+            size="sm"
+            value={chosen.id}
+            onChange={setPicked}
+            options={sessions.map((s) => {
+              const l = all.find((x) => x.id === s.id);
+              const state = stateOf(s, l);
+              return {
+                value: s.id,
+                label: (
+                  <span className="flex max-w-64 min-w-0 items-center gap-1.5">
+                    <AgentDot state={state} />
+                    <SessionKindIcon session={l ?? { kind: 'agent_tui', agent: s.agent }} />
+                    <span className="min-w-0 truncate">{l?.title ?? s.title}</span>
+                    {state.label && <span className="shrink-0 text-meta text-muted-foreground">{state.label}</span>}
+                  </span>
+                ),
+              };
+            })}
+          />
         </div>
       )}
       {chosen.mode !== 'conversation' ? (

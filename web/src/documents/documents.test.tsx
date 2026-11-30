@@ -125,12 +125,12 @@ describe('documents', () => {
     });
     renderWithQuery(<TicketDocuments ticket={ticket(1, { id: 't1', key: 'PDT-1', projectId: 'p1' })} />);
     const section = await screen.findByRole('region', { name: 'Documents' });
-    expect(await within(section).findByRole('button', { name: 'Old notes' })).toBeInTheDocument();
+    expect(await within(section).findByRole('link', { name: 'Old notes' })).toBeInTheDocument();
     await userEvent.click(within(section).getByRole('button', { name: 'Create design doc' }));
-    expect(await within(section).findByRole('button', { name: 'PDT-1 design: Faster' })).toBeInTheDocument();
+    expect(await within(section).findByRole('link', { name: 'PDT-1 design: Faster' })).toBeInTheDocument();
     expect(calls.find((c) => c.path === '/api/tickets/t1/design-doc')?.body).toEqual({ by: 'user' });
     await userEvent.click(within(section).getByRole('button', { name: 'Unlink Old notes' }));
-    await waitFor(() => expect(within(section).queryByRole('button', { name: 'Old notes' })).not.toBeInTheDocument());
+    await waitFor(() => expect(within(section).queryByRole('link', { name: 'Old notes' })).not.toBeInTheDocument());
     expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ ticketId: 't1' });
   });
 

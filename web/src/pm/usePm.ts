@@ -7,7 +7,7 @@ import type { PmState } from '../api/gen/PmState';
 import type { RotateReason } from '../api/gen/RotateReason';
 import { runAction } from '../common/useAction';
 import { usePlugins } from '../plugins/queries';
-import { POLL } from '../common/poll';
+import { POLL, READS_POLL } from '../common/poll';
 import { pmKeys } from './queries';
 
 /** How many ended conversations the PM's poll lists at first, and how many more each Show older adds (PDT-760). */
@@ -26,14 +26,21 @@ export function showOlderEnded() {
 }
 
 /**
- * The PM's conversations, polled with the rest of the UI (PDT-81): every open one and only the newest ended ones
- * (every screen polls it, and ended ones pile up). One query for every reader: Show older raises it for all of them.
+ * The PM's conversations (PDT-81): every open one and only the newest ended ones (ended ones pile up). One query for
+ * every reader: Show older raises it for all of them. Only the shell polls (`poll`, [usePmSummary]); the others read
+ * its answers.
  */
-function usePmQuery() {
+function usePmQuery(poll = false) {
   const ended = useSyncExternalStore(subscribeEnded, () => endedShown);
-  return { queryKey: pmKeys.list(ended), queryFn: () => api.pm(ended), refetchInterval: POLL.live, placeholderData: keepPreviousData };
+  return {
+    queryKey: pmKeys.list(ended),
+    queryFn: () => api.pm(ended),
+    placeholderData: keepPreviousData,
+    ...(poll ? { refetchInterval: POLL.live } : READS_POLL),
+  };
 }
 
+/** The PM's conversations, read from the shell's poll. */
 export function usePm() {
   return useQuery(usePmQuery());
 }
@@ -60,10 +67,11 @@ const selectSummary = (pm: PmState) => ({ current: pm.current?.id ?? null, conve
 
 /**
  * The PM's conversations for the shell, from the same poll: kept the same object while their ids, titles and unread
- * marks are, so a turn running doesn't re-render the whole app (PDT-454).
+ * marks are, so a turn running doesn't re-render the whole app (PDT-454). Only the shell polls (`poll`); the other
+ * readers of the PM's state read its answers.
  */
-export function usePmSummary() {
-  return useQuery({ ...usePmQuery(), select: selectSummary });
+export function usePmSummary({ poll = false } = {}) {
+  return useQuery({ ...usePmQuery(poll), select: selectSummary });
 }
 
 /** A PM conversation that is open, as a picker lists it. */
