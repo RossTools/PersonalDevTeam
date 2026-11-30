@@ -307,3 +307,34 @@ async fn the_size_sent_while_waiting_is_applied_to_the_resumed_terminal() {
     read_until(&mut ws, SIZE_100X30).await;
     state.ptys.shutdown().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn tailnet_terminals_close_when_the_owner_changes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (port, _state) = serve(tmp.path()).await;
+    let (status, v) =
+        http(port, "PUT", "/api/host/settings", Some(json!({"ownerLogin": "me@example.com", "remoteAccess": true})))
+            .await;
+    assert_eq!(status, 200, "{v}");
+    let id = shell_session(tmp.path(), port).await;
+    let url = format!("ws://127.0.0.1:{port}/api/sessions/{id}/pty");
+
+    let mut req = url.as_str().into_client_request().unwrap();
+    req.headers_mut().insert("tailscale-user-login", "me@example.com".parse().unwrap());
+    req.headers_mut().insert("x-forwarded-for", "100.64.0.7".parse().unwrap());
+    let (mut remote, _) = connect_async(req).await.unwrap();
+    let (mut local, _) = connect_async(&url).await.unwrap();
+    remote.send(Message::Binary(PROBE.as_bytes().to_vec().into())).await.unwrap();
+    read_until(&mut remote, "6021").await;
+
+    // Saving the same owner leaves it open; another owner closes it.
+    http(port, "PUT", "/api/host/settings", Some(json!({"ownerLogin": "Me@Example.com"}))).await;
+    http(port, "PUT", "/api/host/settings", Some(json!({"ownerLogin": "someone-else@example.com"}))).await;
+    tokio::time::timeout(WAIT, async { while let Some(Ok(_)) = remote.next().await {} })
+        .await
+        .expect("the tailnet terminal stays open after the owner changed");
+
+    // This machine's own terminal is not affected.
+    local.send(Message::Binary(PROBE.as_bytes().to_vec().into())).await.unwrap();
+    read_until(&mut local, "6021").await;
+}

@@ -598,11 +598,12 @@ pub(crate) async fn pty(
     State(st): State<AppState>,
     Path((id, step)): Path<(String, String)>,
     crate::extract::ApiQuery(params): crate::extract::ApiQuery<crate::pty_ws::PtyParams>,
+    revoke: crate::identity_guard::Revoke,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     load(&st, &id).await?;
     let step = RunStep::parse(&step).or_404("run step")?;
-    crate::pty_ws::upgrade(st, pty_id(&id, step), params.gzip_replay(), ws)
+    crate::pty_ws::upgrade(st, pty_id(&id, step), params.gzip_replay(), revoke, ws)
 }
 
 /// This module's API routes; `routes::router` merges them under `/api`.

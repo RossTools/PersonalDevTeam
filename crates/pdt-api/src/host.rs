@@ -322,6 +322,8 @@ pub(crate) async fn put_settings(
     }
     st.store.put_host_settings(&next).await?;
     st.refresh_owner().await;
+    // Streams and terminals already open from the tailnet check the owner and remote access again (PDT-748).
+    st.access_changed.send_modify(|g| *g += 1);
     drop(guard);
     // Applied after the lock is let go: the tailscale commands run without it (PDT-658).
     if patch.remote_access.is_some() {

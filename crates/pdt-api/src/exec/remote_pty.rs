@@ -301,6 +301,7 @@ pub(crate) async fn ws_route(
     State(st): State<AppState>,
     Path(ticket): Path<String>,
     ApiQuery(params): ApiQuery<crate::pty_ws::PtyParams>,
+    revoke: crate::identity_guard::Revoke,
     ws: Result<axum::extract::WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
 ) -> Result<Response, ApiError> {
     let t = st.exec.remote.tickets.lock().unwrap_or_else(|e| e.into_inner()).remove(&ticket);
@@ -310,7 +311,7 @@ pub(crate) async fn ws_route(
     if !ours(&st, &t.link_id, &t.session_id) {
         return Err(ApiError::forbidden(codes::LINK_REFUSED, "that terminal isn't the owner's"));
     }
-    crate::pty_ws::upgrade(st, t.session_id, params.gzip_replay(), ws)
+    crate::pty_ws::upgrade(st, t.session_id, params.gzip_replay(), revoke, ws)
 }
 
 /// `/link/exec/pty/write`: bytes the owner types into a terminal here.
