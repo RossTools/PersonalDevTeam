@@ -186,7 +186,6 @@ describe('design system rules', () => {
       'src/todos/DuePicker.tsx',
       'src/todos/QuickAdd.tsx',
       'src/todos/TodoRow.tsx',
-      'src/workflows/OutlineView.tsx',
       'src/workspaces/WorkspaceBar.tsx',
     ]);
   });

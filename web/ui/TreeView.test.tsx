@@ -163,6 +163,25 @@ describe('TreeView', () => {
     expect(src).toHaveFocus();
   });
 
+  it('a selectable branch is selected by a press and opened by its chevron; an unselectable leaf is only focused', async () => {
+    const onAction = vi.fn();
+    render(
+      <TreeView<TreeNode> aria-label="Steps" onAction={onAction} useChildren={(n) => ({ status: 'ready', items: tree[n.id] ?? [] })}
+        items={[{ id: 'src', label: 'src', hasChildren: true, selectable: true, detail: 'Asks for a branch' }, { id: 'group', label: 'group', heading: true, selectable: false }]} />,
+    );
+    const src = screen.getByRole('row', { name: /^src/ });
+    expect(src).toHaveTextContent('Asks for a branch');
+    await userEvent.click(src);
+    expect(onAction).toHaveBeenCalledWith(expect.objectContaining({ id: 'src' }));
+    expect(src).toHaveAttribute('aria-selected', 'true');
+    expect(src).toHaveAttribute('aria-expanded', 'false');
+    await userEvent.keyboard('{ArrowRight}');
+    expect(src).toHaveAttribute('aria-expanded', 'true');
+    await userEvent.click(screen.getByRole('row', { name: 'group' }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole('row', { name: 'group' })).not.toHaveAttribute('aria-selected', 'true');
+  });
+
   it('shows the empty state', () => {
     render(<TreeView aria-label="Files" items={[]} renderEmpty={() => 'No files.'} />);
     expect(screen.getByRole('treegrid', { name: 'Files' })).toHaveTextContent('No files.');
