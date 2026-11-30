@@ -347,6 +347,16 @@ fn reads_runs_and_failed_jobs_from_actions() {
     ci.retry_jobs("o/r", &runs[0], &["2".into()]).unwrap();
     assert!(t.sent().last().unwrap().url.ends_with("/actions/jobs/2/rerun"));
     assert_eq!(ci.config_paths(), pdt_forge::CiConfig::Paths(&[".github/workflows"]));
+    // PDT-756: an id that isn't a number never reaches an API path.
+    let sent = t.sent().len();
+    let odd = CiRun { id: "../../../../user/repos#".into(), ..runs[0].clone() };
+    assert!(matches!(ci.jobs("o/r", &odd), Err(ForgeError::Refused(_))));
+    assert!(matches!(ci.retry("o/r", &odd, true), Err(ForgeError::Refused(_))));
+    assert!(ci.retry_jobs("o/r", &runs[0], &["2/../../x".into()]).is_err());
+    let odd_job = pdt_core::pr::CiJob { id: "1?x".into(), ..jobs[0].clone() };
+    assert!(matches!(ci.job_log_tail("o/r", &runs[0], &odd_job, 5), Err(ForgeError::Refused(_))));
+    assert_eq!(ci.workflow_run("o/r", "../user").unwrap(), None, "names no run");
+    assert_eq!(t.sent().len(), sent, "nothing sent");
 }
 
 /// PDT-629: two jobs of one run are its failed jobs together (GitHub re-runs one job of a run at a time), and only

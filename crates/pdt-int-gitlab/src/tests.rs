@@ -470,6 +470,14 @@ fn jobs_logs_retries_and_new_pipelines() {
     assert_eq!(state_of("manual"), CiState::Queued, "waits for someone, as GitLab's merge check does");
     assert_eq!(state_of("canceled"), CiState::Cancelled);
     assert_eq!(log_tail("a\r\n", 10), "a\n");
+    // PDT-756: an id that isn't a number never reaches an API path.
+    let sent = t.sent().len();
+    let odd = pdt_core::pr::CiRun { id: "1/../../../user".into(), ..run.clone() };
+    assert!(matches!(ci.jobs("team/app", &odd), Err(ForgeError::Refused(_))));
+    assert!(matches!(ci.retry("team/app", &odd, true), Err(ForgeError::Refused(_))));
+    let odd_job = pdt_core::pr::CiJob { id: "1#".into(), ..jobs[0].clone() };
+    assert!(matches!(ci.job_log_tail("team/app", &run, &odd_job, 4), Err(ForgeError::Refused(_))));
+    assert_eq!(t.sent().len(), sent, "nothing sent");
 }
 
 #[test]
