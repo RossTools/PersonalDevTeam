@@ -147,12 +147,12 @@ pub struct AppState {
     /// the restart is cancelled when the count moves (the user's Stop wins). Kept only while a restart waits.
     pub(crate) run_stops:
         std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::run_manager::StopCount>>>,
-    /// Serializes run starts (limit check, port choice, worktree and row creation), so concurrent starts can neither
-    /// exceed the run limit nor pick the same port.
+    /// Serializes run starts (limit check, port choice, row creation), so concurrent starts can neither exceed the
+    /// run limit nor pick the same port. Never held across git: a run's new worktree is made before it (PDT-752).
     pub(crate) run_start_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
     /// Serializes a project's ticket Starts up to the attempt row (checks, worktree, attempt), so two Starts of one
     /// ticket can't both make a worktree and the project's cap holds. Keyed by project: one project's Start never
-    /// waits for another's (PDT-440).
+    /// waits for another's (PDT-440). A run start on a branch without a worktree takes it to make one (PDT-752).
     pub(crate) ticket_start_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
     /// The finishes going on, per ticket: they run one at a time and spare each other's workflow runs (PDT-182).
     pub(crate) finishes: std::sync::Arc<crate::finish::Finishes>,
