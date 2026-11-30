@@ -278,19 +278,20 @@ async fn clone_by_url_adds_the_project() {
     assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")));
 }
 
-/// A `git://` host that takes the connection and never answers: a clone into it hangs until it is stopped.
-fn silent_git_host() -> (String, std::thread::JoinHandle<()>) {
+/// A `git://` host that takes each connection and never answers: a clone into it hangs until it is stopped. Each
+/// connection is dropped after 30 s, so a git the test leaves behind (it failed) ends instead of holding up its exit.
+fn silent_git_host() -> String {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let url = format!("git://{}/o/hang.git", listener.local_addr().unwrap());
-    let held = std::thread::spawn(move || {
-        let mut open = Vec::new();
-        // Two clones connect; each connection is held open, unanswered, until the test ends.
-        for c in listener.incoming().take(2).flatten() {
-            open.push(c);
+    std::thread::spawn(move || {
+        for c in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_secs(30));
+                drop(c);
+            });
         }
-        std::thread::sleep(std::time::Duration::from_secs(30));
     });
-    (url, held)
+    url
 }
 
 #[tokio::test]
@@ -298,7 +299,7 @@ async fn a_restart_mid_clone_leaves_nothing_in_the_way() {
     let env = setup().await;
     let parent = env.tmp.path().join("projects");
     std::fs::create_dir_all(&parent).unwrap();
-    let (url, _host) = silent_git_host();
+    let url = silent_git_host();
     let (dest, staging) = (parent.join("hang"), parent.join(".pdt-cloning-hang"));
     let start = |app: axum::Router| {
         let body = json!({"url": url, "parentDir": parent.to_string_lossy()});
@@ -323,16 +324,27 @@ async fn a_restart_mid_clone_leaves_nothing_in_the_way() {
     let records = env.state.data_dir.join("clones");
     assert_eq!(std::fs::read_dir(&records).map(|r| r.count()).unwrap_or(0), 0, "the record goes with the clone");
 
-    // pdtd is killed while git hangs: the next start finds the record and removes the staging folder.
+    // pdtd is killed while git hangs: the next start finds the record and removes the staging folder. Its git is
+    // gone too; a running one would hold files in the folder, which on Windows can't be removed. So the record the
+    // clone wrote is kept, the clone stopped, and the record and a half-made staging folder put back as a kill leaves
+    // them.
     let request = start(env.app.clone());
     wait_until("git to start the clone", async || staging.exists()).await;
+    let kept: Vec<(PathBuf, Vec<u8>)> =
+        std::fs::read_dir(&records).unwrap().flatten().map(|e| (e.path(), std::fs::read(e.path()).unwrap())).collect();
+    assert_eq!(kept.len(), 1, "the clone under way is recorded");
+    pdt_api::shutdown_clones(&env.state).await;
+    let _ = request.await.unwrap();
+    for (file, bytes) in &kept {
+        std::fs::write(file, bytes).unwrap();
+    }
+    std::fs::create_dir_all(staging.join(".git")).unwrap();
+    std::fs::write(staging.join(".git").join("HEAD"), "ref: refs/heads/main\n").unwrap();
     let next = common::app_state(Store::open(&env.tmp.path().join("pdt.db")).await.unwrap(), env.tmp.path());
     assert_eq!(next.data_dir, env.state.data_dir);
     pdt_api::remove_unfinished_clones(&next).await;
     assert!(!staging.exists(), "the unfinished clone is removed at startup");
     assert_eq!(std::fs::read_dir(&records).map(|r| r.count()).unwrap_or(0), 0);
-    pdt_api::shutdown_clones(&env.state).await;
-    let _ = request.await.unwrap();
 
     // The retry is not in the way of anything.
     let hang = env.tmp.path().join("src").join("hang");
