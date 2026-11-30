@@ -163,7 +163,7 @@ export function DocumentsList({ filters, selectedId, onOpen, onNew, onImport }: 
         {active.map((c) => (
           <span key={c.key} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm bg-accent py-0.5 pr-0.5 pl-1.5 text-xs">
             <span className="min-w-0 truncate">{c.label}</span>
-            <IconButton label={`Clear the filter ${c.label}`} size="sm" variant="ghost" className="size-5" onClick={c.clear}><X aria-hidden /></IconButton>
+            <IconButton label={`Clear the filter ${c.label}`} size="xs" variant="ghost" onClick={c.clear}><X aria-hidden /></IconButton>
           </span>
         ))}
       </div>

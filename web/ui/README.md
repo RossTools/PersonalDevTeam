@@ -73,7 +73,8 @@
   `Link`; `tone="quiet"` for a name or key inside a line of text. An empty list in a section or card is
   `EmptyState size="inline"` ("None yet."; `tone="error"` when it is empty because something failed), the page-sized `EmptyState` for an empty view. A menu inside a popover's
   panel is a `MenuList` (the same entries as `MenuButton`'s; `checked` ticks the option in force, `detail` adds
-  muted text), never a column of buttons. A card to pick is
+  muted text), never a column of buttons. A raw `<button>` outside `ui/` is on a shrinking list in `src/lint.test.ts`: build new controls
+  from these pieces, `Button` or `IconButton` (sized by `size`, never an `h-5`/`size-5` class). A card to pick is
   a `ChoiceCard` (`selection="current"` for the card of what's on screen), one of a few options in a form a
   `ChoiceCardGroup`. The small uppercase label over a group is a `SectionLabel`, a side list's group heading a
   `ListHeading` (its ＋ button in `trailing`). What an agent's tool did, in a conversation, is a `ToolCard` (a

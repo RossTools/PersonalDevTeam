@@ -74,8 +74,8 @@ describe('AppShell', () => {
     expect(await screen.findByRole('heading', { name: 'Updates' })).toBeInTheDocument();
     const nav = screen.getByRole('navigation', { name: 'Settings sections' });
     expect(within(nav).getByRole('button', { name: 'This host' })).toHaveAttribute('aria-expanded', 'true');
-    expect(within(nav).getByRole('button', { name: 'Updates' })).toHaveAttribute('aria-current', 'page');
-    await userEvent.click(within(nav).getByRole('button', { name: 'Remote access' }));
+    expect(within(nav).getByRole('row', { name: 'Updates' })).toHaveAttribute('data-current', 'true');
+    await userEvent.click(within(nav).getByRole('row', { name: 'Remote access' }));
     expect(window.location.pathname).toBe('/settings/host/remote-access');
     expect(await screen.findByRole('switch', { name: 'Remote access' })).toBeChecked();
     expect(screen.queryByRole('heading', { name: 'Updates' })).not.toBeInTheDocument();
@@ -87,9 +87,9 @@ describe('AppShell', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
     await userEvent.type(within(nav).getByRole('searchbox', { name: 'Search settings' }), 'allowed hosts');
-    expect(within(nav).getByRole('button', { name: 'Network' })).toBeInTheDocument();
-    expect(within(nav).queryByRole('button', { name: 'Updates' })).toBeNull();
-    expect(within(nav).queryByRole('button', { name: 'Secrets' })).toBeNull();
+    expect(within(nav).getByRole('row', { name: 'Network' })).toBeInTheDocument();
+    expect(within(nav).queryByRole('row', { name: 'Updates' })).toBeNull();
+    expect(within(nav).queryByRole('row', { name: 'Secrets' })).toBeNull();
     await userEvent.clear(within(nav).getByRole('searchbox', { name: 'Search settings' }));
     await userEvent.type(within(nav).getByRole('searchbox', { name: 'Search settings' }), 'nothing like it');
     expect(within(nav).getByText(/No settings match/)).toBeInTheDocument();
@@ -104,7 +104,7 @@ describe('AppShell', () => {
     renderWithQuery(<AppShell />);
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
-    expect(await within(nav).findByRole('button', { name: 'Network restart' })).toBeInTheDocument();
+    expect(await within(nav).findByRole('row', { name: 'Network restart' })).toBeInTheDocument();
   });
 
   it('toggles the bottom panel with Ctrl+` and with the on-screen button', async () => {
@@ -215,14 +215,14 @@ describe('settings page', () => {
     renderWithQuery(<AppShell />);
     await userEvent.click(screen.getByRole('button', { name: 'Settings' }));
     const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
-    expect(within(nav).queryByRole('button', { name: 'Integrations' })).toBeNull();
-    await userEvent.click(within(nav).getByRole('button', { name: 'Plugins' }));
+    expect(within(nav).queryByRole('row', { name: 'Integrations' })).toBeNull();
+    await userEvent.click(within(nav).getByRole('row', { name: 'Plugins' }));
     const main = screen.getByRole('main');
     expect(here()).toBe('/settings/plugins');
     await userEvent.click(await within(main).findByRole('link', { name: 'Discord' }));
     expect(here()).toBe('/settings/plugins/discord');
     expect(await within(main).findByRole('region', { name: 'Connections' })).toBeInTheDocument();
-    await userEvent.click(within(nav).getByRole('button', { name: 'All connections' }));
+    await userEvent.click(within(nav).getByRole('row', { name: 'All connections' }));
     expect(here()).toBe('/settings/connections');
     expect(await within(main).findByRole('heading', { name: 'All connections' })).toBeInTheDocument();
   });
@@ -235,10 +235,10 @@ describe('settings page', () => {
     const nav = await screen.findByRole('navigation', { name: 'Settings sections' });
     await userEvent.click(await within(nav).findByRole('button', { name: /Alpha/ }));
     const group = within(nav).getByRole('group', { name: 'Alpha' });
-    expect(within(group).getAllByRole('button').map((b) => b.textContent))
+    expect(within(group).getAllByRole('row').map((b) => b.textContent))
       .toEqual(['General', 'Worktrees', 'Runs on this host', 'Branch names', 'Agent instructions', 'Agents', 'Review', 'Pipeline and policies', 'Plugins', 'Documents', 'Remote instances', 'Danger zone']);
     // One section per screen, under a breadcrumb.
-    await userEvent.click(within(group).getByRole('button', { name: 'Review' }));
+    await userEvent.click(within(group).getByRole('row', { name: 'Review' }));
     const main = screen.getByRole('main');
     expect(await within(main).findByRole('heading', { name: 'Review' })).toBeInTheDocument();
     expect(within(main).getAllByRole('region')).toHaveLength(1);

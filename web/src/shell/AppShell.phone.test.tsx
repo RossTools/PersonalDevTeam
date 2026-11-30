@@ -333,10 +333,10 @@ describe('phone', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(here()).toBe('/settings');
     const list = await within(main).findByRole('navigation', { name: 'Settings sections' });
-    expect(within(list).getAllByRole('button').map((r) => r.textContent)).toEqual(expect.arrayContaining(['This host', 'Plugins', 'All connections', 'Notifications', 'Add project']));
+    expect([...within(list).getAllByRole('button'), ...within(list).getAllByRole('row')].map((r) => r.textContent)).toEqual(expect.arrayContaining(['This host', 'Plugins', 'All connections', 'Notifications', 'Add project']));
     // A section in the list is a screen of its own, and Back comes out of it.
     await userEvent.click(within(list).getByRole('button', { name: /Alpha/ }));
-    await userEvent.click(within(within(list).getByRole('group', { name: 'Alpha' })).getByRole('button', { name: 'Danger zone' }));
+    await userEvent.click(within(within(list).getByRole('group', { name: 'Alpha' })).getByRole('row', { name: 'Danger zone' }));
     expect(here()).toBe('/settings/projects/ALP/danger-zone');
     expect(await within(main).findByRole('button', { name: 'Remove project…' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Back' }));

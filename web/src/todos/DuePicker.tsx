@@ -29,9 +29,6 @@ const SLOTS = [
   { time: '18:00', label: 'Evening' },
 ];
 
-const option =
-  'flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-sm outline-none hover:bg-surface-2 focus-visible:bg-surface-2 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-control-touch [&>svg]:size-3.5 [&>svg]:shrink-0';
-
 export function DuePicker({ open, onOpenChange, anchor, value, now, onChange, onCustomRepeat, panel: startPanel = 'date', label }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -152,21 +149,19 @@ function DatePanel({ value, now, onPick, onTime, onRepeat, onClear }: {
           </span>
         )}
       </div>
-      <div className="flex flex-col p-1.5">
-        {quickPicks(now).map((q) => (
-          <button key={q.id} type="button" className={option} onClick={() => onPick({ dueOn: q.dueOn, dueTime: q.dueTime ?? '' })}>
-            {PICK_ICON[q.id]}
-            <span className="flex-1">{q.label}</span>
-            <span className="text-xs text-muted-foreground">{pickText(q)}</span>
-          </button>
-        ))}
-        {value.dueOn && (
-          <button type="button" className={option} onClick={() => onPick({ dueOn: '' })}>
-            <Ban aria-hidden className="text-muted-foreground" />
-            <span className="flex-1">No date</span>
-          </button>
-        )}
-      </div>
+      <MenuList
+        label="Quick picks"
+        className="p-1.5"
+        entries={[
+          ...quickPicks(now).map((q): MenuEntry => ({
+            label: q.label,
+            icon: PICK_ICON[q.id],
+            detail: pickText(q),
+            onSelect: () => onPick({ dueOn: q.dueOn, dueTime: q.dueTime ?? '' }),
+          })),
+          ...(value.dueOn ? [{ label: 'No date', icon: <Ban aria-hidden className="text-muted-foreground" />, onSelect: () => onPick({ dueOn: '' }) }] : []),
+        ]}
+      />
       <div className="border-t border-border px-2 pt-2.5 pb-2">
         <Calendar
           aria-label="Due date"
@@ -214,7 +209,7 @@ function Pill({ icon, text, set, label, onOpen, onClear, clearLabel }: {
         <span className="truncate">{text}</span>
       </button>
       {set && (
-        <IconButton label={clearLabel} size="sm" noTooltip onClick={onClear} className="mr-0.5 size-6 shrink-0 text-muted-foreground">
+        <IconButton label={clearLabel} size="xs" noTooltip onClick={onClear} className="mr-0.5 shrink-0 text-muted-foreground">
           <X aria-hidden />
         </IconButton>
       )}
