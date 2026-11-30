@@ -126,4 +126,16 @@ if "$script" -C "$dir" check 2>/dev/null; then fail "check with no arguments che
 setup good PDT-1.md $'---\nkind: fixed\n---\nA fix.\n'
 "$script" -C "$dir" check || fail "check with no arguments passes good fragments"
 
+# --- opted-out: a PR description opts out with [no-changelog] on a line of its own, outside comments
+template="$(dirname "$script")/../.github/PULL_REQUEST_TEMPLATE.md"
+if "$script" opted-out < "$template"; then fail "the PR template's own text must not opt out"; fi
+opts_out() { printf '%s' "$1" | "$script" opted-out; }
+opts_out $'Docs only.\n\n[no-changelog]\n' || fail "opted-out accepts the marker on its own line"
+opts_out $'Docs only.\r\n  [no-changelog]  \r\n' || fail "opted-out accepts CRLF and spaces"
+opts_out $'<!-- a note --> [no-changelog]\n' || fail "opted-out accepts the marker after a comment on its line"
+for body in '' $'Says `[no-changelog]` in a sentence.\n' $'<!-- [no-changelog] -->\n' \
+  $'<!--\n[no-changelog]\n-->\n' $'- [ ] [no-changelog]\n'; do
+  if opts_out "$body"; then fail "opted-out should refuse: $body"; fi
+done
+
 if [ "$failed" = 0 ]; then echo "changelog tests passed"; else exit 1; fi
