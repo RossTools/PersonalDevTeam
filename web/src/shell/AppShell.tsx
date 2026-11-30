@@ -6,6 +6,7 @@ import { branchUrl } from '../projects/forgeLinks';
 import { Button, EmptyState, IconButton, Link, ListHeading, Sheet, Skeleton, toast, useConfirm, useThemePref, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { Place } from '../common/PlacePicker';
+import { buttonNamed } from '../common/focusLost';
 import { runAction } from '../common/useAction';
 import { useAgentAvailability } from '../common/useAgentAvailability';
 import { EmptyPane } from '../common/EmptyPane';
@@ -763,6 +764,7 @@ export function AppShell() {
       className="w-full"
       onCommit={(name) => { setRenamingWorkspace(false); void runAction(() => ws.renameWorkspace(shownWorkspace.id, name)); }}
       onCancel={() => setRenamingWorkspace(false)}
+      returnFocus={buttonNamed('Screen actions')}
     />
   ) : view === 'sessions' && detail ? (shownWorkspace?.ticket ? `${shownWorkspace.ticket.key} ${shownWorkspace.ticket.title}` : shownWorkspace?.name ?? label)
   : view === 'files' && detail && filesRoute?.path ? filesRoute.path.split('/').filter(Boolean).pop() ?? label

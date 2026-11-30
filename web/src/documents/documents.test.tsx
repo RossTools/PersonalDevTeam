@@ -164,6 +164,7 @@ describe('documents', () => {
     await userEvent.clear(field);
     await userEvent.type(field, 'Q4 plan{Enter}');
     expect(await screen.findByRole('heading', { name: 'Q4 plan', level: 1 })).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Q4 plan' }), 'focus goes back to the title').toHaveFocus());
     // A rename reads the document again, not its content from the provider.
     expect(calls.filter((c) => c.path === '/api/documents/d1/content')).toHaveLength(contentReads);
     await userEvent.click(screen.getByRole('button', { name: 'Document actions' }));

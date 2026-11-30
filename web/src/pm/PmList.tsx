@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { listRows } from '../common/focusLost';
 import { Plus } from 'lucide-react';
 import { IconButton, List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, WatchMark, useMenuAt } from '@ui';
 import { useAllWatches } from '../common/Watch';
@@ -66,6 +67,7 @@ export function PmList({ selection, onSelect, onNew }: {
                   initial={info.title}
                   onCommit={(t) => { setRenaming(null); rename(info.session.id, t); }}
                   onCancel={() => setRenaming(null)}
+                  returnFocus={() => listRows(document.querySelector('[aria-label="PM conversations"]')).find((r) => r.dataset.key === info.session.id)}
                 />
               </RowField>
             ) : info.title}

@@ -140,6 +140,8 @@ describe('ticket tab', () => {
     await userEvent.clear(input);
     await userEvent.type(input, 'Fix the login{Enter}');
     await waitFor(() => expect(patches(calls)).toContainEqual({ title: 'Fix the login' }));
+    // Focus goes back to the pencil, not the page.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Edit title' })).toHaveFocus());
   });
 
   it('edits the description with a preview, saving only when changed', async () => {

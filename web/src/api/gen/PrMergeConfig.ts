@@ -13,4 +13,9 @@ number: number | string,
  * Merge only while its head is this commit (`{{trigger.headSha}}`: the one reviewed and approved). A push since
  * leaves by `refused` with `code` `head_moved`, and GitHub is told the commit too, so one in between is refused.
  */
-headSha: string | null, };
+headSha: string | null, 
+/**
+ * Merge only while it targets this base branch (the one it was approved into: `{{steps.approval.base}}`). One
+ * retargeted since leaves by `refused` with `code` `retargeted`.
+ */
+base: string | null, };

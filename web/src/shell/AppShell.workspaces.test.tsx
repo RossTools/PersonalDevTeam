@@ -356,6 +356,7 @@ describe('workspaces', () => {
     await userEvent.click(within(list).getByRole('button', { name: 'New workspace' }));
     await userEvent.type(within(list).getByRole('textbox', { name: 'New workspace name' }), 'Spike{Enter}');
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/workspaces', body: { name: 'Spike' } }));
+    await waitFor(() => expect(within(list).getByRole('button', { name: 'New workspace' }), 'focus goes back to +').toHaveFocus());
 
     fireEvent.contextMenu(within(list).getByRole('row', { name: /Release/ }));
     await userEvent.click(within(screen.getByRole('menu', { name: 'Workspace Release' })).getByRole('menuitem', { name: 'Rename' }));
@@ -363,6 +364,7 @@ describe('workspaces', () => {
     await userEvent.clear(name);
     await userEvent.type(name, 'Ship{Enter}');
     await waitFor(() => expect(calls).toContainEqual({ method: 'PATCH', path: '/api/workspaces/wr', body: { name: 'Ship' } }));
+    await waitFor(() => expect(within(list).getByRole('row', { name: /Release|Ship/ }), 'focus goes back to the row').toHaveFocus());
 
     fireEvent.contextMenu(within(list).getByRole('row', { name: /Release/ }));
     await userEvent.click(within(screen.getByRole('menu', { name: 'Workspace Release' })).getByRole('menuitem', { name: /Delete/ }));
@@ -373,6 +375,14 @@ describe('workspaces', () => {
     const menu = screen.getByRole('menu', { name: 'Workspace Alpha' });
     expect(within(menu).queryByRole('menuitem', { name: 'Rename' })).not.toBeInTheDocument();
     expect(within(menu).queryByRole('menuitem', { name: /Delete/ })).not.toBeInTheDocument();
+  });
+  it('gives focus back to a tab after renaming it', async () => {
+    stubWorkspaces({});
+    renderWithQuery(<AppShell />);
+    await userEvent.dblClick(await screen.findByRole('tab', { name: /Claude A/ }));
+    expect(screen.getByRole('textbox', { name: 'Tab name' })).toHaveFocus();
+    await userEvent.keyboard('{Escape}');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Claude A/ })).toHaveFocus());
   });
   it('moves tabs from the right-click menu and by dragging', async () => {
     const calls = stubWorkspaces({ 'PATCH /api/tabs/tb': tabOf('tb', 'wa', 'b', 0), 'PATCH /api/tabs/ta': tabOf('ta', 'wr', 'a', 0) });

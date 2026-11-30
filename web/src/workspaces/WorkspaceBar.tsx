@@ -71,6 +71,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
           className="w-32 text-xs"
           onCommit={(t) => { setRenaming(null); rename(t); }}
           onCancel={() => setRenaming(null)}
+          returnFocus={() => document.getElementById(workspaceTabId(tab.id))}
         />
       ) : (
         <ContextMenu label={`Tab ${title}`} entries={() => tabMenu(ws, tab, () => setRenaming(tab.id))}>
