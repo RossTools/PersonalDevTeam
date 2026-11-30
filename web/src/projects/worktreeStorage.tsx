@@ -5,6 +5,7 @@ import { Badge, Button, toast, useConfirm } from '@ui';
 import { Eraser, Trash2 } from 'lucide-react';
 import { api, ApiError } from '../api/client';
 import type { DiskLevel } from '../api/gen/DiskLevel';
+import type { StorageView } from '../api/gen/StorageView';
 import type { WorktreeSize } from '../api/gen/WorktreeSize';
 import { useAction } from '../common/useAction';
 import { invalidateWorktrees } from '../common/worktrees';
@@ -116,10 +117,28 @@ export function RemoveButton({ wt, size }: { wt: { id: string; branch: string };
   );
 }
 
-/** Clean all finished: the build output of every Done or Won't do ticket's worktree, now. */
+/** The worktrees Clean all finished takes, and their build output as last measured. */
+function finishedBuildOutput(s: StorageView): { count: number; bytes: number } {
+  const finished = s.projects.flatMap((p) => p.worktrees).filter((w) => w.ticket?.finished && !w.missing && (w.size?.build ?? 1) > 0);
+  return { count: finished.length, bytes: finished.reduce((n, w) => n + (w.size?.build ?? 0), 0) };
+}
+
+/** Clean all finished: confirms with how many worktrees and how much space, then cleans their build output now. */
 export function useCleanFinished() {
+  const confirm = useConfirm();
   const settle = useSettle();
   return useAction(async () => {
+    const { count, bytes } = finishedBuildOutput(await api.storage());
+    if (count === 0) {
+      toast.info('No finished ticket’s worktree has build output');
+      return;
+    }
+    const { ok } = await confirm({
+      title: `Clean ${plural(count, 'finished worktree')}?`,
+      body: `Removes ${bytes > 0 ? `about ${formatBytes(bytes)} of ` : ''}build output from the worktrees of Done and Won't do tickets. Their work and branches stay; the next build there starts from scratch.`,
+      action: 'Clean all finished',
+    });
+    if (!ok) return;
     try {
       const r = await api.cleanFinished();
       toast.success(r.cleaned ? `Cleaned ${plural(r.cleaned, 'worktree')}, freed ${formatBytes(r.freed)}` : 'No finished ticket’s worktree had build output');
