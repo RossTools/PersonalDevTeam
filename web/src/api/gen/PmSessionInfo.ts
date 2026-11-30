@@ -21,7 +21,8 @@ unseen: boolean,
  */
 lastActivity: number, rotation: Rotation, reason: RotateReason | null, 
 /**
- * Its journal entry: the latest checkpoint, or the one it wrote as it ended.
+ * Its journal entry: the latest checkpoint, or the one it wrote as it ended. A list has its first line
+ * ([`journal_line`]); `GET /api/pm/sessions/{id}` has the whole entry.
  */
 journal: string | null, 
 /**

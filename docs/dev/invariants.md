@@ -274,6 +274,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   result is written only if the step is still `running` with the same attempt.
 - **Never hold a global lock across git or the network.** Ticket Start fetches the base before it takes its
   project's start lock (`AppState::ticket_start_locks`), which covers only the checks, the worktree and the rows.
+  The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
+  lock every local-forge project shares.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api

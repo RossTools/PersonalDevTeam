@@ -19,7 +19,8 @@
 //! A remote attempt (PDT-730) has its branch and worktree on a remote instance: each read brings the branch's head
 //! from there into the project's checkout first (`exec::pull_branch`), so the change request, its merge and the push
 //! go on here as for any branch, and CI runs in its worktree there (`exec::start_remote_ci`), its output in the same
-//! log. A refused push's catching up merges the base into the branch there.
+//! log. A refused push's catching up merges the base into the branch there. The branch is brought here before the
+//! lock every project's change requests share is taken, so an instance that is slow or hangs holds up only that branch.
 
 use crate::error::{ApiError, OrNotFound};
 use crate::extract::ApiPath;
@@ -54,12 +55,19 @@ const CAP_EVERY: Duration = Duration::from_secs(5);
 /// How many times a change request's refused push is recovered before PDT asks the user instead.
 const MAX_RECOVERIES: u32 = 3;
 
+/// One branch's lock ([`LocalCiState::branch`]).
+type BranchLock = Arc<tokio::sync::Mutex<()>>;
+
 /// What every local-forge project shares: the CI runs going on in this pdtd, and the wake-up when one ends.
 pub(crate) struct LocalCiState {
     /// Each running CI process by run id, with the signal that stops it.
     live: Mutex<HashMap<i64, Arc<tokio::sync::Notify>>>,
-    /// One change request moves on at a time (two reads at once would open two, or start CI twice).
+    /// One change request moves on at a time (two reads at once would open two, or start CI twice). Never held across
+    /// a call to a remote instance: a remote attempt's branch is brought here under its branch's lock first.
     step: tokio::sync::Mutex<()>,
+    /// By (project, branch): one read of a branch's change request at a time, from bringing a remote attempt's branch
+    /// here to the end of its step, so the branch doesn't move under its own step (PDT-751).
+    branches: Mutex<HashMap<(String, String), BranchLock>>,
     /// How many refused pushes each change request recovered from, by id (PDT-245).
     recoveries: Mutex<HashMap<i64, u32>>,
     /// (project, branch) of each run that ended.
@@ -73,6 +81,7 @@ impl Default for LocalCiState {
         LocalCiState {
             live: Default::default(),
             step: Default::default(),
+            branches: Default::default(),
             recoveries: Default::default(),
             ended: tx,
             ended_rx: Mutex::new(Some(rx)),
@@ -87,6 +96,13 @@ impl LocalCiState {
 
     fn recoveries(&self) -> std::sync::MutexGuard<'_, HashMap<i64, u32>> {
         self.recoveries.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The lock of `branch` in `project` (the locks no read holds are dropped).
+    fn branch(&self, project: &str, branch: &str) -> BranchLock {
+        let mut m = self.branches.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, l| Arc::strong_count(l) > 1);
+        m.entry((project.to_string(), branch.to_string())).or_default().clone()
     }
 }
 
@@ -167,14 +183,22 @@ impl LocalForge {
 
     /// Moves `branch`'s change request on (see the module docs) and gives it; None when it has none.
     async fn step(&self, branch: &str) -> Result<Option<Stepped>, ForgeError> {
+        let lock = self.ci.branch(&self.project_id, branch);
+        let _branch = lock.lock().await;
+        // A remote attempt's branch is brought here first, before `step` is taken: the instance may be slow (a whole
+        // repository's first bundle) or hang, and every project's change requests wait on `step`. Err: its instance
+        // can't be asked now (it has left, or can't be reached), so the branch is as last seen and CI waits.
+        let pulled = match self.attempt(branch).await? {
+            Some(a) if a.instance_id.is_some() => Some(self.pull(&a).await),
+            _ => None,
+        };
         let _one = self.ci.step.lock().await;
         let change = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)?;
-        let attempts = self.store.list_active_attempts().await.map_err(failed)?;
-        let attempt = attempts.into_iter().find(|a| a.project_id == self.project_id && a.attempt.branch == branch);
-        // A remote attempt's branch is brought here first; Err: its instance can't be asked now (it has left, or
-        // can't be reached), so the branch is as last seen and CI waits.
+        let attempt = self.attempt(branch).await?;
         let remote = match &attempt {
-            Some(a) if a.instance_id.is_some() => Some(self.pull(a).await),
+            Some(a) if a.instance_id.is_some() => {
+                Some(pulled.unwrap_or_else(|| Err("the attempt moved to another instance".into())))
+            }
             _ => None,
         };
         let head = match &remote {
@@ -283,6 +307,12 @@ impl LocalForge {
             change.auto_merge = true;
         }
         Ok(Some(self.stepped(change, mergeable).await))
+    }
+
+    /// The project's active attempt on `branch`.
+    async fn attempt(&self, branch: &str) -> Result<Option<AttemptInfo>, ForgeError> {
+        let attempts = self.store.list_active_attempts().await.map_err(failed)?;
+        Ok(attempts.into_iter().find(|a| a.project_id == self.project_id && a.attempt.branch == branch))
     }
 
     /// Brings a remote attempt's branch from its instance into the project's checkout: the instance, and the branch's
