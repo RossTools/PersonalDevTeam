@@ -666,10 +666,10 @@ fn hello(name: &str, version: &str) -> Value {
 async fn joining_takes_from_the_owner_only_what_pairing_would_take() {
     let remote = instance("win-box").await;
     remote.state.link.set_no_join_heartbeat(true);
-    let join_owner = |owner: Value, key: &str, branch: &str| {
+    let join_with = |owner: Value, key: &str, branch: &str, link: String, project: String| {
         let reply = json!({
-            "linkId": uuid::Uuid::now_v7().to_string(),
-            "project": {"id": uuid::Uuid::now_v7().to_string(), "key": key, "name": "Valley app", "baseBranch": branch},
+            "linkId": link,
+            "project": {"id": project, "key": key, "name": "Valley app", "baseBranch": branch},
             "owner": owner,
             "publicKey": public_key(),
         })
@@ -682,6 +682,8 @@ async fn joining_takes_from_the_owner_only_what_pairing_would_take() {
             call(&app, "POST", "/api/remote-projects", Some(body)).await
         }
     };
+    let id = || uuid::Uuid::now_v7().to_string();
+    let join_owner = |owner: Value, key: &str, branch: &str| join_with(owner, key, branch, id(), id());
 
     // A key in lower case is this instance's key upper-cased; one that isn't a key at all is suggested from the name.
     let (s, v) = join_owner(hello("studio", "1.0.0"), "valley", "main").await;
@@ -699,6 +701,11 @@ async fn joining_takes_from_the_owner_only_what_pairing_would_take() {
         (hello("studio", "1.0.0"), "-main"),
     ] {
         let (s, v) = join_owner(owner, "WEB", branch).await;
+        assert_eq!(s, StatusCode::BAD_GATEWAY, "{v}");
+    }
+    // Link and project ids name folders here (`checkouts/<id>`): one that isn't a UUID is refused.
+    for (link, project) in [("../../escape".to_string(), id()), (id(), "/tmp/elsewhere".to_string())] {
+        let (s, v) = join_with(hello("studio", "1.0.0"), "WEB", "main", link, project).await;
         assert_eq!(s, StatusCode::BAD_GATEWAY, "{v}");
     }
     assert_eq!(remote_projects(&remote).await.as_array().unwrap().len(), before);
