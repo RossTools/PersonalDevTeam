@@ -10,7 +10,7 @@ import { useAnswer } from './useAnswer';
 import { undoLast } from './held';
 import { useItemView } from './itemView';
 import { ItemLayout } from './ItemLayout';
-import { getKeymap, inboxKeyLabel, inboxKeyOf } from '../keymap/keymap';
+import { getKeymap, inboxKeyOf } from '../keymap/keymap';
 
 /**
  * Keys typed into a field, or with a dialog or menu open, are not the Inbox's; nor is Enter on a focused button or
@@ -115,8 +115,7 @@ function ItemPane({ item, items, onSelect }: { item: InboxItem; items: InboxItem
           break;
         case 'dismiss': {
           // The item's own Dismiss, where it has one (an agent's question answers the agent); else PDT's.
-          const label = inboxKeyLabel('dismiss');
-          const d = k.spec.actions.find((a) => a.kbd !== undefined && a.kbd === label);
+          const d = k.spec.actions.find((a) => a.dismisses);
           if (d) { if (!d.disabled && !d.pending) d.run(); } else void k.dismiss();
           break;
         }

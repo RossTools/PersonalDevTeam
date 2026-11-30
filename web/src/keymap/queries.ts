@@ -6,7 +6,7 @@ import type { KeymapOverrides } from '../api/gen/KeymapOverrides';
 import { POLL } from '../common/poll';
 import { setOverrides, useKeymap, type Keymap } from './keymap';
 
-const keymapKeys = {
+export const keymapKeys = {
   overrides: ['keymap'] as const,
 };
 
@@ -27,7 +27,9 @@ export function useSaveKeymap() {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: (o: KeymapOverrides) => api.saveKeymap(o),
-    onMutate: (o) => {
+    onMutate: async (o) => {
+      // A poll already on its way would land after this and put the old keys back until the save returns.
+      await qc.cancelQueries({ queryKey: keymapKeys.overrides });
       const before = qc.getQueryData<KeymapOverrides>(keymapKeys.overrides);
       qc.setQueryData(keymapKeys.overrides, o);
       setOverrides(o);

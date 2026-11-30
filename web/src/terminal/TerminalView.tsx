@@ -13,7 +13,8 @@ import { Composer } from '../common/Composer';
 import { Button, toast } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { runPrefixKey } from '../workspaces/keys';
-import { applyPending, pressBarKey, SEND_KEYS, tapCtrl, tapPrefix, wordAt, type Pending } from './keyBar';
+import { applyPending, prefixButtonLabel, prefixButtonName, pressBarKey, SEND_KEYS, tapCtrl, tapPrefix, wordAt, type Pending } from './keyBar';
+import { getKeymap, useKeymap } from '../keymap/keymap';
 import { useTerminalFontSize } from './fontSize';
 import { openExternal } from '../common/open';
 
@@ -331,7 +332,7 @@ export function TerminalView({ sessionId, url, sessionStatus, polledAt, composin
     refocus();
   };
   const onPrefix = () => {
-    const r = tapPrefix(pendingRef.current);
+    const r = tapPrefix(pendingRef.current, getKeymap().prefix);
     setPending(r.pending);
     if (r.send !== undefined) sendBytes(r.send);
     refocus();
@@ -570,6 +571,8 @@ function KeyBar({ pending, keyboardUp, onKey, onCtrl, onPrefix, onKeyboard }: {
   onPrefix: () => void;
   onKeyboard: () => void;
 }) {
+  // The user's prefix (Settings › Keyboard shortcuts), as the button shows it.
+  const km = useKeymap();
   // Don't take focus from the terminal, or the soft keyboard would close on each tap.
   const keep = (e: { preventDefault(): void }) => e.preventDefault();
   const key = (label: string, aria: string, onClick: () => void, pressed?: boolean) => (
@@ -598,7 +601,7 @@ function KeyBar({ pending, keyboardUp, onKey, onCtrl, onPrefix, onKeyboard }: {
       {key('Ctrl', 'Control', onCtrl, pending === 'ctrl')}
       {send(ctrlC)}
       {arrows.map(send)}
-      {key('⌃]', 'PDT prefix (Control ])', onPrefix, pending === 'prefix')}
+      {key(prefixButtonLabel(km.prefix, km.mac), prefixButtonName(km.prefix), onPrefix, pending === 'prefix')}
       {key('⌨', keyboardUp ? 'Hide keyboard' : 'Show keyboard', onKeyboard)}
     </div>
   );
