@@ -4,6 +4,7 @@ import { Alert, Button, Select } from '@ui';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
 import { branchOptions } from '../common/branchOptions';
+import { LoadError } from '../common/QueryStatus';
 import { parseChoice, RunMenu, useRunChoices } from './RunMenu';
 import { useStartRun } from './useStartRun';
 import { projectKeys } from '../projects/queries';
@@ -38,8 +39,8 @@ export function RunBranchForm({ project, onSelectRun }: { project: Project; onSe
       <Button type="submit" variant="ghost" size="sm" aria-label="Run branch" disabled={!branch || !what} pending={start.isPending}>
         Run
       </Button>
-      {branches.isError && <Alert tone="error" className="w-full">{branches.error.message}</Alert>}
-      {start.isError && <Alert tone="error" className="w-full">{start.error.message}</Alert>}
+      <LoadError what="Branches" error={branches.error} onRetry={() => void branches.refetch()} className="w-full" />
+      {start.error && <Alert tone="error" className="w-full">{start.error.message}</Alert>}
     </form>
   );
 }

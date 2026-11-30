@@ -4,6 +4,7 @@ import { Badge } from '@ui/Badge';
 import { CheckTable } from '@ui/CheckTable';
 import { Button } from '@ui/Button';
 import { StatusDot, type Status } from '@ui/StatusDot';
+import { UnseenDot } from '@ui/UnseenDot';
 import { Input } from '@ui/Input';
 import { Switch } from '@ui/Switch';
 import { MenuButton } from '@ui/Menu';
@@ -54,7 +55,7 @@ function Agents() {
             trailing={
               <>
                 <span className={`text-meta ${tone(a.state)}`}>{a.state}</span>
-                {a.unseen && <span role="img" aria-label="unseen" className="inline-block size-1.5 rounded-full bg-primary" />}
+                {a.unseen && <UnseenDot />}
               </>
             }
             onMenu={() => setMenuAt(a.title)}

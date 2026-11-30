@@ -159,7 +159,7 @@ function RunConfiguration({ project, settings, setUpEntries }: { project: Projec
           {config.isPending ? (
             <Skeleton lines={4} label="Loading the run configuration" />
           ) : config.isError ? (
-            <Alert tone="error">{config.error.message}</Alert>
+            <LoadError what="The run configuration" error={config.error} onRetry={() => void config.refetch()} />
           ) : config.data.file ? (
             <div className="max-h-80 overflow-auto rounded-md border border-border">
               <CodeViewer name={config.data.filePath ?? 'project.toml'} text={config.data.file} />

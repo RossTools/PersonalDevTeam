@@ -1,12 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, FilePlus2, FileSpreadsheet, FileText, Link2, PanelRight, Unlink } from 'lucide-react';
-import { Button, IconButton, Link, MenuButton } from '@ui';
+import { Button, EmptyState, IconButton, Link, MenuButton } from '@ui';
 import { routePath } from '../shell/route';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
 import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
-import { actionError, runAction, useAction } from '../common/useAction';
+import { runAction, useAction } from '../common/useAction';
+import { LoadError } from '../common/QueryStatus';
 import { besideEntries, useBesideTargets } from './BesidePanel';
 import { ImportDocumentDialog, LinkDocumentDialog, NewDocumentDialog } from './LazyDocumentDialogs';
 import { invalidateDocuments, openDocument, providerLabel, useDocumentProviders, useDocuments } from './queries';
@@ -101,13 +102,13 @@ function LinkedDocuments({ link, projectId, ticket, empty, wrap }: {
   );
   const body = (
     <>
-      {docs.isSuccess && list.length === 0 && <p className="text-xs text-muted-foreground">{empty}</p>}
+      {docs.isSuccess && list.length === 0 && <EmptyState size="inline">{empty}</EmptyState>}
       {list.length > 0 && (
         <ul aria-label="Linked documents" className="flex flex-col gap-1.5">
           {list.map((d) => <DocumentRow key={d.id} doc={d} provider={providerLabel(providers.data?.providers, d.provider)} beside={beside} onUnlink={() => unlink(d)} />)}
         </ul>
       )}
-      {docs.isError && <p role="alert" className="text-xs text-destructive">{actionError(docs.error)}</p>}
+      <LoadError what="Documents" error={docs.error} onRetry={() => void docs.refetch()} />
       {dialog === 'new' && (
         <NewDocumentDialog projects={projects} projectId={projectId} ticket={ticket} onClose={done} onCreated={(d) => { done(); openDocument(d.id); }} />
       )}

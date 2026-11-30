@@ -1,6 +1,6 @@
 // The Inbox's list on a phone (PDT-117): Needs you | Updates, and Review all in the thumb's reach.
 import { useState } from 'react';
-import { Button, ListHeading, SegmentedControl } from '@ui';
+import { Button, ListHeading, SegmentedControl, UnseenDot } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import { NeedsYouGroups, UpdatesList } from './InboxList';
@@ -55,7 +55,7 @@ export function PhoneInboxList({ items, updates, loading, failed, updatesFailed,
             { value: 'needs', label: <>Needs you <span className="tabular-nums">{items.length}</span></>, 'aria-label': `Needs you (${items.length})` },
             {
               value: 'updates',
-              label: <>Updates{unread && <span aria-hidden className="size-1.5 rounded-full bg-primary" />}</>,
+              label: <>Updates{unread && <UnseenDot decorative />}</>,
               'aria-label': unread ? 'Updates (unread)' : 'Updates',
             },
           ]}

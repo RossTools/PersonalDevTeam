@@ -191,6 +191,19 @@ describe('design system rules', () => {
     ]);
   });
 
+  it('draws state and unread dots with StatusDot and UnseenDot, not a hand-made rounded-full dot', () => {
+    // The stepper's current-stage mark sits inside its ring: a shape, not a dot of its own.
+    expect(offenders(/<span\b[^>]*className="[^"]*\brounded-full\b/, (p) => outsideUi(p) && p !== 'src/common/StageStepper.tsx')
+      .filter((line) => /(?<![\w-])size-(1\.5|2)(?![\w-])/.test(line))).toEqual([]);
+  });
+
+  it("shows a query's failure with QueryStatus or LoadError, not a bare error Alert or a hand-made alert line", () => {
+    // In place of the content (an early return, a ternary) it is a load failure: "X could not be loaded: …", with
+    // Retry. A form's or action's error beside its control stays an Alert.
+    expect(offenders(/(\breturn\b|\.(error|isError)\s*\?).*<Alert tone="error"[^>]*>\{\w+\.error\.message\}/, outsideUi)).toEqual([]);
+    expect(offenders(/<p role="alert"/, outsideUi)).toEqual([]);
+  });
+
   it('keeps React Aria, Base UI, React Flow and the primitives behind @ui', () => {
     expect(
       offenders(/from ['"](react-aria-components|react-aria|react-stately|@base-ui\/react[^'"]*|@xyflow\/react[^'"]*|@ui\/primitives[^'"]*)['"]/, (p) => !p.startsWith('ui/')),

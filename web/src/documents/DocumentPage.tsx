@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, Plus, X } from 'lucide-react';
-import { Button, Dialog, download, EmptyState, IconButton, Link, MenuButton, RelativeTime, Skeleton, useConfirm, type MenuEntry } from '@ui';
+import { ExternalLink, Plus } from 'lucide-react';
+import { Button, Chip, Dialog, download, EmptyState, Link, MenuButton, RelativeTime, Skeleton, useConfirm, type MenuEntry } from '@ui';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
 import { ProjectKey } from '../common/BranchChip';
@@ -150,18 +150,16 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
             <span aria-hidden>·</span>
             <span role="group" aria-label="Links" className="contents">
               {d.projects.map((p) => (
-                <span key={p.id} className="inline-flex items-center gap-1 rounded-sm bg-accent py-0.5 pr-0.5 pl-1.5 text-xs text-foreground">
+                <Chip key={p.id} onRemove={() => unlinkProject(p.id)} removeLabel={`Unlink ${p.name}`}>
                   <ProjectKey projectKey={p.key} /> {p.name}
-                  <IconButton label={`Unlink ${p.name}`} size="xs" variant="ghost" onClick={() => unlinkProject(p.id)}><X aria-hidden /></IconButton>
-                </span>
+                </Chip>
               ))}
               {d.tickets.map((t) => (
-                <span key={t.id} className="inline-flex max-w-full min-w-0 items-center gap-1 rounded-sm bg-accent py-0.5 pr-0.5 pl-1.5 text-xs text-foreground">
+                <Chip key={t.id} onRemove={() => unlinkTicket(t.id)} removeLabel={`Unlink ${t.key}`}>
                   <Link tone="quiet" className="min-w-0 gap-1" onClick={() => openTicket({ id: t.id, projectId: t.projectId })} title={t.title}>
                     <TicketKey ticketKey={t.key} /> <span className="truncate">{t.title}</span>
                   </Link>
-                  <IconButton label={`Unlink ${t.key}`} size="xs" variant="ghost" onClick={() => unlinkTicket(t.id)}><X aria-hidden /></IconButton>
-                </span>
+                </Chip>
               ))}
               {unlinked.length > 0 && (
                 <MenuButton label="Link a project" entries={() => unlinked.map((p) => ({
