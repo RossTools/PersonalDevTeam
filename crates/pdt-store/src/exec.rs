@@ -60,18 +60,21 @@ impl Store {
         Ok(row.map(to_exec))
     }
 
-    /// The sessions run for the owner on `link_id` (every link's when None), newest first.
-    pub async fn list_exec_sessions(&self, link_id: Option<&str>) -> Result<Vec<ExecSession>, StoreError> {
-        let sql = format!(
-            "SELECT {COLUMNS} FROM exec_sessions WHERE (?1 IS NULL OR link_id = ?1) ORDER BY created_at DESC, session_id"
-        );
-        let rows: Vec<Row> = sqlx::query_as(sqlx::AssertSqlSafe(sql)).bind(link_id).fetch_all(&self.pool).await?;
-        Ok(rows.into_iter().map(to_exec).collect())
+    /// The sessions still open (running, or parked until the owner sends to them) for the owner on `link_id` (every
+    /// link's when None), newest first.
+    pub async fn list_open_exec_sessions(&self, link_id: Option<&str>) -> Result<Vec<ExecSession>, StoreError> {
+        let filter = if link_id.is_some() { "link_id = ? AND ended_at IS NULL" } else { "ended_at IS NULL" };
+        let sql = format!("SELECT {COLUMNS} FROM exec_sessions WHERE {filter} ORDER BY created_at DESC, session_id");
+        let mut q = sqlx::query_as::<_, Row>(sqlx::AssertSqlSafe(sql));
+        if let Some(link_id) = link_id {
+            q = q.bind(link_id);
+        }
+        Ok(q.fetch_all(&self.pool).await?.into_iter().map(to_exec).collect())
     }
 
-    /// Its process ended.
+    /// Its process ended: its pdt-mcp token no longer passes calls on to the owner.
     pub async fn end_exec_session(&self, session_id: &str, at: i64) -> Result<(), StoreError> {
-        sqlx::query("UPDATE exec_sessions SET ended_at = COALESCE(ended_at, ?) WHERE session_id = ?")
+        sqlx::query("UPDATE exec_sessions SET ended_at = COALESCE(ended_at, ?), token = '' WHERE session_id = ?")
             .bind(at)
             .bind(session_id)
             .execute(&self.pool)
@@ -81,16 +84,21 @@ impl Store {
 
     /// Ends every terminal still open: this instance just started, so none of their PTYs runs.
     pub async fn end_open_exec_terminals(&self, at: i64) -> Result<u64, StoreError> {
-        let r = sqlx::query("UPDATE exec_sessions SET ended_at = ? WHERE terminal = 1 AND ended_at IS NULL")
-            .bind(at)
-            .execute(&self.pool)
-            .await?;
+        let r =
+            sqlx::query("UPDATE exec_sessions SET ended_at = ?, token = '' WHERE terminal = 1 AND ended_at IS NULL")
+                .bind(at)
+                .execute(&self.pool)
+                .await?;
         Ok(r.rows_affected())
     }
 
-    pub async fn delete_exec_session(&self, session_id: &str) -> Result<(), StoreError> {
-        sqlx::query("DELETE FROM exec_sessions WHERE session_id = ?").bind(session_id).execute(&self.pool).await?;
-        Ok(())
+    /// Forgets the sessions that ended before `before` (opened again, a session gets a new row).
+    pub async fn prune_exec_sessions(&self, before: i64) -> Result<u64, StoreError> {
+        let r = sqlx::query("DELETE FROM exec_sessions WHERE ended_at IS NOT NULL AND ended_at < ?")
+            .bind(before)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected())
     }
 
     /// A project's placement rules on the owner; none until it is given some.
@@ -151,18 +159,30 @@ mod tests {
         store.put_exec_session(&e).await.unwrap();
         assert_eq!(store.get_exec_session("s").await.unwrap(), Some(e.clone()));
         store.end_exec_session("s", 5).await.unwrap();
-        assert_eq!(store.list_exec_sessions(Some(&link.link_id)).await.unwrap()[0].ended_at, Some(5));
+        let ended = store.get_exec_session("s").await.unwrap().unwrap();
+        assert_eq!((ended.ended_at, ended.token.as_str()), (Some(5), ""), "its token goes with it");
+        assert!(store.list_open_exec_sessions(Some(&link.link_id)).await.unwrap().is_empty());
         store.put_exec_session(&e).await.unwrap();
-        assert_eq!(store.get_exec_session("s").await.unwrap().unwrap().ended_at, None, "opened again");
-        assert!(store.list_exec_sessions(Some("other")).await.unwrap().is_empty());
+        assert_eq!(store.get_exec_session("s").await.unwrap(), Some(e.clone()), "opened again");
+        assert_eq!(store.list_open_exec_sessions(Some(&link.link_id)).await.unwrap(), std::slice::from_ref(&e));
+        assert!(store.list_open_exec_sessions(Some("other")).await.unwrap().is_empty());
 
         // At startup only the terminals end: a conversation is parked, and starts again when the owner sends to it.
         let shell = ExecSession { session_id: "t".into(), agent: "shell".into(), terminal: true, ..e.clone() };
         store.put_exec_session(&shell).await.unwrap();
         assert_eq!(store.end_open_exec_terminals(9).await.unwrap(), 1);
-        assert_eq!(store.get_exec_session("t").await.unwrap().unwrap().ended_at, Some(9));
+        let t = store.get_exec_session("t").await.unwrap().unwrap();
+        assert_eq!((t.ended_at, t.token.as_str()), (Some(9), ""));
         assert_eq!(store.get_exec_session("s").await.unwrap().unwrap().ended_at, None);
+        assert_eq!(store.list_open_exec_sessions(None).await.unwrap(), std::slice::from_ref(&e));
+
+        // Ended sessions are forgotten once they ended long enough ago; open ones never are.
+        assert_eq!(store.prune_exec_sessions(9).await.unwrap(), 0, "ended at 9, not before");
+        assert_eq!(store.prune_exec_sessions(10).await.unwrap(), 1);
+        assert_eq!(store.get_exec_session("t").await.unwrap(), None);
+        assert!(store.get_exec_session("s").await.unwrap().is_some());
+
         store.delete_project("rp").await.unwrap();
-        assert!(store.list_exec_sessions(None).await.unwrap().is_empty(), "gone with the remote project");
+        assert_eq!(store.get_exec_session("s").await.unwrap(), None, "gone with the remote project");
     }
 }

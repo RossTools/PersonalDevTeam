@@ -222,9 +222,7 @@ pub(crate) async fn open_route(
         if !mine {
             return;
         }
-        if let Err(e) = st2.store.end_exec_session(&id, now_ms()).await {
-            tracing::warn!(session = %id, error = %e, "could not record a remote terminal's end");
-        }
+        super::remote::ended(&st2, &id).await;
         // The owner never attaches to an ended terminal (a restart opens a new one): once anyone watching has had the
         // end, it goes, with its scrollback.
         tokio::time::sleep(FORGET_AFTER).await;

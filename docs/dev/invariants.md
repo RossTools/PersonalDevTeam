@@ -507,7 +507,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **A remote instance runs only what its owner asks, and keeps no sessions of its own for it.** The owner's sessions
   it runs are `exec_sessions` rows (link, folder, token), never `sessions` rows; every `/link/exec/*` command is
   checked with `link::from_owner`, and every report or relayed call with `link::from_remote`. A relayed pdt-mcp call
-  is the owner's to answer: the remote instance passes on the token only for a session it runs for that link.
+  is the owner's to answer: the remote instance passes on the token only for a session it runs for that link, and
+  an ended session's row keeps no token.
 - **What the other end of a link sends is checked before it is stored.** An instance's name and version go through
   `pdt_core::instance::valid_name` and `pdt_core::link::valid_version` (pairing; `link::checked_hello` on joining and
   every heartbeat); a joined project's name, base branch

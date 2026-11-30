@@ -90,7 +90,7 @@ async fn pairing_again_ends_the_old_links_agents_and_keeps_the_checkout() {
     assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
 
     wait_until("the old link's agent to stop", async || {
-        let rows = p.remote.state.store.list_exec_sessions(None).await.unwrap();
+        let rows = p.remote.state.store.list_open_exec_sessions(None).await.unwrap();
         let open: Vec<_> = rows.iter().filter(|r| r.ended_at.is_none()).map(|r| r.session_id.clone()).collect();
         open.is_empty().then_some(()).ok_or(open)
     })

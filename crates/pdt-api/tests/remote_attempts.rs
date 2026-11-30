@@ -308,9 +308,10 @@ async fn a_windows_ticket_runs_the_whole_pipeline_on_the_remote_instance() {
         assert!(said.iter().any(|m| m.starts_with("mcp submit_outcome")), "{said:?}");
     }
     // The remote instance ran them for the owner, and kept none of them as its own.
-    let rows = p.remote.state.store.list_exec_sessions(None).await.unwrap();
-    assert_eq!(rows.len(), 3, "{rows:?}");
-    assert!(rows.iter().all(|r| r.ticket_key.is_some() && r.cwd == path.to_string_lossy()));
+    for s in &steps {
+        let row = p.remote.state.store.get_exec_session(s["id"].as_str().unwrap()).await.unwrap();
+        assert!(row.as_ref().is_some_and(|r| r.ticket_key.is_some() && r.cwd == path.to_string_lossy()), "{row:?}");
+    }
     let (_, projects) = call(&p.remote.app, "GET", "/api/projects", None).await;
     assert!(projects.as_array().unwrap().is_empty(), "{projects}");
 

@@ -397,6 +397,7 @@ pub async fn resume_pollers(st: &AppState) {
     if let Err(e) = st.store.end_open_exec_terminals(now_ms()).await {
         tracing::warn!(error = %e, "could not end the owners' terminals the last run left open");
     }
+    super::remote::prune_ended(st).await;
     match st.store.list_remote_instances(None).await {
         Ok(list) => {
             for i in list {
