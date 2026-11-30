@@ -216,7 +216,7 @@ describe('phone inbox list', () => {
     const onClearAll = vi.fn();
     renderWithQuery(<PhoneInboxList items={[]} updates={[update('u1'), update('u2')]} onOpen={() => {}} onReadAll={() => {}} onClear={onClear} onClearAll={onClearAll} onSettings={() => {}} />);
     await userEvent.click(screen.getByRole('radio', { name: 'Updates (unread)' }));
-    await userEvent.click(screen.getAllByRole('button', { name: 'Clear' })[1]);
+    await userEvent.click(screen.getByRole('button', { name: 'Clear Update u2' }));
     expect(onClear).toHaveBeenCalledWith('u2');
     await userEvent.click(screen.getByRole('button', { name: 'Clear all' }));
     expect(onClearAll).toHaveBeenCalled();

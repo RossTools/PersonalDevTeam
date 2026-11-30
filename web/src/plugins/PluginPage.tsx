@@ -1,6 +1,6 @@
 // A plugin's page (PDT-228): its status and switch, a banner when it needs the user, its connections (GitHub's is the
 // login), what it adds (workflow steps, agent and PM tools, templates, project settings) and how to set it up.
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Alert, Button, Chip, EmptyState, Link, Page, Section, SectionLabel } from '@ui';
 import { api } from '../api/client';
@@ -61,6 +61,7 @@ export function PluginPage({ id, onBack, phone = false }: PluginPageProps) {
   const plugins = usePlugins();
   const connections = useConnections();
   const sw = usePluginSwitch(plugins.data ?? []);
+  const stuckId = useId();
   const [editing, setEditing] = useState<{ connection?: Connection; kind?: string } | null>(null);
   const check = useMutation({ meta: { errorShown: true }, mutationFn: () => api.checkIntegration(id), onSuccess: (next) => {
     qc.setQueryData(pluginsKey, next);
@@ -94,9 +95,9 @@ export function PluginPage({ id, onBack, phone = false }: PluginPageProps) {
     <Page
       title={<span className="flex flex-col items-start gap-3">{back}<span className="flex items-center gap-3"><PluginIcon p={p} size="lg" />{p.label}</span></span>}
       description={`${CATEGORY_LABEL[p.category]} · ${p.description || `This PDT was built without ${p.label}.`}`}
-      actions={<><PluginStatusBadge p={p} /><PluginSwitch p={p} pending={sw.pending} onChange={(on) => sw.toggle(p, on)} /></>}
+      actions={<><PluginStatusBadge p={p} /><PluginSwitch p={p} pending={sw.pending} onChange={(on) => sw.toggle(p, on)} reasonId={stuckId} /></>}
     >
-      {stuckOn(p) && <Alert tone="info">{stuckOn(p)}</Alert>}
+      {stuckOn(p) && <Alert id={stuckId} tone="info">{stuckOn(p)}</Alert>}
       {p.status === 'off' && p.canTurnOff && (
         <Alert tone="info">{p.label} is off: PDT doesn’t use it for pull requests, CI or issues, and its steps, triggers, tools and built-in workflows are gone until you turn it on. Updates and bug reports still go through GitHub.</Alert>
       )}

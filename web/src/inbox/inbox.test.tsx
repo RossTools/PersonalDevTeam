@@ -1097,7 +1097,8 @@ describe('inbox sections (PDT-108)', () => {
       <InboxList items={[]} updates={[notification('u1', { title: 'PDT-7 merged' }), notification('u2', { title: 'Old' })]}
         selectedId={null} onSelect={() => {}} onClear={onClear} onClearAll={onClearAll} />,
     );
-    await userEvent.click(screen.getAllByRole('button', { name: 'Clear' })[0]);
+    // Each row's button names its Update, so a screen reader's list of buttons tells them apart.
+    await userEvent.click(screen.getByRole('button', { name: 'Clear PDT-7 merged' }));
     expect(onClear).toHaveBeenCalledWith('u1');
     await userEvent.click(screen.getByRole('button', { name: 'Clear all' }));
     expect(onClearAll).toHaveBeenCalled();

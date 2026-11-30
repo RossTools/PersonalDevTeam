@@ -71,7 +71,7 @@ export function AttachmentLink({ src, name, children }: { src: string; name: str
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-meta text-foreground outline-none hover:bg-accent hover:text-link focus-visible:ring-2 focus-visible:ring-ring"
+        className="relative touch-hit inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-meta text-foreground outline-none hover:bg-accent hover:text-link focus-visible:ring-2 focus-visible:ring-ring"
       >
         <FileText aria-hidden className="size-3 shrink-0 text-muted-foreground" />
         <span className="min-w-0 truncate">{children ?? name}</span>

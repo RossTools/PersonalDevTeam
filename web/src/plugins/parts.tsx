@@ -1,6 +1,6 @@
 // What the catalog and a plugin's page share (PDT-228): the icon, the status, the switch, and turning a plugin on,
 // which asks for a connection straight away when it needs one and has none.
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Badge, Switch } from '@ui';
 import { cn } from '@ui/lib/utils';
@@ -35,14 +35,19 @@ export function PluginStatusBadge({ p }: { p: Plugin }) {
   return <Badge tone={STATUS_TONE[p.status]} className={cn(p.status === 'not_built' && 'border border-dashed border-border bg-transparent')}>{STATUS_LABEL[p.status]}</Badge>;
 }
 
-/** The switch, or "Built in" for one of PDT's own that is always on. One a project uses as its forge stays on. */
-export function PluginSwitch({ p, pending, onChange }: { p: Plugin; pending: boolean; onChange: (on: boolean) => void }) {
+/**
+ * The switch, or "Built in" for one of PDT's own that is always on. One a project uses as its forge stays on, and says
+ * why: in its tooltip and its description (`reasonId` when the reason is already on screen, an unseen copy otherwise).
+ */
+export function PluginSwitch({ p, pending, onChange, reasonId }: { p: Plugin; pending: boolean; onChange: (on: boolean) => void; reasonId?: string }) {
+  const ownId = useId();
   if (p.core && !p.canTurnOff) return <span className="shrink-0 text-xs text-muted-foreground">Built in</span>;
   const stuck = stuckOn(p);
   return (
     // A card opens its page on click: the switch is not part of that.
     <span className="flex shrink-0" title={stuck ?? undefined} onClick={(e) => e.stopPropagation()}>
-      <Switch aria-label={`Use ${p.label}`} checked={p.enabled} disabled={!p.built || pending || stuck !== null} onChange={onChange} />
+      <Switch aria-label={`Use ${p.label}`} aria-describedby={stuck ? (reasonId ?? ownId) : undefined} checked={p.enabled} disabled={!p.built || pending || stuck !== null} onChange={onChange} />
+      {stuck && !reasonId && <span id={ownId} className="sr-only">{stuck}</span>}
     </span>
   );
 }
