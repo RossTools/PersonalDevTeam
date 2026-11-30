@@ -9,7 +9,7 @@ use pdt_core::session::AgentKind;
 
 /// 400 `agent_off` when `agent` is switched off, 409 `agent_not_found` when its program (as a session of it would
 /// launch here) can't be found, 409 `agent_logged_out` while its login is known to have failed (its Inbox item is
-/// open).
+/// open, and checking the login again now doesn't close it).
 pub(crate) async fn ensure(st: &AppState, agent: AgentKind) -> Result<(), ApiError> {
     ensure_on(st, agent).await?;
     let program = match agent {
@@ -32,7 +32,7 @@ pub(crate) async fn ensure(st: &AppState, agent: AgentKind) -> Result<(), ApiErr
         let name = crate::agent_login::label(st, agent).await;
         return Err(ApiError::conflict(codes::AGENT_NOT_FOUND, not_installed(&name)));
     }
-    if crate::agent_login::logged_out(st, agent).await {
+    if crate::agent_login::refuses_new_sessions(st, agent).await {
         let name = crate::agent_login::label(st, agent).await;
         let hint = pdt_core::agent_login::login_hint(agent, &name);
         return Err(ApiError::conflict(codes::AGENT_LOGGED_OUT, logged_out(&name, &hint)));
@@ -56,7 +56,8 @@ fn not_installed(name: &str) -> String {
     )
 }
 
-/// What the user is told about an agent whose login failed: its name and how to sign in, as the Inbox item says.
+/// What the user is told about an agent whose login failed: its name, how to sign in, as the Inbox item says, and how
+/// to clear the refusal once they have (the item's Check again; a login the check can't see waits for it).
 fn logged_out(name: &str, hint: &str) -> String {
-    format!("{name} isn't logged in. {hint}")
+    format!("{name} isn't logged in. {hint} Then press Check again on its item in the Inbox.")
 }

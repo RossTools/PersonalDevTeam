@@ -320,7 +320,7 @@ responses is that name (`overlap::decorate`). Start adds `-2`, `-3`, … when an
 another ticket's worktree has the name, and records `attempts.branch_named` (PDT named it, or was given it). Start
 (pdt-api `start.rs`) makes the branch and worktree, the attempt and the first agent session, whose
 prompt is pdt-core `start::start_prompt`; before the branch it refuses a local agent that is switched off, whose
-program isn't found or whose login item is open (`agent_installed.rs`, which every new local session checks too, in
+program isn't found or whose login item is open and its login check, run then, doesn't close it (`agent_installed.rs`, which every new local session checks too, in
 `sessions::create_session`). An attempt ends as merged or abandoned. Merge detection (pdt-git
 `merge.rs`, run by the poll) counts a branch as merged when its head is in the base, its patch is (a squash), or the
 forge says its PR merged; it counts only once the branch had commits of its own. Finish (pdt-api `finish.rs`) moves
