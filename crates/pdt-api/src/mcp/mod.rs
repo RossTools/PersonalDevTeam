@@ -21,6 +21,8 @@ use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
 const KEY_FILE: &str = "mcp.key";
+/// The largest tool call an agent here may send (axum's default, named so a relayed call can be sized from it).
+pub(crate) const MAX_BODY: usize = 2 * 1024 * 1024;
 
 /// The host key tokens are made with: 32 random bytes in `<data dir>/mcp.key`, made on first use (owner-only).
 fn host_key(st: &AppState) -> std::io::Result<Vec<u8>> {
@@ -380,7 +382,10 @@ async fn handle(st: &AppState, session: &Session, v: Value) -> Option<RpcRespons
 /// This module's API routes; `routes::router` merges them under `/api`.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
     use axum::routing::post;
-    axum::Router::new().route("/mcp", post(self::post).get(listen::get).delete(not_allowed))
+    axum::Router::new().route(
+        "/mcp",
+        post(self::post).get(listen::get).delete(not_allowed).layer(axum::extract::DefaultBodyLimit::max(MAX_BODY)),
+    )
 }
 
 #[cfg(test)]

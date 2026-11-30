@@ -449,6 +449,29 @@ async fn a_remote_session_is_interactive_on_the_owner_and_a_dropped_link_loses_n
 }
 
 #[tokio::test]
+async fn a_remote_session_takes_an_image_over_axums_default_body_limit() {
+    let p = paired().await;
+    let t = ticket(&p, "Look at this", &["windows"]).await;
+    let start = json!({"agent": "claude", "permissionMode": "bypass"});
+    let (s, started) = call(&p.owner.app, "POST", &format!("/api/tickets/{t}/start"), Some(start)).await;
+    assert_eq!(s, StatusCode::CREATED, "{started}");
+    let id = started["session"]["id"].as_str().unwrap().to_string();
+    wait_until("the first reply", async || !agent_says(&p, &id).await.is_empty()).await;
+
+    // 3 MB is 4 MB in base64, twice axum's default limit.
+    let mut png = common::PNG.to_vec();
+    png.resize(3 * 1024 * 1024, 0);
+    let (s, _, body) = common::call_raw(&p.owner.app, "POST", &format!("/api/sessions/{id}/attachments"), png).await;
+    assert_eq!(s, StatusCode::CREATED, "{}", String::from_utf8_lossy(&body));
+    let att: Value = serde_json::from_slice(&body).unwrap();
+    let n = agent_says(&p, &id).await.len();
+    let msg = json!({"text": "", "images": [att["id"]]});
+    let (s, v) = call(&p.owner.app, "POST", &format!("/api/sessions/{id}/messages"), Some(msg)).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    assert_eq!(said_after(&p, &id, n, "saw ").await, "saw 1 images (image/png)");
+}
+
+#[tokio::test]
 async fn the_remote_instance_clones_the_checkout_on_first_use() {
     let owner = instance("studio", None).await;
     let remote = instance("win-box", None).await;
