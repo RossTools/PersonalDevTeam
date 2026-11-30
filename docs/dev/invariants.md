@@ -73,7 +73,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   (Jira's summaries, descriptions, comments and mapped fields: `Action::tool_output`), and the outside parts of a
   step's output (`NodeKind::outside_output`, paths with `*` for list items; a reference that holds one, such as
   `{{steps.search.issues}}`, is fenced as JSON; `engine::step_outside`) are fenced when they reach an agent (pdt-core `fence.rs`, pdt-api `untrusted.rs`), and sessions
-  that read untrusted input run locked down (`persona::locked_down`: read-only tools, no secrets). A session that
+  that read untrusted input run locked down (`untrusted::triaging`: a `persona::locked_down` persona, or any persona in
+  a run `untrusted::untrusted_run` says outside input started): `mcp::locked_down` gives no user MCP servers and
+  Claude's read tools only, `mcp::session_tools` cuts other personas to `persona::untrusted_tool_set`, a step's new
+  session is Ask/Plan (Devin and ACP refused) and doesn't reuse the attempt's session, and no secrets. A session that
   `untrusted::triaging` says reads outside input never changes documents unasked, whatever the project's
   `agent_documents` (`documents::access::unasked`). Bots' comments and
   reviews are outside text whatever their role on the repository (they relay others' text). Fenced trigger text in a

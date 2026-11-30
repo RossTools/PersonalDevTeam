@@ -482,6 +482,17 @@ pub fn locked_down(role: &str) -> bool {
     role.trim().eq_ignore_ascii_case(TRIAGE_ROLE)
 }
 
+/// The tools a session keeps when it reads outside input but its persona isn't a locked-down one (PDT-741: a Coder step
+/// in a run an issue started): those of `tools` that change nothing, and the Triage persona's (drafting a ticket, which
+/// stays an outside draft, asking the user, finishing the step). No shell or edits come with it either: the session is
+/// locked down.
+pub fn untrusted_tool_set(tools: Vec<String>, all: &ToolTable) -> Vec<String> {
+    tools
+        .into_iter()
+        .filter(|t| TRIAGE_TOOLS.contains(&t.as_str()) || all.get(t).is_some_and(|d| d.read_only))
+        .collect()
+}
+
 /// The PM persona's instructions (PDT-81). PDT's own PM context and the briefing come before them.
 pub const PM_INSTRUCTIONS: &str = include_str!("persona/pm.md");
 
@@ -605,6 +616,23 @@ mod tests {
         ] {
             assert!(!tools.iter().any(|x| x == no), "{no}");
         }
+    }
+
+    /// PDT-741: a Coder reading outside input keeps reading and drafting, no writes.
+    #[test]
+    fn outside_input_leaves_a_persona_its_reading_and_drafting_tools() {
+        let t = ToolTable::new([
+            ToolDecl::new("get_ticket", "reads").read_only(),
+            ToolDecl::new("submit_outcome", "finishes"),
+            ToolDecl::new("create_ticket", "drafts").asks(),
+            ToolDecl::new("issue_comment", "posts").public(),
+            ToolDecl::new("ci_retry", "retries").open_world(),
+            ToolDecl::new("doc_edit", "edits"),
+            ToolDecl::new("ci_runs", "reads CI").read_only().open_world(),
+        ]);
+        let all: Vec<String> = t.names().into_iter().map(String::from).collect();
+        assert_eq!(untrusted_tool_set(all, &t), ["get_ticket", "submit_outcome", "create_ticket", "ci_runs"]);
+        assert!(untrusted_tool_set(vec!["gone".into()], &t).is_empty());
     }
 
     #[test]
