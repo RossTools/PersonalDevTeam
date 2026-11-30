@@ -22,6 +22,9 @@ use ts_rs::TS;
 
 /// How long the owner waits for a joined instance's check (it asks GitHub).
 const UPDATE_CALL_TIMEOUT: Duration = Duration::from_secs(120);
+/// How long the joined instance waits for its download to be verified and handed over before it answers "installing"
+/// (well inside [`UPDATE_CALL_TIMEOUT`]): a failure within it is the answer; a later one goes with the heartbeats.
+const INSTALL_REPLY_WAIT: Duration = Duration::from_secs(60);
 
 /// A joined instance, as the update step lists it.
 #[derive(Debug, Clone, Serialize, TS)]
@@ -37,6 +40,8 @@ pub struct InstanceUpdateView {
     pub projects: Vec<String>,
     /// What it needs, when it needs updating ("update win-box to v0.7.3").
     pub needed: Option<String>,
+    /// Why the update this instance last asked it for failed there (it didn't install), as it reported it.
+    pub update_failed: Option<String>,
 }
 
 /// The update step's joined instances.
@@ -57,7 +62,8 @@ pub struct InstancesUpdateView {
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
 pub enum InstanceUpdateOutcome {
-    /// It is downloading the update, and installs it once verified (it restarts).
+    /// It downloaded and verified the update and is installing it (it restarts), or is still downloading it; a
+    /// failure after the answer shows on the owner's list.
     Installing,
     /// It runs the newest on its channel already.
     UpToDate,
@@ -108,8 +114,7 @@ async fn list(State(st): State<AppState>) -> Result<Json<InstancesUpdateView>, A
     let mut instances: Vec<InstanceUpdateView> = vec![];
     for i in st.store.list_remote_instances(None).await? {
         let key = st.store.get_project(&i.project_id).await?.map(|p| p.key).unwrap_or_default();
-        let compatible = pdt_core::link::compatible(me.protocol, i.protocol);
-        let state = pdt_core::link::state(i.last_seen_at, compatible, i.paused, now);
+        let state = i.state(me.protocol, now);
         if let Some(seen) = instances.iter_mut().find(|v| v.instance_id == i.instance_id) {
             seen.projects.push(key);
             // The best state any of its links has.
@@ -121,6 +126,7 @@ async fn list(State(st): State<AppState>) -> Result<Json<InstancesUpdateView>, A
         let them = Side { name: &i.name, protocol: i.protocol, version: &i.version };
         instances.push(InstanceUpdateView {
             needed: pdt_core::link::update_needed(them, us),
+            update_failed: st.link.instance_update_failed(&i.instance_id),
             instance_id: i.instance_id,
             name: i.name,
             version: i.version,
@@ -221,12 +227,22 @@ pub(crate) async fn link_route(
         }
     }
     tracing::info!(owner = %link.owner_name, version = %version, "the owner asked this instance to update");
+    st.link.update_asked(now_ms());
     let bg = st.clone();
-    tokio::spawn(async move {
-        if let Err(e) = update::install(&bg, req.force, false).await {
+    let mut task = tokio::spawn(async move {
+        let r = update::install(&bg, req.force, false).await;
+        if let Err(e) = &r {
             tracing::warn!(error = %e.message(), "the update the owner asked for failed");
+            bg.link.set_update_failed(Some(e.message().to_string()));
         }
+        r
     });
+    match tokio::time::timeout(INSTALL_REPLY_WAIT, &mut task).await {
+        Ok(Ok(Err(e))) => return Err(e),
+        Ok(Err(e)) => return Err(ApiError::internal(e)),
+        // Handed over, or still downloading (it goes on).
+        Ok(Ok(Ok(_))) | Err(_) => {}
+    }
     Ok(Json(InstanceUpdateReply { name, outcome: InstanceUpdateOutcome::Installing, version, channel: status.channel }))
 }
 
