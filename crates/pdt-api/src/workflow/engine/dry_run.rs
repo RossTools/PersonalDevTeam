@@ -2,7 +2,7 @@
 //! would do.
 
 use super::commands::manual_config;
-use super::{carries_outside, context, fence_input, is_quiet, new_step, outside_paths, successors};
+use super::{carries_outside, context, fence_input, is_quiet, mark_outside, new_step, outside_paths, successors};
 use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::{Outcome, StepCx, parse};
 use crate::workflow::nodes::trigger::{MANUAL, SharedTrigger};
@@ -188,9 +188,11 @@ pub(crate) async fn dry_run(st: &AppState, wf: &Workflow, doc: &WorkflowDoc, eve
         };
         let ctx = context(wf, &run, &done, state.clone(), true);
         let mut input = resolve_keeping(&config, &ctx, &["event", "secret"]);
-        let outside = outside_paths(&reg, doc, &ctx, false, &state);
+        let outside = outside_paths(&reg, doc, &ctx, &done, false, &state);
         fence_input(kind.agent_text(), &config, &ctx, &outside, &mut input);
         ds.input = input.clone();
+        let outside_input = carries_outside(&config, &ctx, &outside);
+        mark_outside(&mut step.wait, outside_input);
         let cx = StepCx {
             st,
             workflow: wf,
@@ -200,7 +202,7 @@ pub(crate) async fn dry_run(st: &AppState, wf: &Workflow, doc: &WorkflowDoc, eve
             doc,
             ctx: &ctx,
             origin: None,
-            outside_input: carries_outside(&config, &ctx, &outside),
+            outside_input,
             dry_run: true,
             rerun: false,
         };

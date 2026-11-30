@@ -87,9 +87,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   carries outside text, all of the child's `{{trigger…}}` is fenced, its sessions are locked down and
   outsiders' text is refused as in the caller; the triage cap counts a workflow whose calls reach an agent step
   (`engine::reaches_agent`). Outside text can't be laundered through a step that isn't an agent's: a step whose input
-  takes some in (`engine::carries_outside`, `StepCx::outside_input`) passes the mark on. `state.set` marks its key
+  takes some in (`engine::carries_outside`, `StepCx::outside_input`) passes the mark on: the engine marks its `wait`
+  (`engine::OUTSIDE`, kept through the waits it returns), so all of its output counts as outside for later steps
+  (`engine::marked_outside`; not an agent-text kind's, nor one whose output is only PDT's record:
+  `NodeKind::passes_input_on`). `state.set` marks its key
   (`_pdt.outside.<key>`, cleared when the key is set again from inside PDT), so `{{state.<key>}}` is fenced in this
-  run and later ones (`engine::outside_paths`); `workflow.call` records it in its wait (`call::OUTSIDE`), so the child
+  run and later ones (`engine::outside_paths`); a `workflow.call`'s mark means its child
   is treated as called with outside text (`untrusted::called_with_outside`: all of its trigger fenced, the run
   outside input). A run one of whose steps was given fenced text counts as outside input too
   (`untrusted::untrusted_run`). A new node kind that returns what someone outside PDT wrote (an HTTP body, an MCP

@@ -201,11 +201,13 @@ pub(crate) fn step_outside(reg: &crate::integrations::Registry, doc: &WorkflowDo
 /// Where a step's context holds outside text, as reference paths (`pdt_core::fence::reads_outside`): the trigger's
 /// outside fields, or all of it in a sub-workflow's run `called` with outside text (`untrusted::called_with_outside`,
 /// PDT-415, PDT-812); the outside parts of earlier steps' outputs ([`step_outside`], PDT-742); and the keys of the
-/// workflow's `state` (as stored, with PDT's own keys) that a `state.set` filled with outside text (PDT-812).
+/// workflow's `state` (as stored, with PDT's own keys) that a `state.set` filled with outside text (PDT-812); all of the
+/// outputs of earlier steps that took some in ([`marked_outside`], PDT-815).
 pub(crate) fn outside_paths(
     reg: &crate::integrations::Registry,
     doc: &WorkflowDoc,
     ctx: &Value,
+    steps: &[Step],
     called: bool,
     state: &serde_json::Map<String, Value>,
 ) -> Vec<String> {
@@ -215,8 +217,50 @@ pub(crate) fn outside_paths(
         outside_fields(reg, &ctx["trigger"]).iter().map(|f| format!("trigger.{f}")).collect()
     };
     outside.extend(step_outside(reg, doc, ctx));
+    outside.extend(marked_outside(reg, doc, steps));
     outside.extend(super::nodes::state::outside_keys(state).map(|k| format!("state.{k}")));
     outside
+}
+
+/// In a step's `wait`: its input took in outside text ([`carries_outside`]), so all of its output counts as outside
+/// ([`marked_outside`], PDT-815), and a `workflow.call`'s sub-workflow's run is called with outside text
+/// (`untrusted::called_with_outside`, PDT-812). Set when the step is claimed, and kept through the waits it returns.
+pub(crate) const OUTSIDE: &str = "outside";
+
+/// Sets or clears the [`OUTSIDE`] mark in a step's `wait`.
+fn mark_outside(wait: &mut Value, outside: bool) {
+    match wait {
+        Value::Object(m) if !outside => {
+            m.remove(OUTSIDE);
+        }
+        Value::Object(m) => {
+            m.insert(OUTSIDE.into(), json!(true));
+        }
+        _ if outside => *wait = json!({OUTSIDE: true}),
+        _ => {}
+    }
+}
+
+/// All of the outputs of the steps marked [`OUTSIDE`] (`steps.<node>.*`, a node's latest output as in `context`):
+/// what a step that took outside text in gives back (a command's stdout that echoes its input, a sub-workflow's output)
+/// can carry it on, so it stays fenced where it reaches an agent (PDT-815). Not for kinds that hand text to an agent
+/// (`NodeKind::agent_text`): what an agent gives back is its own work; nor for those whose output is only PDT's own
+/// record (`NodeKind::passes_input_on`).
+fn marked_outside(reg: &crate::integrations::Registry, doc: &WorkflowDoc, steps: &[Step]) -> Vec<String> {
+    let mut latest: HashMap<&str, bool> = HashMap::new();
+    for s in steps.iter().filter(|s| s.status == StepStatus::Succeeded) {
+        latest.insert(&s.node_id, s.wait.get(OUTSIDE).and_then(Value::as_bool) == Some(true));
+    }
+    let mut ids: Vec<&str> = latest.into_iter().filter(|(_, o)| *o).map(|(id, _)| id).collect();
+    ids.sort_unstable();
+    ids.into_iter()
+        .filter(|id| {
+            doc.node(id)
+                .and_then(|n| reg.catalog().get(&n.kind))
+                .is_none_or(|k| k.agent_text().is_empty() && k.passes_input_on())
+        })
+        .map(|id| format!("steps.{id}.*"))
+        .collect()
 }
 
 /// Whether `config`, resolved in `ctx`, takes in any outside text (a reference that reads one of `outside`): a
@@ -853,9 +897,10 @@ async fn claim<'a>(
     let mut input = resolve_keeping(&config, &ctx, &["event", "secret"]);
     let origin = crate::untrusted::origin(st, run).await.map(|r| r.trigger);
     let called = crate::untrusted::called_with_outside(st, run).await;
-    let outside = outside_paths(&reg, doc, &ctx, called, &state);
+    let outside = outside_paths(&reg, doc, &ctx, steps, called, &state);
     fence_input(kind.agent_text(), &config, &ctx, &outside, &mut input);
     let outside_input = carries_outside(&config, &ctx, &outside);
+    mark_outside(&mut step.wait, outside_input);
     // Found running, it was cut short by a restart (PDT-131); a retry after a timeout says so in its wait. A restart
     // doesn't use up one of the node's retries.
     let restarted = step.status == StepStatus::Running;
@@ -896,6 +941,9 @@ async fn apply(
         Ok(Outcome::Wait { mut wait, until, timeout_port, output }) => {
             if let (Some(p), Value::Object(m)) = (timeout_port, &mut wait) {
                 m.insert("timeoutPort".into(), json!(p));
+            }
+            if step.wait.get(OUTSIDE).is_some() {
+                mark_outside(&mut wait, true);
             }
             step.status = StepStatus::Waiting;
             step.wait = wait;
@@ -1200,5 +1248,16 @@ mod tests {
             assert!(pdt_core::fence::reads_outside(path, &outside), "{path}");
         }
         assert!(!pdt_core::fence::reads_outside("steps.other", &outside));
+    }
+
+    /// PDT-815: a step's output carries what it was given, unless its kind gives back only PDT's own record.
+    #[test]
+    fn only_record_kinds_keep_their_input_out_of_their_output() {
+        let reg = crate::integrations::test_registry();
+        for (kind, passes) in
+            [("command", true), ("workflow.call", true), ("github.import", false), ("github.pr.ticket", false)]
+        {
+            assert_eq!(reg.catalog().get(kind).expect(kind).passes_input_on(), passes, "{kind}");
+        }
     }
 }

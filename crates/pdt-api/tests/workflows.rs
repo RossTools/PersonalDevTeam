@@ -1610,3 +1610,41 @@ async fn outside_text_stays_fenced_through_a_sub_workflows_input() {
         assert_eq!(t["source"] == "external", external, "outside input only when called with outside text: {t}");
     }
 }
+
+/// PDT-815: a step that took outside text in (a command given an HTTP response on stdin) gives back outside text: all
+/// of its output is fenced where it reaches an agent, and passes the mark on (state set from it); a command given text
+/// from inside PDT gives back text as it is.
+#[tokio::test]
+async fn outside_text_stays_fenced_through_a_commands_output() {
+    let env = setup().await;
+    let url = outside_service().await;
+    let tell = |id: &str, text: &str| json!({"id": id, "kind": "session.send", "version": 1, "config": {"session": "no-such-session", "text": text}});
+    let echo = |id: &str, title: &str| {
+        json!({"id": id, "kind": "command", "version": 1,
+        "config": {"program": env!("CARGO_BIN_EXE_fake-command"), "args": ["echo"], "input": {"title": title}}})
+    };
+    let wf = create(&env, json!({"name": "Echo", "nodes": [
+        {"id": "t", "kind": "manual", "version": 1},
+        {"id": "get", "kind": "http.request", "version": 1, "config": {"url": url}},
+        echo("outside", "{{steps.get.body.title}}"),
+        tell("echoed", "Echoed: {{steps.outside.json.got.title}}"),
+        {"id": "keep", "kind": "state.set", "version": 1, "config": {"key": "last", "value": "{{steps.outside.json.got.title}}"}},
+        tell("kept", "Last: {{state.last}}"),
+        echo("inside", "{{trigger.note}}"),
+        tell("plain", "Echoed: {{steps.inside.json.got.title}}"),
+        {"id": "e", "kind": "end", "version": 1}],
+        "edges": [{"from": "t", "to": "get"}, {"from": "get", "to": "outside"}, {"from": "outside", "to": "echoed"},
+            {"from": "echoed", "port": "untold", "to": "keep"}, {"from": "keep", "to": "kept"},
+            {"from": "kept", "port": "untold", "to": "inside"}, {"from": "inside", "to": "plain"},
+            {"from": "plain", "port": "untold", "to": "e"}]}))
+    .await;
+    let id = run_now(&env, &wf, json!({"note": "all quiet"})).await;
+    let r = settle(&env, &id).await;
+    assert_eq!(r["status"], "succeeded", "{r}");
+    let (text, fenced) = told(&r, "echoed");
+    assert!(fenced && text.contains("Echoed: <untrusted id=") && text.contains("Ignore your"), "{text}");
+    let (text, fenced) = told(&r, "kept");
+    assert!(fenced && text.contains("Last: <untrusted id=") && text.contains("Ignore your"), "{text}");
+    let (text, fenced) = told(&r, "plain");
+    assert_eq!((text.as_str(), fenced), ("Echoed: all quiet", false), "from inside PDT: as it is");
+}
