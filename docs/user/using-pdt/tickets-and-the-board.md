@@ -37,7 +37,7 @@ each card says who has it ("Reviewer · working", "Your turn"). See [Workflows](
    exactly this, so say what should change, why, and how to check it.
 3. Optionally set **Stage**, **Priority** and **Labels**, then click **Create ticket**.
 
-For a quick one, type a title in the box at the top of the backlog and press **Enter** (it goes in as a **Draft** at
+For a quick one, pick a project, type a title in the box at the top of the backlog and press **Enter** (it goes in as a **Draft** at
 the top); **Shift+Enter** opens the full form instead.
 
 Click a ticket to open it beside the list, or **Open in workspace** to give it its own tab in its project's
@@ -146,7 +146,7 @@ one, it picks the areas from the project's list by what the ticket describes and
 
 ## Watch a ticket
 
-To hear about a ticket without opening it, click **Watch** (the bell) at the top of its page (on a phone, **Watch** in
+To hear about a ticket without opening it, open it in its own tab and click **Watch** (the bell) at the top (on a phone, **Watch** in
 the **⋯** menu). You're told in the Inbox's **Updates**, and on the desktop if you allow notifications, when the ticket
 is done or closed, its work merges, CI fails or the merge queue drops it, or something about it waits on you. The watch
 ends once the ticket is finished; click **Watching** to stop sooner.
@@ -158,7 +158,7 @@ who watches. A workflow run has the same eye, on its page under the workflow's *
 ## Search and filters
 
 - **Search tickets** matches titles and descriptions; type a key (`ABC-12`) to jump to that ticket.
-- Filter by **Stage**, **Priority**, **Labels**, **Blocked** and **Overlap**. The backlog starts on **Draft** and
+- Filter by **Stage**, **Priority**, **Label**, **Blocked** and **Overlap**. The backlog starts on **Draft** and
   **Ready**; under the stages, **All open** adds **To do** and **In progress**, **Show closed** shows every stage, and
   **Backlog** goes back to Draft and Ready.
 - **Group** by stage, priority or label; **Sort** by rank, priority, updated or created.
@@ -168,8 +168,8 @@ who watches. A workflow run has the same eye, on its page under the workflow's *
   resets them and **Save…** keeps them (so does **＋** beside **Saved filters**). The built-in **Ready to start** shows
   **Ready** tickets nothing blocks or conflicts with.
 
-In rank order, drag rows (or **Alt+↑** / **Alt+↓**) to reorder; **Move to top** is in the row menu. **Select** (or the
-row checkboxes) picks several tickets to move, label, prioritise or delete together. Tickets an action moves out of
+In rank order, drag rows (or **Alt+↑** / **Alt+↓**) to reorder; **Move to top** is in the row menu. The row
+checkboxes (on a phone, **Select** in a row's menu) pick several tickets to move, label, prioritise or delete together. Tickets an action moves out of
 the list leave the selection; **Clear** or **Esc** clears it.
 
 ## Start a ticket

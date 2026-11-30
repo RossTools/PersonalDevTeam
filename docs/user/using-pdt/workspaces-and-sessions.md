@@ -25,8 +25,8 @@ A **workspace** is a row of tabs; each tab shows an agent session, a shell, a ru
 
 - Every project has its own workspace. A started ticket can get one (**Open in a new workspace**), and **New
   workspace** in the sidebar makes a free-form one.
-- The sidebar lists the workspaces, the **Tickets** being worked on (with pull request and agent state), and your
-  **Agents** sessions. Right-click (or long-press) anything for rename, move and close.
+- The sidebar lists the workspaces, the **Tickets** that have a workspace of their own (with pull request and agent
+  state; the heading shows only when one does), and your **Agents** sessions. Right-click (or long-press) anything for rename, move and close.
 - A new conversation is named after your first message to it; its second line in the sidebar says where it runs (the
   branch, or the project). Later messages never rename it, and a name you give it with **Rename** stays.
 - A session's dot and label say what it is doing: **Working**, **Needs you**, **Done** (finished, not looked at yet),
@@ -45,6 +45,13 @@ A **workspace** is a row of tabs; each tab shows an agent session, a shell, a ru
 - **A tab is as you left it.** Go to another view and come back, and its ticket section, scroll, open file and
   toggles are where they were. The Backlog, documents, files, workflows and Settings do the same. This lasts while
   the browser tab is open; closing a tab forgets it.
+
+### The terminal panel
+
+**Toggle terminal panel**, at the right of the tab bar, opens a panel of shells below the tabs, in the current
+project (on a phone, **Terminal panel** in a workspace's **⋯** menu). It shows the project's running shells, those in
+tabs too; pick one by its name at the top, and **+** starts another. **Maximize terminal panel** gives it the whole
+screen, and **Restore terminal panel** brings the tabs back. Closing the panel leaves its shells running.
 
 ## Files
 

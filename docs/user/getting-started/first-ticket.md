@@ -27,6 +27,7 @@ Click **Start** on the ticket. The **Start** dialog lets you change:
   interface) or **No session** (only the branch and worktree).
 - **Branch** and **Base branch**: named after the ticket, made from your base branch.
 - **Permissions**: what the agent may do without asking you.
+- **Open in a new workspace**: give the ticket and its session a workspace of their own, instead of its project's.
 
 Click **Start**. PDT makes the branch and its worktree, moves the ticket to **In progress** and starts the agent with
 the ticket as its first message. The ticket opens in a tab, with the agent's session beside it.
