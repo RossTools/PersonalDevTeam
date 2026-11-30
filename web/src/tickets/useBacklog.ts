@@ -76,6 +76,15 @@ export function useBacklog() {
       return next;
     });
   }, []);
+  /** Puts a deleted filter back where it was (its toast's Undo). */
+  const restoreFilter = useCallback((f: SavedFilter, at: number) => {
+    setSaved((list) => {
+      if (list.some((x) => x.id === f.id)) return list;
+      const next = [...list.slice(0, at), f, ...list.slice(at)];
+      storeSavedFilters(next);
+      return next;
+    });
+  }, []);
   const applyFilter = useCallback(
     (f: SavedFilter) =>
       update((s) => ({ ...s, projectId: f.builtin ? s.projectId : f.projectId, filters: normaliseFilters(f.filters) })),
@@ -86,8 +95,8 @@ export function useBacklog() {
     ...state,
     setProjectId, setMode, setFilters, resetFilters,
     // The built-in filter comes first; the browser's own follow.
-    saved: [READY_TO_START, ...saved], saveFilter, deleteFilter, applyFilter,
-  }), [state, setProjectId, setMode, setFilters, resetFilters, saved, saveFilter, deleteFilter, applyFilter]);
+    saved: [READY_TO_START, ...saved], saveFilter, deleteFilter, restoreFilter, applyFilter,
+  }), [state, setProjectId, setMode, setFilters, resetFilters, saved, saveFilter, deleteFilter, restoreFilter, applyFilter]);
 }
 
 export type BacklogState = ReturnType<typeof useBacklog>;

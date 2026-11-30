@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
-import { Dialog, DialogActions, Field, IconButton, Input, List, ListHeading, ListRow, useMenuAt } from '@ui';
+import { Dialog, DialogActions, Field, IconButton, Input, List, ListHeading, ListRow, toast, useMenuAt } from '@ui';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
 import { ProjectKey } from '../common/BranchChip';
-import { OPEN_STAGES } from './model';
+import { OPEN_STAGES, type SavedFilter } from './model';
 import { ticketKeys } from './queries';
 import type { BacklogState } from './useBacklog';
 import { POLL } from '../common/poll';
@@ -46,6 +46,12 @@ export function TicketsList({ backlog, projects, onChoose }: { backlog: BacklogS
   const counts = useOpenCounts(projects);
   const [saving, setSaving] = useState(false);
   const { openMenu, menu } = useMenuAt();
+  // A saved filter goes at once, with Undo on its toast (the built-in one, first in `saved`, can't be deleted).
+  const deleteFilter = (f: SavedFilter) => {
+    const at = backlog.saved.indexOf(f) - 1;
+    backlog.deleteFilter(f.id);
+    toast.success(`Deleted filter ${f.name}`, { action: { label: 'Undo', onClick: () => backlog.restoreFilter(f, at) } });
+  };
   return (
     <nav aria-label="Ticket lists" className="flex flex-col gap-0.5 py-1">
       <ListHeading>Tickets</ListHeading>
@@ -97,7 +103,7 @@ export function TicketsList({ backlog, projects, onChoose }: { backlog: BacklogS
             }
             onMenu={(at) => openMenu(at, `Saved filter ${f.name}`, [
               { label: 'Apply', onSelect: () => backlog.applyFilter(f) },
-              ...(f.builtin ? [] : [{ label: 'Delete', danger: true, onSelect: () => backlog.deleteFilter(f.id) }]),
+              ...(f.builtin ? [] : [{ label: 'Delete', danger: true, onSelect: () => deleteFilter(f) }]),
             ])}
           />
         )}

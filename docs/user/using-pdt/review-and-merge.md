@@ -34,7 +34,8 @@ scrolling page like GitHub's **Files changed**. Each file's sticky header has it
    and is recorded on the ticket's **Activity**.
 
 Threads follow their lines as the file changes; if the lines are gone, the thread says "The lines this was on have
-changed". **Reply** to a thread, or **Resolve** it.
+changed". **Reply** to a thread, or **Resolve** it. **Delete** on a draft removes it at once; **Undo** on the toast
+puts it back.
 
 ## Approve
 

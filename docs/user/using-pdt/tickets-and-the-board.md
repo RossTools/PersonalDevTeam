@@ -132,7 +132,7 @@ project's done status). An issue you linked by hand is left as it is unless you 
 done** under it. GitLab issues are never closed this way.
 
 An address no tracker recognizes (a design, some docs) can be added as a plain link instead: give it a label, or leave
-it empty to show the site's name. Plain links are listed under **Other links**.
+it empty to show the site's name. Plain links are listed under **Other links**; **⋯** › **Remove link** removes one, with **Undo** on the toast.
 
 The PM links issues too, when you ask it: it asks before each one unless the project lets it act.
 
@@ -166,7 +166,8 @@ who watches. A workflow run has the same eye, on its page under the workflow's *
   only the parents' lanes with matching parts show. Filters stay as you switch between **Backlog** and **Board**.
 - Once the backlog's filters differ from the default, **Clear** and **Save…** show beside the ticket count: **Clear**
   resets them and **Save…** keeps them (so does **＋** beside **Saved filters**). The built-in **Ready to start** shows
-  **Ready** tickets nothing blocks or conflicts with.
+  **Ready** tickets nothing blocks or conflicts with. **Delete** in a saved filter's menu removes it, with **Undo** on
+  the toast.
 
 In rank order, drag rows (or **Alt+↑** / **Alt+↓**) to reorder; **Move to top** is in the row menu. The row
 checkboxes (on a phone, **Select** in a row's menu) pick several tickets to move, label, prioritise or delete together. Tickets an action moves out of

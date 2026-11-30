@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SignIn } from '../api/gen/SignIn';
@@ -45,7 +45,14 @@ describe('A plugin’s account sign-in', () => {
     expect(open).toHaveBeenCalled();
     expect(calls.find((c) => c.path === '/api/acme/accounts/c1/sign-in')?.body).toEqual({ origin: window.location.origin });
     expect(await screen.findByRole('status')).toHaveTextContent('Finish signing in in the Acme window');
-    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    // Signing out asks first, naming what stops working: getting it back is the whole consent again.
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out…' }));
+    const out = await screen.findByRole('alertdialog', { name: 'Sign Home out of Acme?' });
+    expect(out).toHaveTextContent("PDT and its agents can't use Home until you sign in with Acme again.");
+    await userEvent.click(within(out).getByRole('button', { name: 'Cancel' }));
+    expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out…' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/acme/accounts/c2/sign-in')).toBe(true));
   });
 
@@ -74,7 +81,10 @@ describe('A plugin’s account sign-in', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Allow agents' }));
     await waitFor(() => expect(popup.location.href).toBe('https://acme.example/consent?agent=1'));
     expect(calls.find((c) => c.path === '/api/acme/accounts/c1/sign-in')?.body).toEqual({ origin: window.location.origin, agent: true });
-    await userEvent.click(screen.getByRole('button', { name: 'Stop agents' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Stop agents…' }));
+    const stop = await screen.findByRole('alertdialog', { name: 'Stop agents using me@home.com?' });
+    expect(stop).toHaveTextContent("Agents can't use me@home.com until you allow them again");
+    await userEvent.click(within(stop).getByRole('button', { name: 'Stop agents' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/acme/accounts/c2/agents')).toBe(true));
   });
 
