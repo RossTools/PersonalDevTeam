@@ -28,4 +28,8 @@ fix?: string, fixTitle?: string,
 /**
  * What it waits on, for the run's row: `Waiting on main · PDT-639`.
  */
-note: string, };
+note: string, 
+/**
+ * When a wait for the base ends (ms since the epoch), with `waitMs`.
+ */
+until?: number, };

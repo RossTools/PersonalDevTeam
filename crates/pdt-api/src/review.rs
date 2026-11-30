@@ -672,7 +672,9 @@ async fn record_merge(st: &AppState, info: &AttemptInfo, input: &MergeRequest) -
 fn merge_error(e: ForgeError) -> ApiError {
     match e {
         ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
-        ForgeError::Failed(m) | ForgeError::NotReady(m) => ApiError::upstream(codes::MERGE_FAILED, m),
+        ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {
+            ApiError::upstream(codes::MERGE_FAILED, m)
+        }
         ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
     }
 }

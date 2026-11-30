@@ -16,4 +16,8 @@ branch: string,
 /**
  * Its base branch; the pull request's when left out.
  */
-base: string | null, };
+base: string | null, 
+/**
+ * How long the base may be waited for: `until` is then (from this read).
+ */
+waitMs: number | null, };

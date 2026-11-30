@@ -125,8 +125,13 @@ pub(crate) async fn refuse_if_remote(st: &AppState, repo: &std::path::Path) -> R
     else {
         return Ok(());
     };
+    refuse_if_remote_url(st, &origin).await
+}
+
+/// [`refuse_if_remote`] for a repository by its URL: a clone checks it before git starts.
+pub(crate) async fn refuse_if_remote_url(st: &AppState, origin: &str) -> Result<(), ApiError> {
     for (p, l) in st.store.list_remote_projects().await? {
-        if l.repo_url.as_deref().is_some_and(|u| pdt_core::link::same_repo(u, &origin)) {
+        if l.repo_url.as_deref().is_some_and(|u| pdt_core::link::same_repo(u, origin)) {
             return Err(ApiError::conflict(
                 codes::REMOTE_PROJECT,
                 format!(

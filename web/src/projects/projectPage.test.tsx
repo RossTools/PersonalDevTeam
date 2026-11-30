@@ -206,9 +206,14 @@ describe('AddProjectForm', () => {
 
   it('clones a URL into the Projects folder by default', async () => {
     const onAdded = vi.fn();
+    let clones: unknown[] = [];
     const calls = stubApi({
       'GET /api/host/settings': { settings: {}, projectsDir: '/home/me/work', ownerFromEnv: null, tokenPresent: false, tokenError: null, remote: {} },
-      'POST /api/projects/clone': { ...project, id: 'n' },
+      'GET /api/projects/clones': () => clones,
+      'POST /api/projects/clone': (c) => {
+        clones = [{ id: (c.body as { id: string }).id, url: 'u', dest: '/home/me/work/r', name: 'r', progress: '', startedAt: 1, result: { ok: true, projectId: 'n', finishedAt: 2 } }];
+        return { ...project, id: 'n' };
+      },
     });
     renderWithQuery(<AddProjectForm onAdded={onAdded} />);
     await userEvent.click(screen.getByRole('radio', { name: 'Clone a URL' }));
@@ -216,8 +221,56 @@ describe('AddProjectForm', () => {
     await userEvent.type(screen.getByLabelText('Repository URL'), 'https://github.com/o/r');
     await userEvent.type(screen.getByLabelText('Key'), 'rr');
     await userEvent.click(screen.getByRole('button', { name: 'Clone and add' }));
-    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/projects/clone', body: { url: 'https://github.com/o/r', key: 'rr' } }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/projects/clone', body: { url: 'https://github.com/o/r', key: 'rr', id: expect.any(String) } }));
     expect(onAdded).toHaveBeenCalledWith(expect.objectContaining({ id: 'n' }));
+    // Its result on the list is the request's own: dismissed once listed, never shown twice.
+    const id = (calls.find((c) => c.path === '/api/projects/clone')?.body as { id: string }).id;
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: `/api/projects/clones/${id}` })));
+    expect(screen.queryByText('Cloned and added r')).toBeNull();
+  });
+
+  it('never cancels its clone when something between answers for pdtd, and shows how it ended', async () => {
+    let clones: unknown[] = [];
+    let id = '';
+    const calls = stubApi({
+      'GET /api/host/settings': { settings: {}, projectsDir: '/w', ownerFromEnv: null, tokenPresent: false, tokenError: null, remote: {} },
+      'GET /api/projects/clones': () => clones,
+      // A proxy times the long request out while pdtd's clone goes on.
+      'POST /api/projects/clone': (c) => {
+        id = (c.body as { id: string }).id;
+        clones = [{ id, url: 'u', dest: '/w/r', name: 'r', progress: 'Receiving objects:  5%', startedAt: 1 }];
+        return new Reply(504, { code: 'http_error', message: 'Gateway Timeout' });
+      },
+    });
+    const { qc } = renderWithQuery(<AddProjectForm initialMode="clone" />);
+    await userEvent.type(screen.getByLabelText('Repository URL'), 'https://github.com/o/r');
+    await userEvent.click(screen.getByRole('button', { name: 'Clone and add' }));
+    await screen.findByText('Gateway Timeout');
+    await qc.invalidateQueries({ queryKey: projectKeys.clones });
+    await screen.findByRole('group', { name: 'Cloning r' });
+    clones = [{ id, url: 'u', dest: '/w/r', name: 'r', progress: '', startedAt: 1, result: { ok: true, projectId: 'p', finishedAt: 2 } }];
+    await qc.invalidateQueries({ queryKey: projectKeys.clones });
+    expect(await screen.findByText('Cloned and added r')).toBeInTheDocument();
+    expect(calls.filter((c) => c.method === 'DELETE')).toEqual([]);
+  });
+
+  it('shows how a clone ended for a page that reloaded meanwhile, and dismisses it', async () => {
+    const calls = stubApi({
+      'GET /api/host/settings': { settings: {}, projectsDir: '/w', ownerFromEnv: null, tokenPresent: false, tokenError: null, remote: {} },
+      'GET /api/projects/clones': [
+        { id: 'c1', url: 'u', dest: '/w/big', name: 'big', progress: '', startedAt: 1, result: { ok: false, error: { code: 'key_taken', message: 'another project already uses this key' }, finishedAt: 2 } },
+        { id: 'c2', url: 'v', dest: '/w/small', name: 'small', progress: '', startedAt: 1, result: { ok: true, projectId: 'p2', finishedAt: 2 } },
+      ],
+      'DELETE /api/projects/clones/c1': undefined,
+    });
+    renderWithQuery(<AddProjectForm initialMode="clone" />);
+    const failed = await screen.findByRole('alert');
+    expect(failed).toHaveTextContent("Couldn't clone big");
+    expect(failed).toHaveTextContent('another project already uses this key');
+    expect(screen.getByText('Cloned and added small')).toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Cloning big' })).toBeNull();
+    await userEvent.click(within(failed).getByRole('button', { name: 'Dismiss' }));
+    await waitFor(() => expect(calls).toContainEqual(expect.objectContaining({ method: 'DELETE', path: '/api/projects/clones/c1' })));
   });
 
   it('shows a clone under way with its progress, and cancels it', async () => {
@@ -243,7 +296,7 @@ describe('AddProjectForm', () => {
     const { qc } = renderWithQuery(<AddProjectForm initialMode="clone" />);
     await screen.findByRole('group', { name: 'Cloning big' });
     const invalidate = vi.spyOn(qc, 'invalidateQueries');
-    clones = [];
+    clones = [{ id: 'c1', url: 'u', dest: '/w/big', name: 'big', progress: '', startedAt: 1, result: { ok: true, projectId: 'p', finishedAt: 2 } }];
     await qc.invalidateQueries({ queryKey: projectKeys.clones });
     await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: projectKeys.all }));
   });

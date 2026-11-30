@@ -185,7 +185,7 @@ impl CiProvider for GitlabCi {
         let path = format!("{}/pipeline", project_path(repo));
         match self.api.send_json("POST", &path, json!({"ref": git_ref, "variables": variables})) {
             Ok(_) => Ok(()),
-            Err(GlError::Status(code @ (400 | 404), m)) => Err(ForgeError::Failed(format!(
+            Err(GlError::Status(code @ (400 | 404), m)) => Err(ForgeError::Refused(format!(
                 "GitLab started no pipeline ({workflow}) on {git_ref} in {repo} ({code}: {m})"
             ))),
             Err(e) => Err(e.into()),

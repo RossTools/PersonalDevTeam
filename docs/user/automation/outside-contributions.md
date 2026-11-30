@@ -47,19 +47,23 @@ it's reviewed again; when it's merged or closed on GitHub, the question goes awa
   the error. **Retry review** runs it again; **Skip review** asks you to decide without one.
 - **It doesn't merge.** Once set to merge, PDT watches the pull request until it merges. If CI fails or is still
   running after 12 hours, the merge queue drops it, it's taken off auto-merge, or it still hasn't merged after 12
-  hours, your Inbox shows **Didn't merge: ask me**, with its CI, the failed jobs and where it stands, and the same three choices. **Approve & merge**
+  hours, your Inbox shows **Didn't merge: ask me**, with its CI, the failed jobs, where it stands and why it was
+  asked (which wait ran out, or what GitHub or CI answered), and the same three choices. **Approve & merge**
   there waits for CI and watches the merge for as long again. A push hands it to the review of the new head instead;
   one that merges asks nothing.
 - **It fails only what your base branch fails.** When every failing check on the pull request also fails on the base
   branch's latest run (a broken `main`), PDT doesn't ask: the run waits, and its row in the workflow's **Runs** says
   **Waiting on main**, with the open ticket that looks like the fix when there is one (it mentions the failing job or
-  an advisory in its log). It checks again every 15 minutes and whenever something merges into the base. Once the base
+  an advisory in its log). It checks again every 15 minutes and whenever something merges into the base (other pull
+  requests' pushes don't count against the wait). Once the base
   passes those checks, PDT brings the pull request up to date: Dependabot's gets an `@dependabot rebase` comment (once
   for each fix of the base), any other gets its base merged in, where GitHub allows it. A failure the base doesn't
-  have still asks **Didn't merge** at once, as does a base that is still broken after a week.
-- **GitHub or CI is down.** PDT tries again for a few minutes. If it still can't reach them, your **Approve & merge**
+  have still asks **Didn't merge** at once, as does a base that is still broken a week after the wait began, and
+  GitHub refusing the update (a conflict, or a fork's branch it may not push to).
+- **GitHub or CI is down** (or answers with a server error). PDT tries again for a few minutes. If it still can't reach
+  them, your **Approve & merge**
   still stands (it merges once CI passes, but isn't kept for a later update of its base). Waiting for CI or its base,
-  being set to merge or brought up to date, or watched until it merges, it asks **Didn't merge**. After a review,
+  being set to merge or brought up to date, or watched until it merges, it asks **Didn't merge**, with the error. After a review,
   you're asked as usual, with why its CI couldn't be read.
 
 ### Approvals across updates

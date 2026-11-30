@@ -29,9 +29,11 @@ const CI_POLLS: u32 = 360;
 /// How often one set to merge is read until it merges, and for how long before the user is asked (12 hours).
 const WATCH_POLLS: u32 = 360;
 /// How often one failing only what its base fails reads the base again (and on a merge into it), and for how long
-/// before the user is asked (a week).
+/// before the user is asked (a week, PDT-776: a deadline, so merges into the base don't shorten it).
 const BASE_POLL_MS: u64 = 15 * 60_000;
-const BASE_POLLS: u32 = 4 * 24 * 7;
+const BASE_WAIT_MS: u64 = 7 * 24 * 60 * 60_000;
+/// The base wait's loop limit, only a backstop to its deadline: a week of polls, and as many merges into the base.
+const BASE_VISITS: u32 = 2 * 4 * 24 * 7;
 /// How long one brought up to date waits for the push that does it before CI is read again (2 hours).
 const UPDATE_WAIT_MS: u64 = 2 * 60 * 60_000;
 
@@ -83,10 +85,14 @@ Approve & merge sets it to merge once CI passes. Request changes posts your note
 as a review; it is reviewed again when its author pushes. Close closes it, with your note as a comment.";
 
 /// The Inbox question when it didn't merge (CI failed, GitHub refused, the merge queue dropped it, or it waited too
-/// long), from a read of the pull request just before asking (`why`).
+/// long), from a read of the pull request just before asking (`why`). Every way there says why (PDT-776): the read's
+/// own error, a sentence for each wait that ran out, and the error of the step GitHub or CI failed at.
 const BLOCKED: &str = "**[{{trigger.repo}}#{{trigger.number}}]({{trigger.url}})** by {{trigger.author}} didn't \
-merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}} {{steps.why.ciUrl}}\n\
-{{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{steps.merge.reason}} {{steps.update.reason}}\n\n\
+merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}}{{steps.why.error}} {{steps.why.ciUrl}}\n\
+{{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{steps.merge.reason}} {{steps.update.reason}} \
+{{steps.ci_limit.value}}{{steps.watch_limit.value}}{{steps.base_limit.value}}\n\n\
+{{steps.check_ci.error}} {{steps.base.error}} {{steps.base_now.error}} {{steps.update.error}} \
+{{steps.merge.error}} {{steps.watch.error}}\n\n\
 {{steps.review.summary}}\n\n\
 Approve & merge tries again once CI passes. Request changes posts your note on it as a review. Close closes it.";
 
@@ -105,6 +111,11 @@ fn with_pr(extra: Value) -> Value {
         a.extend(b.clone());
     }
     v
+}
+
+/// What a wait that ran out says in "Didn't merge" (`{{steps.<id>.value}}`): a switch with no cases, on to `why`.
+fn limit(id: &str, x: i32, y: i32, title: &str, says: &str) -> Value {
+    node(id, "switch", x, y, title, json!({"value": says, "cases": []}))
 }
 
 fn end(id: &str, x: i32, y: i32, title: &str, quiet: bool) -> Value {
@@ -391,7 +402,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 -620,
                 "Failures from the base?",
                 json!({"repo": "{{trigger.repo}}", "number": "{{trigger.number}}", "branch": "{{trigger.headBranch}}",
-                       "base": "{{trigger.base}}"}),
+                       "base": "{{trigger.base}}", "waitMs": BASE_WAIT_MS}),
             );
             n["maxVisits"] = json!(CI_POLLS);
             n["retry"] = json!({"max": 5, "backoffMs": 60_000});
@@ -404,15 +415,20 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 2100,
                 -620,
                 "Wait for the base",
-                json!({"timeoutMs": BASE_POLL_MS, "note": "{{steps.base.note}}", "event": {
+                json!({"timeoutMs": BASE_POLL_MS, "until": "{{steps.base.until}}", "note": "{{steps.base.note}}",
+                    "event": {
                     "type": "attempt.merged",
                     "also": ["github.pull_request.pushed", "github.pull_request.closed"],
                     "where": [{"left": "{{event.projectId}}", "op": "eq", "right": "{{trigger.projectId}}"}],
+                    // A merge into the base (PDT's, or another pull request's), or this one pushed or closed; other
+                    // pull requests' pushes and closes leave the base as it was (PDT-776).
                     "any": [
                         {"left": "{{event.baseBranch}}", "op": "eq", "right": "{{steps.base.base}}"},
-                        {"left": "{{event.base}}", "op": "eq", "right": "{{steps.base.base}}"}]}}),
+                        {"left": "{{event.merged}} {{event.base}}", "op": "eq", "right": "true {{steps.base.base}}"},
+                        {"left": "{{event.repo}}#{{event.number}}", "op": "eq",
+                         "right": "{{trigger.repo}}#{{trigger.number}}"}]}}),
             );
-            n["maxVisits"] = json!(BASE_POLLS);
+            n["maxVisits"] = json!(BASE_VISITS);
             n
         },
         {
@@ -426,7 +442,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                     {"left": "{{steps.wait_base.repo}}", "op": "eq", "right": "{{trigger.repo}}"},
                     {"left": "{{steps.wait_base.number}}", "op": "eq", "right": "{{trigger.number}}"}]}),
             );
-            n["maxVisits"] = json!(BASE_POLLS);
+            n["maxVisits"] = json!(BASE_VISITS);
             n
         },
         {
@@ -438,7 +454,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 "Base fixed?",
                 json!({"repo": "{{trigger.repo}}", "branch": "{{steps.base.base}}", "checks": "{{steps.base.checks}}"}),
             );
-            n["maxVisits"] = json!(BASE_POLLS);
+            n["maxVisits"] = json!(BASE_VISITS);
             n["retry"] = json!({"max": 5, "backoffMs": 60_000});
             n
         },
@@ -487,6 +503,15 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
             n
         },
         gate("blocked", 2100, -360, "Didn't merge: ask me", BLOCKED),
+        limit("ci_limit", 1320, -360, "CI too long", "Its CI hadn't finished after 12 hours."),
+        limit("watch_limit", 2620, -360, "Not merged in time", "It was set to merge but hadn't merged after 12 hours."),
+        limit(
+            "base_limit",
+            2100,
+            -860,
+            "Base not fixed in time",
+            "It waited a week for {{steps.base.base}} to be fixed, and it still fails the same checks.",
+        ),
         request(
             "blocked_request",
             2360,
@@ -660,8 +685,10 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         json!({"from": "base", "port": "gone", "to": "gone"}),
         json!({"from": "wait_base", "port": "event", "to": "this_pr"}),
         json!({"from": "wait_base", "port": "timeout", "to": "base_now"}),
-        // Waited too long for the base (its loop limit): ask.
-        json!({"from": "wait_base", "port": "error", "to": "why"}),
+        // Waited a week for the base (its deadline, or the loop limit behind it): ask, saying so.
+        json!({"from": "wait_base", "port": "done", "to": "base_limit"}),
+        json!({"from": "wait_base", "port": "error", "to": "base_limit"}),
+        json!({"from": "base_limit", "port": "default", "to": "why"}),
         json!({"from": "this_pr", "port": "true", "to": "superseded"}),
         json!({"from": "this_pr", "port": "false", "to": "base_now"}),
         json!({"from": "base_now", "port": "fixed", "to": "update"}),
@@ -677,7 +704,8 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         json!({"from": "base_now", "port": "error", "to": "why"}),
         json!({"from": "update", "port": "error", "to": "why"}),
         // The same for CI's reads and the merge (PDT-737), and CI pending past the wait's loop limit.
-        json!({"from": "wait_ci", "port": "error", "to": "why"}),
+        json!({"from": "wait_ci", "port": "error", "to": "ci_limit"}),
+        json!({"from": "ci_limit", "port": "default", "to": "why"}),
         json!({"from": "check_ci", "port": "error", "to": "why"}),
         json!({"from": "merge", "port": "error", "to": "why"}),
         json!({"from": "watch", "port": "error", "to": "why"}),
@@ -712,7 +740,8 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         json!({"from": "moved", "port": "false", "to": "why"}),
         json!({"from": "watch_wait", "port": "done", "to": "watch"}),
         // Not merged in time (its loop limit): ask.
-        json!({"from": "watch_wait", "port": "error", "to": "why"}),
+        json!({"from": "watch_wait", "port": "error", "to": "watch_limit"}),
+        json!({"from": "watch_limit", "port": "default", "to": "why"}),
         json!({"from": "watch", "port": "merged", "to": "merged"}),
         json!({"from": "watch", "port": "closed", "to": "gone"}),
         json!({"from": "watch", "port": "none", "to": "gone"}),
@@ -836,7 +865,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         "nodes": nodes,
         "edges": edges,
         // Room for three approvals' whole CI waits and merge watches (each starts the loop limits over).
-        "settings": {"maxSteps": 3 * (4 * CI_POLLS + 3 * WATCH_POLLS) + 3 * BASE_POLLS + 200, "maxRuntimeMs": 30_i64 * 24 * 60 * 60 * 1000},
+        "settings": {"maxSteps": 3 * (4 * CI_POLLS + 3 * WATCH_POLLS) + 3 * BASE_VISITS + 200, "maxRuntimeMs": 30_i64 * 24 * 60 * 60 * 1000},
     }))
 }
 
@@ -983,7 +1012,7 @@ mod tests {
             assert_eq!(next("review_failed", "skip_review"), ["ci_now"]);
             assert_eq!(next("merge", "queued"), ["watch_wait"]);
             assert_eq!(next("watch_wait", "done"), ["watch"]);
-            assert_eq!(next("watch_wait", "error"), ["why"], "not merged in time");
+            assert_eq!(next("watch_wait", "error"), ["watch_limit"], "not merged in time");
             assert_eq!(next("watch", "failed"), ["why"]);
             assert_eq!(next("watch", "merged"), ["merged"]);
             assert_eq!(d.node("merged").unwrap().kind, "end", "a merge asks nothing");
@@ -1000,7 +1029,7 @@ mod tests {
             // approval; it never fails the run.
             assert_eq!(next("approved", "error"), ["wait_ci"]);
             assert_eq!(next("approval", "error"), ["dependabot"]);
-            for n in ["base", "base_now", "update", "wait_ci", "check_ci", "merge", "watch"] {
+            for n in ["base", "base_now", "update", "check_ci", "merge", "watch"] {
                 assert_eq!(next(n, "error"), ["why"], "{n}");
             }
             // PDT-775: the approval is read again before the merge, which goes only into the base it holds for; one
@@ -1010,6 +1039,7 @@ mod tests {
             assert_eq!(next("still_approved", "changed"), ["review"]);
             assert_eq!(next("still_approved", "error"), ["why"]);
             assert_eq!(d.node("merge").unwrap().config["base"], "{{steps.still_approved.base}}");
+            assert_eq!(next("wait_ci", "error"), ["ci_limit"], "CI pending past its loop limit");
             // PDT-737: CI unreadable before the question still asks it.
             assert_eq!(next("ci_now", "error"), ["decide"]);
             for n in [
@@ -1030,6 +1060,61 @@ mod tests {
                 assert!(!d.edges.iter().any(|e| e.from == from && e.to == "blocked"), "asked after a fresh read");
             }
         }
+    }
+
+    /// PDT-776: "Didn't merge" says why on every way to it: each step whose error leads there has its error in the
+    /// question, and each wait that runs out has a sentence of its own.
+    #[test]
+    fn didnt_merge_says_why_on_every_way_there() {
+        for tickets in [false, true] {
+            let d = fill(&values(tickets)).unwrap();
+            let q = d.node("blocked").unwrap().config["question"].as_str().unwrap().to_string();
+            assert!(q.contains("{{steps.why.error}}"), "the read just before asking: {q}");
+            let into_why: Vec<&str> =
+                d.edges.iter().filter(|e| e.to == "why" && e.port == "error").map(|e| e.from.as_str()).collect();
+            assert!(into_why.len() >= 6, "{into_why:?}");
+            for n in into_why {
+                assert!(q.contains(&format!("{{{{steps.{n}.error}}}}")), "{n}'s error: {q}");
+            }
+            for (wait, port, limit) in [
+                ("wait_ci", "error", "ci_limit"),
+                ("watch_wait", "error", "watch_limit"),
+                ("wait_base", "done", "base_limit"),
+                ("wait_base", "error", "base_limit"),
+            ] {
+                assert_eq!(d.next(wait, port), [limit], "{wait} {port}");
+                assert_eq!(d.next(limit, "default"), ["why"], "{limit}");
+                let says = d.node(limit).unwrap().config["value"].as_str().unwrap();
+                assert!(says.ends_with('.') && !says.contains("loop limit"), "a sentence: {says}");
+                assert!(q.contains(&format!("{{{{steps.{limit}.value}}}}")), "{limit}: {q}");
+            }
+        }
+    }
+
+    /// PDT-776: the base wait ends at its deadline (a week from the base's read), and wakes only for a merge into the
+    /// base or this pull request's own push or close, never another's push.
+    #[test]
+    fn the_base_wait_ends_on_a_deadline_and_ignores_other_prs() {
+        use crate::workflow::nodes::wait::wait_matches;
+        let d = fill(&values(false)).unwrap();
+        assert_eq!(d.node("base").unwrap().config["waitMs"], json!(BASE_WAIT_MS));
+        let w = &d.node("wait_base").unwrap().config;
+        assert_eq!(w["until"], "{{steps.base.until}}");
+        let ctx =
+            json!({"trigger": {"repo": "o/r", "number": 7, "projectId": "p"}, "steps": {"base": {"base": "main"}}});
+        let wait = pdt_core::workflow::refs::resolve_keeping(&w["event"], &ctx, &["event"]);
+        let event = |e: Value| {
+            let mut v = json!({"projectId": "p"});
+            v.as_object_mut().unwrap().extend(e.as_object().unwrap().clone());
+            wait_matches(&wait, &v)
+        };
+        assert!(event(json!({"baseBranch": "main"})), "PDT merged into main");
+        assert!(event(json!({"repo": "o/r", "number": 9, "base": "main", "merged": true})), "another merged into main");
+        assert!(event(json!({"repo": "o/r", "number": 7, "base": "main"})), "this one pushed or closed");
+        assert!(!event(json!({"repo": "o/r", "number": 9, "base": "main"})), "another pushed");
+        assert!(!event(json!({"repo": "o/r", "number": 9, "base": "main", "merged": false})), "another closed");
+        assert!(!event(json!({"repo": "o/r", "number": 9, "base": "dev", "merged": true})), "merged elsewhere");
+        assert!(!event(json!({"projectId": "q", "baseBranch": "main"})), "another project");
     }
 
     fn merges_and_posts_are_gated(d: &WorkflowDoc) {

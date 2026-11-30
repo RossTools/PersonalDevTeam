@@ -391,7 +391,7 @@ fn login_error(e: ForgeError, repo: &str) -> ApiError {
     match e {
         ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
         ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
-        ForgeError::Failed(m) | ForgeError::NotReady(m) => {
+        ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {
             ApiError::upstream(codes::GITHUB_ERROR, format!("GitHub did not take the report on {repo}: {m}"))
         }
     }

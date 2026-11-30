@@ -11,4 +11,9 @@ parentDir?: string,
 /**
  * Defaults to the repository's name.
  */
-name?: string, key?: string, };
+name?: string, key?: string, 
+/**
+ * The clone's job id (letters, digits and `-`, up to 64), so the page that starts it can tell its own job on
+ * the list; one is made when absent.
+ */
+id?: string, };

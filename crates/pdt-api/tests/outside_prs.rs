@@ -919,6 +919,8 @@ async fn a_merge_approved_again_after_its_watch_ran_out_is_watched_again() {
     time_passes(&env, &id).await;
     let (node, step) = waiting(&env, &id).await;
     assert_eq!(node, "blocked", "not merged in time");
+    let q = gates(&env).await[0]["body"]["question"].as_str().unwrap().to_string();
+    assert!(q.contains("It was set to merge but hadn't merged after 12 hours."), "{q}");
     answer(&env, &id, &step, "approve_merge", None).await;
     assert_eq!(waiting(&env, &id).await.0, "wait_ci");
     time_passes(&env, &id).await;
@@ -1632,6 +1634,9 @@ async fn asks_didnt_merge(env: &Env, id: &str, node: &str) {
     assert_eq!(at, "blocked");
     let gate = gates(env).await.into_iter().next().expect("asked");
     assert_eq!(gate["title"], "Didn't merge: ask me", "{gate}");
+    // PDT-776: it says why: the failed step's error, never a blank.
+    let q = gate["body"]["question"].as_str().unwrap();
+    assert!(q.contains("the fake forge: GitHub is down"), "{q}");
     let r = run(env, id).await;
     let step = r["steps"].as_array().unwrap().iter().rfind(|s| s["nodeId"] == node).cloned().unwrap();
     assert_eq!(step["port"], "error", "{step}");
@@ -1646,6 +1651,11 @@ async fn the_forge_down_while_ci_is_waited_for_asks_the_user() {
     *env.gh.error.lock().unwrap() = Some("GitHub is down".into());
     time_passes(&env, &id).await;
     asks_didnt_merge(&env, &id, "check_ci").await;
+    let q = gates(&env).await[0]["body"]["question"].as_str().unwrap().to_string();
+    assert!(
+        q.contains("CI on its head: the fake forge: GitHub is down"),
+        "the read just before asking failed too: {q}"
+    );
     untouched(&env.gh);
 }
 
@@ -1666,6 +1676,8 @@ async fn ci_pending_past_the_wait_asks_the_user() {
     assert_eq!(waiting(&env, &id).await.0, "wait_ci", "its second poll");
     time_passes(&env, &id).await;
     assert_eq!(waiting(&env, &id).await.0, "blocked", "CI pending too long");
+    let q = gates(&env).await[0]["body"]["question"].as_str().unwrap().to_string();
+    assert!(q.contains("Its CI hadn't finished after 12 hours."), "{q}");
     let r = run(&env, &id).await;
     let step = r["steps"].as_array().unwrap().iter().rfind(|s| s["nodeId"] == "wait_ci").cloned().unwrap();
     assert_eq!(step["port"], "error", "{step}");
@@ -1714,4 +1726,114 @@ async fn the_forge_down_after_a_review_still_asks() {
     assert!(q.contains("CI on its head: ") && q.contains("GitHub is down"), "{q}");
     assert!(q.contains("Suggests merge."), "{q}");
     untouched(&env.gh);
+}
+
+// ---- PDT-776: "Didn't merge" says why; the update's errors; the base wait's deadline ----
+
+/// #`n` approved, failing only what main fails: its run waits for main.
+async fn waiting_for_main(env: &Env, n: u32, seen: &mut HashSet<String>) -> (String, CiRun) {
+    let _pr = approved(env, n, seen).await;
+    let run_id = newest_run(env).await;
+    let failing = main_fails_the_audit(env);
+    env.gh.set_runs("main", vec![failing.clone()]);
+    let branch = format!("patch-{n}");
+    env.gh.set_runs(&branch, vec![ci_run(env, &branch, &format!("sha-{n}"), "10", CiState::Failed, &[AUDIT], 2)]);
+    time_passes(env, &run_id).await;
+    assert_eq!(waiting(env, &run_id).await.0, "wait_base");
+    (run_id, failing)
+}
+
+/// The question the Inbox asks first.
+async fn question(env: &Env) -> String {
+    let gate = gates(env).await.into_iter().next().expect("asked");
+    assert_eq!(gate["title"], "Didn't merge: ask me", "{gate}");
+    gate["body"]["question"].as_str().unwrap().to_string()
+}
+
+/// GitHub failing the update-branch call itself (a 5xx) is tried again, then asked about with its error; it is not a
+/// refusal.
+#[tokio::test]
+async fn an_update_github_fails_is_retried_then_asked_with_its_error() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let (run_id, failing) = waiting_for_main(&env, 70, &mut seen).await;
+    *env.gh.update_branch_error.lock().unwrap() =
+        Some(pdt_forge::ForgeError::Failed("GitHub answered 502: Bad Gateway".into()));
+    env.gh.set_runs("main", vec![failing, ci_run(&env, "main", "m2", "21", CiState::Passed, &[], 3)]);
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "update", "tried again");
+    assert_eq!(retries_run_out(&env, &run_id, "update").await, "blocked");
+    let r = run(&env, &run_id).await;
+    let updates: Vec<_> = r["steps"].as_array().unwrap().iter().filter(|s| s["nodeId"] == "update").collect();
+    assert_eq!(updates.last().unwrap()["port"], "error", "{r}");
+    let tries = env.gh.calls.lock().unwrap().iter().filter(|c| c.starts_with("update-branch")).count();
+    assert_eq!(tries, 6, "the first try and five retries");
+    assert!(question(&env).await.contains("GitHub answered 502: Bad Gateway"));
+}
+
+/// GitHub saying no to the update (a 4xx: a conflict, a fork it may not push to) asks at once, with its answer.
+#[tokio::test]
+async fn an_update_github_refuses_asks_at_once_with_the_reason() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let (run_id, failing) = waiting_for_main(&env, 71, &mut seen).await;
+    *env.gh.update_branch_error.lock().unwrap() =
+        Some(pdt_forge::ForgeError::Refused("GitHub answered 422: merge conflict between base and head".into()));
+    env.gh.set_runs("main", vec![failing, ci_run(&env, "main", "m2", "21", CiState::Passed, &[], 3)]);
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "blocked");
+    let r = run(&env, &run_id).await;
+    let update = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "update").cloned().unwrap();
+    assert_eq!(update["port"], "refused", "{update}");
+    assert!(question(&env).await.contains("GitHub answered 422: merge conflict between base and head"));
+}
+
+/// Main not fixed by the base wait's deadline asks, saying how long it waited. (The deadline is cut to now here.)
+#[tokio::test]
+async fn main_not_fixed_by_the_deadline_asks_saying_so() {
+    let env = setup_with(Some(None)).await;
+    let (_, w) = call(&env.app, "GET", &format!("/api/workflows/{}", env.wf), None).await;
+    let mut doc = w["doc"].clone();
+    for n in doc["nodes"].as_array_mut().unwrap().iter_mut().filter(|n| n["id"] == "base") {
+        n["config"]["waitMs"] = json!(0);
+    }
+    let (s, v) = call(&env.app, "PUT", &format!("/api/workflows/{}", env.wf), Some(json!({"doc": doc}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let mut seen = HashSet::new();
+    let _pr = approved(&env, 72, &mut seen).await;
+    let run_id = newest_run(&env).await;
+    env.gh.set_runs("main", vec![main_fails_the_audit(&env)]);
+    env.gh.set_runs("patch-72", vec![ci_run(&env, "patch-72", "sha-72", "10", CiState::Failed, &[AUDIT], 2)]);
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "blocked");
+    let r = run(&env, &run_id).await;
+    let wait = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "wait_base").cloned().unwrap();
+    assert_eq!(wait["port"], "done", "{wait}");
+    assert!(
+        question(&env).await.contains("It waited a week for main to be fixed, and it still fails the same checks.")
+    );
+    untouched(&env.gh);
+}
+
+/// Another pull request pushed or closed unmerged leaves the base wait as it is: it doesn't use up a poll.
+#[tokio::test]
+async fn another_prs_push_doesnt_wake_the_base_wait() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let (run_id, _) = waiting_for_main(&env, 73, &mut seen).await;
+    let waits = async || {
+        let r = run(&env, &run_id).await;
+        r["steps"].as_array().unwrap().iter().filter(|s| s["nodeId"] == "wait_base").count()
+    };
+    assert_eq!(waits().await, 1);
+    let mine = RepoChangeRequest { head_sha: "sha-73".into(), ..outside(73, "al", "Fix the board", "patch-73", 1) };
+    let other = outside(74, "bo", "Tidy the docs", "patch-74", 5);
+    look(&env, vec![mine.clone(), other.clone()]).await;
+    look(&env, vec![mine, RepoChangeRequest { head_sha: "sha-74b".into(), updated_at: at(6), ..other }]).await;
+    assert!(
+        runs(&env).await.iter().filter(|r| r["id"] != run_id.as_str()).count() >= 2,
+        "the other pull request was opened and pushed"
+    );
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_base");
+    assert_eq!(waits().await, 1, "not woken");
 }

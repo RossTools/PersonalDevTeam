@@ -45,7 +45,7 @@ impl Forge for GithubApi {
         match self.send_json("POST", &format!("repos/{repo}/pulls"), body) {
             Ok(v) => Ok(parse_opened(&v)?),
             // A head GitHub doesn't have, or one with nothing the base lacks.
-            Err(GhError::Status(422, m)) => Err(ForgeError::Failed(format!(
+            Err(GhError::Status(422, m)) => Err(ForgeError::Refused(format!(
                 "GitHub refused the pull request: {m}. Is {} pushed, with commits {} doesn't have?",
                 new.head, new.base
             ))),

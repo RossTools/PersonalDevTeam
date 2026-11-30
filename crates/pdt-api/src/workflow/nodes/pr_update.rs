@@ -127,7 +127,8 @@ impl NodeKind for PrUpdate {
             "Updates a pull request with its base branch: Dependabot's gets a `@dependabot rebase` comment, any other \
              the forge's update-branch (it merges the base in, where the repository allows it). Once per `key` (the \
              base's fix): asked before, it leaves by `already` and does nothing. `updated` once asked; `moved` when \
-             its head isn't `headSha`; `gone` when it isn't open; `refused` (with `reason`) when the forge won't.",
+             its head isn't `headSha`; `gone` when it isn't open; `refused` (with `reason`) when the forge says no. \
+             The forge unreachable or failing is an error (its retry, then `error`).",
             &[
                 ("updated", "Asked to update"),
                 ("already", "Asked before"),
@@ -181,14 +182,20 @@ impl NodeKind for PrUpdate {
                 return Ok(Outcome::next("already", json!({"key": fix, "quiet": true})));
             }
             let r = repo.clone();
+            // Only the forge saying no is `refused`: GitHub down or a 5xx is an error, so the node's retry and its
+            // `error` edge apply (PDT-776).
             let asked = forge_call(&forge, move |f| {
-                if dependabot {
+                let asked = if dependabot {
                     f.comment_change_request(&r, n, DEPENDABOT_REBASE).map(|url| ("rebase", Some(url)))
                 } else {
                     f.update_change_request_branch(&r, n, head.as_deref()).map(|()| ("update-branch", None))
+                };
+                match asked {
+                    Err(ForgeError::Refused(reason)) => Ok(Err(reason)),
+                    other => other.map(Ok),
                 }
             })
-            .await;
+            .await?;
             match asked {
                 Ok((how, url)) => {
                     store
