@@ -83,6 +83,10 @@ pub struct LinkRuntime {
     no_join_heartbeat: std::sync::atomic::AtomicBool,
     /// By link id: the last new address the other end gave that this instance tried, and when.
     moves: Mutex<HashMap<String, (String, i64)>>,
+    /// On a remote instance: why the update an owner last asked for failed here (heartbeats report it).
+    update_failed: Mutex<Option<String>>,
+    /// On the owner: by instance id, why the update it asked a joined instance for failed there, as it reported it.
+    instance_update_failed: Mutex<HashMap<String, String>>,
     client: reqwest::Client,
 }
 
@@ -107,6 +111,8 @@ impl Default for LinkRuntime {
             calls: Default::default(),
             no_join_heartbeat: Default::default(),
             moves: Default::default(),
+            update_failed: Default::default(),
+            instance_update_failed: Default::default(),
             client,
         }
     }
@@ -195,6 +201,24 @@ impl LinkRuntime {
         }
         m.insert(link_id.to_string(), (url.to_string(), now));
         true
+    }
+
+    /// On a remote instance: the update an owner asked for failed (`Some(why)`), or it asked again (None).
+    pub(crate) fn set_update_failed(&self, why: Option<String>) {
+        *self.update_failed.lock().unwrap_or_else(|e| e.into_inner()) = why;
+    }
+
+    /// On the owner: why the update it asked `instance_id` for failed there, if it did.
+    pub(crate) fn instance_update_failed(&self, instance_id: &str) -> Option<String> {
+        self.instance_update_failed.lock().unwrap_or_else(|e| e.into_inner()).get(instance_id).cloned()
+    }
+
+    fn record_instance_update(&self, instance_id: &str, failed: Option<&str>) {
+        let mut m = self.instance_update_failed.lock().unwrap_or_else(|e| e.into_inner());
+        match failed {
+            Some(why) => m.insert(instance_id.to_string(), why.to_string()),
+            None => m.remove(instance_id),
+        };
     }
 
     /// Records `nonce`; false when it was seen already.
@@ -859,6 +883,7 @@ async fn heartbeat_route(
         secrets,
         cap: link.cap,
         url: own_url(&st),
+        update_failed: st.link.update_failed.lock().unwrap_or_else(|e| e.into_inner()).clone(),
     }))
 }
 
@@ -1110,6 +1135,7 @@ pub(crate) async fn heartbeat(st: &AppState, i: &pdt_core::link::RemoteInstance,
 async fn record(st: &AppState, i: &pdt_core::link::RemoteInstance, outcome: Result<HeartbeatReply, Failure>) {
     let write = match &outcome {
         Ok(reply) => {
+            st.link.record_instance_update(&i.instance_id, reply.update_failed.as_deref());
             let facts = link::merge_facts(reply.facts.clone(), i.facts.as_ref());
             st.store
                 .record_heartbeat(

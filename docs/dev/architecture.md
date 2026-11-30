@@ -229,12 +229,17 @@ see them. The owner records forwarded uses (`secret_uses.instance`) and the remo
 /api/host/update/instances` lists the joined instances (by instance, across projects) with what each needs (an older
 version, or another protocol); `POST /api/host/update/instances/{id}` sends `/link/update` with the owner's channel
 through the first link that answers. The remote instance checks on that channel (`update::check_on`; its own when
-`remote_projects.own_update_channel`), asks first when busy (`host_busy`, unless `force`), and installs in the
-background, as its own Install does.
+`remote_projects.own_update_channel`), asks first when busy (`host_busy`, unless `force`), and installs as its own
+Install does. Busy (`update::busy_reasons`) counts what it hosts for owners too (`exec::hosted_busy`: live
+conversations, running terminals and driven runs), whatever their activity. It answers `installing` once the download
+is verified and handed over, or after `INSTALL_REPLY_WAIT` while it is still downloading; a failure within that is the
+answer. A failure is kept (`LinkRuntime::update_failed`) and sent with each heartbeat (`HeartbeatReply::update_failed`)
+until the owner asks again; the owner keeps it per instance in memory and the list shows it (`updateFailed`).
 
 **Pickup per instance.** `tickets.candidates` places each candidate (`placement::Placer::pickup_place`,
-read once per project) as a pdt-core `pickup::Place`: the owner, a remote instance, `waiting` (offline or paused
-there) or `no_instance` (no one meets the repository's needs). Each place is a slot pool: the owner's under the
+read once per project) as a pdt-core `pickup::Place`: the owner, a remote instance, `waiting` (offline, paused
+there or needing an update: `placement::Away`, from `RemoteInstance::state` with the owner's protocol, so another
+protocol never counts as connected) or `no_instance` (no one meets the repository's needs). Each place is a slot pool: the owner's under the
 project's cap counting only attempts whose worktree has no `instance_id` (`AttemptInfo::instance_id`), each remote
 instance's under `RemoteInstance::pool_cap` (the lower of the owner's `remote_instances.cap` and the cap the instance
 reports in its heartbeat, `remote_instances.remote_cap` from its `remote_projects.cap`; one when neither is set).
@@ -243,7 +248,9 @@ host's agent-slot check for a remote pool, and treats a `placement` refusal (the
 as a hold. Waiting and no-instance reasons are pickup holds like overlaps (`PassedReason::shows_on_board`); a hold
 waiting for an instance records it (`PickupHold::waits_for`), and after each round of heartbeats
 `offline_instances::check` notifies (`connection.failed`, key `instance-offline:<link>`) once an instance with work
-waiting has been offline for `link::OFFLINE_NOTIFY_AFTER_MS`, and clears it once it is back. The pickup watch tells
+waiting has been offline for `link::OFFLINE_NOTIFY_AFTER_MS` (one that needs an update at once), and clears it once
+it is back. `exec::end_link` clears it when the link ends (Remove, Leave, pairing again), and each check clears those
+of links no longer joined. The pickup watch tells
 `slot.freed` (`instance`) when an instance comes back online and (`cap`) when an instance's pool grows.
 
 **Workspaces and tabs.** A workspace is a strip of tabs. Each project has one; Start makes one per ticket; others are

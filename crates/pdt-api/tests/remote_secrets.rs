@@ -229,6 +229,32 @@ async fn the_owner_asks_an_instance_on_another_protocol_to_update_on_its_channel
 }
 
 #[tokio::test]
+#[cfg_attr(not(any(windows, target_os = "macos")), ignore = "releases only ship installers for macOS and Windows")]
+async fn an_update_that_fails_on_the_instance_says_so_on_the_owner() {
+    let (base, fake) = crate::update::fake_github().await;
+    let svc = pdt_api::UpdateService::new(&base, "o/r", true, "0.1.0-local");
+    let p = paired_with(None, Some(Arc::new(svc))).await;
+    // The download doesn't match its checksum on win-box: the answer says so, and so does the update step after.
+    *fake.sums.lock().unwrap() = format!("{}  {}\n", "0".repeat(64), crate::update::ASSET);
+    let url = format!("/api/host/update/instances/{}", p.instance_id);
+    let (s, v) = call(&p.owner.app, "POST", &url, None).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("update_failed")), "{v}");
+    assert!(v["message"].as_str().unwrap().starts_with("win-box: "), "{v}");
+    pdt_api::link::heartbeat_all(&p.owner.state).await;
+    let (_, step) = call(&p.owner.app, "GET", "/api/host/update/instances", None).await;
+    let failed = step["instances"][0]["updateFailed"].as_str().unwrap_or_default();
+    assert!(failed.contains("checksum"), "{step}");
+
+    // Asked again, it installs: the failure is gone.
+    *fake.sums.lock().unwrap() = crate::update::good_sums();
+    let (s, v) = call(&p.owner.app, "POST", &url, None).await;
+    assert_eq!((s, v["outcome"].as_str()), (StatusCode::OK, Some("installing")), "{v}");
+    pdt_api::link::heartbeat_all(&p.owner.state).await;
+    let (_, step) = call(&p.owner.app, "GET", "/api/host/update/instances", None).await;
+    assert_eq!(step["instances"][0]["updateFailed"], Value::Null, "{step}");
+}
+
+#[tokio::test]
 async fn an_instance_that_cant_update_itself_says_why() {
     let p = paired().await;
     pdt_api::link::heartbeat_all(&p.owner.state).await;

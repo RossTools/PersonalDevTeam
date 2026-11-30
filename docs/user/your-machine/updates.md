@@ -116,8 +116,10 @@ Updates › Remote instances** lists them, each with its version, its projects a
 version than this one, or that can't link with it until one of them updates, says so: "update win-box to v0.7.3".
 
 **Update win-box** asks it to check for an update and install it, as its own **Update** would: if its agents are busy,
-PDT says what's busy and asks first. It checks on this instance's update channel, unless its remote project there is
-set to use its own. The instance restarts on the new version, and its agents resume.
+or yours are running there (your sessions, terminals and runs on win-box), PDT says what's busy and asks first. It
+checks on this instance's update channel, unless its remote project there is set to use its own. The instance
+restarts on the new version, and its agents resume. If the update doesn't install (the download fails or doesn't
+match its checksum), PDT says why, and the list keeps showing it under win-box until you try again.
 
 Updating from here works even when the two instances can't link otherwise, so a version mismatch can always be fixed
 from the owner. An instance whose PDT is older than this feature says to update it on the instance itself.

@@ -89,8 +89,8 @@ A `windows` ticket then runs on a joined instance that runs Windows and has Godo
 
 **Start…** has a **Runs on** choice when the project has remote instances: the project's rules (the default), this
 instance, or one of the remote instances. Placement goes in this order: **Runs on**, then the project's label rules,
-then the repository's needs, then the owner. A ticket placed on an instance that is offline or paused doesn't start;
-Start says why.
+then the repository's needs, then the owner. A ticket placed on an instance that is offline, paused or needs an update
+doesn't start; Start says why.
 
 ## Auto-start across instances
 
@@ -100,9 +100,11 @@ With auto-start on, the owner and each remote instance take tickets side by side
 - **Each remote instance** takes up to its cap under **Remote instances**. Its own **Remote projects** page can set
   a cap too; the lower of the two applies. With neither set, it takes one at a time.
 
-A ticket placed on an instance that is **offline** or **paused** waits in **To do**. Its card says "waiting for
-win-box (offline)", and it starts once win-box is back. It never goes to another instance instead. If win-box stays
-offline for two hours with work waiting, the owner sends a notification; it clears once win-box is back.
+A ticket placed on an instance that is **offline**, **paused** or **needs an update** waits in **To do**. Its card
+says why, "waiting for win-box (offline)" or "waiting for win-box (needs an update)", and it starts once win-box is
+back. It never goes to another instance instead. If win-box stays offline for two hours with work waiting, the owner
+sends a notification; one that needs an update sends it right away, since it won't come back until it is updated. The
+notification clears once win-box is back, or once you remove it from the project.
 
 A ticket whose repository needs something no instance has, the owner included, waits with "no instance can run this
 (needs os=windows, godot)". Join an instance that has it, or change the ticket's labels.

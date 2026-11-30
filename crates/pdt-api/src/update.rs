@@ -868,7 +868,8 @@ fn set_found(
 }
 
 /// What makes the host busy: agents working, of unknown activity or waiting on background tasks, runs
-/// setting up. A store error counts as busy, so an automatic update never starts on a guess.
+/// setting up, and what it runs for its owners' projects (their agents, terminals and runs). A store error counts as
+/// busy, so an automatic update never starts on a guess.
 pub async fn busy_reasons(st: &AppState) -> Vec<String> {
     let mut out = Vec::new();
     match st.store.list_sessions_by_status(SessionStatus::Running).await {
@@ -898,6 +899,7 @@ pub async fn busy_reasons(st: &AppState) -> Vec<String> {
         ),
         Err(e) => out.push(format!("runs could not be read ({e})")),
     }
+    out.extend(crate::exec::hosted_busy(st).await);
     out
 }
 
