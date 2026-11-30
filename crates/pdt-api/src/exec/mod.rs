@@ -95,6 +95,16 @@ pub(crate) const PTY_WS_PATH: &str = "/api/link/exec/pty/ws";
 pub(crate) const ACTIVITY_PATH: &str = "/api/link/exec/activity";
 pub(crate) const SECRETS_PATH: &str = "/api/link/exec/secrets";
 
+/// The largest `/link/exec/send` body: the composer's most images at their largest, base64-encoded, plus the text
+/// and the rest, which came in a local request of at most axum's default 2 MB.
+const MAX_SEND_BODY: usize = {
+    use pdt_core::conversation::composer::{MAX_IMAGE_BYTES, MAX_IMAGES};
+    MAX_IMAGES * MAX_IMAGE_BYTES.div_ceil(3) * 4 + 2 * 1024 * 1024
+};
+/// The largest `/link/exec/mcp` body: the largest tool call PDT takes locally, as a JSON string (escaping makes a
+/// byte at most six: `\u001f`), plus the token.
+const MAX_MCP_BODY: usize = 6 * crate::mcp::MAX_BODY + 64 * 1024;
+
 /// What the executor keeps in memory, on both ends.
 #[derive(Default)]
 pub struct ExecRuntime {
@@ -456,10 +466,11 @@ pub(crate) struct ActivityReq {
 
 /// The executor's routes (the other end calls them); `link::router` merges them.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
+    use axum::extract::DefaultBodyLimit;
     use axum::routing::post;
     axum::Router::new()
         .route("/link/exec/open", post(remote::open_route))
-        .route("/link/exec/send", post(remote::send_route))
+        .route("/link/exec/send", post(remote::send_route).layer(DefaultBodyLimit::max(MAX_SEND_BODY)))
         .route("/link/exec/answer", post(remote::answer_route))
         .route("/link/exec/interrupt", post(remote::interrupt_route))
         .route("/link/exec/set", post(remote::set_route))
@@ -468,14 +479,11 @@ pub(crate) fn router() -> axum::Router<crate::AppState> {
         .route("/link/exec/worktree", post(remote::worktree_route))
         .route("/link/exec/remove-worktree", post(remote::remove_worktree_route))
         .route("/link/exec/git", post(remote::git_route))
-        .route("/link/exec/mcp", post(owner::mcp_route))
+        .route("/link/exec/mcp", post(owner::mcp_route).layer(DefaultBodyLimit::max(MAX_MCP_BODY)))
         .route("/link/exec/run/start", post(runs::start_route))
         .route("/link/exec/run/stop", post(runs::stop_route))
         .route("/link/exec/run/config", post(runs::config_route))
-        .route(
-            "/link/exec/files",
-            post(files::files_route).layer(axum::extract::DefaultBodyLimit::max(files::MAX_FILES_BODY)),
-        )
+        .route("/link/exec/files", post(files::files_route).layer(DefaultBodyLimit::max(files::MAX_FILES_BODY)))
         .route("/link/exec/download", post(files::download_route))
         .route("/link/exec/pty/open", post(remote_pty::open_route))
         .route("/link/exec/pty/attach", post(remote_pty::attach_route))
