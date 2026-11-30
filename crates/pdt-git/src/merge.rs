@@ -110,9 +110,18 @@ pub fn start_point(repo: &Path, base: &str) -> String {
 }
 
 /// `git fetch <remote> <branch>` with no prompts (a credential or host-key question fails it instead), killed after
-/// `timeout`. Updates `<remote>/<branch>`.
+/// `timeout`. Updates `<remote>/<branch>`. A `branch` shaped like a refspec (`src:dst`, a leading `+`, a glob) is
+/// refused: git would write the ref it names (PDT-746); [`fetch_refspec`] takes one on purpose.
 pub fn fetch(repo: &Path, remote: &str, branch: &str, timeout: Duration) -> Result<(), GitError> {
-    let args = ["fetch", "--quiet", "--no-tags", "--end-of-options", remote, branch];
+    if branch.starts_with('+') || branch.contains([':', '*']) {
+        return Err(GitError::Command(format!("`{branch}` is not a branch")));
+    }
+    fetch_refspec(repo, remote, branch, timeout)
+}
+
+/// `git fetch <remote> <refspec>` as [`fetch`], for a refspec the caller built itself.
+pub fn fetch_refspec(repo: &Path, remote: &str, refspec: &str, timeout: Duration) -> Result<(), GitError> {
+    let args = ["fetch", "--quiet", "--no-tags", "--end-of-options", remote, refspec];
     let out = crate::remote::run_remote(repo, &args, timeout)?;
     if out.ok { Ok(()) } else { Err(GitError::Command(out.stderr.trim().to_string())) }
 }
@@ -173,6 +182,24 @@ mod tests {
 
     fn head(repo: &Path, rev: &str) -> String {
         rev_parse(repo, rev).unwrap()
+    }
+
+    #[test]
+    fn fetch_takes_a_branch_and_refuses_a_refspec() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (origin, base) = repo_with_branch(tmp.path());
+        let pr = commit(&origin, "pr.txt", "theirs\n");
+        git(&origin, &["update-ref", "refs/pull/1/head", &pr]);
+        let clone = tmp.path().join("clone");
+        git(tmp.path(), &["clone", "-q", origin.to_str().unwrap(), clone.to_str().unwrap()]);
+        let t = Duration::from_secs(30);
+        for spec in ["+refs/pull/1/head:refs/remotes/origin/main", "refs/pull/1/head:refs/remotes/origin/main", "+main"]
+        {
+            assert!(fetch(&clone, "origin", spec, t).is_err(), "{spec}");
+        }
+        assert_eq!(head(&clone, "refs/remotes/origin/main"), base);
+        fetch(&clone, "origin", "main", t).unwrap();
+        assert_eq!(head(&clone, "refs/remotes/origin/main"), base);
     }
 
     #[test]
