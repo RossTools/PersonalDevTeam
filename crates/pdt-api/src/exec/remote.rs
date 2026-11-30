@@ -145,6 +145,8 @@ pub(super) struct RemoteSide {
     boot: String,
     /// Opens one at a time, so two opens of one session never start two agents.
     pub(super) opening: tokio::sync::Mutex<()>,
+    /// By link: held while its checkout is made or fetched, so two first tickets never clone at once (PDT-777).
+    checkouts: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Default for RemoteSide {
@@ -158,6 +160,7 @@ impl Default for RemoteSide {
             added: Default::default(),
             boot: uuid::Uuid::new_v4().to_string(),
             opening: Default::default(),
+            checkouts: Default::default(),
         }
     }
 }
@@ -202,12 +205,22 @@ pub(super) async fn checked<T: serde::de::DeserializeOwned>(
     Ok((link, req))
 }
 
-/// Where this instance keeps a remote project's checkout.
+/// Where this instance keeps a remote project's checkout: the link's folder, else `checkouts/<owner's project id>`, so
+/// pairing again with the same project finds the same checkout. A checkout made before PDT-777 is in
+/// `checkouts/<link id>`, and stays there.
 pub(crate) fn checkout_dir(st: &AppState, link: &OwnerLink) -> PathBuf {
     match link.checkout_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
         Some(p) => PathBuf::from(crate::host::expand_home(p, st.home_dir.get().as_deref())),
-        None => st.data_dir.join("checkouts").join(&link.link_id),
+        None => {
+            let old = st.data_dir.join("checkouts").join(&link.link_id);
+            if old.join(".git").exists() { old } else { st.data_dir.join("checkouts").join(&link.owner_project_id) }
+        }
     }
+}
+
+/// Whether `dir` holds a checkout already.
+pub(crate) fn has_checkout(dir: &Path) -> bool {
+    dir.join(".git").exists()
 }
 
 /// The live process of a session the owner on `link` runs here.
@@ -552,11 +565,24 @@ pub(crate) async fn events_route(
 /// The remote project's checkout, cloned from the owner's `origin` on first use, else fetched (best effort). With no
 /// `origin` (the owner's repository has none) it is made from, and catches up with, the owner's `base` over the link
 /// (PDT-730).
+///
+/// One at a time per link: a second ticket waits for the first one's clone instead of finding it half made. git clones
+/// into a folder beside the checkout, which is renamed into place once it is complete.
 pub(super) async fn ensure_checkout(st: &AppState, link: &OwnerLink, base: &str) -> Result<PathBuf, ApiError> {
+    let lock = st
+        .exec
+        .remote
+        .checkouts
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .entry(link.link_id.clone())
+        .or_default()
+        .clone();
+    let _one = lock.lock().await;
     let dir = checkout_dir(st, link);
     let (d, url, b) = (dir.clone(), link.repo_url.clone(), base.to_string());
     let from_owner = tokio::task::spawn_blocking(move || -> Result<Option<bool>, ApiError> {
-        if d.join(".git").exists() {
+        if has_checkout(&d) {
             if pdt_git::remote_url(&d, "origin").is_none() {
                 return Ok(Some(true));
             }
@@ -573,7 +599,11 @@ pub(super) async fn ensure_checkout(st: &AppState, link: &OwnerLink, base: &str)
         }
         let _ = std::fs::remove_dir(&d);
         let Some(url) = url else { return Ok(Some(false)) };
-        pdt_git::clone(&url, &d)?;
+        let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "checkout".into());
+        let staging = d.with_file_name(format!(".{name}.cloning"));
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        let watch = pdt_git::CloneWatch { stall: pdt_git::CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} };
+        pdt_git::clone_watched(&url, &d, &staging, watch)?;
         Ok(None)
     })
     .await

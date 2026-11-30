@@ -145,8 +145,9 @@ conversation logic: `conversations::ensure_live` opens a remote session with `ex
 `RemoteLive` is the `LiveConversation` (send, answer, interrupt, set, close are signed calls under
 `/api/link/exec/*`), and the adapter's outputs come back through the same `EventSink`, so storing, activity, cards,
 approvals and workflows don't know the difference. On the remote instance (`exec/remote.rs`) the open runs the agent's
-own adapter in the remote project's checkout (`remote_projects.checkout_path`, default `<data dir>/checkouts/<link
-id>`, cloned from the owner's `origin` on first use), writes the session's instructions and pdt-mcp config (its own
+own adapter in the remote project's checkout (`remote_projects.checkout_path`, default `<data dir>/checkouts/<owner's
+project id>`, or `<link id>` where an older one already is; cloned from the owner's `origin` on first use, one at a
+time per link and into a staging folder renamed into place), writes the session's instructions and pdt-mcp config (its own
 address, the owner's token and tools, none of its own MCP servers), records an `exec_sessions` row, and numbers each
 output in an in-memory outbox per link. The owner reads it with a long poll per joined instance (`owner::poll_loop`,
 `/link/exec/events`, cursor `remote_instances.events_boot/events_after`): what it took is forgotten there, a new
@@ -945,6 +946,7 @@ shell. `AppShell`'s tests are split by area (`AppShell.<area>.test.tsx`), with s
 | Projects, worktrees, runs | pdt-api `projects.rs`, `worktrees.rs`, `runs.rs`, `run_manager.rs`, `runconfig.rs`; pdt-core `runconfig.rs` | `web/src/projects`, `web/src/runs` |
 | Storage and disk space | pdt-api `storage.rs`; pdt-core `storage.rs`; pdt-git `is_disposable` | `web/src/host/StorageSettings.tsx`, `web/src/projects/worktreeStorage.tsx` |
 | Workspaces and tabs | pdt-api `workspaces.rs`; pdt-store `workspaces.rs` | `web/src/workspaces`, `web/src/shell` |
+| Keyboard shortcuts | pdt-api `keymap.rs` (the user's changes, a host value); pdt-core `keymap.rs` | `web/src/keymap` (every shortcut and its defaults in `shortcuts.ts`, the keymap in force and its checks in `keymap.ts`), the prefix handler `web/src/workspaces/keys.ts` |
 | Tickets, Start, parts, merge detection | pdt-api `tickets.rs`, `start.rs`, `stop.rs`, `finish.rs`, `parts.rs`, `scheduler.rs`; pdt-core `ticket.rs`, `start.rs`, `parts.rs`, `policy.rs`, `pickup.rs`; pdt-git `merge.rs` | `web/src/tickets` |
 | PRs, CI, forges | pdt-api `github.rs`, `ci.rs`, `forge.rs`, `local_forge.rs`; `crates/pdt-forge`, `crates/pdt-github`, `crates/pdt-int-gitlab` | `web/src/tickets`, `web/src/plugins` |
 | Review and merge | pdt-api `review.rs`; pdt-core `review.rs`; pdt-git `review.rs` | `web/src/review` |

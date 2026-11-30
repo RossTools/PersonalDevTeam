@@ -201,7 +201,9 @@ pub(crate) async fn open(
         Route { sink: Some(sink), proc: None, alive: alive.clone(), link_id: i.link_id.clone(), opened_at: 0 },
     );
     ensure_poller(st, &i.link_id);
-    let opened: Opened = match call(st, &i, OPEN_PATH, &req, OPEN_TIMEOUT).await {
+    // With no worktree the agent runs in the checkout, which the first one there clones.
+    let timeout = if req.branch.is_none() { WORKTREE_TIMEOUT } else { OPEN_TIMEOUT };
+    let opened: Opened = match call(st, &i, OPEN_PATH, &req, timeout).await {
         Ok(o) => o,
         Err(e) => {
             st.exec.owner.routes().remove(&row.id);

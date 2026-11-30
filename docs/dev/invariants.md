@@ -135,6 +135,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the request is answered, so a wrong pick leaves it open). It refuses non-PM sessions even when a
   persona lists it. Each row goes through `ticket_proposal::decide` as `By::user_via(<the PM>)`: the user's events,
   with the PM as `proposedBy`.
+- **Every keyboard shortcut is in the keymap** (`web/src/keymap/shortcuts.ts`): a new global key is an entry there
+  run by `usePrefixKeys`, never a `keydown` listener of its own, and a label shows `shortcutLabel` (or
+  `inboxKeyLabel`), never a literal key, so the user's changes in Settings › Keyboard shortcuts reach it. Listeners
+  read the keymap on each press (`getKeymap`) and do nothing while Settings records a key (`isRecording`).
 - **The web answers through the guard, and the Inbox's answers wait for Undo** (`web/src/common/answerGuard.ts`,
   `web/src/inbox/held.ts`): a new way to answer an Inbox item or a request goes through `useAnswer`, `answerApproval`
   or `guardedAnswer`, never `api.answerInbox` / `answerRequest` directly, or a double-click answers twice and Undo
@@ -489,6 +493,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   (`exec::files::place`: a valid branch name, `pdt_git::check_worktree_path`, inside its checkout) and cleans and
   checks every path again with the Files view's own checks. A remote worktree's `path` on the owner is for display:
   never read it here, ask `exec::worktree_instance` first.
+- **A remote project's checkout stays where it was made.** Every worktree, session row and run of the link is inside
+  `exec::checkout_dir`, which is worked out again on each call: `remote_projects` refuses a new folder once
+  `has_checkout`, and pairing again carries the replaced link's checkout over (the default folder is keyed by the
+  owner's project id, which pairing again keeps). `ensure_checkout` makes it under the link's lock, cloning into a
+  staging folder that is renamed into place, so a checkout with a `.git` is always complete.
 - **A remote session's process isn't the owner's.** `RemoteLive` is its live process: closing it asks the remote
   instance, and the owner's shutdown leaves it running there (`exec::is_routed`). Events reach a conversation only
   through its route (session and process); an exit removes the route, and events of another process are dropped.

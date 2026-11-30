@@ -1,12 +1,11 @@
 // The right panel (PDT-125): the user's todo list beside the work (Todos only since PDT-143; notes have a view of their
 // own). Open, it is ~320px and can be dragged wider; collapsed, a 40px strip with the open todos' count. Desktop only:
 // phones open the same list in a sheet from the top bar.
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ListChecks, PanelRightClose } from 'lucide-react';
 import { IconButton } from '@ui';
 import type { Project } from '../api/gen/Project';
-import { isMac } from '../palette/useMetaK';
-import { directKey } from '../workspaces/keys';
+import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { TodoList, type TodoFocus } from '../todos/TodoList';
 import { useOpenTodoCount } from '../todos/useTodos';
 
@@ -56,26 +55,6 @@ export function useRightPanelOpen(): [boolean, (open: boolean | ((o: boolean) =>
   return [open, set];
 }
 
-/** The todo list's key in labels: ⌘. on a Mac (useRightPanelKey), else the one-step key. */
-const todosKey = () => (isMac() ? '⌘.' : directKey('todos'));
-
-/** ⌘. (Mac) toggles the panel. */
-export function useRightPanelKey(onToggle: () => void) {
-  const handler = useRef(onToggle);
-  handler.current = onToggle;
-  useEffect(() => {
-    const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!e.metaKey || e.ctrlKey || e.altKey || e.shiftKey) return;
-      if (e.key !== '.' && e.code !== 'Period') return;
-      e.preventDefault();
-      e.stopPropagation();
-      handler.current();
-    };
-    window.addEventListener('keydown', onKey, true);
-    return () => window.removeEventListener('keydown', onKey, true);
-  }, []);
-}
-
 /** The right panel's content (the todo list), shared by the desktop panel and the phone's sheet. */
 export function RightPanelContent({ projectId, projects, focusTodo, onTodoFocused, focusAddSeq, trailing, onTodoOpen }: {
   projectId: string | null;
@@ -105,6 +84,8 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
   focusAddSeq?: number;
 }) {
   const count = useOpenTodoCount();
+  // The todo list's key in labels: ⌘. on a Mac, else its one-step key (the user's, from Settings).
+  const todosKey = shortcutLabel('todos', useKeymap());
   const [width, setWidth] = useState(readWidth);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const set = (n: number) => {
@@ -140,7 +121,7 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
           type="button"
           aria-label={label}
           aria-expanded={false}
-          title={`${label} (${todosKey()})`}
+          title={todosKey ? `${label} (${todosKey})` : label}
           onClick={() => onOpenChange(true)}
           className="flex flex-1 flex-col items-center gap-1 pt-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
@@ -175,7 +156,7 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
           onTodoFocused={onTodoFocused}
           focusAddSeq={focusAddSeq}
           trailing={
-            <IconButton label="Collapse the right panel" shortcut={todosKey()} aria-expanded size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
+            <IconButton label="Collapse the right panel" shortcut={todosKey} aria-expanded size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
               <PanelRightClose aria-hidden />
             </IconButton>
           }

@@ -21,6 +21,10 @@ openUrl: string,
  */
 checkoutPath: string, 
 /**
+ * The checkout is made: its folder can't change any more, and Leave can delete it.
+ */
+hasCheckout: boolean, 
+/**
  * The owner's sessions this instance runs now (read-only here).
  */
 running: Array<RunningView>, };

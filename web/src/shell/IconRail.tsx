@@ -2,16 +2,12 @@ import { useState, type ReactNode } from 'react';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { Badge, Button, IconButton, Kbd, type ThemePref } from '@ui';
-import { isMac } from '../palette/useMetaK';
-import { directKey } from '../workspaces/keys';
+import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { ThemeSwitch } from './ThemeSwitch';
 import { VIEWS, type ViewId } from './views';
 
 const item = 'size-9 pointer-coarse:size-control-touch';
 const wide = 'h-9 w-full justify-start gap-2 px-2.5 font-normal pointer-coarse:h-control-touch';
-
-/** The views with a one-step key, shown in their tooltips. */
-const VIEW_KEYS: Partial<Record<ViewId, string | undefined>> = { inbox: directKey('inbox'), pm: directKey('pm') };
 
 /** Whether the desktop rail shows each view's name, in this browser (localStorage; any failure reads as collapsed). */
 export const RAIL_EXPANDED_KEY = 'pdt.rail.expanded';
@@ -51,6 +47,9 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
   onSearch?: () => void;
 }) {
   const [expandedPref, setExpandedPref] = useState(readExpanded);
+  // The views with a key of their own, shown in their tooltips: the user's keys (Settings › Keyboard shortcuts).
+  const km = useKeymap();
+  const viewKeys: Partial<Record<ViewId, string | undefined>> = { inbox: shortcutLabel('inbox', km), pm: shortcutLabel('pm', km) };
   const expanded = expandedPref;
   const toggle = () => {
     setExpandedPref(!expandedPref);
@@ -78,7 +77,7 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
       <IconButton
         key={id}
         label={name}
-        shortcut={VIEW_KEYS[id] ? <Kbd>{VIEW_KEYS[id]}</Kbd> : undefined}
+        shortcut={viewKeys[id] ? <Kbd>{viewKeys[id]}</Kbd> : undefined}
         tooltipPlacement={tooltipPlacement}
         aria-current={current}
         onClick={() => onSelect(id)}
@@ -90,8 +89,9 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
       </IconButton>
     );
   };
-  // ⌘K on a Mac; elsewhere Ctrl+K is the terminal's kill-line, so the palette is Ctrl+Shift+P.
-  const searchKeys = <Kbd>{isMac() ? '⌘K' : directKey('palette')}</Kbd>;
+  // ⌘K on a Mac (first in the keymap); elsewhere Ctrl+K is the terminal's kill-line, so the palette is Ctrl+Shift+P.
+  const paletteKey = shortcutLabel('palette', km);
+  const searchKeys = paletteKey ? <Kbd>{paletteKey}</Kbd> : undefined;
   const settings = VIEWS.find((v) => v.id === 'settings')!;
   return (
     <nav

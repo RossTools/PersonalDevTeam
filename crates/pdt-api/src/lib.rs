@@ -42,6 +42,7 @@ mod integrations;
 mod issue_links;
 mod issues;
 mod keyed_locks;
+mod keymap;
 pub mod link;
 mod local_forge;
 mod local_network;

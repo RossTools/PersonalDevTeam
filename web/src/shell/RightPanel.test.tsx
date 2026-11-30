@@ -4,7 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '../api/gen/Project';
 import type { Todo } from '../api/gen/Todo';
 import { renderWithQuery, stubApi } from '../test-utils';
-import { RIGHT_PANEL_OPEN_KEY, RIGHT_PANEL_WIDTH, RIGHT_PANEL_WIDTH_KEY, RightPanel, useRightPanelKey, useRightPanelOpen } from './RightPanel';
+import { RIGHT_PANEL_OPEN_KEY, RIGHT_PANEL_WIDTH, RIGHT_PANEL_WIDTH_KEY, RightPanel, useRightPanelOpen } from './RightPanel';
+import { usePrefixKeys } from '../workspaces/keys';
 
 const projects = [{ id: 'p1', key: 'PX', name: 'P' }] as Project[];
 const todo = (id: string, done = false, projectId: string | null = null): Todo => ({
@@ -12,10 +13,10 @@ const todo = (id: string, done = false, projectId: string | null = null): Todo =
   doneAt: done ? 2 : null, projectKey: null, ticketKey: null, ticketTitle: null, body: '', dueOn: null, dueTime: null, recurrence: null,
 });
 
-/** The panel as AppShell holds it: its open state from storage, ⌘. toggling it. */
+/** The panel as AppShell holds it: its open state from storage, the todo list's keys (⌘. on a Mac) toggling it. */
 function Harness({ projectId = null }: { projectId?: string | null }) {
   const [open, setOpen] = useRightPanelOpen();
-  useRightPanelKey(() => setOpen((o) => !o));
+  usePrefixKeys((a) => { if (a.type === 'todos') setOpen((o) => !o); });
   return <RightPanel open={open} onOpenChange={setOpen} projectId={projectId} projects={projects} />;
 }
 
@@ -26,12 +27,16 @@ beforeEach(() => {
     'GET /api/projects': [],
   });
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
 
 const panel = () => screen.getByRole('complementary', { name: 'Right panel' });
 
 describe('RightPanel', () => {
   it('collapses to a strip with the open count, and opens from it, its button and ⌘.', async () => {
+    vi.spyOn(navigator, 'platform', 'get').mockReturnValue('MacIntel');
     renderWithQuery(<Harness />);
     const strip = await screen.findByRole('button', { name: 'Open the todo list (2 open)' });
     expect(within(panel()).queryByRole('heading', { name: 'Todos' })).toBeNull();
@@ -41,9 +46,9 @@ describe('RightPanel', () => {
     expect(localStorage.getItem(RIGHT_PANEL_OPEN_KEY)).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: 'Collapse the right panel' }));
     expect(screen.getByRole('button', { name: /Open the todo list/ })).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: '.', metaKey: true });
+    fireEvent.keyDown(window, { key: '.', code: 'Period', metaKey: true });
     expect(within(panel()).getByRole('heading', { name: 'Todos' })).toBeInTheDocument();
-    fireEvent.keyDown(window, { key: '.', metaKey: true });
+    fireEvent.keyDown(window, { key: '.', code: 'Period', metaKey: true });
     expect(within(panel()).queryByRole('heading', { name: 'Todos' })).toBeNull();
     expect(localStorage.getItem(RIGHT_PANEL_OPEN_KEY)).toBe('false');
   });
