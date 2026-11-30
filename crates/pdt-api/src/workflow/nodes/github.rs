@@ -226,6 +226,11 @@ pub(crate) async fn import_issue(
 pub struct GithubImport;
 
 impl NodeKind for GithubImport {
+    /// Its output is the ticket's id and key and the issue's or pull request's name, never its text (PDT-815).
+    fn passes_input_on(&self) -> bool {
+        false
+    }
+
     fn spec(&self) -> KindSpec {
         spec::<GithubImportConfig, GithubImportOutput>(
             "github.import",

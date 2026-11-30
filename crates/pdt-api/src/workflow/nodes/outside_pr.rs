@@ -143,6 +143,11 @@ fn pr_description(c: &PrTicketConfig, key: &str) -> String {
 pub struct PrTicket;
 
 impl NodeKind for PrTicket {
+    /// Its output is the ticket's id and key and the issue's or pull request's name, never its text (PDT-815).
+    fn passes_input_on(&self) -> bool {
+        false
+    }
+
     fn spec(&self) -> KindSpec {
         spec::<PrTicketConfig, PrTicketOutput>(
             "github.pr.ticket",

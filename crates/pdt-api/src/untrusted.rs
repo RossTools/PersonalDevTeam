@@ -227,8 +227,8 @@ pub(crate) async fn origin(st: &AppState, run: &Run) -> Option<Run> {
 
 /// Whether a sub-workflow's run was called with outside text, so all of its trigger (its input) counts as outside: its
 /// [`origin`]'s trigger has some (PDT-415), or a `workflow.call` step up its chain passed some on, from an earlier
-/// step's outside output or state that holds some (the call step's wait says so, PDT-812). False for a run no step
-/// called.
+/// step's outside output or state that holds some (the call step's wait says so: `engine::OUTSIDE`, PDT-812). False
+/// for a run no step called.
 pub(crate) async fn called_with_outside(st: &AppState, run: &Run) -> bool {
     let mut run = std::borrow::Cow::Borrowed(run);
     let mut called = false;
@@ -236,7 +236,7 @@ pub(crate) async fn called_with_outside(st: &AppState, run: &Run) -> bool {
         let (Some(step), Some(parent)) = (&run.parent_step_id, &run.parent_run_id) else { break };
         called = true;
         match st.store.get_step(step).await {
-            Ok(Some(s)) if s.wait.get(crate::workflow::nodes::call::OUTSIDE).and_then(Value::as_bool) == Some(true) => {
+            Ok(Some(s)) if s.wait.get(crate::workflow::engine::OUTSIDE).and_then(Value::as_bool) == Some(true) => {
                 return true;
             }
             Ok(_) => {}

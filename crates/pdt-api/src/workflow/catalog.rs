@@ -227,6 +227,13 @@ pub trait NodeKind: Send + Sync {
         &[]
     }
 
+    /// Whether what a step of this kind gives back can carry what it was given (a command's stdout that echoes its
+    /// stdin): when its input takes in outside text, all of its output counts as outside (`engine::marked_outside`,
+    /// PDT-815). False for a kind whose output is only PDT's own record of what it did (a ticket's id and key).
+    fn passes_input_on(&self) -> bool {
+        true
+    }
+
     /// Whether the body runs under the engine lock (PDT-128), given the kind's category. Actions and agent steps run
     /// outside it, unless a quick one's wait is ended by the engine's own passes (the outbox's delivery), so it is
     /// waiting before they look. Flow, gate, wait and condition kinds run under it, unless one does slow work such as
