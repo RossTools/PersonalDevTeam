@@ -216,6 +216,13 @@ pub trait NodeKind: Send + Sync {
         &[]
     }
 
+    /// The parts of a step's output that came from outside PDT (a Jira issue's summary), as paths in it (`*` for each
+    /// item of a list: `issues.*.summary`): a reference that reads one, or holds one, is fenced where it goes to an
+    /// agent (`agent_text`), as the trigger's outside fields are (PDT-742).
+    fn outside_output(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// Whether the body runs under the engine lock (PDT-128), given the kind's category. Actions and agent steps run
     /// outside it, unless a quick one's wait is ended by the engine's own passes (the outbox's delivery), so it is
     /// waiting before they look. Flow, gate, wait and condition kinds run under it, unless one does slow work such as

@@ -71,6 +71,14 @@ impl Action for Search {
         format!("search Jira ({}): {}", c.connection, short(&c.jql))
     }
 
+    fn outside_output(&self) -> &'static [&'static str] {
+        OUTSIDE_LIST
+    }
+
+    fn tool_output(&self, out: Self::Output) -> Result<Value, String> {
+        fenced(out, OUTSIDE_LIST)
+    }
+
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, c: JiraSearchConfig) -> BoxFut<'a, Result<JiraSearchOutput, String>> {
         Box::pin(async move {
             self.check(&c)?;

@@ -69,7 +69,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   its job names fenced too), a ticket comment a workflow step wrote in a run that `untrusted_run` says outside input
   started, or whose run is gone (`get_ticket`), the messages of a session `untrusted::triaging` says reads outside
   input (`get_session`), documents' titles, content and comments (the document tools, `get_ticket`'s `documents`), webhook
-  payloads and other outside fields (`EventType.outside`) are fenced when they reach an agent (pdt-core `fence.rs`, pdt-api `untrusted.rs`), and sessions
+  payloads and other outside fields (`EventType.outside`), what an integration's read tools return from its service
+  (Jira's summaries, descriptions, comments and mapped fields: `Action::tool_output`), and the outside parts of a
+  step's output (`NodeKind::outside_output`, paths with `*` for list items; a reference that holds one, such as
+  `{{steps.search.issues}}`, is fenced as JSON; `engine::step_outside`) are fenced when they reach an agent (pdt-core `fence.rs`, pdt-api `untrusted.rs`), and sessions
   that read untrusted input run locked down (`persona::locked_down`: read-only tools, no secrets). A session that
   `untrusted::triaging` says reads outside input never changes documents unasked, whatever the project's
   `agent_documents` (`documents::access::unasked`). Bots' comments and
@@ -78,9 +81,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `engine::fence_input`), so outside text alone can never push a message over `conversation::MAX_MESSAGE`: only the
   fenced parts are cut, with a note after the block. A sub-workflow's run
   inherits its `workflow.call` chain's first run (`untrusted::origin`, `StepCx::origin`): when that run's trigger
-  carries outside text, all of the child's `{{trigger…}}` is fenced (`fence::ALL`), its sessions are locked down and
+  carries outside text, all of the child's `{{trigger…}}` is fenced, its sessions are locked down and
   outsiders' text is refused as in the caller; the triage cap counts a workflow whose calls reach an agent step
-  (`engine::reaches_agent`). New code that reads "was this run started by outside input" goes through
+  (`engine::reaches_agent`). A run one of whose steps was given fenced text counts as outside input too
+  (`untrusted::untrusted_run`). New code that reads "was this run started by outside input" goes through
   `untrusted::untrusted_run` / `run_source`, never the run's own trigger alone.
 - **An outside pull request merges only on the user's approval of its own diff, or the Dependabot rule.** In "Review
   outside pull requests" (`workflow/outside_prs.rs`) every `github.pr.merge` and `github.pr.update` is reached only
