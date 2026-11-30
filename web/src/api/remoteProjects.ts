@@ -34,5 +34,6 @@ export const remoteProjectsApi = {
     request<RemoteProjectView>('/api/remote-projects', { method: 'POST', body: JSON.stringify(j) }),
   patchRemoteProject: (id: string, p: RemoteProjectPatch) =>
     request<RemoteProjectView>(`/api/remote-projects/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(p) }),
-  leaveRemoteProject: (id: string) => request<LinkEnded>(`/api/remote-projects/${enc(id)}`, { method: 'DELETE' }),
+  leaveRemoteProject: (id: string, deleteCheckout = false) =>
+    request<LinkEnded>(`/api/remote-projects/${enc(id)}${deleteCheckout ? '?deleteCheckout=true' : ''}`, { method: 'DELETE' }),
 };

@@ -50,7 +50,7 @@ pub(crate) use owner::{
     make_worktree, open as open_remote, remove_worktree, update_base, worktree_instance,
 };
 pub use remote::RunningView;
-pub(crate) use remote::{checkout_dir, close_link, is_relayed, relay_mcp, running_view};
+pub(crate) use remote::{checkout_dir, close_link, has_checkout, is_relayed, relay_mcp, running_view};
 pub(crate) use remote_pty::relay_activity;
 pub(crate) use review::{changed_files, changes, file_sides, merge_check};
 pub(crate) use runs::RemoteConfig;

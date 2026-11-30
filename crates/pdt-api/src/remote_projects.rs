@@ -4,7 +4,7 @@
 //! `AppState::project` refuses it, so this instance's own PM, workflows, pickup and Inbox never see it.
 
 use crate::error::{ApiError, codes};
-use crate::extract::{ApiJson, ApiPath};
+use crate::extract::{ApiJson, ApiPath, ApiQuery};
 use crate::link;
 use crate::remote_instances::LinkEnded;
 use crate::routes::{AppState, now_ms};
@@ -29,6 +29,8 @@ pub struct RemoteProjectView {
     pub open_url: String,
     /// Where this instance keeps the project's checkout and worktrees (the link's setting, else the default).
     pub checkout_path: String,
+    /// The checkout is made: its folder can't change any more, and Leave can delete it.
+    pub has_checkout: bool,
     /// The owner's sessions this instance runs now (read-only here).
     pub running: Vec<crate::exec::RunningView>,
 }
@@ -57,8 +59,8 @@ pub struct RemoteProjectPatch {
     #[serde(default)]
     #[ts(optional)]
     pub paused: Option<bool>,
-    /// The checkout's folder; empty: the default one. Used from the next worktree made (a checkout already there
-    /// stays where it is).
+    /// The checkout's folder; empty: the default one. Refused once the checkout is made (it would leave its
+    /// worktrees behind).
     #[serde(default)]
     #[ts(optional)]
     pub checkout_path: Option<String>,
@@ -78,9 +80,11 @@ async fn view_of(st: &AppState, project: Project, link: OwnerLink, now: i64) -> 
         None => pdt_core::link::state(link.last_contact_at, true, link.paused, now),
     };
     let open_url = format!("{}/tickets?view=board", link.owner_url);
-    let checkout_path = crate::exec::checkout_dir(st, &link).to_string_lossy().into_owned();
+    let dir = crate::exec::checkout_dir(st, &link);
+    let has_checkout = crate::exec::has_checkout(&dir);
+    let checkout_path = dir.to_string_lossy().into_owned();
     let running = crate::exec::running_view(st, &link.link_id).await;
-    RemoteProjectView { project, link, state, open_url, checkout_path, running }
+    RemoteProjectView { project, link, state, open_url, checkout_path, has_checkout, running }
 }
 
 async fn list(State(st): State<AppState>) -> Result<Json<Vec<RemoteProjectView>>, ApiError> {
@@ -247,7 +251,16 @@ async fn join(
         Ok(j) => j,
         Err(e) => return Err(undo(ApiError::upstream(codes::LINK_UNREACHABLE, format!("{owner_url}: {e}"))).await),
     };
+    // Its agents end (the owner opens them again on the new link), and its checkout stays the project's.
+    let mut checkout_path = None;
     for (p, l) in replaced {
+        crate::exec::close_link(&st, &l.link_id).await;
+        let dir = crate::exec::checkout_dir(&st, &l);
+        let default = st.data_dir.join("checkouts").join(&l.owner_project_id);
+        checkout_path = match crate::exec::has_checkout(&dir) && dir != default {
+            true => Some(dir.to_string_lossy().into_owned()),
+            false => l.checkout_path.clone(),
+        };
         st.store.delete_project(&p.id).await?;
         link::delete_key(&st, &l.link_id).await;
     }
@@ -269,6 +282,7 @@ async fn join(
         project_id: project.id.clone(),
         owner_name: owner.name,
         owner_version: owner.version,
+        checkout_path,
         ..pending.clone()
     };
     if let Err(e) = st.store.insert_remote_project(&project, &link).await {
@@ -289,13 +303,26 @@ async fn patch(
         st.store.set_remote_project_paused(&id, paused).await?;
     }
     if let Some(path) = body.checkout_path {
-        let path = path.trim();
-        if !path.is_empty()
-            && !std::path::Path::new(&crate::host::expand_home(path, st.home_dir.get().as_deref())).is_absolute()
+        let path = Some(path.trim().to_string()).filter(|p| !p.is_empty());
+        if let Some(p) = &path
+            && !std::path::Path::new(&crate::host::expand_home(p, st.home_dir.get().as_deref())).is_absolute()
         {
             return Err(ApiError::invalid("the checkout's folder must be a full path"));
         }
-        st.store.set_remote_project_checkout(&id, Some(path).filter(|p| !p.is_empty())).await?;
+        let (_, l) = one(&st, &id).await?;
+        let (now, next) = (crate::exec::checkout_dir(&st, &l), OwnerLink { checkout_path: path.clone(), ..l.clone() });
+        // Every worktree, session and run is in the checkout: a new folder would leave them all behind (PDT-777).
+        if crate::exec::checkout_dir(&st, &next) != now && crate::exec::has_checkout(&now) {
+            return Err(ApiError::conflict(
+                codes::REMOTE_PROJECT,
+                format!(
+                    "the checkout is already made in {}: its folder can't change now. Leave the project, deleting \
+                     its checkout, and join it again to put it somewhere else",
+                    now.display()
+                ),
+            ));
+        }
+        st.store.set_remote_project_checkout(&id, path.as_deref()).await?;
     }
     if let Some(own) = body.own_update_channel {
         st.store.set_remote_project_own_channel(&id, own).await?;
@@ -307,9 +334,22 @@ async fn patch(
     Ok(Json(view_of(&st, p, l, now_ms()).await))
 }
 
-/// Leaves a remote project: the owner is told, and the project and this end's key go. An owner that can't be reached
-/// is left all the same, and the reply says it wasn't told.
-async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<LinkEnded>, ApiError> {
+/// Leave's options.
+#[derive(Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct LeaveQuery {
+    /// Delete the project's checkout (and its worktrees) from this machine too.
+    #[serde(default)]
+    delete_checkout: bool,
+}
+
+/// Leaves a remote project: the owner is told, and the project and this end's key go (and, asked to, its checkout).
+/// An owner that can't be reached is left all the same, and the reply says it wasn't told.
+async fn remove(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+    ApiQuery(q): ApiQuery<LeaveQuery>,
+) -> Result<Json<LinkEnded>, ApiError> {
     let (p, l) = one(&st, &id).await?;
     // An owner that removed this instance already has nothing to be told.
     let told = l.removed_at.is_some() || tell_owner_left(&st, &l, None).await;
@@ -317,7 +357,33 @@ async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Res
     st.store.delete_project(&p.id).await?;
     link::delete_key(&st, &l.link_id).await;
     tracing::info!(project = %p.name, owner = %l.owner_name, told, "left a remote project");
+    if q.delete_checkout {
+        // Only a checkout: a folder chosen for it that never got one is left as it is.
+        let dir = crate::exec::checkout_dir(&st, &l);
+        if crate::exec::has_checkout(&dir) {
+            let d = dir.clone();
+            tokio::task::spawn_blocking(move || remove_soon(&d))
+                .await
+                .map_err(ApiError::internal)?
+                .map_err(|e| ApiError::io(&format!("deleting the checkout at {}", dir.display()), e))?;
+        }
+    }
     Ok(Json(LinkEnded { told }))
+}
+
+/// Deletes a folder, trying again for a few seconds: an agent that just stopped can still hold a file open for a
+/// moment, which on Windows stops the removal.
+fn remove_soon(dir: &std::path::Path) -> std::io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match std::fs::remove_dir_all(dir) {
+            Ok(()) => return Ok(()),
+            Err(_) if !dir.exists() => return Ok(()),
+            Err(_) if tries < 20 => tries += 1,
+            Err(e) => return Err(e),
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
 }
 
 /// This module's API routes; `routes::router` merges them under `/api`.

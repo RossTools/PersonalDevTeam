@@ -6,8 +6,8 @@
  */
 export type RemoteProjectPatch = { paused?: boolean, 
 /**
- * The checkout's folder; empty: the default one. Used from the next worktree made (a checkout already there
- * stays where it is).
+ * The checkout's folder; empty: the default one. Refused once the checkout is made (it would leave its
+ * worktrees behind).
  */
 checkoutPath?: string, 
 /**
