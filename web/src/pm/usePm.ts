@@ -7,12 +7,12 @@ import type { PmState } from '../api/gen/PmState';
 import type { RotateReason } from '../api/gen/RotateReason';
 import { runAction } from '../common/useAction';
 import { usePlugins } from '../plugins/queries';
-import { POLL } from '../common/poll';
+import { POLL, READS_POLL } from '../common/poll';
 import { pmKeys } from './queries';
 
-/** The PM's conversations, polled with the rest of the UI (PDT-81). */
+/** The PM's conversations, polled with the rest of the UI (PDT-81): the shell polls them ([usePmSummary]), this reads. */
 export function usePm() {
-  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, refetchInterval: POLL.live });
+  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, ...READS_POLL });
 }
 
 /** A PM conversation as the shell reads it (the rail's dot, the phone's title): nothing that changes while it works. */
@@ -29,10 +29,11 @@ const selectSummary = (pm: PmState) => ({ current: pm.current?.id ?? null, conve
 
 /**
  * The PM's conversations for the shell, from the same poll: kept the same object while their ids, titles and unread
- * marks are, so a turn running doesn't re-render the whole app (PDT-454).
+ * marks are, so a turn running doesn't re-render the whole app (PDT-454). Only the shell polls (`poll`); the other
+ * readers of the PM's state read its answers.
  */
-export function usePmSummary() {
-  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, refetchInterval: POLL.live, select: selectSummary });
+export function usePmSummary({ poll = false } = {}) {
+  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, select: selectSummary, ...(poll ? { refetchInterval: POLL.live } : READS_POLL) });
 }
 
 /** A PM conversation that is open, as a picker lists it. */
@@ -47,7 +48,7 @@ const selectOpen = (pm: PmState): PmOpenConversation[] =>
 
 /** The PM's open conversations, from the same poll: the same array while their ids and titles are. */
 export function usePmOpenConversations() {
-  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, refetchInterval: POLL.live, select: selectOpen });
+  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, select: selectOpen, ...READS_POLL });
 }
 
 export function useRefreshPm() {

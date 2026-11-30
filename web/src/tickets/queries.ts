@@ -159,7 +159,7 @@ export function useTicketSearch(q: TicketQuery, enabled = true) {
   });
 }
 
-/** Every project's sessions (the same queries the workspaces poll), for the attempt and board activity dots. */
+/** Every project's sessions (the same queries the workspaces poll; read, not polled again), for the attempt and board activity dots. */
 export function useAllSessions(): Session[] {
   const projects = useProjects();
   const qs = useQueries({ queries: (projects.data ?? []).map((p) => sessionsQuery(p.id)) });

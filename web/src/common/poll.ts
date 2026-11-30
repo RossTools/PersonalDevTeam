@@ -23,6 +23,13 @@ export const POLL = {
  */
 export const pagedPoll = (query: { state: { data?: { pages: unknown[] } } }) => ((query.state.data?.pages.length ?? 0) > 2 ? POLL.paged : POLL.live);
 
+/**
+ * For a view that reads a query the shell polls (every project's sessions, the PM, the Inbox): no timer of its own, and
+ * no fetch on mount while the shell's last answer is fresh. TanStack runs one timer per observer and shares a request
+ * only while one is in flight, so each reader that polled too would send its own request at its own offset.
+ */
+export const READS_POLL = { refetchInterval: false, staleTime: POLL.live } as const;
+
 let streamOpen = false;
 
 /** The notification stream says whether it is connected (it invalidates what it pushes when that changes). */

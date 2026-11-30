@@ -1,17 +1,18 @@
 import { useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { POLL } from '../common/poll';
+import { POLL, READS_POLL } from '../common/poll';
 import { useHeldIds } from './held';
 import { inboxKeys } from './queries';
 
 
 /**
  * The Inbox, polled with the rest of the UI. The rail's count reads the same query. Items whose answers wait out
- * their Undo window (PDT-623) are left out, as if answered.
+ * their Undo window (PDT-623) are left out, as if answered. Only the shell polls (`poll`); the other views read its
+ * answers.
  */
-export function useInbox() {
-  const q = useQuery({ queryKey: inboxKeys.list, queryFn: () => api.inbox(), refetchInterval: POLL.live });
+export function useInbox({ poll = false } = {}) {
+  const q = useQuery({ queryKey: inboxKeys.list, queryFn: () => api.inbox(), ...(poll ? { refetchInterval: POLL.live } : READS_POLL) });
   const held = useHeldIds();
   const { data } = q;
   const shown = useMemo(() => {
