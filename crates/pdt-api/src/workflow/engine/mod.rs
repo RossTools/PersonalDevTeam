@@ -163,11 +163,27 @@ pub(crate) fn trigger_value(st: &AppState, e: &LogEvent) -> Value {
     v
 }
 
-/// The run's context for references: `trigger`, `steps.<node>` (latest output), `state`, `run`, `workflow`.
-fn context(wf: &Workflow, run: &Run, steps: &[Step], state: serde_json::Map<String, Value>, dry_run: bool) -> Value {
+/// The run's context for references: `trigger`, `steps.<node>` (latest output, none from an earlier pass of a node
+/// the current pass can run again: `WorkflowDoc::pass`), `state`, `run`, `workflow`.
+fn context(
+    wf: &Workflow,
+    doc: &WorkflowDoc,
+    run: &Run,
+    steps: &[Step],
+    state: serde_json::Map<String, Value>,
+    dry_run: bool,
+) -> Value {
+    let finished: Vec<(&str, i64)> = steps
+        .iter()
+        .filter(|s| matches!(s.status, StepStatus::Succeeded | StepStatus::Failed))
+        .map(|s| (s.node_id.as_str(), s.seq))
+        .collect();
+    let pass = doc.pass(&finished);
     let mut outputs = serde_json::Map::new();
     for s in steps.iter().filter(|s| s.status == StepStatus::Succeeded) {
-        outputs.insert(s.node_id.clone(), s.output.clone());
+        if !pass.as_ref().is_some_and(|p| p.stale(&s.node_id, s.seq)) {
+            outputs.insert(s.node_id.clone(), s.output.clone());
+        }
     }
     let state: serde_json::Map<String, Value> =
         state.into_iter().filter(|(k, _)| !k.starts_with(super::nodes::schedule::RESERVED_STATE)).collect();
@@ -849,7 +865,7 @@ async fn claim<'a>(
         return fail_step(st, doc, run, step, e, true).await.map(ended);
     }
     let state = st.store.workflow_state(&wf.id).await.map_err(err)?;
-    let ctx = context(wf, run, steps, state.clone(), false);
+    let ctx = context(wf, doc, run, steps, state.clone(), false);
     let mut input = resolve_keeping(&config, &ctx, &["event", "secret"]);
     let origin = crate::untrusted::origin(st, run).await.map(|r| r.trigger);
     let called = crate::untrusted::called_with_outside(st, run).await;

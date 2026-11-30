@@ -25,6 +25,7 @@ timeoutMs?: number | null,
 maxVisits?: number | null, 
 /**
  * A visit here starts every loop limit over: visits count from the last time the run passed it (a person's
- * go-ahead, so a path taken again after it gets its whole budget again).
+ * go-ahead, so a path taken again after it gets its whole budget again), and `{{steps.<node>}}` of a node reachable
+ * from it reads only its outputs since.
  */
 resetsVisits?: boolean, };

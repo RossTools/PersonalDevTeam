@@ -186,7 +186,7 @@ pub(crate) async fn dry_run(st: &AppState, wf: &Workflow, doc: &WorkflowDoc, eve
             status = RunStatus::Failed;
             break;
         };
-        let ctx = context(wf, &run, &done, state.clone(), true);
+        let ctx = context(wf, doc, &run, &done, state.clone(), true);
         let mut input = resolve_keeping(&config, &ctx, &["event", "secret"]);
         let outside = outside_paths(&reg, doc, &ctx, false, &state);
         fence_input(kind.agent_text(), &config, &ctx, &outside, &mut input);

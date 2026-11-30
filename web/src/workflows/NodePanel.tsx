@@ -104,7 +104,7 @@ export function NodePanel({ doc, node, catalog, check, onChange, onSelect, onClo
               <NumberField label="Visits per run" readOnly={readOnly} value={node.maxVisits ?? null} hint="Loop limit; default 25."
                 onChange={(v) => set((n) => ({ ...n, maxVisits: v }))} />
             </div>
-            <Field label="Loop limits" hint="Visits after this node count anew: a path taken again after a go-ahead gets its whole limit again.">
+            <Field label="Loop limits" hint="Visits after this node count anew: a path taken again after a go-ahead gets its whole limit again, and its steps show only what they handed in since.">
               <Checkbox label="Start them over here" disabled={readOnly} checked={node.resetsVisits ?? false}
                 onChange={(v) => set((n) => ({ ...n, resetsVisits: v || undefined }))} />
             </Field>

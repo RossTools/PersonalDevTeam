@@ -86,7 +86,8 @@ as a review; it is reviewed again when its author pushes. Close closes it, with 
 
 /// The Inbox question when it didn't merge (CI failed, GitHub refused, the merge queue dropped it, or it waited too
 /// long), from a read of the pull request just before asking (`why`). Every way there says why (PDT-776): the read's
-/// own error, a sentence for each wait that ran out, and the error of the step GitHub or CI failed at.
+/// own error, a sentence for each wait that ran out, and the error of the step GitHub or CI failed at. Only the current
+/// approval's: `approved` resets visits, which hides the loop's outputs from before it (PDT-807).
 const BLOCKED: &str = "**[{{trigger.repo}}#{{trigger.number}}]({{trigger.url}})** by {{trigger.author}} didn't \
 merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}}{{steps.why.error}} {{steps.why.ciUrl}}\n\
 {{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{steps.merge.reason}} {{steps.update.reason}} \

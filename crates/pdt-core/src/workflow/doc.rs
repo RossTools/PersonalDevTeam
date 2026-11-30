@@ -51,7 +51,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_visits: Option<u32>,
     /// A visit here starts every loop limit over: visits count from the last time the run passed it (a person's
-    /// go-ahead, so a path taken again after it gets its whole budget again).
+    /// go-ahead, so a path taken again after it gets its whole budget again), and `{{steps.<node>}}` of a node reachable
+    /// from it reads only its outputs since.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub resets_visits: bool,
@@ -136,9 +137,48 @@ impl WorkflowDoc {
     /// The visits of `node` that count toward its loop limit, from the run's finished steps (node and `seq`): those
     /// after the run last passed a node that `resets_visits`.
     pub fn loop_visits(&self, node: &str, finished: &[(&str, i64)]) -> usize {
-        let resets = |id: &str| self.node(id).is_some_and(|n| n.resets_visits);
-        let from = finished.iter().filter(|(id, _)| resets(id)).map(|(_, seq)| *seq).max();
+        let from = self.last_reset(finished).map(|(_, seq)| seq);
         finished.iter().filter(|(id, seq)| *id == node && from.is_none_or(|f| *seq > f)).count()
+    }
+
+    /// The run's last finished step of a node that `resets_visits` (its node and `seq`).
+    fn last_reset<'a>(&self, finished: &[(&'a str, i64)]) -> Option<(&'a str, i64)> {
+        finished
+            .iter()
+            .filter(|(id, _)| self.node(id).is_some_and(|n| n.resets_visits))
+            .max_by_key(|(_, seq)| *seq)
+            .copied()
+    }
+
+    /// Where the run's current pass starts, from its finished steps (node and `seq`): the last time it passed a node
+    /// that `resets_visits`. A node that pass can run again (reachable from it) has its outputs from before it stale,
+    /// so `{{steps.<node>}}` reads only this pass's (PDT-807); the nodes before it keep theirs.
+    pub fn pass(&self, finished: &[(&str, i64)]) -> Option<Pass<'_>> {
+        let (reset, from) = self.last_reset(finished)?;
+        let mut nodes = std::collections::HashSet::new();
+        let mut todo = vec![self.node(reset)?.id.as_str()];
+        while let Some(id) = todo.pop() {
+            if nodes.insert(id) {
+                todo.extend(self.edges.iter().filter(|e| e.from == id).map(|e| e.to.as_str()));
+            }
+        }
+        Some(Pass { from, nodes })
+    }
+}
+
+/// A run's current pass ([`WorkflowDoc::pass`]).
+#[derive(Debug)]
+pub struct Pass<'a> {
+    /// The `seq` of the step that started it.
+    from: i64,
+    /// The nodes it can run again.
+    nodes: std::collections::HashSet<&'a str>,
+}
+
+impl Pass<'_> {
+    /// Whether the step of `node` at `seq` ran in an earlier pass and the current one can run `node` again.
+    pub fn stale(&self, node: &str, seq: i64) -> bool {
+        seq < self.from && self.nodes.contains(node)
     }
 }
 
@@ -180,6 +220,29 @@ mod tests {
         // Out of order, the latest reset still counts.
         assert_eq!(d.loop_visits("poll", &[("poll", 4), ("go", 3), ("poll", 1), ("go", 0)]), 1);
         assert_eq!(d.loop_visits("go", &steps), 0);
+    }
+
+    #[test]
+    fn a_reset_starts_a_pass_that_hides_its_loops_earlier_outputs() {
+        let d: WorkflowDoc = serde_json::from_value(serde_json::json!({
+            "name": "n",
+            "nodes": [{"id": "review", "kind": "agent", "version": 1},
+                      {"id": "go", "kind": "gate", "version": 1, "resetsVisits": true},
+                      {"id": "merge", "kind": "merge", "version": 1},
+                      {"id": "blocked", "kind": "gate", "version": 1},
+                      {"id": "done", "kind": "end", "version": 1}],
+            "edges": [{"from": "review", "to": "go"}, {"from": "go", "to": "merge"},
+                      {"from": "merge", "port": "refused", "to": "blocked"},
+                      {"from": "blocked", "port": "approve", "to": "go"}, {"from": "merge", "to": "done"}],
+        }))
+        .unwrap();
+        assert!(d.pass(&[("review", 1)]).is_none());
+        let steps = [("review", 1), ("go", 2), ("merge", 3), ("blocked", 4), ("go", 5)];
+        let p = d.pass(&steps).unwrap();
+        // Before the pass the reset can loop back to: stale.
+        assert!(p.stale("merge", 3) && p.stale("blocked", 4) && p.stale("go", 2));
+        // Upstream of it, or in this pass: kept.
+        assert!(!p.stale("review", 1) && !p.stale("go", 5) && !p.stale("merge", 6));
     }
 
     #[test]
