@@ -598,6 +598,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `useBacklog` results are memoized, the views it passes them to (Sidebar, WorkspaceBar, SessionView, RunView,
   BottomPanel) are `memo`, and its handlers are `useCallback`. Keep new props to those views stable, and read a fast-
   changing query in the shell through a `select` that keeps only what it shows (`usePmSummary`).
+- **A query the shell polls has one timer** (web `common/poll.ts` `READS_POLL`): TanStack runs a `refetchInterval`
+  per observer and shares a request only while one is in flight. Every project's sessions (`useWorkspaces`), the PM
+  (`usePmSummary`) and the Inbox (`useInbox`) are polled only by the always-mounted shell (`{ poll: true }`); any
+  other view reads them without a timer of its own (the hooks' default), or each view would add a request every 2 s.
 - **What a view shows when it is left comes back** (web `common/viewState.ts`): keep a view's choices (a file, a
   toggle, a scroll, a draft) with `useViewState` / `useRememberedScroll`, not `useState`, under a name that includes
   the ids of what it shows. The shell scopes them by workspace tab (or by view); a closed tab's are dropped.

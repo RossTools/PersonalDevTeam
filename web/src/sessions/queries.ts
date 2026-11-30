@@ -1,7 +1,7 @@
 // Sessions: a project's list (polled, shared by the tree, the tabs and the session's own view) and one session.
 import type { QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
-import { POLL } from '../common/poll';
+import { POLL, READS_POLL } from '../common/poll';
 
 export const sessionKeys = {
   all: ['sessions'] as const,
@@ -18,11 +18,14 @@ export const sessionKeys = {
  */
 export const RECENT_ENDED = 50;
 
-/** The query for a project's sessions (`useQuery({ ...sessionsQuery(id), enabled })`). */
-export const sessionsQuery = (projectId: string) => ({
+/**
+ * The query for a project's sessions (`useQuery({ ...sessionsQuery(id), enabled })`). Only the workspaces (always
+ * mounted) poll it (`poll`); every other view reads their answers ([READS_POLL]).
+ */
+export const sessionsQuery = (projectId: string, { poll = false } = {}) => ({
   queryKey: sessionKeys.project(projectId),
   queryFn: () => api.listSessions(projectId, { ended: RECENT_ENDED }),
-  refetchInterval: POLL.live,
+  ...(poll ? { refetchInterval: POLL.live } : READS_POLL),
 });
 
 /** After a write that starts, changes or ends a session: the project's list (every list without one). */
