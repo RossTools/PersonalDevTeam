@@ -3,7 +3,7 @@ import type { AgentEvent } from '../api/gen/AgentEvent';
 import type { ConversationEvent } from '../api/gen/ConversationEvent';
 import { buildBlocks, currentTool } from './blocks';
 import { lookedUp } from './pdtTools';
-import { approvalTitle, clock, questionsOf, summarizeTools, toolVerb } from './tools';
+import { approvalTitle, questionsOf, summarizeTools, toolVerb } from './tools';
 
 const ev = (seq: number, event: AgentEvent, turnId = 'u1'): ConversationEvent => ({ seq, pos: seq, ts: seq, event, turnId, itemId: `i${seq}` });
 const call = (id: string, tool: string, title: string, status: 'running' | 'done' = 'done', parentId?: string): AgentEvent =>
@@ -35,11 +35,6 @@ describe('tool labels', () => {
     const search = { tool: 'mcp__pdt__search_tickets', title: '' };
     expect(summarizeTools([search, search])).toBe('search_tickets · 2 calls');
     expect(summarizeTools([search, { tool: 'mcp__pdt__get_ticket', title: '' }])).toBe('Used 2 tools');
-  });
-
-  it('formats a running clock', () => {
-    expect(clock(42_000)).toBe('0:42');
-    expect(clock(3_723_000)).toBe('1:02:03');
   });
 
   it('reads AskUserQuestion input', () => {

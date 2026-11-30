@@ -189,11 +189,11 @@ describe('PDT tool cards', () => {
     let watching = [watch];
     stubApi({ 'GET /api/watches': () => watching });
     const { qc } = renderWithQuery(<PdtToolCard call={done('watch', { ticket: 'ALP-31' }, { watching: [watch] })} />);
-    await waitFor(() => expect(qc.getQueryData(watchKeys.session('pm1'))).toEqual([watch]));
-    // Polled with the rest of the UI.
-    expect(qc.getQueryCache().find({ queryKey: watchKeys.session('pm1') })?.observers[0]?.options.refetchInterval).toBe(POLL.live);
+    await waitFor(() => expect(qc.getQueryData(watchKeys.every)).toEqual([watch]));
+    // Polled with the rest of the UI, in the one request for every watch.
+    expect(qc.getQueryCache().find({ queryKey: watchKeys.every })?.observers[0]?.options.refetchInterval).toBe(POLL.live);
     watching = [];
-    await act(() => qc.refetchQueries({ queryKey: watchKeys.session('pm1') }));
+    await act(() => qc.refetchQueries({ queryKey: watchKeys.every }));
     expect(await screen.findByRole('group', { name: 'Watched ALP-31' })).toHaveTextContent('No longer watching');
   });
 });

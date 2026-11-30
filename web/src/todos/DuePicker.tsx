@@ -4,7 +4,7 @@
 import { useState, type ReactNode, type RefObject } from 'react';
 import { Ban, ChevronLeft, CircleArrowRight, Clock, Repeat, Search, Sofa, Sun, Sunrise, X } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { ChoiceCard, IconButton, Input, MenuList, Popover, Select, type MenuEntry } from '@ui';
+import { ChoiceCard, IconButton, Input, MenuList, Popover, Select, useCoarsePointer, type MenuEntry } from '@ui';
 import { Calendar } from '@ui/Calendar';
 import type { Recurrence } from '../api/gen/Recurrence';
 import type { RepeatFrom } from '../api/gen/RepeatFrom';
@@ -12,7 +12,6 @@ import type { TodoPatch } from '../api/gen/TodoPatch';
 import { dayText, type DuePanel, type DueValue } from './due';
 import { addDays, formatDay, localDay, quickPicks, repeatPresets, repeatText, sameRule, WEEKDAYS, weekdayOf, type QuickPick } from './model';
 import { parseTodo } from './parse';
-import { useMediaQuery } from '../common/useMediaQuery';
 
 const PICK_ICON: Record<QuickPick['id'], ReactNode> = {
   hour: <Clock aria-hidden className="text-running" />,
@@ -116,7 +115,7 @@ function DatePanel({ value, now, onPick, onTime, onRepeat, onClear }: {
 }) {
   const [typed, setTyped] = useState('');
   // On a touch screen the keyboard would open over the calendar (and shrink the popover), so it waits for a tap.
-  const coarse = useMediaQuery('(pointer: coarse)');
+  const coarse = useCoarsePointer();
   const today = localDay(now);
   const parsed = typed.trim() ? parseTodo(typed, now) : null;
   const understood = parsed && (parsed.dueOn || parsed.recurrence) ? parsed : null;

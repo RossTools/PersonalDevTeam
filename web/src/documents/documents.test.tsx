@@ -15,6 +15,7 @@ import { pickerModules } from './picker';
 import { api } from '../api/client';
 import { POLL } from '../common/poll';
 import { documentKeys } from './queries';
+import { TopBarActionsContext, type TopBarActions } from '../shell/PhoneTopBar';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -74,6 +75,29 @@ describe('documents', () => {
     expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument();
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search documents' }), 'zzz');
     expect(await screen.findByText('No document matches.')).toBeInTheDocument();
+  });
+
+  it('on a phone, New is the floating ＋ and Import is under the top bar’s ⋯ (PDT-771)', async () => {
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('max-width'), media: query, addEventListener: () => {}, removeEventListener: () => {},
+    }));
+    stubApi({ 'GET /api/documents': [], 'GET /api/documents/providers': providers, 'GET /api/projects': [project] });
+    const onNew = vi.fn();
+    const onImport = vi.fn();
+    let actions: { entries: TopBarActions } | null = null;
+    function PhoneList() {
+      const filters = useDocumentsFilters();
+      return <DocumentsList filters={filters} selectedId={null} onOpen={() => {}} onNew={onNew} onImport={onImport} />;
+    }
+    renderWithQuery(<TopBarActionsContext.Provider value={(a) => { actions = a; }}><PhoneList /></TopBarActionsContext.Provider>);
+    expect(await screen.findByText('No documents yet. Tap + to make one, or import one from ⋯.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Import a document' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'New document' }));
+    expect(onNew).toHaveBeenCalled();
+    const [entry] = actions!.entries();
+    expect(entry).toMatchObject({ label: 'Import a document…' });
+    (entry as { onSelect: () => void }).onSelect();
+    expect(onImport).toHaveBeenCalled();
   });
 
   it('the list loads 100 documents at a time, Show more the next', async () => {

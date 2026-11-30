@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useState, type DragEvent, type ReactNode, type
 import { useQueryClient } from '@tanstack/react-query';
 import { FileDiff, LayoutGrid, Plus, Ticket, X } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { ContextMenu, IconButton, Kbd, tabIndexOf, tabListKeyDown } from '@ui';
+import { ContextMenu, IconButton, Kbd, tabIndexOf, tabListKeyDown, useCoarsePointer } from '@ui';
 import { api } from '../api/client';
 import type { Tab } from '../api/gen/Tab';
 import { AgentDot, itemState } from '../common/AgentState';
@@ -17,7 +17,6 @@ import { itemOf } from './model';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 import { invalidateSessions, sessionKeys } from '../sessions/queries';
 
-const coarsePointer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 /** Applies something dropped on a workspace's tab strip (at `index`) or on the workspace itself (the end). */
 export async function applyDrop(ws: WorkspacesApi, d: Dropped, workspaceId: string, index?: number) {
@@ -44,6 +43,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
   onDrop: (e: DragEvent, index: number) => void;
 }) {
   const qc = useQueryClient();
+  const coarse = useCoarsePointer();
   const title = info?.title ?? (tab.sessionId ? 'Session' : tab.ticketId ? 'Ticket' : tab.worktreeId ? 'Changes' : 'Run');
   const rename = (t: string) =>
     void runAction(async () => {
@@ -83,7 +83,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
             tabIndex={tabIndex}
             // Touch screens move tabs from the long-press menu: a natively draggable element turns
             // Android's long press into a drag, so the menu would never open.
-            draggable={!coarsePointer()}
+            draggable={!coarse}
             onDragStart={(e) => dragTab(e, tab.id)}
             onClick={() => ws.selectTab(tab)}
             onDoubleClick={() => tab.sessionId && setRenaming(tab.id)}

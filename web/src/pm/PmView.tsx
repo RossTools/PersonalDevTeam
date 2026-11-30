@@ -16,7 +16,8 @@ import type { RotateReason } from '../api/gen/RotateReason';
 import { InlineRename } from '../common/InlineRename';
 import { NoAgentNotice, useNoAgent } from '../common/NoAgentNotice';
 import { useTopBarActions } from '../shell/PhoneTopBar';
-import { PmWatching, useSessionWatches } from './PmWatching';
+import { useSessionWatches } from '../common/Watch';
+import { PmWatching } from './PmWatching';
 import { earlier, firstLine, REASON_LABEL, resetting, showOlderEnded, shownConversation, usePm, usePmActions, usePmConversation, useRefreshPm, useShownRef, useViaLabel, type PmSelection } from './usePm';
 
 /** The start box's unsent text, kept like a conversation's (it has no session yet). */
@@ -163,7 +164,7 @@ function Conversation({ info, previous, phone, onSelect, onNew, onReset }: {
 
 /** A phone has no header: what the conversation watches gets a strip of its own, only while it watches anything. */
 function PhoneWatching({ sessionId, title }: { sessionId: string; title: string }) {
-  if (useSessionWatches(sessionId).length === 0) return null;
+  if (!useSessionWatches(sessionId)?.length) return null;
   return <div className="flex justify-end border-b border-border px-2 py-0.5"><PmWatching sessionId={sessionId} title={title} /></div>;
 }
 

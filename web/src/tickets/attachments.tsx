@@ -9,6 +9,7 @@ import { downloadUrl } from '../common/download';
 import { actionError, runAction } from '../common/useAction';
 import { POLL } from '../common/poll';
 import { LoadError } from '../common/QueryStatus';
+import { formatBytes } from '../common/text';
 import { OverviewSection } from './TicketParts';
 import { ticketKeys } from './queries';
 
@@ -132,8 +133,6 @@ export function AttachButton({ onFiles, label = 'Attach' }: { onFiles: (files: F
   );
 }
 
-const sizeText = (n: number) => (n < 1024 ? `${n} B` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`);
-
 /** The ticket's attachments: images as thumbnails (full size on click), text files as chips, each removable. */
 export function TicketAttachments({ ticketId }: { ticketId: string }) {
   const qc = useQueryClient();
@@ -170,7 +169,7 @@ export function TicketAttachments({ ticketId }: { ticketId: string }) {
                     <AttachmentLink src={src} name={a.name} />
                   )}
                   <p className="mt-0.5 truncate text-meta text-muted-foreground" title={a.name}>
-                    {a.mediaType.startsWith('image/') && `${a.name} · `}{sizeText(Number(a.size))}
+                    {a.mediaType.startsWith('image/') && `${a.name} · `}{formatBytes(Number(a.size))}
                   </p>
                 </div>
                 <IconButton label={`Download ${a.name}`} size="sm" variant="ghost" href={downloadUrl(src)} download>

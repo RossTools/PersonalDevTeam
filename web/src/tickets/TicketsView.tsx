@@ -31,7 +31,8 @@ import { useTopBarActions } from '../shell/PhoneTopBar';
 import { AttemptSection, MergedBanner } from './Attempt';
 import { agentLine, Board, PIPELINE_LABEL } from './Board';
 import { BoardViewMenu } from './BoardViewMenu';
-import { NewTicketFab, PhoneToolbar } from './PhoneTickets';
+import { PhoneToolbar } from './PhoneTickets';
+import { NewFab } from '../common/NewFab';
 import { PhoneTicket } from './PhoneTicket';
 import { useClearToStartToasts } from './clearToStart';
 import { ExternalKeys } from './ExternalKeys';
@@ -706,7 +707,7 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
         {mode === 'backlog' && selected.length > 0 ? (
           bulkBar
         ) : (
-          projects.length > 0 && <NewTicketFab onClick={() => onNewTicket(project?.id ?? null)} />
+          projects.length > 0 && <NewFab label="New ticket" onClick={() => onNewTicket(project?.id ?? null)} />
         )}
         {importing && project && <ImportByKeyDialog projectId={project.id} source={importing} onClose={() => setImporting(null)} />}
         {menu}

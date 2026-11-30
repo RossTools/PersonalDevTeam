@@ -151,6 +151,11 @@ describe('design system rules', () => {
     ]);
   });
 
+  it('ticks times in render: relativeTime() in a component is given useNow()', () => {
+    // Without `now`, its text is fixed at the render, and data that stops changing (a quiet instance) never redraws it.
+    expect(offenders(/\brelativeTime\([^,()]*\)/, (p) => outsideUi(p) && p.endsWith('.tsx'))).toEqual([]);
+  });
+
   it("capitalizes with common/text.ts' capitalize", () => {
     expectOnly(offenders(/(\.charAt\(0\)|\[0\]|\.slice\(0,\s*1\))\.toUpperCase\(\)/), ['src/common/text.ts']);
   });

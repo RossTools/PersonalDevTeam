@@ -100,12 +100,17 @@
   to submit a form by id). Picking some of a list (projects, personas) is `CheckboxPicks`; removing an item from a
   settings list is `useConfirmDelete` (web/src/common), which confirms, deletes and invalidates.
 - **Times.** `lib/time.ts` (exported from `@ui`) is the one home for time formats: `relativeTime`, `shortAge`,
-  `shortDate`, `absoluteTime` (tooltips), `clockTime` and `formatDuration`. In render, show a relative time with
-  `<RelativeTime>` (it ticks every minute; `short` for a list row's "2h"), never `relativeTime()`, whose text goes stale.
-  A clock that ticks by itself (a countdown, a running timer) reads `useNow(intervalMs)`, never its own `setInterval`.
+  `shortDate`, `absoluteTime` (tooltips), `clockTime`, `formatDuration`, and the clocks `clockDuration` ("1:02:03"),
+  `countdown` and `minutesLeft`. In render, show a relative time with `<RelativeTime>` (it ticks every minute; `short`
+  for a list row's "2h"), never `relativeTime()` alone, whose text goes stale; where it must be a string (a tooltip),
+  pass it `useNow()`'s time. A clock that ticks by itself (a countdown, a running timer) reads `useNow(intervalMs)`,
+  never its own `setInterval`.
   Counts, capitals and byte sizes are in `web/src/common/text.ts` (`plural`, `capitalize`, `formatBytes`). `src/lint.test.ts`
   fails on a feature's own `toLocaleDateString`/`toLocaleTimeString`, `Intl.DateTimeFormat` or hand-capitalized
   string; a raw `<a>` (outside Markdown) is a `Link`, and a download goes through `download` (`lib/download.ts`).
+- **Touch.** Whether the pointer is coarse (a finger: no hover, no HTML drag) is `useCoarsePointer()` in render (it
+  follows a change) or `isCoarsePointer()` in a handler (`lib/pointer.ts`, from `@ui`), never a feature's own
+  `matchMedia`. Styling alone uses the `pointer-coarse:` variant.
 - **Two-press confirm.** An action that acts outside PDT or can't be taken back arms on its first press and acts on a
   second: `useTwoPress` (`lib/twoPress.ts`, from `@ui`) keeps which one is armed, ignores a second press inside a
   double-click, disarms after a few seconds and reports `lapsed` (say "Not confirmed" in a live region). Tests set

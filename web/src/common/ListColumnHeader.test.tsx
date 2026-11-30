@@ -30,11 +30,16 @@ describe('ListColumnHeader', () => {
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
 
-  it('leaves the title to the top bar on a phone, and is left out when it has no buttons', () => {
+  it('is only the floating ＋ on a phone, which shows the title in its top bar', async () => {
     stubPhone();
-    const { container, rerender } = render(<ListColumnHeader title="Notes" newLabel="New note" onNew={() => {}} />);
+    const onNew = vi.fn();
+    const { container, rerender } = render(
+      <ListColumnHeader title="Notes" newLabel="New note" onNew={onNew} extra={<button type="button">Import</button>} />,
+    );
     expect(screen.queryByRole('heading')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'New note' })).toBeInTheDocument();
+    expect(screen.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual(['New note']);
+    await userEvent.click(screen.getByRole('button', { name: 'New note' }));
+    expect(onNew).toHaveBeenCalled();
     rerender(<ListColumnHeader title="Personas" />);
     expect(container).toBeEmptyDOMElement();
   });

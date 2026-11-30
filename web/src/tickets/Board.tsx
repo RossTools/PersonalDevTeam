@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, GitBranch } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import {
-  Badge, Button, ContextMenu, dragData, EmptyState, IconButton, MenuButton, parseDragData, Skeleton, useConfirm, type MenuEntry,
+  Badge, Button, ContextMenu, dragData, EmptyState, IconButton, MenuButton, parseDragData, Skeleton, useCoarsePointer, useConfirm, type MenuEntry,
 } from '@ui';
 import type { Session } from '../api/gen/Session';
 import type { TicketQuery } from '../api/gen/TicketQuery';
@@ -117,7 +117,6 @@ function laneQueries(projectId: string | null, closedAfter: number): TicketQuery
 /** The drag payload of a card (web/ui README: text/plain `pdt:<kind>:<id>`). */
 const CARD_DRAG_KIND = 'ticket';
 
-const coarsePointer = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 /**
  * The most urgent state of the sessions working on a ticket's active attempt (null when none): its own, and the ones
@@ -272,6 +271,8 @@ interface CardEnv {
   onPeek: (id: string) => void;
   entries: (t: TicketSummary) => () => MenuEntry[];
   phone: boolean;
+  /** Cards drag on a fine pointer outside the phone layout; touch moves them from the menu. */
+  draggable: boolean;
 }
 
 /**
@@ -286,7 +287,7 @@ const CellCard = memo(
         activity={activity}
         onOpen={() => env.onPeek(t.id)}
         entries={env.entries(t)}
-        draggable={!env.phone && !coarsePointer()}
+        draggable={env.draggable}
       />
     );
   },
@@ -563,11 +564,13 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
 
   const byTicket = useMemo(() => sessionsByTicket(sessions), [sessions]);
   // The menu reads the latest hooks' values when it opens; the cards' env stays the same object.
+  const coarse = useCoarsePointer();
   const menuDeps = useRef({ qc, confirm, open, start });
   menuDeps.current = { qc, confirm, open, start };
   const cardEnv = useMemo<CardEnv>(() => ({
     onPeek,
     phone,
+    draggable: !phone && !coarse,
     entries: (t) => () => {
       const d = menuDeps.current;
       return ticketMenu({
@@ -576,7 +579,7 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
         ...(canStart(t) ? { onStart: () => d.start(t) } : {}),
       });
     },
-  }), [onPeek, phone]);
+  }), [onPeek, phone, coarse]);
   const byId = useMemo(
     () => new Map(lanes.flatMap((l) => [...l.items.todo, ...l.items.in_progress, ...l.items.done]).map((t) => [t.id, t])),
     [lanes],

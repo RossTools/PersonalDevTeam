@@ -1,9 +1,7 @@
 // The Tickets screen's phone parts (PDT-118): the toolbar under the top bar (Backlog | Board, ⌕ search, ⚲ filters,
-// then a line saying what the backlog shows), the filters' bottom sheet with Save filter, and the floating ＋ for New
-// ticket.
+// then a line saying what the backlog shows) and the filters' bottom sheet with Save filter.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronRight, Filter, Plus, Search } from 'lucide-react';
-import { cn } from '@ui/lib/utils';
+import { ChevronRight, Filter, Search } from 'lucide-react';
 import { Button, Checkbox, EmptyState, FilterBar, IconButton, SectionLabel, SegmentedControl, Select, Sheet } from '@ui';
 import type { Priority } from '../api/gen/Priority';
 import type { TicketSort } from '../api/gen/TicketSort';
@@ -243,24 +241,5 @@ export function PhoneToolbar({ backlog, labels, total }: {
       )}
       <FilterSheet backlog={backlog} labels={labels} open={filtering} onOpenChange={setFiltering} />
     </div>
-  );
-}
-
-/** The app's only floating button: New ticket, above the list's bottom right corner. */
-export function NewTicketFab({ onClick, disabled }: { onClick: () => void; disabled?: boolean }) {
-  return (
-    <IconButton
-      label="New ticket"
-      variant="primary"
-      noTooltip
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        'absolute right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] size-14 rounded-full shadow-popover',
-        'pointer-coarse:size-14 [&_svg]:size-6',
-      )}
-    >
-      <Plus aria-hidden />
-    </IconButton>
   );
 }
