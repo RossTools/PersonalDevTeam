@@ -290,7 +290,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   A run start on a branch without a worktree makes it under that same project lock, before `run_start_lock`, which
   covers only the limit check, the port and the row.
   The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
-  lock every local-forge project shares.
+  lock every local-forge project shares, and lets `step` go before a merge's push to `[push] remote` and a refused
+  push's catching up (the fetch, and merging the base in on a remote instance), which run under the branch's lock
+  and its project's push lock.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
