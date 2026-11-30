@@ -635,8 +635,13 @@ impl NodeKind for Start {
                     Err(e) if e.code() == codes::TICKET_ACTIVE => skipped.push(note("already started")),
                     // Refused for now (an overlap, a blocker, the cap): it waits, and the next run tries it again
                     // (PDT-381). The Board says why, as for choose's overlaps.
-                    // Refused for now, or its instance went offline since choose (PDT-636): it waits the same way.
-                    Err(e) if e.code() == codes::START_BLOCKED || e.code() == codes::PLACEMENT => {
+                    // Refused for now, or its instance went offline since choose (PDT-636), or its agent's login
+                    // failed (PDT-788): it waits the same way.
+                    Err(e)
+                        if e.code() == codes::START_BLOCKED
+                            || e.code() == codes::PLACEMENT
+                            || e.code() == codes::AGENT_LOGGED_OUT =>
+                    {
                         let message = e.message().to_string();
                         let why = message.strip_prefix(&format!("{} ", t.key)).unwrap_or(&message).to_string();
                         let hold = crate::scheduler::PickupHold {
