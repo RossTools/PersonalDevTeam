@@ -154,6 +154,21 @@ describe('PDT tool cards', () => {
     expect(calls.map((c) => c.path)).toContain('/api/workflow-runs/r1');
   });
 
+  it('workflow_run: a failed run is still followed, so the card shows it running once the server reopens it', async () => {
+    let status = 'failed';
+    stubApi({ 'GET /api/workflow-runs/r1': () => ({ id: 'r1', workflowId: 'wf1', workflowName: 'Cut a release', status, error: null, steps: [] }) });
+    const { qc } = renderWithQuery(<PdtToolCard call={done('workflow_run', { name: 'Cut a release', project: 'ALP' }, { runId: 'r1', workflow: 'Cut a release' })} />);
+    const card = screen.getByRole('group', { name: 'Started Cut a release' });
+    expect(await within(card).findByText('Failed')).toBeInTheDocument();
+    const query = qc.getQueryCache().find({ queryKey: ['workflow-run', 'r1'] })!;
+    const interval = query.observers[0]?.options.refetchInterval as (q: unknown) => number | false;
+    expect(interval(query)).toBe(POLL.steady);
+    status = 'running';
+    await act(() => qc.refetchQueries({ queryKey: ['workflow-run', 'r1'] }));
+    expect(await within(card).findByText('Running')).toBeInTheDocument();
+    expect(interval(query)).toBe(POLL.live);
+  });
+
   it('watch: what it watches and tells about, and Stop watching', async () => {
     const watch = { id: 'w1', target: 'ticket', targetId: 't31', targetLabel: 'ALP-31', targetTitle: null, targetState: null, workflowId: null, sessionId: 'pm1', watcher: 'PM', events: ['finished', 'failed', 'needs_you'], once: true, createdAt: 1 };
     const calls = stubApi({ 'GET /api/watches': [watch], 'DELETE /api/watches/w1': undefined });
