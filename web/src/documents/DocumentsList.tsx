@@ -13,6 +13,8 @@ import { useProjects } from '../projects/queries';
 import { usePageLimit } from '../common/usePageLimit';
 import { LoadError } from '../common/QueryStatus';
 import { ListColumnHeader } from '../common/ListColumnHeader';
+import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
+import { useTopBarActions } from '../shell/PhoneTopBar';
 
 const ANY = '';
 /** Documents loaded at a time; Show more loads the next ones. */
@@ -97,6 +99,9 @@ export function DocumentsList({ filters, selectedId, onOpen, onNew, onImport }: 
   const filtered = Object.keys(filter).length > 0;
   const none = providers.isSuccess && providers.data.providers.length === 0;
   const [pickingTicket, setPickingTicket] = useState(false);
+  const phone = useMediaQuery(PHONE_QUERY);
+  // A phone's list has only the floating ＋ for New: Import goes under the top bar's ⋯.
+  useTopBarActions(phone ? () => [{ label: 'Import a document…', onSelect: onImport, disabled: none }] : null);
   const providerList = providers.data?.providers ?? [];
   const projectName = (pid: string) => projects.data?.find((p) => p.id === pid)?.name ?? pid;
   // The filters in force, as chips that clear them.
@@ -156,7 +161,7 @@ export function DocumentsList({ filters, selectedId, onOpen, onNew, onImport }: 
       </div>
       <div className="mx-2 mt-2 flex flex-wrap items-center gap-1.5">
         <MenuButton label="Filter documents" entries={filterEntries}>
-          <Button variant="ghost" size="sm" compact className="text-muted-foreground">
+          <Button variant="ghost" size="sm" className="text-muted-foreground">
             <ListFilter aria-hidden /> Filter{active.length > 0 ? ` · ${active.length}` : ''}
           </Button>
         </MenuButton>
@@ -183,6 +188,7 @@ export function DocumentsList({ filters, selectedId, onOpen, onNew, onImport }: 
         <EmptyState className="mt-6 border-0">
           {filtered ? 'No document matches.'
             : none ? 'No document provider yet. Turn on a documents plugin in Settings → Plugins.'
+            : phone ? 'No documents yet. Tap + to make one, or import one from ⋯.'
             : 'No documents yet. Make one with New, or import one.'}
         </EmptyState>
       )}
