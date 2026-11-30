@@ -4,7 +4,7 @@
 // top bar's ⋯.
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, Pencil } from 'lucide-react';
+import { Check, ChevronDown, Pencil, Plus } from 'lucide-react';
 import { Alert, Button, Disclosure, EmptyState, IconButton, Sheet, TabPanel, Textarea, useConfirm, type MenuEntry } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Ticket } from '../api/gen/Ticket';
@@ -13,7 +13,7 @@ import { AgentDot } from '../common/AgentState';
 import { Markdown } from '../common/Markdown';
 import { useWatches, Watchers } from '../common/Watch';
 import { PartsStepper } from '../common/PartsStepper';
-import { PRIORITY_LABEL, PriorityIcon } from '../common/PriorityIcon';
+import { PriorityIcon } from '../common/PriorityIcon';
 import { STAGE_LABEL } from '../common/StageStepper';
 import { runAction, useFormAction } from '../common/useAction';
 import { MergeConfirm } from '../inbox/PhoneInbox';
@@ -164,20 +164,7 @@ export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDelete
         diff={diff}
         overview={
           <TabPanel id="overview" className="block overflow-y-auto">
-            <div className="flex flex-col divide-y divide-border border-b border-border">
-              <Fold title="Details" summary={detailsSummary(t)}><TicketDetails ticket={t} /></Fold>
-              {(attempt || t.sessions.length > 0) && (
-                <Fold title={attempt ? 'Attempt' : 'Sessions'} summary={attemptSummary(t)}><AttemptSection ticket={t} compact /></Fold>
-              )}
-              <Fold title="Links" summary={t.links.length === 0 ? 'None' : `${t.links.length}`}><TicketLinks ticket={t} /></Fold>
-              <Fold title="Documents" summary={documents.length === 0 ? 'None' : `${documents.length}`}><TicketDocuments ticket={t} /></Fold>
-              <Fold title="Attachments" summary={attachments.length === 0 ? 'None' : `${attachments.length}`}><TicketAttachments ticketId={t.id} /></Fold>
-              {t.overlaps.length > 0 && <Fold title="Overlaps" summary={overlapSummary(t)}><TicketOverlaps ticket={t} /></Fold>}
-              {watches && watches.length > 0 && (
-                <Fold title="Watching" summary={`${watches.length}`}><Watchers of={{ ticket: t.id }} /></Fold>
-              )}
-            </div>
-            <div className="flex flex-col divide-y divide-border px-4 *:py-4">
+            <div className="px-4 py-4">
               <OverviewSection
                 title="Description"
                 actions={editing?.field !== 'description' && (
@@ -203,6 +190,24 @@ export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDelete
                   <EmptyState size="inline">No description.</EmptyState>
                 )}
               </OverviewSection>
+            </div>
+            <div className="flex flex-col divide-y divide-border border-y border-border">
+              <Fold title="Details" summary={detailsSummary(t)}><TicketDetails ticket={t} /></Fold>
+              {(attempt || t.sessions.length > 0) && (
+                <Fold title={attempt ? 'Attempt' : 'Sessions'} summary={attemptSummary(t)}><AttemptSection ticket={t} compact /></Fold>
+              )}
+              {t.links.length > 0 && <Fold title="Links" summary={`${t.links.length}`}><TicketLinks ticket={t} /></Fold>}
+              {documents.length > 0 && <Fold title="Documents" summary={`${documents.length}`}><TicketDocuments ticket={t} /></Fold>}
+              {attachments.length > 0 && <Fold title="Attachments" summary={`${attachments.length}`}><TicketAttachments ticketId={t.id} /></Fold>}
+              {(t.links.length === 0 || documents.length === 0 || attachments.length === 0) && (
+                <EmptySections ticket={t} links={t.links.length === 0} documents={documents.length === 0} attachments={attachments.length === 0} />
+              )}
+              {t.overlaps.length > 0 && <Fold title="Overlaps" summary={overlapSummary(t)}><TicketOverlaps ticket={t} /></Fold>}
+              {watches && watches.length > 0 && (
+                <Fold title="Watching" summary={`${watches.length}`}><Watchers of={{ ticket: t.id }} /></Fold>
+              )}
+            </div>
+            <div className="flex flex-col divide-y divide-border px-4 *:py-4">
               <PartsSection ticket={t} />
               <TicketTimeline ticketId={t.id} />
             </div>
@@ -277,7 +282,7 @@ function StagePill({ ticket: t }: { ticket: Ticket }) {
 }
 
 /** A folding block with its one-line summary; closed at first. */
-function Fold({ title, summary, children }: { title: string; summary: string; children: ReactNode }) {
+function Fold({ title, summary, children }: { title: ReactNode; summary?: string; children: ReactNode }) {
   return (
     <Disclosure
       variant="row"
@@ -291,11 +296,32 @@ function Fold({ title, summary, children }: { title: string; summary: string; ch
   );
 }
 
-/** `Ready · Medium · Labels: auth · Areas: auth, pages`: labels and areas named, so they can't be mistaken for each other. */
+/**
+ * The empty Links, Documents and Attachments as one row, `+ Link · Document · Attachment` (PDT-772), so they don't push
+ * the rest down; opened, each shows its own section to add one. A section with items has its own row.
+ */
+function EmptySections({ ticket: t, links, documents, attachments }: { ticket: Ticket; links: boolean; documents: boolean; attachments: boolean }) {
+  const names = [links && 'Link', documents && 'Document', attachments && 'Attachment'].filter(Boolean);
+  return (
+    <Disclosure
+      variant="row"
+      title={<span className="flex items-center gap-1.5"><Plus aria-hidden className="size-4" /><span className="sr-only">Add</span>{' '}{names.join(' · ')}</span>}
+      triggerClassName="min-h-control-lg rounded-none px-4 hover:bg-transparent focus-visible:ring-inset pointer-coarse:min-h-control-lg"
+      panelClassName="flex flex-col gap-4 px-4 pb-3"
+    >
+      {links && <TicketLinks ticket={t} />}
+      {documents && <TicketDocuments ticket={t} />}
+      {attachments && <TicketAttachments ticketId={t.id} />}
+    </Disclosure>
+  );
+}
+
+/**
+ * `Labels: auth · Areas: auth, pages`: labels and areas named, so they can't be mistaken for each other. The stage and
+ * priority are in the header just above, so not here.
+ */
 function detailsSummary(t: Ticket): string {
   return [
-    STAGE_LABEL[t.stage],
-    PRIORITY_LABEL[t.priority],
     t.labels.length > 0 ? `Labels: ${t.labels.join(', ')}` : null,
     t.areas.length > 0 ? `Areas: ${t.areas.join(', ')}` : null,
   ].filter(Boolean).join(' · ');

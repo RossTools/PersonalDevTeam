@@ -86,6 +86,40 @@ function remarkRefs(keys: readonly string[], refs: MarkdownRefs | null) {
 /** A link that leaves the app (a new tab), not one of its own paths or an anchor. */
 const isExternal = (href: string | undefined) => !!href && !href.startsWith('#') && !(href.startsWith('/') && !href.startsWith('//'));
 
+type HastElement = NonNullable<ExtraProps['node']>;
+const isTickedBox = (n: HastElement['children'][number] | undefined) => n?.type === 'element' && n.tagName === 'input' && !!n.properties.checked;
+
+/**
+ * A task list item's own box is ticked (in a loose list the box is inside its paragraph). Only its own: a subtask
+ * that's done doesn't strike through the task above it.
+ */
+const taskDone = (li: ExtraProps['node']) => !!li?.children.some((c) =>
+  isTickedBox(c) || (c.type === 'element' && c.tagName === 'p' && isTickedBox(c.children[0])));
+
+/** A task list item, its text muted and struck through once done. */
+const taskItem = (li: ExtraProps['node']) => cn('list-none', taskDone(li) && 'text-muted-foreground line-through');
+
+/**
+ * A task's box, for show only (a disabled native checkbox greys out, so done items looked disabled): ticked ones fill
+ * with the accent.
+ */
+function TaskBox({ checked, className }: { checked: boolean; className: string }) {
+  return (
+    <span
+      role="checkbox"
+      aria-checked={checked}
+      aria-disabled
+      className={cn(
+        'inline-grid size-4 place-items-center rounded-sm border-[1.5px] align-[-3px]',
+        checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground',
+        className,
+      )}
+    >
+      {checked && <Check aria-hidden className="size-3" strokeWidth={3} />}
+    </span>
+  );
+}
+
 // Sized for a ticket body: headings step from text-base down to text-xs, never page-title large.
 const components: Components = {
   h1: ({ node: _n, ...p }) => <h1 {...p} className="mt-4 mb-2 text-base font-semibold first:mt-0" />,
@@ -100,10 +134,10 @@ const components: Components = {
     <ul {...p} className={cn('my-2 pl-5', className?.includes('contains-task-list') ? 'list-none pl-1' : 'list-disc')} />
   ),
   ol: ({ node: _n, ...p }) => <ol {...p} className="my-2 list-decimal pl-5" />,
-  li: ({ node: _n, className, ...p }) => (
-    <li {...p} className={cn('my-0.5', className?.includes('task-list-item') && 'list-none')} />
+  li: ({ node, className, ...p }) => (
+    <li {...p} className={cn('my-0.5', className?.includes('task-list-item') && taskItem(node))} />
   ),
-  input: ({ node: _n, ...p }) => <input {...p} disabled className="mr-1.5 align-[-2px] accent-primary" />,
+  input: ({ node: _n, checked }) => <TaskBox checked={!!checked} className="mr-1.5" />,
   blockquote: ({ node: _n, ...p }) => (
     <blockquote {...p} className="my-2 border-l-2 border-border pl-3 text-muted-foreground" />
   ),
@@ -261,27 +295,13 @@ const documentComponents: Components = {
     <ul {...p} className={cn('my-3.5 marker:text-muted-foreground', className?.includes('contains-task-list') ? 'list-none pl-0' : 'list-disc pl-6')} />
   ),
   ol: ({ node: _n, ...p }) => <ol {...p} className="my-3.5 list-decimal pl-6 marker:text-muted-foreground" />,
-  li: ({ node: _n, className, ...p }) => (
+  li: ({ node, className, ...p }) => (
     <li
       {...p}
-      className={cn('my-1 pl-1', className?.includes('task-list-item') && 'list-none pl-0 has-[[aria-checked=true]]:text-muted-foreground has-[[aria-checked=true]]:line-through')}
+      className={cn('my-1 pl-1', className?.includes('task-list-item') && cn(taskItem(node), 'pl-0'))}
     />
   ),
-  // A task's box, for show only (a disabled native checkbox greys out): ticked ones fill with the accent, their text
-  // muted and struck through.
-  input: ({ node: _n, checked }) => (
-    <span
-      role="checkbox"
-      aria-checked={!!checked}
-      aria-disabled
-      className={cn(
-        'mr-2.5 inline-grid size-4 place-items-center rounded-sm border-[1.5px] align-[-3px]',
-        checked ? 'border-primary bg-primary text-primary-foreground' : 'border-muted-foreground',
-      )}
-    >
-      {checked && <Check aria-hidden className="size-3" strokeWidth={3} />}
-    </span>
-  ),
+  input: ({ node: _n, checked }) => <TaskBox checked={!!checked} className="mr-2.5" />,
   code: ({ node: _n, ...p }) => <code {...p} className="rounded-sm bg-surface-2 px-1.5 py-0.5 font-mono text-sm text-foreground" />,
   blockquote: ({ node: _n, ...p }) => (
     <blockquote {...p} className="my-3.5 border-l-[3px] border-border pl-4 text-muted-foreground" />
