@@ -229,7 +229,7 @@ export function NewWorkflowDialog({ projects, templateId, onClose, onCreated, on
               ) : (
                 <Disclosure
                   title={<SectionLabel as="span">Built-in · {g.builtins.length}</SectionLabel>}
-                  trailing={<span className="text-2xs text-muted-foreground">— PDT's own workflows, to add back one you deleted</span>}
+                  trailing={<span className="text-2xs text-muted-foreground">— PDT's own workflows, to add one or a second copy</span>}
                   open={showBuiltins}
                   onOpenChange={setBuiltinsOpen}
                   className="mt-4 first:mt-0"
