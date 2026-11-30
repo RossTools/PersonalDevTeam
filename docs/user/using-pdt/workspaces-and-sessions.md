@@ -83,14 +83,14 @@ left out.
 
 ### Find a file by name
 
-Open the command palette (**Search** at the top of the side rail, **Ctrl+]** then **k**, or **⌘K** on a Mac) and type at least two letters of a file's name.
+Open the command palette (**Search** at the top of the side rail, **Ctrl+Shift+P**, **Ctrl+]** then **k**, or **⌘K** on a Mac) and type at least two letters of a file's name.
 Matching files are listed under **Files**, after everything else, each with its folder and its checkout (a ticket's
 key or a branch for a worktree, else the project). It looks in the worktree of the tab on screen, else the current
 project; with no project open, in every project. **Enter** opens the file in **Files**.
 
 ## Start something new
 
-Click **+** at the end of the tab bar, or beside the **Agents** heading (or press **Ctrl+]** then **c**). The **New tab** chooser offers:
+Click **+** at the end of the tab bar, or beside the **Agents** heading (or press **Ctrl+Shift+O**, or **Ctrl+]** then **c**). The **New tab** chooser offers:
 
 - each installed, switched-on agent (**Claude**, **Codex**, **Devin** and any you've added) as a conversation, and the
   first three also as a terminal (**Claude (terminal)**); keys **c**, **t**, **x**, **o**, **d**, **e** start them;
@@ -188,6 +188,12 @@ own before running it.
 - **Ctrl+]** then a key: **c** new tab, **n** / **p** next and previous tab, **1**–**9** tab by number, **a** next
   session that needs you, **k** command palette, **?** all shortcuts. **Ctrl+]** twice sends it to the program. On a
   Mac, **⌘K** also opens the palette.
+- One-step keys, which work even while a terminal has the focus: **Ctrl+Shift+P** command palette, **Ctrl+Shift+O**
+  new tab, **Ctrl+Shift+X** close the tab, **Ctrl+Shift+]** / **Ctrl+Shift+[** next and previous tab, **Ctrl+Shift+A**
+  next session that needs you, **Ctrl+Shift+E** Inbox, **Ctrl+Shift+M** project manager, **Ctrl+Shift+D** todos.
+  **Ctrl+Tab** and **Ctrl+Shift+Tab** also switch tabs when PDT runs as an installed app (a browser tab keeps them
+  for itself). The program in the terminal still gets the plain **Ctrl** key (**Ctrl+P**, **Ctrl+A**…), and
+  **Ctrl+Shift+C** / **V** are left alone.
 
 On a phone or tablet, a key bar above the keyboard adds **Esc**, **Tab**, **Ctrl** (sticky: tap it, then the key),
 **^C**, the arrows, **⌃]** and **⌨** (hide or show the keyboard). Drag to scroll back; long-press to select a word and

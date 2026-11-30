@@ -9,7 +9,7 @@ export function isMac(): boolean {
 
 /**
  * Calls `onOpen` for ⌘K on macOS, caught on the window in the capture phase so a focused terminal never sees it. Does
- * nothing elsewhere: Ctrl+K is readline's kill-line in the terminal, so other platforms use Ctrl+] k only.
+ * nothing elsewhere: Ctrl+K is readline's kill-line in the terminal, so other platforms use Ctrl+Shift+P or Ctrl+] k.
  */
 export function useMetaK(onOpen: () => void) {
   const handler = useRef(onOpen);

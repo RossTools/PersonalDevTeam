@@ -11,6 +11,7 @@ import { NOT_LOGGED_IN, type AgentAvailability } from '../common/useAgentAvailab
 import type { Place } from '../common/PlacePicker';
 import { sessionKindLabel } from '../common/SessionKindIcon';
 import { findTab, itemOf, nextNeedingYou, type Item } from '../workspaces/model';
+import { shortcutLabel } from '../workspaces/keys';
 import type { ItemInfo } from '../workspaces/useWorkspaces';
 import { byDefault, choiceFor, FALLBACK_DEFAULTS, type AgentDefaults } from '../sessions/newSession';
 
@@ -43,7 +44,7 @@ export interface PaletteItem {
   detail?: string;
   /** Extra words the filter matches (project key, branch). */
   keywords?: string[];
-  /** The Ctrl+] key hint, e.g. "Ctrl+] x". */
+  /** The key hint: the one-step key ("Ctrl+Shift+X"), else the Ctrl+] chord ("Ctrl+] r"). */
   shortcut?: string;
   icon?: PaletteIcon;
   /** Tabs and agents show their state dot. */
@@ -141,7 +142,6 @@ export interface PaletteContext {
   files?: { query: string; found: FoundFile[] };
 }
 
-const key = (k: string) => `Ctrl+] ${k}`;
 const infoKey = (item: Item) => `${item.kind}:${item.id}`;
 
 /** A run's branch, or a worktree session's folder name (the branch); null for the main checkout. */
@@ -229,10 +229,10 @@ export function paletteItems(ctx: PaletteContext): PaletteItem[] {
     });
   }
   goTo.push({ id: 'settings:host', label: 'Settings · This host', group: GO_TO, icon: 'host', run: h.hostSettings });
-  goTo.push({ id: 'view:inbox', label: 'Inbox', group: GO_TO, icon: 'inbox', keywords: ['questions', 'approvals', 'gates'], run: h.showInbox });
+  goTo.push({ id: 'view:inbox', label: 'Inbox', group: GO_TO, icon: 'inbox', keywords: ['questions', 'approvals', 'gates'], shortcut: shortcutLabel('inbox', 'i'), run: h.showInbox });
   goTo.push({ id: 'view:personas', label: 'Personas', group: GO_TO, icon: 'personas', keywords: ['agents', 'roles', 'reviewer'], run: h.showPersonas });
-  goTo.push({ id: 'view:pm', label: 'Project manager', group: GO_TO, icon: 'pm', keywords: ['pm', 'ask', 'triage'], run: h.showPm });
-  goTo.push({ id: 'view:notes', label: 'Notes', group: GO_TO, icon: 'notes', keywords: ['ideas', 'memory', 'write'], shortcut: key('o'), run: h.showNotes });
+  goTo.push({ id: 'view:pm', label: 'Project manager', group: GO_TO, icon: 'pm', keywords: ['pm', 'ask', 'triage'], shortcut: shortcutLabel('pm', 'm'), run: h.showPm });
+  goTo.push({ id: 'view:notes', label: 'Notes', group: GO_TO, icon: 'notes', keywords: ['ideas', 'memory', 'write'], shortcut: shortcutLabel('notes', 'o'), run: h.showNotes });
   goTo.push({ id: 'view:workflows', label: 'Workflows', group: GO_TO, icon: 'workflows', keywords: ['automation', 'templates', 'runs'], run: h.showWorkflows });
   goTo.push({ id: 'view:files', label: 'Files', group: GO_TO, icon: 'files', keywords: ['folder', 'browse', 'code'], run: h.showFiles });
   for (const t of ctx.tickets ?? []) {
@@ -328,12 +328,12 @@ export function paletteItems(ctx: PaletteContext): PaletteItem[] {
       next: { kind: 'tickets', title: 'Start ticket', projectId: ctx.ticketProjectId ?? null, run: (t) => h.startTicket(t, false) },
     });
   }
-  actions.push({ id: 'run', label: 'Run…', group: ACTIONS, icon: 'run', shortcut: key('c'), keywords: ['new tab', 'test'], run: h.openChooser });
+  actions.push({ id: 'run', label: 'Run…', group: ACTIONS, icon: 'run', shortcut: shortcutLabel('newTab', 'c'), keywords: ['new tab', 'test'], run: h.openChooser });
   if (tab) {
     const t = tab;
     // Only sessions can be renamed (a run's title is its name and branch).
-    if (t.sessionId) actions.push({ id: 'tab:rename', label: 'Rename tab', group: ACTIONS, icon: 'rename', shortcut: key('r'), run: () => h.renameTab(t) });
-    actions.push({ id: 'tab:close', label: 'Close tab', group: ACTIONS, icon: 'close', shortcut: key('x'), run: () => h.closeTab(t) });
+    if (t.sessionId) actions.push({ id: 'tab:rename', label: 'Rename tab', group: ACTIONS, icon: 'rename', shortcut: shortcutLabel('rename', 'r'), run: () => h.renameTab(t) });
+    actions.push({ id: 'tab:close', label: 'Close tab', group: ACTIONS, icon: 'close', shortcut: shortcutLabel('close', 'x'), run: () => h.closeTab(t) });
     const others = workspaces.filter((w) => w.id !== t.workspaceId);
     actions.push({
       id: 'tab:move',
@@ -360,7 +360,7 @@ export function paletteItems(ctx: PaletteContext): PaletteItem[] {
     });
   }
   const next = nextNeedingYou(workspaces, tab?.id ?? null, (item) => needsYou(byItem.get(infoKey(item))));
-  if (next) actions.push({ id: 'needs-you', label: 'Next needs you', group: ACTIONS, icon: 'needsYou', shortcut: key('a'), run: () => h.selectTab(next) });
+  if (next) actions.push({ id: 'needs-you', label: 'Next needs you', group: ACTIONS, icon: 'needsYou', shortcut: shortcutLabel('needsYou', 'a'), run: () => h.selectTab(next) });
   for (const [pref, name] of [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']] as const) {
     actions.push({
       id: `theme:${pref}`, label: `Theme: ${name}`, group: ACTIONS, icon: ctx.theme === pref ? 'check' : 'theme',
@@ -368,7 +368,7 @@ export function paletteItems(ctx: PaletteContext): PaletteItem[] {
     });
   }
   actions.push({ id: 'projects:add', label: 'Add project…', group: ACTIONS, icon: 'add', keywords: ['repository', 'repo', 'folder', 'clone', 'new'], run: h.addProject });
-  actions.push({ id: 'keys', label: 'Keyboard shortcuts', group: ACTIONS, icon: 'keys', shortcut: key('?'), keywords: ['help', 'keys'], run: h.showKeys });
+  actions.push({ id: 'keys', label: 'Keyboard shortcuts', group: ACTIONS, icon: 'keys', shortcut: shortcutLabel('help', '?'), keywords: ['help', 'keys'], run: h.showKeys });
   actions.push({ id: 'report-bug', label: 'Report a bug', group: ACTIONS, icon: 'bug', keywords: ['help', 'issue', 'feedback', 'problem'], run: h.reportBug });
 
   // Found files come last, however well they match. The API filtered them, so the typed text keeps them all listed.

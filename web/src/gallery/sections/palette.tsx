@@ -21,9 +21,9 @@ function items(log: (s: string) => () => void): PaletteItem[] {
     act('n1', 'New Claude here', { icon: 'claude' }),
     act('n2', 'New Codex here', { icon: 'codex' }),
     act('n3', 'New shell here', { icon: 'shell' }),
-    act('run', 'Run…', { icon: 'run', shortcut: 'Ctrl+] c' }),
+    act('run', 'Run…', { icon: 'run', shortcut: 'Ctrl+Shift+O' }),
     act('rename', 'Rename tab', { icon: 'rename', shortcut: 'Ctrl+] r' }),
-    act('close', 'Close tab', { icon: 'close', shortcut: 'Ctrl+] x' }),
+    act('close', 'Close tab', { icon: 'close', shortcut: 'Ctrl+Shift+X' }),
     {
       id: 'move', label: 'Move tab to workspace…', group: 'Actions', icon: 'move',
       next: {
@@ -37,7 +37,7 @@ function items(log: (s: string) => () => void): PaletteItem[] {
         ],
       },
     },
-    act('needs', 'Next needs you', { icon: 'needsYou', shortcut: 'Ctrl+] a' }),
+    act('needs', 'Next needs you', { icon: 'needsYou', shortcut: 'Ctrl+Shift+A' }),
     act('th1', 'Theme: System', { icon: 'check' }),
     act('th2', 'Theme: Light', { icon: 'theme' }),
     act('th3', 'Theme: Dark', { icon: 'theme' }),
@@ -54,7 +54,7 @@ function PaletteDemo() {
       <div className="flex flex-wrap items-center gap-3">
         <Button onClick={() => setOpen(true)}>Open command palette</Button>
         <span className="text-meta text-muted-foreground">
-          In the app: <Kbd keys={['Ctrl', ']']} /> <Kbd>k</Kbd>, or <Kbd>⌘K</Kbd> on a Mac.
+          In the app: <Kbd>Ctrl+Shift+P</Kbd> (or <Kbd keys={['Ctrl', ']']} /> <Kbd>k</Kbd>), or <Kbd>⌘K</Kbd> on a Mac.
         </span>
       </div>
       <p className="text-meta text-muted-foreground">Last: {last}</p>

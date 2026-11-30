@@ -5,7 +5,7 @@ plan with you, but only you change it.
 
 ## Open the list
 
-The **Todos** panel sits on the right of the screen. **Ctrl+]** then **t** (or **⌘.** on a Mac) opens and closes it;
+The **Todos** panel sits on the right of the screen. **Ctrl+Shift+D** (or **Ctrl+]** then **t**, or **⌘.** on a Mac) opens and closes it;
 closed, it is a narrow strip with the number of open todos. Drag its edge to make it wider. On a phone, tap the
 **Todos** button in the top bar.
 
