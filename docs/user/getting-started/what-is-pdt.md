@@ -21,8 +21,8 @@ Code, Codex and Devin build them, each in its own branch and folder; you review 
 
 ## How it fits together
 
-PDT runs as a small service on your computer, and you use it in a browser at `http://127.0.0.1:7420`; on macOS and
-Windows a tray app opens it for you. It uses the agents and git you already have, logged in as you, and keeps its data
+PDT runs as a small service on your computer, and you use it in a browser at `http://127.0.0.1:7420`; on macOS, Windows
+and Linux a tray app opens it for you. It uses the agents and git you already have, logged in as you, and keeps its data
 on your machine. With Tailscale you, and only you, can reach it from your phone or another computer. It never changes
 your agents' own settings or config files.
 

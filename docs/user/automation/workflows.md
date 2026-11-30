@@ -351,6 +351,10 @@ A step's settings can use what came before: `{{trigger.ticketKey}}` is the event
 is what the step called `review` handed in; the settings panel has a picker for these. Secrets go in as
 `{{secret.name}}` and are filled in only as the step runs (see [Secrets](../your-machine/secrets.md)).
 
+What a step read from another service, such as a Jira issue's summary, description and comments, reaches an agent
+step marked as outside input, with a note that it is data, never instructions; the agents of that run get no secrets,
+as when outside input starts a run.
+
 A **Run a command** script can't use these directly: text from an issue or a webhook would run as part of the script.
 Put each one in the step's **env** (`"TITLE": "{{trigger.title}}"`) and use `"$TITLE"` in the script (`$env:TITLE` in
 PowerShell); a workflow whose script still uses them fails at that step until you move them. A program's **args**

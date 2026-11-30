@@ -225,13 +225,31 @@ pub(crate) async fn origin(st: &AppState, run: &Run) -> Option<Run> {
     last
 }
 
-/// Whether a workflow run was started by outside input: its own trigger's, or for a sub-workflow's run its
-/// [`origin`]'s (PDT-415: the input it was called with can carry it).
+/// Whether a workflow run reads outside input: it was started by some (its own trigger, or for a sub-workflow's run
+/// its [`origin`]'s: PDT-415, the input it was called with can carry it), or one of its steps was given some fenced
+/// (PDT-742: an agent step's prompt with a Jira issue's summary from an earlier step).
 pub(crate) async fn untrusted_run(st: &AppState, run: &Run) -> bool {
     let root = origin(st, run).await;
-    let run = root.as_ref().unwrap_or(run);
-    let Some(event) = &run.trigger_event_id else { return false };
-    matches!(st.store.get_log_event(event).await, Ok(Some(e)) if pdt_core::workflow::events::untrusted(&e.kind))
+    let first = root.as_ref().unwrap_or(run);
+    if let Some(event) = &first.trigger_event_id
+        && matches!(st.store.get_log_event(event).await, Ok(Some(e)) if pdt_core::workflow::events::untrusted(&e.kind))
+    {
+        return true;
+    }
+    match st.store.list_steps(&run.id).await {
+        Ok(steps) => steps.iter().any(|s| fenced_input(&s.input)),
+        Err(_) => true,
+    }
+}
+
+/// Whether a step's input holds a fenced block of outside text.
+fn fenced_input(v: &Value) -> bool {
+    match v {
+        Value::String(s) => pdt_core::fence::fenced(s),
+        Value::Array(a) => a.iter().any(fenced_input),
+        Value::Object(m) => m.values().any(fenced_input),
+        _ => false,
+    }
 }
 
 /// The secret tools a session is refused (PDT-201): one that triages, or whose ticket is external and not let in yet.

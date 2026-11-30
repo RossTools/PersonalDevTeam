@@ -11,7 +11,7 @@ key, a webhook URL). A plugin can have several connections, say two Jira sites.
 
 Open **Settings › Plugins**. Each plugin shows its status:
 
-- **Built in**: always there. GitHub, incoming webhooks, HTTP services and MCP servers are built in.
+- **Built in**: always there. Incoming webhooks, HTTP services and MCP servers are built in.
 - **On** or **Off**: an optional plugin; its switch shows which.
 - **Needs setup**: on, but with no connection yet.
 - **Error**: one of its connections stopped working (a revoked token, the service down).
@@ -32,7 +32,7 @@ The optional plugins:
 | **Scryer** | Films, series and anime from a Scryer media manager, in workflows and for the PM. |
 | **Plex** | Search a Plex server, list what it added lately and refresh its libraries from workflows. |
 
-**GitHub** is built in but has a switch, for a machine whose projects don't use GitHub. It can't be turned off while a
+**GitHub** comes with PDT and is on, but has a switch (**On** or **Off**), for a machine whose projects don't use GitHub. It can't be turned off while a
 project's pull requests are on GitHub; its page says which.
 
 ## Turn on a plugin

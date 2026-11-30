@@ -115,6 +115,11 @@ pub trait Action: Send + Sync + 'static {
         serde_json::to_value(out).unwrap_or(Value::Null)
     }
 
+    /// The parts of [`Action::node_output`] that came from outside PDT ([`NodeKind::outside_output`]).
+    fn outside_output(&self) -> &'static [&'static str] {
+        &[]
+    }
+
     /// The JSON Schema of [`Action::node_output`].
     fn node_output_schema(&self) -> Value {
         schema_of::<Self::Output>()
@@ -246,6 +251,10 @@ impl<A: Action> NodeKind for ActionNode<A> {
 
     fn rerun_safe(&self, _input: &Value) -> bool {
         self.0.rerun_safe()
+    }
+
+    fn outside_output(&self) -> &'static [&'static str] {
+        self.0.outside_output()
     }
 
     /// As its tool says (PDT-706): a Jira comment or a Discord message acts outside PDT whether an agent or a step
