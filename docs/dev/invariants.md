@@ -254,6 +254,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `?ended=RECENT_ENDED` (web `sessions/queries.ts`); the store (`list_recent_sessions`, `list_recent_runs`) always
   adds every running session or active run and every one a workspace tab holds, so a tab never loses its item and
   nothing that can need the user drops out. Only ended ones without a tab are capped (workflow steps leave many).
+  The todo list does the same with `?recentDone=` (every open todo, the latest done ones). Each part of these queries
+  searches an index (`sessions_recent`, `runs_recent`, `todos_done`), so a poll never sorts the project's history;
+  `query_plans.rs` (`the_polled_lists_read_only_their_rows`) checks the plans.
 - **A session in the background is never news.** A running agent that is idle with background tasks (`Session.background`,
   the store's `background_tasks` column, kept in step with the conversation's) shows Background (web
   `common/AgentState.tsx` `inBackground`), and its unseen flag is held back (`sessionUnseen`, read by `sessionInfo`),

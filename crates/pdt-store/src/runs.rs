@@ -46,6 +46,17 @@ fn to_run(r: &SqliteRow) -> Result<Run, StoreError> {
     })
 }
 
+/// The ids `list_recent_runs` lists (binds: the project three times, then how many finished ones). Each part searches
+/// an index: the finished ones walk `runs_recent` newest first rather than sorting the project's history (PDT-753).
+pub(crate) fn recent_run_ids() -> String {
+    format!(
+        "SELECT id FROM runs WHERE state IN {ACTIVE} AND +project_id = ? \
+         UNION SELECT w.run_id FROM workspace_tabs w CROSS JOIN runs x ON x.id = w.run_id WHERE x.project_id = ? \
+         UNION SELECT * FROM (SELECT id FROM runs WHERE project_id = ? AND state NOT IN {ACTIVE} \
+         ORDER BY updated_at DESC, id DESC LIMIT ?)"
+    )
+}
+
 impl Store {
     pub async fn insert_run(&self, r: &Run) -> Result<(), StoreError> {
         sqlx::query(
@@ -91,14 +102,9 @@ impl Store {
     /// A project's runs for a list that stays small however many have finished: every active one, every one a tab
     /// holds, and the `ended` most recently finished others; oldest first.
     pub async fn list_recent_runs(&self, project_id: &str, ended: i64) -> Result<Vec<Run>, StoreError> {
-        let sql = format!(
-            "SELECT {COLUMNS} FROM runs WHERE project_id = ? AND (state IN {ACTIVE} \
-             OR id IN (SELECT run_id FROM workspace_tabs WHERE run_id IS NOT NULL) \
-             OR id IN (SELECT id FROM runs WHERE project_id = ? AND state NOT IN {ACTIVE} \
-             ORDER BY updated_at DESC, id DESC LIMIT ?)) \
-             ORDER BY created_at, id"
-        );
+        let sql = format!("SELECT {COLUMNS} FROM runs WHERE id IN ({}) ORDER BY created_at, id", recent_run_ids());
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
+            .bind(project_id)
             .bind(project_id)
             .bind(project_id)
             .bind(ended.max(0))

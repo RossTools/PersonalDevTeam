@@ -11,7 +11,8 @@ export const TODOS_DELETE_MAX = 1000;
 export const todosApi = {
   /** The user's todo list (PDT-125): open ones in their order, then done ones (latest first). */
   todos: {
-    list: (q: { project?: string; done?: boolean } = {}) => request<Todo[]>(`/api/todos${queryString(q)}`),
+    /** With `recentDone`, every open todo and only the `recentDone` latest done. */
+    list: (q: { project?: string; done?: boolean; recentDone?: number } = {}) => request<Todo[]>(`/api/todos${queryString(q)}`),
     create: (t: NewTodo) => request<Todo>('/api/todos', { method: 'POST', body: JSON.stringify(t) }),
     patch: (id: string, p: TodoPatch) => request<Todo>(`/api/todos/${enc(id)}`, { method: 'PATCH', body: JSON.stringify(p) }),
     /** `series` (a repeating todo): `only` skips to the next one, `series` stops it repeating. */

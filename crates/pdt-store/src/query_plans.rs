@@ -141,7 +141,75 @@ async fn the_polled_queries_search_indexes() {
         let plan = plan(&store, sql).await;
         assert_eq!(scans(&plan), *allowed, "{sql}\n{plan:#?}");
     }
+    // PDT-753: deleting a worktree (its sessions cascade, its runs' `worktree_id` is set to NULL) and releasing a
+    // deleted session's inbox items.
+    for sql in [
+        "DELETE FROM sessions WHERE worktree_id = ?",
+        "UPDATE runs SET worktree_id = NULL WHERE worktree_id = ?",
+        "UPDATE inbox_items SET session_id = NULL WHERE session_id IS NOT NULL AND session_id NOT IN (SELECT id FROM sessions)",
+    ] {
+        let plan = plan(&store, sql).await;
+        assert!(scans(&plan).is_empty(), "{sql}\n{plan:#?}");
+    }
     // Searching `notifications_feed` on `needs_you = 0` would read most of the table.
     let unread = plan(&store, &cases[8].0).await;
     assert_eq!(unread, ["SEARCH notifications USING INDEX notifications_unread (needs_you=?)"], "{unread:#?}");
+}
+
+/// The lists the UI polls every 2 s that would otherwise grow with history (PDT-753): `list_recent_sessions`,
+/// `list_recent_runs`, `list_todos` with `recent_done` (with and without a project) and the documents list's links.
+/// Each searches an index (only the open tabs are read whole), and the one sort is over the rows listed, never over
+/// the project's history.
+#[tokio::test]
+async fn the_polled_lists_read_only_their_rows() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(&tmp.path().join("pdt.db")).await.unwrap();
+    let todos = |project: &str| {
+        format!(
+            "SELECT t.id FROM todos t WHERE 1 = 1{project} AND t.id IN (SELECT id FROM todos WHERE done = 0 \
+             UNION ALL SELECT * FROM (SELECT id FROM todos WHERE done = 1{} ORDER BY done_at DESC, id DESC LIMIT ?)) \
+             ORDER BY t.done, CASE WHEN t.done THEN -t.done_at ELSE t.position END, t.created_at",
+            project.replace("+t.", "")
+        )
+    };
+    let cases: Vec<(String, &[&str], &str)> = vec![
+        (
+            format!(
+                "SELECT s.id FROM sessions s WHERE s.id IN ({}) ORDER BY s.created_at, s.id",
+                crate::sessions::RECENT_SESSION_IDS
+            ),
+            &["SCAN w USING COVERING INDEX sqlite_autoindex_workspace_tabs_2"],
+            "SEARCH sessions USING INDEX sessions_recent (project_id=?)",
+        ),
+        (
+            format!("SELECT id FROM runs WHERE id IN ({}) ORDER BY created_at, id", crate::runs::recent_run_ids()),
+            &["SCAN runs USING INDEX runs_active", "SCAN w USING COVERING INDEX sqlite_autoindex_workspace_tabs_3"],
+            "SEARCH runs USING INDEX runs_recent (project_id=?)",
+        ),
+        (todos(""), &[], "SEARCH todos USING COVERING INDEX todos_done (done=?)"),
+        (todos(" AND +t.project_id = ?"), &[], "SEARCH todos USING INDEX todos_done (done=?)"),
+        (
+            "SELECT dp.document_id, p.id, p.key, p.name FROM document_projects dp \
+             JOIN projects p ON p.id = dp.project_id WHERE dp.document_id IN (?, ?) ORDER BY p.name"
+                .into(),
+            &[],
+            "SEARCH dp USING COVERING INDEX sqlite_autoindex_document_projects_1 (document_id=?)",
+        ),
+        (
+            "SELECT dt.document_id, t.id, p.key || '-' || t.number AS key, t.title, t.project_id \
+             FROM document_tickets dt JOIN tickets t ON t.id = dt.ticket_id JOIN projects p ON p.id = t.project_id \
+             WHERE dt.document_id IN (?, ?) ORDER BY p.key, t.number"
+                .into(),
+            &[],
+            "SEARCH dt USING COVERING INDEX sqlite_autoindex_document_tickets_1 (document_id=?)",
+        ),
+    ];
+    for (sql, allowed, searches) in &cases {
+        let plan = plan(&store, sql).await;
+        let scans: Vec<&str> = scans(&plan).into_iter().filter(|d| !d.starts_with("SCAN (subquery")).collect();
+        assert_eq!(scans, *allowed, "{sql}\n{plan:#?}");
+        assert!(plan.iter().any(|d| d == searches), "{sql}\n{plan:#?}");
+        let sorts: Vec<usize> = (0..plan.len()).filter(|&i| plan[i] == "USE TEMP B-TREE FOR ORDER BY").collect();
+        assert_eq!(sorts, [plan.len() - 1], "only the listed rows are sorted: {sql}\n{plan:#?}");
+    }
 }

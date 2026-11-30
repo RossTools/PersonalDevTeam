@@ -10,13 +10,16 @@ import { holdAnswer, undoToast, useHeldTodoIds } from '../inbox/held';
 
 export const TODOS_KEY = ['todos'] as const;
 
+/** How many done todos the list holds, the latest done (they pile up: a repeating todo adds one each time). */
+const RECENT_DONE = 200;
+
 /**
- * Every todo (the list filters on the client), polled like the rest of the UI; those whose delete is held for Undo are
+ * Every open todo and the `RECENT_DONE` latest done (the list filters on the client), polled like the rest of the UI; those whose delete is held for Undo are
  * left out.
  */
 export function useTodos() {
   const held = useHeldTodoIds();
-  const q = useQuery({ queryKey: TODOS_KEY, queryFn: () => api.todos.list(), refetchInterval: POLL.live });
+  const q = useQuery({ queryKey: TODOS_KEY, queryFn: () => api.todos.list({ recentDone: RECENT_DONE }), refetchInterval: POLL.live });
   const data = useMemo(() => (held.size && q.data ? q.data.filter((t) => !held.has(t.id)) : q.data), [q.data, held]);
   return { ...q, data };
 }
