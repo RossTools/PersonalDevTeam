@@ -164,18 +164,26 @@ function useFileOps(state: FolderViewState, place: Place) {
     } catch (e) { fail(e); }
   };
   // Checked first, so a folder over the size cap (or a file gone since) says why rather than saving an error. A
-  // folder's check lists all its files, which takes a while in a big one: it says so, and asking again meanwhile
-  // starts nothing.
+  // folder's check lists all its files, which takes a while in a big one: it says so until the download starts (the
+  // download zips what the check listed), Cancel stops it, and asking again meanwhile starts nothing.
   const key = (path: string, o: DownloadOptions) => `${placeKey(place)}|${path}|${o.zip ? 'zip' : ''}|${o.ignored ? 'ignored' : ''}`;
   const save = async (path: string, o: DownloadOptions = {}) => {
     const k = key(path, o);
     if (preparing.has(k)) return;
     preparing.add(k);
-    const shown = o.zip ? toast.info(`Preparing ${path.split('/').pop() || 'the checkout'}.zip…`, { duration: Infinity }) : undefined;
+    const stop = new AbortController();
+    const shown = o.zip
+      ? toast.info(`Preparing ${path.split('/').pop() || 'the checkout'}.zip…`, {
+          duration: Infinity,
+          action: { label: 'Cancel', onClick: () => stop.abort() },
+        })
+      : undefined;
     try {
-      await api.checkFileDownload(place.projectId, place, path, o);
+      await api.checkFileDownload(place.projectId, place, path, o, stop.signal);
       download(api.fileDownloadUrl(place.projectId, place, path, o));
-    } catch (e) { fail(e); } finally {
+    } catch (e) {
+      if (!stop.signal.aborted) fail(e);
+    } finally {
       preparing.delete(k);
       if (shown !== undefined) toast.dismiss(shown);
     }

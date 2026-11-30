@@ -168,6 +168,18 @@ async fn a_folder_zips_as_git_sees_it_unless_ignored_files_are_asked_for() {
     assert_eq!(names(&unzip(body)), ["deep/x.rs"]);
 }
 
+#[tokio::test]
+async fn a_download_after_its_check_zips_what_the_check_listed() {
+    let env = setup().await;
+    let (s, _, _) = get_bytes(&env.app, &env.url("path=src&zip=1&check=1")).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    std::fs::write(env.repo.join("src").join("later.rs"), "// after the check\n").unwrap();
+    let (_, _, body) = get_bytes(&env.app, &env.url("path=src&zip=1")).await;
+    assert_eq!(names(&unzip(body)), ["src/main.rs"], "the check's listing, not a second one");
+    let (_, _, body) = get_bytes(&env.app, &env.url("path=src&zip=1")).await;
+    assert_eq!(names(&unzip(body)), ["src/later.rs", "src/main.rs"], "used once");
+}
+
 /// Unix only: the file is sparse there, where on Windows it would take 2 GB of the runner's disk.
 #[cfg(unix)]
 #[tokio::test]

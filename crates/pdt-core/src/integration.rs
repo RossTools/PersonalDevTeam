@@ -206,6 +206,10 @@ pub struct KnownIntegration {
     pub branch_part: Option<&'static str>,
 }
 
+/// Kinds of connection from integrations PDT no longer has (the cloud instances, only ever in nightlies). An upgraded
+/// install forgets them and their secrets when it starts.
+pub const RETIRED_CONNECTION_KINDS: &[&str] = &["aws", "azure"];
+
 pub const KNOWN: &[KnownIntegration] = &[
     KnownIntegration {
         id: "discord",
