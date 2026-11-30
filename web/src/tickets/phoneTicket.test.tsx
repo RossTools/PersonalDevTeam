@@ -157,9 +157,16 @@ describe('phone ticket screen', () => {
     expect(within(screenEl).getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
     const details = within(screenEl).getByRole('button', { name: /Details/ });
     expect(details).toHaveAttribute('aria-expanded', 'false');
-    expect(details).toHaveTextContent('In progress · Medium');
+    expect(details).not.toHaveTextContent('In progress');
     expect(within(screenEl).getByRole('button', { name: /Attempt/ })).toHaveTextContent('pdt/ALP-1-fix-login · CI passed');
-    expect(within(screenEl).getByRole('button', { name: /Links/ })).toHaveTextContent('None');
+    // The empty sections share one row, under the description.
+    expect(within(screenEl).queryByRole('button', { name: /^Links/ })).not.toBeInTheDocument();
+    const add = within(screenEl).getByRole('button', { name: 'Add Link · Document · Attachment' });
+    const description = within(screenEl).getByRole('region', { name: 'Description' });
+    expect(description.compareDocumentPosition(details) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screenEl).not.toHaveTextContent('None');
+    await userEvent.click(add);
+    expect(within(screenEl).getByRole('region', { name: 'Links' })).toBeInTheDocument();
     expect(within(screenEl).queryByRole('combobox', { name: 'Priority' })).not.toBeInTheDocument();
     await userEvent.click(details);
     expect(details).toHaveAttribute('aria-expanded', 'true');
@@ -179,11 +186,11 @@ describe('phone ticket screen', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ stage: 'todo' }));
   });
 
-  it('names labels and areas in the Details summary, and shows No priority without a dash', () => {
+  it('names labels and areas in the Details summary (not the stage or priority), and shows No priority without a dash', () => {
     const t = ticket(1, { stage: 'ready', priority: 'none', labels: ['auth'], areas: ['auth', 'pages'] });
     stub(t);
     renderWithQuery(<Harness t={t} />);
-    expect(screen.getByRole('button', { name: /Details/ })).toHaveTextContent('Ready · No priority · Labels: auth · Areas: auth, pages');
+    expect(screen.getByRole('button', { name: /Details/ })).toHaveTextContent(/^Details\s*Labels: auth · Areas: auth, pages$/);
     const priority = screen.getByRole('region', { name: 'ALP-1 · ' + t.title }).querySelector('[data-priority="none"]');
     expect(priority?.querySelector('svg')).toBeNull();
     expect(priority).toHaveTextContent('No priority');
