@@ -149,6 +149,15 @@ export function currentTool(rows: ConversationEvent[]): ConversationEvent | null
   return null;
 }
 
+/** The newest open request's row: while there is one, the agent waits for the user, not on a command. */
+export function openRequest(rows: ConversationEvent[]): ConversationEvent | undefined {
+  for (let i = rows.length - 1; i >= 0; i--) {
+    const ev = rows[i].event;
+    if (ev.kind === 'request' && ev.state === 'open') return rows[i];
+  }
+  return undefined;
+}
+
 /** When the running turn started (the last `turn started` row's time), if known. */
 export function turnStartedAt(rows: ConversationEvent[]): number | null {
   for (let i = rows.length - 1; i >= 0; i--) {
