@@ -3,11 +3,15 @@ import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { Badge, Button, IconButton, Kbd, type ThemePref } from '@ui';
 import { isMac } from '../palette/useMetaK';
+import { directKey } from '../workspaces/keys';
 import { ThemeSwitch } from './ThemeSwitch';
 import { VIEWS, type ViewId } from './views';
 
 const item = 'size-9 pointer-coarse:size-control-touch';
 const wide = 'h-9 w-full justify-start gap-2 px-2.5 font-normal pointer-coarse:h-control-touch';
+
+/** The views with a one-step key, shown in their tooltips. */
+const VIEW_KEYS: Partial<Record<ViewId, string | undefined>> = { inbox: directKey('inbox'), pm: directKey('pm') };
 
 /** Whether the desktop rail shows each view's name, in this browser (localStorage; any failure reads as collapsed). */
 export const RAIL_EXPANDED_KEY = 'pdt.rail.expanded';
@@ -74,6 +78,7 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
       <IconButton
         key={id}
         label={name}
+        shortcut={VIEW_KEYS[id] ? <Kbd>{VIEW_KEYS[id]}</Kbd> : undefined}
         tooltipPlacement={tooltipPlacement}
         aria-current={current}
         onClick={() => onSelect(id)}
@@ -85,8 +90,8 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
       </IconButton>
     );
   };
-  // ⌘K on a Mac; elsewhere Ctrl+K is the terminal's kill-line, so the palette is Ctrl+] k.
-  const searchKeys = isMac() ? <Kbd>⌘K</Kbd> : <Kbd keys={['Ctrl', ']', 'k']} />;
+  // ⌘K on a Mac; elsewhere Ctrl+K is the terminal's kill-line, so the palette is Ctrl+Shift+P.
+  const searchKeys = <Kbd>{isMac() ? '⌘K' : directKey('palette')}</Kbd>;
   const settings = VIEWS.find((v) => v.id === 'settings')!;
   return (
     <nav

@@ -3,7 +3,7 @@
 The PM is a project manager for your whole machine: an agent you talk to about the work rather than the code. It sees
 every project, its tickets and what's in flight, and it can plan, write and tidy tickets for you.
 
-Open **Project manager** in the rail (or **Ctrl+]** then **m**). A dot on it means the PM has replied and you haven't
+Open **Project manager** in the rail (or **Ctrl+Shift+M**, or **Ctrl+]** then **m**). A dot on it means the PM has replied and you haven't
 looked yet.
 
 ## What to ask it

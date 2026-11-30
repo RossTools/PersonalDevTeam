@@ -5,6 +5,8 @@ import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, typ
 import { ListChecks, PanelRightClose } from 'lucide-react';
 import { IconButton } from '@ui';
 import type { Project } from '../api/gen/Project';
+import { isMac } from '../palette/useMetaK';
+import { directKey } from '../workspaces/keys';
 import { TodoList, type TodoFocus } from '../todos/TodoList';
 import { useOpenTodoCount } from '../todos/useTodos';
 
@@ -53,6 +55,9 @@ export function useRightPanelOpen(): [boolean, (open: boolean | ((o: boolean) =>
     });
   return [open, set];
 }
+
+/** The todo list's key in labels: ⌘. on a Mac (useRightPanelKey), else the one-step key. */
+const todosKey = () => (isMac() ? '⌘.' : directKey('todos'));
 
 /** ⌘. (Mac) toggles the panel. */
 export function useRightPanelKey(onToggle: () => void) {
@@ -135,7 +140,7 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
           type="button"
           aria-label={label}
           aria-expanded={false}
-          title={`${label} (⌘.)`}
+          title={`${label} (${todosKey()})`}
           onClick={() => onOpenChange(true)}
           className="flex flex-1 flex-col items-center gap-1 pt-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
@@ -170,7 +175,7 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
           onTodoFocused={onTodoFocused}
           focusAddSeq={focusAddSeq}
           trailing={
-            <IconButton label="Collapse the right panel" shortcut="⌘." aria-expanded size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
+            <IconButton label="Collapse the right panel" shortcut={todosKey()} aria-expanded size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
               <PanelRightClose aria-hidden />
             </IconButton>
           }

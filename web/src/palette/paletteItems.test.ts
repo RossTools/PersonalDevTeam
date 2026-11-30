@@ -160,12 +160,14 @@ describe('paletteItems', () => {
     ]);
   });
 
-  it('shows the Ctrl+] key for actions that have one', () => {
+  it('shows the one-step key for actions that have one, else the Ctrl+] key', () => {
     const items = paletteItems(ctx());
-    expect(byId(items, 'run').shortcut).toBe('Ctrl+] c');
+    expect(byId(items, 'run').shortcut).toBe('Ctrl+Shift+O');
     expect(byId(items, 'tab:rename').shortcut).toBe('Ctrl+] r');
-    expect(byId(items, 'tab:close').shortcut).toBe('Ctrl+] x');
-    expect(byId(items, 'needs-you').shortcut).toBe('Ctrl+] a');
+    expect(byId(items, 'tab:close').shortcut).toBe('Ctrl+Shift+X');
+    expect(byId(items, 'needs-you').shortcut).toBe('Ctrl+Shift+A');
+    expect(byId(items, 'view:inbox').shortcut).toBe('Ctrl+Shift+E');
+    expect(byId(items, 'view:pm').shortcut).toBe('Ctrl+Shift+M');
     expect(byId(items, 'keys').shortcut).toBe('Ctrl+] ?');
     expect(byId(items, 'new:claude').shortcut).toBeUndefined();
   });
