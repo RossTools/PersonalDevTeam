@@ -2,7 +2,7 @@ use crate::common;
 
 use axum::http::StatusCode;
 use common::call;
-use common::wait::{still_after, wait_until};
+use common::wait::{self, still_after, wait_until};
 use pdt_core::activity::Activity;
 use pdt_core::handoff::{downloads_dir, request_path};
 use pdt_core::session::{AgentKind, Session, SessionKind, SessionStatus};
@@ -365,7 +365,7 @@ async fn busy_hosts_ask_first_then_the_release_is_handed_off() {
     assert_eq!(std::fs::read(&req.asset).unwrap(), if cfg!(windows) { WIN } else { MAC });
     assert_eq!(req.asset, downloads_dir(&data(tmp.path())).join("0.1.7").join(ASSET), "the folder is the version");
     assert!(!old.exists(), "older downloads are pruned");
-    tokio::time::timeout(Duration::from_secs(1), state.shutdown.notified()).await.expect("pdtd asked to stop");
+    tokio::time::timeout(wait::timeout(), state.shutdown.notified()).await.expect("pdtd asked to stop");
     let (_, v) = call(&app, "POST", "/api/host/update/check", None).await;
     assert_eq!(v["state"], "installing", "a check does not undo the hand-off");
     let (s, v) = call(&app, "POST", "/api/host/update/install", Some(json!({"force": true}))).await;
@@ -384,7 +384,7 @@ async fn a_host_without_a_token_downloads_and_hands_off_the_update() {
     let req: pdt_core::handoff::UpdateRequest =
         serde_json::from_slice(&std::fs::read(request_path(&data(tmp.path()))).unwrap()).unwrap();
     assert_eq!(std::fs::read(&req.asset).unwrap(), if cfg!(windows) { WIN } else { MAC });
-    tokio::time::timeout(Duration::from_secs(1), state.shutdown.notified()).await.expect("pdtd asked to stop");
+    tokio::time::timeout(wait::timeout(), state.shutdown.notified()).await.expect("pdtd asked to stop");
 }
 
 #[tokio::test]
@@ -767,7 +767,7 @@ async fn the_loop_installs_when_idle_under_auto_when_idle() {
     store_token(&state);
     set_policy(&app, "auto_when_idle").await;
     let (task, workflows) = (tokio::spawn(pdt_api::run_update_loop(state.clone())), engine(&state));
-    tokio::time::timeout(Duration::from_secs(5), state.shutdown.notified()).await.expect("pdtd asked to stop");
+    tokio::time::timeout(wait::timeout(), state.shutdown.notified()).await.expect("pdtd asked to stop");
     task.abort();
     workflows.abort();
     assert!(request_path(&data(tmp.path())).exists());
@@ -846,7 +846,7 @@ async fn the_loop_auto_installs_a_newer_version_than_the_one_that_failed() {
     set_policy(&app, "auto_when_idle").await;
     write_skip(tmp.path(), "0.1.6");
     let (task, workflows) = (tokio::spawn(pdt_api::run_update_loop(state.clone())), engine(&state));
-    tokio::time::timeout(Duration::from_secs(5), state.shutdown.notified()).await.expect("pdtd asked to stop");
+    tokio::time::timeout(wait::timeout(), state.shutdown.notified()).await.expect("pdtd asked to stop");
     task.abort();
     workflows.abort();
     assert!(request_path(&data(tmp.path())).exists());
@@ -865,7 +865,7 @@ async fn setting_updates_to_install_when_idle_installs_the_one_on_offer() {
     wait_until("a quiet install run", async || install_runs(&app).await.iter().any(|r| r["status"] == "quiet")).await;
     assert!(!request_path(&data(tmp.path())).exists());
     set_policy(&app, "auto_when_idle").await;
-    tokio::time::timeout(Duration::from_secs(5), state.shutdown.notified()).await.expect("pdtd asked to stop");
+    tokio::time::timeout(wait::timeout(), state.shutdown.notified()).await.expect("pdtd asked to stop");
     task.abort();
     workflows.abort();
     assert!(request_path(&data(tmp.path())).exists());
