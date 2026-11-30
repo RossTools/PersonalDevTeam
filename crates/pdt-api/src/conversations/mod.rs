@@ -102,6 +102,13 @@ impl Conversations {
     fn claim_repair(&self, session: &str) -> bool {
         self.repaired.lock().unwrap_or_else(|e| e.into_inner()).insert(session.to_string())
     }
+
+    /// Forgets what is kept per session beyond its conversation (its gap check, its "always allow" choices) once the
+    /// session is deleted.
+    pub(crate) fn forget_session(&self, session: &str) {
+        self.repaired.lock().unwrap_or_else(|e| e.into_inner()).remove(session);
+        self.held.forget(session);
+    }
 }
 
 /// The environment variables removed from agents under a credential policy.
@@ -728,5 +735,15 @@ mod tests {
         assert!(c.claim_repair("b"));
         assert!(!c.claim_repair("a"), "checked once per pdtd");
         assert!(!c.claim_repair("b"));
+    }
+
+    #[test]
+    fn a_forgotten_session_is_no_longer_held_as_checked() {
+        let c = Conversations::default();
+        assert!(c.claim_repair("a"));
+        assert!(c.claim_repair("b"));
+        c.forget_session("a");
+        assert!(!c.repaired.lock().unwrap().contains("a"));
+        assert!(c.repaired.lock().unwrap().contains("b"));
     }
 }
