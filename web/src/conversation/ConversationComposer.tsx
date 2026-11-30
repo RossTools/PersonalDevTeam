@@ -435,7 +435,8 @@ export function ConversationComposer({
         }
         meta={
           phone ? (
-            <span className="flex items-center gap-1.5" role="status">
+            // Not a live region: the conversation's own status says when the turn changes (PDT-762).
+            <span className="flex items-center gap-1.5" data-testid="turn-state">
               <span aria-hidden className="flex"><StatusDot status={turnRunning ? 'running' : stopped ? 'failed' : 'idle'} pulse /></span>
               {turnRunning ? 'working' : stopped ? 'stopped' : 'ready'}
             </span>

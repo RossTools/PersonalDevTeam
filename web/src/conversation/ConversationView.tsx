@@ -18,6 +18,7 @@ import type { EventsSocketLike } from './eventsSocket';
 import { useAgents } from '../common/agents';
 import { MessageList } from './MessageList';
 import { PinnedApprovalBar } from './PinnedApprovalBar';
+import { TurnAnnouncer } from './TurnAnnouncer';
 import { useConversation, type ConversationData } from './useConversation';
 import { useProjects } from '../projects/queries';
 import { invalidateSessions, sessionKeys } from '../sessions/queries';
@@ -165,25 +166,29 @@ export function ConversationPane({ session, conv, banner, readOnly, empty, place
         }
       />
       {banner}
-      {background && (
-        <p className="truncate px-4 pb-1 text-center text-meta text-muted-foreground" role="status" title={background}>
-          {background}
-        </p>
-      )}
-      {stopped && (
-        <p className="truncate px-4 pb-1 text-center text-meta text-muted-foreground" role="status" title={stopped}>
-          {stopped}
-        </p>
-      )}
-      {conv.slow && !conv.ready ? (
-        // Never only a skeleton for long: what came so far shows, and Retry makes a new connection (PDT-630).
-        <p className="px-4 pb-1 text-center text-meta text-muted-foreground" role="status">
-          Still loading…{' '}
-          <Button variant="ghost" size="sm" compact onClick={conv.retry}>Retry</Button>
-        </p>
-      ) : conv.status === 'reconnecting' && (
-        <p className="px-4 pb-1 text-center text-meta text-muted-foreground" role="status">Reconnecting…</p>
-      )}
+      {/* Mounted whether or not it has a line, so screen readers hear the lines that come into it (PDT-762). */}
+      <div role="status">
+        {background && (
+          <p className="truncate px-4 pb-1 text-center text-meta text-muted-foreground" title={background}>
+            {background}
+          </p>
+        )}
+        {stopped && (
+          <p className="truncate px-4 pb-1 text-center text-meta text-muted-foreground" title={stopped}>
+            {stopped}
+          </p>
+        )}
+        {conv.slow && !conv.ready ? (
+          // Never only a skeleton for long: what came so far shows, and Retry makes a new connection (PDT-630).
+          <p className="px-4 pb-1 text-center text-meta text-muted-foreground">
+            Still loading…{' '}
+            <Button variant="ghost" size="sm" compact onClick={conv.retry}>Retry</Button>
+          </p>
+        ) : conv.status === 'reconnecting' && (
+          <p className="px-4 pb-1 text-center text-meta text-muted-foreground">Reconnecting…</p>
+        )}
+      </div>
+      <TurnAnnouncer rows={conv.rows} turnRunning={turnRunning} stopped={!!state?.stopped} ready={conv.ready} agentName={agentName} />
       <PinnedApprovalBar rows={conv.rows} agentName={agentName} />
       {readOnly ?? <ConversationComposer
         key={session.id}

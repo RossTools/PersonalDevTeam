@@ -17,7 +17,7 @@ import { Markdown } from '../common/Markdown';
 import { formatBytes } from '../common/text';
 import { readViewState, useViewKey, writeViewState } from '../common/viewState';
 import { MarkdownRefsContext, type MarkdownRefs } from '../common/markdownRefs';
-import { blockItemIds, buildBlocks, currentTool, reuseBlocks, turnStartedAt, type Block, type RowNode } from './blocks';
+import { blockItemIds, buildBlocks, currentTool, openRequest, reuseBlocks, turnStartedAt, type Block, type RowNode } from './blocks';
 import type { Streams } from './model';
 import { DecideCard } from './DecideCard';
 import { CreateTicketsCard, PdtToolCard, TicketPills, type PdtCall } from './PdtToolCard';
@@ -124,11 +124,6 @@ const STICK_PX = 48;
 export const WINDOW = 50;
 /** How close to the top (px) of what is shown brings in the blocks before it. */
 const EARLIER_PX = 600;
-
-/** The newest open request's row: while there is one, the agent waits for the user, not on a command. */
-function openRequest(rows: ConversationEvent[]): ConversationEvent | undefined {
-  return findLast(rows, (r) => r.event.kind === 'request' && r.event.state === 'open');
-}
 
 function WorkingRow({ rows }: { rows: ConversationEvent[] }) {
   const now = useNow(1000);
