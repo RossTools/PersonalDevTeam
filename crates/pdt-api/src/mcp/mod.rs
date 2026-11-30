@@ -148,6 +148,16 @@ async fn authorize(st: &AppState, headers: &HeaderMap) -> Result<Session, Refuse
 /// releases add them), while its instructions stay those it was launched with; a persona that is gone leaves it its
 /// launch version's set. A persona PDT can't read gives none (PDT-414: it fails closed).
 pub(crate) async fn session_tools(st: &AppState, s: &Session) -> Vec<String> {
+    let tools = persona_tools(st, s).await;
+    // A persona not made for outside input, in a run outside input started (PDT-741): reading and drafting only.
+    if s.persona.is_some() && !locked_persona(st, s).await && crate::untrusted::triaging(st, s).await {
+        return pdt_core::persona::untrusted_tool_set(tools, st.registry().tool_table());
+    }
+    tools
+}
+
+/// The tools the session's persona (its current version, else the one it started with) has.
+async fn persona_tools(st: &AppState, s: &Session) -> Vec<String> {
     let Some(p) = &s.persona else {
         return pdt_core::persona::DEFAULT_TOOLS.iter().map(|t| t.to_string()).collect();
     };
@@ -173,9 +183,15 @@ pub(crate) async fn session_tools(st: &AppState, s: &Session) -> Vec<String> {
 }
 
 /// Whether a session runs a locked-down persona (PDT-201).
-pub(crate) async fn locked_down(st: &AppState, s: &Session) -> bool {
+async fn locked_persona(st: &AppState, s: &Session) -> bool {
     let Some(p) = &s.persona else { return false };
     matches!(st.store.get_persona(&p.id).await, Ok(Some(p)) if pdt_core::persona::locked_down(&p.role))
+}
+
+/// Whether a session is locked down (PDT-201): it runs a locked-down persona, or works in a run outside input started,
+/// through any `workflow.call` (PDT-741). Read tools only, none of the user's MCP servers.
+pub(crate) async fn locked_down(st: &AppState, s: &Session) -> bool {
+    crate::untrusted::triaging(st, s).await
 }
 
 /// Whether a session can be given pdt-mcp: every agent conversation, and Claude and Codex terminals (Devin keeps MCP
