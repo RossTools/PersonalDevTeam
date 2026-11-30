@@ -824,7 +824,13 @@ mod tests {
         let shown = String::from_utf8(seen).unwrap();
         let want: String = (0..30).map(|i| format!("line {i:02}\r\n")).collect();
         assert_eq!(shown, want, "each line once, in order, though the file was cut");
-        let kept = std::fs::read_to_string(&log).unwrap();
+        // The follower cuts the file just after it shows what it read: wait for that cut.
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        let mut kept = std::fs::read_to_string(&log).unwrap();
+        while kept.len() > 100 + 8 && std::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            kept = std::fs::read_to_string(&log).unwrap();
+        }
         assert!(kept.len() <= 100 + 8 && kept.ends_with("line 29\n"), "{kept}");
         m.shutdown().await;
     }
