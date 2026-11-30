@@ -155,4 +155,21 @@ describe('one-step keys', () => {
     expect(press('P', { code: 'KeyP', ctrlKey: true, shiftKey: true }).defaultPrevented).toBe(true);
     expect(onAction).toHaveBeenCalledTimes(2);
   });
+
+  it('runs close and new tab once while held, but keeps stepping through tabs', () => {
+    const onAction = vi.fn();
+    renderHook(() => usePrefixKeys(onAction));
+    const held = (key: string, code: string, shiftKey = true) => {
+      press(key, { code, ctrlKey: true, shiftKey });
+      return [1, 2, 3].map(() => press(key, { code, ctrlKey: true, shiftKey, repeat: true }).defaultPrevented);
+    };
+    // The repeats are still hidden from the terminal.
+    expect(held('X', 'KeyX')).toEqual([true, true, true]);
+    expect(held('O', 'KeyO')).toEqual([true, true, true]);
+    expect(onAction.mock.calls).toEqual([[{ type: 'close' }], [{ type: 'newTab' }]]);
+    onAction.mockClear();
+    held('}', 'BracketRight');
+    held('Tab', 'Tab', false);
+    expect(onAction).toHaveBeenCalledTimes(8);
+  });
 });

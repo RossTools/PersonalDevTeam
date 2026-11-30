@@ -59,6 +59,8 @@ interface DirectKey {
   shift: boolean;
   label: string;
   action: KeyAction;
+  /** Runs again while held (stepping through tabs). The rest run once per press: holding Ctrl+Shift+X mustn't close tab after tab. */
+  repeats?: boolean;
 }
 
 /**
@@ -82,24 +84,27 @@ const DIRECT_KEYS: DirectKey[] = [
   { key: 'p', code: 'KeyP', shift: true, label: 'Ctrl+Shift+P', action: { type: 'palette' } },
   { key: 'o', code: 'KeyO', shift: true, label: 'Ctrl+Shift+O', action: { type: 'newTab' } },
   { key: 'x', code: 'KeyX', shift: true, label: 'Ctrl+Shift+X', action: { type: 'close' } },
-  { key: '}', code: 'BracketRight', shift: true, label: 'Ctrl+Shift+]', action: { type: 'next' } },
-  { key: '{', code: 'BracketLeft', shift: true, label: 'Ctrl+Shift+[', action: { type: 'prev' } },
-  { key: 'tab', code: 'Tab', shift: false, label: 'Ctrl+Tab', action: { type: 'next' } },
-  { key: 'tab', code: 'Tab', shift: true, label: 'Ctrl+Shift+Tab', action: { type: 'prev' } },
+  { key: '}', code: 'BracketRight', shift: true, label: 'Ctrl+Shift+]', action: { type: 'next' }, repeats: true },
+  { key: '{', code: 'BracketLeft', shift: true, label: 'Ctrl+Shift+[', action: { type: 'prev' }, repeats: true },
+  { key: 'tab', code: 'Tab', shift: false, label: 'Ctrl+Tab', action: { type: 'next' }, repeats: true },
+  { key: 'tab', code: 'Tab', shift: true, label: 'Ctrl+Shift+Tab', action: { type: 'prev' }, repeats: true },
   { key: 'a', code: 'KeyA', shift: true, label: 'Ctrl+Shift+A', action: { type: 'needsYou' } },
   { key: 'e', code: 'KeyE', shift: true, label: 'Ctrl+Shift+E', action: { type: 'inbox' } },
   { key: 'm', code: 'KeyM', shift: true, label: 'Ctrl+Shift+M', action: { type: 'pm' } },
   { key: 'd', code: 'KeyD', shift: true, label: 'Ctrl+Shift+D', action: { type: 'todos' } },
 ];
 
-/** The action for a one-step shortcut, or null when `e` isn't one. */
-export function directActionFor(e: KeyboardEvent): KeyAction | null {
-  if (!e.ctrlKey || e.altKey || e.metaKey) return null;
+function directKeyFor(e: KeyboardEvent): DirectKey | undefined {
+  if (!e.ctrlKey || e.altKey || e.metaKey) return undefined;
   const key = e.key.toLowerCase();
   // A Latin letter (or a bracket) as typed wins; the physical key covers layouts that type something else there.
   const typed = /^[a-z{}]$|^tab$/.test(key);
-  const hit = DIRECT_KEYS.find((d) => d.shift === e.shiftKey && (typed ? d.key === key : d.code === e.code));
-  return hit?.action ?? null;
+  return DIRECT_KEYS.find((d) => d.shift === e.shiftKey && (typed ? d.key === key : d.code === e.code));
+}
+
+/** The action for a one-step shortcut, or null when `e` isn't one. */
+export function directActionFor(e: KeyboardEvent): KeyAction | null {
+  return directKeyFor(e)?.action ?? null;
 }
 
 /** The one-step key for an action (the first, when it has two), for labels. */
@@ -174,11 +179,12 @@ export function usePrefixKeys(onAction: (a: KeyAction) => void) {
         armed.current = true;
         return;
       }
-      const direct = directActionFor(e);
+      const direct = directKeyFor(e);
       if (direct) {
+        // A held key's repeats stay hidden from the terminal, but only tab stepping runs again.
         e.preventDefault();
         e.stopPropagation();
-        handler.current(direct);
+        if (!e.repeat || direct.repeats) handler.current(direct.action);
       }
     };
     window.addEventListener('keydown', onKey, true);
