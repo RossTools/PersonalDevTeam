@@ -255,6 +255,48 @@ async fn an_update_that_fails_on_the_instance_says_so_on_the_owner() {
 }
 
 #[tokio::test]
+async fn an_update_pdt_host_rolled_back_on_the_instance_says_so_on_the_owner() {
+    let (base, _fake) = crate::update::fake_github().await;
+    let svc = pdt_api::UpdateService::new(&base, "o/r", true, "0.1.0-local");
+    let p = paired_with(None, Some(Arc::new(svc))).await;
+    pdt_api::link::heartbeat_all(&p.owner.state).await;
+    let (_, step) = call(&p.owner.app, "GET", "/api/host/update/instances", None).await;
+    assert_eq!(step["instances"][0]["updateFailed"], Value::Null, "{step}");
+
+    // win-box handed v0.1.7 to pdt-host, which rolled it back: it runs the old version again, and the owner hears why.
+    let write = |outcome, from: &str| {
+        let r = pdt_core::handoff::UpdateResult {
+            outcome,
+            from_version: from.into(),
+            to_version: "0.1.7".into(),
+            message: "the new version didn't start".into(),
+            log: None,
+            at: 1,
+        };
+        let path = pdt_core::handoff::result_path(&p.remote.state.data_dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, serde_json::to_vec(&r).unwrap()).unwrap();
+    };
+    write(pdt_core::handoff::UpdateOutcome::RolledBack, "0.1.0-local");
+    pdt_api::link::heartbeat_all(&p.owner.state).await;
+    let (_, step) = call(&p.owner.app, "GET", "/api/host/update/instances", None).await;
+    assert_eq!(
+        step["instances"][0]["updateFailed"], "v0.1.7 didn't install and was rolled back: the new version didn't start",
+        "{step}"
+    );
+
+    // Installed, or a result from another version: nothing to say.
+    write(pdt_core::handoff::UpdateOutcome::Installed, "0.1.0-local");
+    pdt_api::link::heartbeat_all(&p.owner.state).await;
+    let (_, step) = call(&p.owner.app, "GET", "/api/host/update/instances", None).await;
+    assert_eq!(step["instances"][0]["updateFailed"], Value::Null, "{step}");
+    write(pdt_core::handoff::UpdateOutcome::Failed, "0.0.9");
+    pdt_api::link::heartbeat_all(&p.owner.state).await;
+    let (_, step) = call(&p.owner.app, "GET", "/api/host/update/instances", None).await;
+    assert_eq!(step["instances"][0]["updateFailed"], Value::Null, "{step}");
+}
+
+#[tokio::test]
 async fn an_instance_that_cant_update_itself_says_why() {
     let p = paired().await;
     pdt_api::link::heartbeat_all(&p.owner.state).await;

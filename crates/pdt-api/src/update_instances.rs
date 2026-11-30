@@ -227,7 +227,7 @@ pub(crate) async fn link_route(
         }
     }
     tracing::info!(owner = %link.owner_name, version = %version, "the owner asked this instance to update");
-    st.link.set_update_failed(None);
+    st.link.update_asked(now_ms());
     let bg = st.clone();
     let mut task = tokio::spawn(async move {
         let r = update::install(&bg, req.force, false).await;

@@ -24,7 +24,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::time::Duration;
 
 const B64: base64::engine::GeneralPurpose = base64::engine::general_purpose::STANDARD;
@@ -83,8 +83,10 @@ pub struct LinkRuntime {
     no_join_heartbeat: std::sync::atomic::AtomicBool,
     /// By link id: the last new address the other end gave that this instance tried, and when.
     moves: Mutex<HashMap<String, (String, i64)>>,
-    /// On a remote instance: why the update an owner last asked for failed here (heartbeats report it).
+    /// On a remote instance: why the update an owner last asked for failed here before pdt-host took it, and when an
+    /// owner last asked (heartbeats report these, with pdt-host's own failures recorded since).
     update_failed: Mutex<Option<String>>,
+    update_asked_at: AtomicI64,
     /// On the owner: by instance id, why the update it asked a joined instance for failed there, as it reported it.
     instance_update_failed: Mutex<HashMap<String, String>>,
     client: reqwest::Client,
@@ -112,6 +114,7 @@ impl Default for LinkRuntime {
             no_join_heartbeat: Default::default(),
             moves: Default::default(),
             update_failed: Default::default(),
+            update_asked_at: AtomicI64::new(0),
             instance_update_failed: Default::default(),
             client,
         }
@@ -203,7 +206,13 @@ impl LinkRuntime {
         true
     }
 
-    /// On a remote instance: the update an owner asked for failed (`Some(why)`), or it asked again (None).
+    /// On a remote instance: an owner asks for an update (now, at `at`): what failed before is forgotten.
+    pub(crate) fn update_asked(&self, at: i64) {
+        self.update_asked_at.store(at, Ordering::SeqCst);
+        self.set_update_failed(None);
+    }
+
+    /// On a remote instance: the update an owner asked for failed before pdt-host took it.
     pub(crate) fn set_update_failed(&self, why: Option<String>) {
         *self.update_failed.lock().unwrap_or_else(|e| e.into_inner()) = why;
     }
@@ -883,8 +892,15 @@ async fn heartbeat_route(
         secrets,
         cap: link.cap,
         url: own_url(&st),
-        update_failed: st.link.update_failed.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+        update_failed: update_failed(&st),
     }))
+}
+
+/// Why the update an owner last asked for didn't install here: it failed before pdt-host took it, or pdt-host's install
+/// failed or rolled back (since the owner last asked; after a restart, whenever it was).
+fn update_failed(st: &AppState) -> Option<String> {
+    let before = st.link.update_failed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    before.or_else(|| crate::update::host_failure(st, st.link.update_asked_at.load(Ordering::SeqCst)))
 }
 
 /// The owner gave a new address for itself: this instance asks it about the link there, and keeps the address once

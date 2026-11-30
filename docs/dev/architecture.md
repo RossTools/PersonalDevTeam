@@ -234,7 +234,8 @@ Install does. Busy (`update::busy_reasons`) counts what it hosts for owners too 
 conversations, running terminals and driven runs), whatever their activity. It answers `installing` once the download
 is verified and handed over, or after `INSTALL_REPLY_WAIT` while it is still downloading; a failure within that is the
 answer. A failure is kept (`LinkRuntime::update_failed`) and sent with each heartbeat (`HeartbeatReply::update_failed`)
-until the owner asks again; the owner keeps it per instance in memory and the list shows it (`updateFailed`).
+until the owner asks again, as is pdt-host's recorded failure or rollback (`update::host_failure`: the result file,
+when it isn't `installed`, is from this version, and is newer than the owner's last ask); the owner keeps it per instance in memory and the list shows it (`updateFailed`).
 
 **Pickup per instance.** `tickets.candidates` places each candidate (`placement::Placer::pickup_place`,
 read once per project) as a pdt-core `pickup::Place`: the owner, a remote instance, `waiting` (offline, paused
