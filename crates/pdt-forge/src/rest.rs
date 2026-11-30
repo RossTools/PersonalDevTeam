@@ -100,6 +100,10 @@ impl<F: Flavor> From<RestError<F>> for ForgeError {
     fn from(e: RestError<F>) -> Self {
         match e {
             RestError::NotConnected | RestError::Rejected => ForgeError::Unavailable(e.to_string()),
+            // A timeout (408) and the rate limit (429) pass; any other 4xx is the forge's answer.
+            RestError::Status(400..=499, _) if !matches!(e, RestError::Status(408 | 429, _)) => {
+                ForgeError::Refused(e.to_string())
+            }
             _ => ForgeError::Failed(e.to_string()),
         }
     }

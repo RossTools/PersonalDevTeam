@@ -427,6 +427,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   through them.
 - **Nothing runs `gh` or `glab`.** Forges go through their crates over HTTP (`pdt_forge::transport`); agents use
   pdt-mcp's forge tools.
+- **A forge saying no is `ForgeError::Refused`; everything else is worth trying again.** A 4xx answer (but 408 and
+  429) maps to `Refused` (`pdt_forge::rest`); a 5xx, a network failure or an unreadable answer is `Failed`. A workflow
+  node that has a `refused` port leaves by it only for `Refused`, and returns `Err` for the rest, so its retry and its
+  `error` edge apply (`github.pr.update`).
 
 ## Requests
 

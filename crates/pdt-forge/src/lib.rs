@@ -332,9 +332,12 @@ pub enum ForgeError {
     /// The forge can't be reached at all (not connected, or its login was refused).
     #[error("{0}")]
     Unavailable(String),
-    /// The call failed, timed out or gave an answer that could not be read.
+    /// The call failed, timed out or gave an answer that could not be read: worth trying again.
     #[error("{0}")]
     Failed(String),
+    /// The forge answered and said no (a 4xx: not allowed, in conflict, invalid): trying again gets the same answer.
+    #[error("{0}")]
+    Refused(String),
     /// The forge doesn't do this (a capability it lacks).
     #[error("{0}")]
     Unsupported(String),
