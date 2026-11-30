@@ -3,7 +3,7 @@
 The **Inbox** is everything waiting for you in one list: agents' questions and permission requests, work to accept,
 stuck steps, and news. When agents and workflows run on their own, it's the one place to check.
 
-Open **Inbox** in the rail (or **Ctrl+]** then **i**). The number on its icon is how many things wait on you.
+Open **Inbox** in the rail (or **Ctrl+Shift+E**, or **Ctrl+]** then **i**). The number on its icon is how many things wait on you.
 
 ## Needs you and Updates
 
