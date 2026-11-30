@@ -16,7 +16,8 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use ts_rs::TS;
 
-/// The failed jobs of `runs`' failed runs, filled in where the provider didn't name them.
+/// The failed jobs of `runs`' failed runs, filled in where the provider didn't name them; a run whose jobs can't be
+/// read keeps none, so its workflow alone stands for them.
 fn fill_jobs(p: &dyn CiProvider, repo: &str, runs: &mut [CiRun]) {
     for r in runs.iter_mut().filter(|r| r.state == CiState::Failed && r.failed_jobs.is_empty()) {
         if let Ok(j) = pdt_forge::ci::failed_job_names(p, repo, r) {
@@ -25,16 +26,16 @@ fn fill_jobs(p: &dyn CiProvider, repo: &str, runs: &mut [CiRun]) {
     }
 }
 
-/// A branch's latest finished run of each workflow, from every provider, failed jobs filled in.
+/// A branch's latest finished run of each workflow, from every provider, failed jobs filled in (a failed run whose
+/// jobs can't be read is left out: [`base_ci::base_runs`]).
 async fn branch_runs(ci: &[Arc<dyn CiProvider>], repo: &str, branch: &str) -> Result<Vec<CiRun>, String> {
     let mut all = vec![];
     for p in ci {
         let (r, b) = (repo.to_string(), branch.to_string());
         let runs = ci_call(p, move |p| {
             let runs = p.runs(&r, &b, None)?;
-            let mut latest: Vec<CiRun> = base_ci::latest_finished(&runs).into_iter().cloned().collect();
-            fill_jobs(p, &r, &mut latest);
-            Ok(latest)
+            let latest: Vec<CiRun> = base_ci::latest_finished(&runs).into_iter().cloned().collect();
+            Ok(base_ci::base_runs(latest, |run| pdt_forge::ci::failed_job_names(p, &r, run)))
         })
         .await?;
         all.extend(runs);

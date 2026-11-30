@@ -405,6 +405,16 @@ async fn a_missing_agent_is_refused_before_the_branch_and_worktree() {
     // Without a session the agent isn't needed.
     let (st, v) = start(&env, &id, json!({"agent": "claude", "noSession": true})).await;
     assert_eq!(st, StatusCode::CREATED, "{v}");
+    // Any other new session of it is refused the same way, by name, and nothing is left (PDT-788).
+    for mode in ["terminal", "conversation"] {
+        let body = json!({"projectId": env.pid, "kind": "agent_tui", "agent": "claude", "mode": mode, "cols": 80,
+                          "rows": 24});
+        let (st, v) = call(&env.app, "POST", "/api/sessions", Some(body)).await;
+        assert_eq!((st, s(&v["code"])), (StatusCode::CONFLICT, "agent_not_found"), "{mode}: {v}");
+        assert!(!s(&v["message"]).contains("pdt-no-such-claude-xyz"), "{v}");
+    }
+    let (_, list) = call(&env.app, "GET", &format!("/api/projects/{}/sessions", env.pid), None).await;
+    assert_eq!(list, json!([]), "no session left behind");
 
     env.state.platform.claude_program = good;
     env.app = router(env.state.clone(), None);

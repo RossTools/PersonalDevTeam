@@ -266,7 +266,7 @@ function PmStart({ onStarted, phone }: { onStarted: (s: Session) => void; phone:
     try {
       s = await api.startPm(text.trim());
     } catch (e) {
-      if (!(e instanceof ApiError && (e.code === 'agent_not_found' || e.code === 'agent_off'))) throw e;
+      if (!(e instanceof ApiError && (e.code === 'agent_not_found' || e.code === 'agent_off' || e.code === 'agent_logged_out'))) throw e;
       setRefused(e.message);
       return;
     }
