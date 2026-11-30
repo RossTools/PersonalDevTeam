@@ -175,6 +175,7 @@ const Card = memo(function Card({ data, selected }: NodeProps<Node<CardData>>) {
         {data.issue && (
           <span
             role="img"
+            tabIndex={0}
             aria-label={`${data.issue.severity === 'error' ? 'Error' : 'Warning'}: ${data.issue.messages.join('; ')}`}
             title={data.issue.messages.join('\n')}
             className={cn('mt-1 size-2 shrink-0 rounded-full', data.issue.severity === 'error' ? 'bg-failed' : 'bg-waiting')}

@@ -113,6 +113,20 @@ describe('Get started', () => {
     expect(p.onHostSettings).toHaveBeenCalledWith('agents');
   });
 
+  it('says a found agent whose check did not finish couldn’t be checked, not that it is logged out', async () => {
+    const timedOut = { found: true, ok: false, inconclusive: true, detail: 'could not check claude: timed out after 30 s', path: '/u/.local/bin/claude' };
+    const c = { ...checks(), claude: timedOut };
+    expect(agentsSummary(c)).toBe('Found Claude Code; PDT couldn’t confirm it’s logged in (the check didn’t finish). Check again.');
+    // One logged in is enough: the summary names that one.
+    expect(agentsSummary({ ...c, codex: tool(true) })).toBe('Found Codex, logged in. PDT needs at least one, and git.');
+    stub(view(), { 'GET /api/host/checks': c });
+    renderWithQuery(<SetupPage {...props()} />);
+    const agents = await step('Agents on this machine');
+    const claude = await within(agents).findByRole('row', { name: /Claude Code/ });
+    expect(claude).toHaveTextContent('Couldn’t check');
+    expect(agents).not.toHaveTextContent(/not logged in/i);
+  });
+
   it('cuts a Windows path in the middle too, keeping the program\'s name', async () => {
     const win = 'C:\\Users\\me\\AppData\\Roaming\\npm\\claude.cmd';
     stub(view(), { 'GET /api/host/checks': { ...checks(), claude: tool(true, win) } });

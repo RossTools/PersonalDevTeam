@@ -18,9 +18,10 @@ pub struct ToolCheck {
     pub detail: String,
     /// Where the program was found.
     pub path: Option<String>,
-    /// The program is there but its check did not finish (timed out, could not start): worth running again.
-    #[serde(skip)]
-    #[ts(skip)]
+    /// The program is there but its check did not finish (timed out, could not start): worth running again. The app
+    /// shows it as "couldn't check", not as a problem (PDT-769).
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
     pub inconclusive: bool,
 }
 

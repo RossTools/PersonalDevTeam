@@ -32,6 +32,8 @@ pub struct Issue {
 pub struct KindFacts {
     /// The catalog's version of the kind.
     pub version: u32,
+    /// The kind's title, which names a node that has none of its own.
+    pub title: String,
     pub trigger: bool,
     /// The ports this config gives the node (an `end` node has none).
     pub ports: Vec<String>,
@@ -54,7 +56,13 @@ fn issue(severity: Severity, code: &str, node: Option<&str>, message: String) ->
     Issue { severity, code: code.into(), node: node.map(String::from), message }
 }
 
-/// Every problem with `doc`, errors first.
+/// A node as the editor shows it: its own title, else its kind's, else its id.
+fn shown<'a>(n: &'a super::doc::Node, facts: Option<&'a KindFacts>) -> &'a str {
+    if !n.title.trim().is_empty() { &n.title } else { facts.map_or(&n.id, |f| &f.title) }
+}
+
+/// Every problem with `doc`, errors first. Messages name nodes by the title the editor shows. A port that leads
+/// nowhere is no problem (a run that takes it ends there): [`open_ports`] lists them.
 pub fn validate(doc: &WorkflowDoc, kinds: &dyn Kinds) -> Vec<Issue> {
     use Severity::{Error, Warning};
     let mut out = vec![];
@@ -83,8 +91,10 @@ pub fn validate(doc: &WorkflowDoc, kinds: &dyn Kinds) -> Vec<Issue> {
                 "newer_version",
                 Some(&n.id),
                 format!(
-                    "{} {} was written for version {}; this PDT has version {}",
-                    n.kind, n.id, n.version, f.version
+                    "{} was written for version {} of its kind; this PDT has version {}",
+                    shown(n, Some(&f)),
+                    n.version,
+                    f.version
                 ),
             ));
         } else if n.version < f.version {
@@ -93,13 +103,15 @@ pub fn validate(doc: &WorkflowDoc, kinds: &dyn Kinds) -> Vec<Issue> {
                 "older_version",
                 Some(&n.id),
                 format!(
-                    "{} was written for {} version {}; it is migrated to version {} when it runs",
-                    n.id, n.kind, n.version, f.version
+                    "{} was written for version {} of its kind; it is migrated to version {} when it runs",
+                    shown(n, Some(&f)),
+                    n.version,
+                    f.version
                 ),
             ));
         }
         if let Some(e) = &f.config_error {
-            out.push(issue(Error, "invalid_config", Some(&n.id), format!("{}: {e}", n.id)));
+            out.push(issue(Error, "invalid_config", Some(&n.id), format!("{}: {e}", shown(n, Some(&f)))));
         }
         facts.insert(n.id.as_str(), f);
     }
@@ -128,12 +140,13 @@ pub fn validate(doc: &WorkflowDoc, kinds: &dyn Kinds) -> Vec<Issue> {
             ));
             continue;
         }
-        if facts.get(e.to.as_str()).is_some_and(|f| f.trigger) {
+        if let Some(to) = facts.get(e.to.as_str()).filter(|f| f.trigger) {
+            let name = doc.node(&e.to).map_or(e.to.as_str(), |n| shown(n, Some(to)));
             out.push(issue(
                 Error,
                 "edge_to_trigger",
                 Some(&e.to),
-                format!("{} is a trigger: nothing can lead into it", e.to),
+                format!("{name} is a trigger: nothing can lead into it"),
             ));
         }
         if e.port != ERROR_PORT && !from.ports.contains(&e.port) {
@@ -142,8 +155,8 @@ pub fn validate(doc: &WorkflowDoc, kinds: &dyn Kinds) -> Vec<Issue> {
                 "unknown_port",
                 Some(&e.from),
                 format!(
-                    "{} has no port {} (it has {})",
-                    e.from,
+                    "{} has no outcome {} (it has {})",
+                    doc.node(&e.from).map_or(e.from.as_str(), |n| shown(n, Some(from))),
                     e.port,
                     if from.ports.is_empty() { "none".to_string() } else { from.ports.join(", ") }
                 ),
@@ -161,22 +174,23 @@ pub fn validate(doc: &WorkflowDoc, kinds: &dyn Kinds) -> Vec<Issue> {
         }
     }
     for n in &doc.nodes {
-        if facts.contains_key(n.id.as_str()) && !reached.contains(n.id.as_str()) {
-            out.push(issue(Warning, "unreachable", Some(&n.id), format!("no trigger leads to {}", n.id)));
-        }
-        if let Some(f) = facts.get(n.id.as_str()) {
-            for p in f.ports.iter().filter(|p| !doc.has_edge_from(&n.id, p)) {
-                out.push(issue(
-                    Warning,
-                    "open_port",
-                    Some(&n.id),
-                    format!("{}'s {p} leads nowhere: a run that takes it ends there", n.id),
-                ));
-            }
+        if let Some(f) = facts.get(n.id.as_str())
+            && !reached.contains(n.id.as_str())
+        {
+            out.push(issue(Warning, "unreachable", Some(&n.id), format!("no trigger leads to {}", shown(n, Some(f)))));
         }
     }
     out.sort_by_key(|i| i.severity != Error);
     out
+}
+
+/// Each `(node id, port)` no edge leaves: where a run that takes it ends. Nodes of unknown kinds have none.
+pub fn open_ports(doc: &WorkflowDoc, kinds: &dyn Kinds) -> Vec<(String, String)> {
+    doc.nodes
+        .iter()
+        .filter_map(|n| Some((n, kinds.facts(n)?)))
+        .flat_map(|(n, f)| f.ports.into_iter().filter(|p| !doc.has_edge_from(&n.id, p)).map(|p| (n.id.clone(), p)))
+        .collect()
 }
 
 /// Whether the issues allow saving and running.
@@ -195,6 +209,7 @@ mod tests {
         fn facts(&self, n: &Node) -> Option<KindFacts> {
             let f = |trigger: bool, ports: &[&str]| KindFacts {
                 version: 2,
+                title: format!("The {}", n.kind),
                 trigger,
                 ports: ports.iter().map(|p| p.to_string()).collect(),
                 config_error: n.config.get("bad").map(|_| "bad is not allowed".to_string()),
@@ -217,14 +232,30 @@ mod tests {
     }
 
     #[test]
-    fn a_good_document_has_only_open_port_warnings() {
+    fn a_port_left_open_is_no_issue() {
         let d = doc(json!({"name": "w", "nodes": [
             {"id": "a", "kind": "t", "version": 2}, {"id": "b", "kind": "if", "version": 2},
-            {"id": "c", "kind": "end", "version": 2}],
-            "edges": [{"from": "a", "to": "b"}, {"from": "b", "port": "true", "to": "c"}]}));
+            {"id": "c", "kind": "end", "version": 2}, {"id": "x", "kind": "nope", "version": 2}],
+            "edges": [{"from": "a", "to": "b"}, {"from": "b", "port": "true", "to": "c"}, {"from": "a", "to": "x"}]}));
         let issues = validate(&d, &Fake);
-        assert_eq!(codes(&issues), vec![("open_port", Some("b"))]);
-        assert!(is_valid(&issues));
+        assert_eq!(codes(&issues), vec![("unknown_kind", Some("x"))]);
+        assert_eq!(open_ports(&d, &Fake), vec![("b".to_string(), "false".to_string())]);
+    }
+
+    #[test]
+    fn messages_name_nodes_by_their_shown_title() {
+        let d = doc(json!({"name": "w", "nodes": [
+            {"id": "a", "kind": "t", "version": 2}, {"id": "b", "kind": "if", "version": 2, "title": "Is it green"},
+            {"id": "c", "kind": "end", "version": 1}],
+            "edges": [{"from": "a", "to": "b"}, {"from": "b", "port": "true", "to": "a"}]}));
+        let messages: Vec<_> = validate(&d, &Fake).into_iter().map(|i| i.message).collect();
+        assert!(messages.contains(&"The t is a trigger: nothing can lead into it".to_string()), "{messages:?}");
+        assert!(messages.contains(&"no trigger leads to The end".to_string()), "{messages:?}");
+        assert!(
+            messages.iter().any(|m| m.starts_with("The end was written for version 1 of its kind")),
+            "{messages:?}"
+        );
+        assert!(!messages.iter().any(|m| m.contains("Is it green")), "b has nothing wrong: {messages:?}");
     }
 
     #[test]

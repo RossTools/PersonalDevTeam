@@ -68,9 +68,12 @@ export function NodePanel({ doc, node, catalog, check, onChange, onSelect, onClo
       </header>
       <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
         {kind ? <p className="text-meta text-muted-foreground">{kind.description}</p> : <Alert tone="error">No node kind is called {node.kind}.</Alert>}
-        {issues.map((i, n) => (
-          <Alert key={n} tone={i.severity === 'error' ? 'error' : 'warning'}>{i.message}</Alert>
-        ))}
+        {issues.length > 0 && (
+          <Alert tone={issues.some((i) => i.severity === 'error') ? 'error' : 'warning'}
+            title={issues.length === 1 ? '1 problem' : `${issues.length} problems`}>
+            {issues.length === 1 ? issues[0].message : <ul className="list-disc pl-4">{issues.map((i, n) => <li key={n}>{i.message}</li>)}</ul>}
+          </Alert>
+        )}
         <IdField doc={doc} id={node.id} readOnly={readOnly} onRename={(to) => { onChange(renameNode(doc, node.id, to)); onSelect(to); }} />
         <Field label="Title" hint="Shown instead of the kind's name.">
           <Input value={node.title ?? ''} readOnly={readOnly} placeholder={kind?.title}

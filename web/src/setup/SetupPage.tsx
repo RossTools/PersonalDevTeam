@@ -12,7 +12,7 @@ import type { StepState } from '../api/gen/StepState';
 import type { AddProjectMode } from '../projects/AddProjectForm';
 import { useAction, useFormAction } from '../common/useAction';
 import type { AcpAgentView } from '../api/gen/AcpAgentView';
-import { agentLabel, isAcp, useAcpAgents, useAgentsOff, type BuiltinAgent } from '../common/agents';
+import { agentProductName, isAcp, PRODUCT_NAME, useAcpAgents, useAgentsOff, type BuiltinAgent } from '../common/agents';
 import { checkOf } from '../common/useAgentAvailability';
 import { LoginHint } from '../common/LoginHint';
 import { useProjects } from '../projects/queries';
@@ -26,9 +26,9 @@ export type StepId = 'name' | 'agents' | 'github' | 'project' | 'defaultAgent' |
 export const STEPS: StepId[] = ['name', 'agents', 'github', 'project', 'defaultAgent', 'permissions'];
 
 const AGENTS: { id: BuiltinAgent; name: string; install: string; env: string }[] = [
-  { id: 'claude', name: 'Claude Code', install: 'https://code.claude.com/docs/en/setup', env: 'PDT_CLAUDE_PROGRAM' },
-  { id: 'codex', name: 'Codex', install: 'https://developers.openai.com/codex/cli', env: 'PDT_CODEX_PROGRAM' },
-  { id: 'devin', name: 'Devin', install: 'https://cli.devin.ai', env: 'PDT_DEVIN_PROGRAM' },
+  { id: 'claude', name: PRODUCT_NAME.claude, install: 'https://code.claude.com/docs/en/setup', env: 'PDT_CLAUDE_PROGRAM' },
+  { id: 'codex', name: PRODUCT_NAME.codex, install: 'https://developers.openai.com/codex/cli', env: 'PDT_CODEX_PROGRAM' },
+  { id: 'devin', name: PRODUCT_NAME.devin, install: 'https://cli.devin.ai', env: 'PDT_DEVIN_PROGRAM' },
 ];
 /** Each agent's program in the host settings (Settings › This host › Agents › Programs). */
 const PROGRAM = { claude: 'claudeProgram', codex: 'codexProgram', devin: 'devinProgram' } as const;
@@ -40,7 +40,7 @@ const TICKET_MODES: { mode: PermissionMode; title: string; description: string }
   { mode: 'bypass', title: 'Bypass (dangerous)', description: 'Never asks. The agent works on its own branch and folder, but can run any command as you.' },
 ];
 const modeTitle = (m: PermissionMode) => TICKET_MODES.find((x) => x.mode === m)?.title ?? m;
-const agentName = (a: AgentKind, acp?: AcpAgentView[]) => AGENTS.find((x) => x.id === a)?.name ?? agentLabel(a, acp);
+const agentName = (a: AgentKind, acp?: AcpAgentView[]) => agentProductName(a, acp);
 
 /** Pure: the step to open first: the first one not done, in page order. */
 export function firstOpenStep(v: SetupView): StepId | null {
@@ -60,14 +60,19 @@ export function foundAgents(checks: HostChecks | undefined, off: readonly AgentK
 
 /**
  * Pure: the step's summary: the agents found and logged in, else the ones found but logged out (PDT-556). An ACP agent
- * found counts but is only "found": PDT can't tell whether it is logged in (PDT-561).
+ * found counts but is only "found": PDT can't tell whether it is logged in (PDT-561). A built-in whose check didn't
+ * finish counts too (the server holds nothing against it), so it is never called logged out (PDT-769).
  */
 export function agentsSummary(checks: HostChecks | undefined, off: readonly AgentKind[] = [], acp?: AcpAgentView[]): string {
   const list = (as: AgentKind[]) => new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(as.map((a) => agentName(a, acp)));
   const found = foundAgents(checks, off);
   const loggedIn = found.filter((a) => !isAcp(a) && checks?.[a].ok);
   const acpFound = found.filter(isAcp);
+  const unchecked = found.filter((a) => !isAcp(a) && !checks?.[a].ok && checks?.[a].inconclusive);
   const needs = 'PDT needs at least one, and git.';
+  if (loggedIn.length === 0 && acpFound.length === 0 && unchecked.length > 0) {
+    return `Found ${list(unchecked)}; PDT couldn’t confirm ${unchecked.length > 1 ? 'they’re' : 'it’s'} logged in (the check didn’t finish). Check again.`;
+  }
   if (loggedIn.length > 0 && acpFound.length > 0) return `Found ${list(loggedIn)}, logged in, and ${list(acpFound)}. ${needs}`;
   if (loggedIn.length > 0) return `Found ${list(loggedIn)}, logged in. ${needs}`;
   if (acpFound.length > 0) return `Found ${list(acpFound)}. ${needs}`;
@@ -233,7 +238,8 @@ function AgentsStep({ checks, loading, onHostSettings, ...step }: StepProps & { 
   const summary = loading ? 'Looking for git and the agents…' : agentsSummary(checks, off, acp);
   // Installed but logged out: each gets how to log in under the table (PDT-556).
   // An ACP agent found is always ready: PDT can't tell whether one is logged in.
-  const loggedOut = foundAgents(checks, off).filter((a): a is BuiltinAgent => !isAcp(a) && !checks?.[a].ok);
+  // One whose check didn't finish isn't known to be logged out (PDT-769).
+  const loggedOut = foundAgents(checks, off).filter((a): a is BuiltinAgent => !isAcp(a) && !checks?.[a].ok && !checks?.[a].inconclusive);
   // An agent switched off in Settings → Agents isn't one PDT needs (PDT-270). The ACP agents this host has follow the
   // built-ins (PDT-561); one not found isn't listed, as most hosts have none of them.
   const rows: { id: 'git' | AgentKind; name: string; install?: string }[] = [
@@ -256,7 +262,8 @@ function AgentsStep({ checks, loading, onHostSettings, ...step }: StepProps & { 
                     {c?.found && c.path ? <MiddlePath path={c.path} /> : c?.found ? '' : 'not found'}
                   </td>
                   <td className="py-1.5 text-right whitespace-nowrap">
-                    {c?.found && !c.ok && r.id !== 'git' ? <span className="text-waiting" title={c.detail}>Not logged in</span>
+                    {c?.found && !c.ok && c.inconclusive && r.id !== 'git' ? <span className="text-waiting" title={c.detail}>Couldn’t check</span>
+                      : c?.found && !c.ok && r.id !== 'git' ? <span className="text-waiting" title={c.detail}>Not logged in</span>
                       : c?.found ? <span className="text-running">{r.id === 'git' || isAcp(r.id) ? 'Found' : 'Logged in'}</span> : (
                       // git is needed; each agent is optional (one is enough), so a missing one isn't an error.
                       <span className={r.id === 'git' ? 'text-destructive' : 'text-muted-foreground'}>

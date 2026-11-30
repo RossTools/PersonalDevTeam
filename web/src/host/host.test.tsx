@@ -691,14 +691,30 @@ describe('HostSettingsPage', () => {
       'GET /api/connections': [],
     });
     renderWithQuery(<HostSettingsPage section="checks" />);
-    const claude = (await screen.findByText('claude')).closest('li')!;
+    const claude = (await screen.findByText('Claude Code')).closest('li')!;
     expect(claude).toHaveTextContent('not found');
     expect(within(claude).getByRole('img', { name: 'not found' })).toHaveAttribute('data-status', 'failed');
     expect(within(screen.getByText('git').closest('li')!).getByRole('img', { name: 'OK' })).toHaveAttribute('data-status', 'running');
     expect(within(screen.getByText('git identity').closest('li')!).getByRole('img', { name: 'OK' })).toBeInTheDocument();
     // Devin is optional: missing is not a failure.
-    const devin = screen.getByText('devin').closest('li')!;
+    const devin = screen.getByText('Devin').closest('li')!;
     expect(within(devin).getByRole('img', { name: 'not installed (optional)' })).toHaveAttribute('data-status', 'idle');
+  });
+
+  it('shows a check that did not finish as couldn’t check, not as needing attention', async () => {
+    const timedOut = { found: true, ok: false, inconclusive: true, detail: 'could not check claude: timed out after 30 s' };
+    stubApi({
+      'GET /api/host/settings': settingsView(),
+      'GET /api/host/update': update(),
+      'GET /api/host/checks': { ...checks(true), claude: timedOut },
+      'GET /api/host/whoami': local,
+      'GET /api/connections': [],
+    });
+    renderWithQuery(<HostSettingsPage section="checks" />);
+    const claude = (await screen.findByText('Claude Code')).closest('li')!;
+    expect(within(claude).getByRole('img', { name: 'couldn’t check' })).toHaveAttribute('data-status', 'idle');
+    expect(claude).toHaveTextContent('timed out after 30 s');
+    expect(claude).not.toHaveTextContent('needs attention');
   });
 });
 
