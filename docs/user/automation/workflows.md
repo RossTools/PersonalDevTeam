@@ -31,7 +31,10 @@ These come with PDT. You can turn them off, edit them or copy them, but not dele
 | **Clean up storage** | Every hour, cleans finished tickets' worktrees as each project's **Worktrees** settings say. When a disk PDT uses is almost full, pauses pickup and cleans every finished ticket's build output at once; once there is space again, pickup resumes. Set the thresholds and what happens in **Settings › This host › Storage**. See [Disk space](../your-machine/your-data.md#disk-space). Turned off, finished worktrees are cleaned only when you say, and nothing pauses. | On |
 | **PM daily checkpoint** | Brings the PM's open conversations up to date once a day and has each write a journal checkpoint. You can set a time, the days and a chat channel to post the update to in **Settings › This host › PM**. See [Change when it's brought up to date](the-pm.md#change-when-its-brought-up-to-date). | On |
 
-Plugins add their own while they're on: Jira, say, adds **Import assigned Jira issues** and **Done moves the Jira
+Plugins add their own while they're on. The GitHub plugin adds **Done closes the GitHub issue** (on): moving a ticket
+to **Done** closes its GitHub issue as completed with a comment naming the ticket, and **Won't do** closes it as not
+planned (see [Issues in GitHub, GitLab and Jira](../using-pdt/tickets-and-the-board.md#issues-in-github-gitlab-and-jira)).
+Jira adds **Import assigned Jira issues** and **Done moves the Jira
 issue**. See [Plugins and connections](plugins.md).
 
 To tell the agent about CI failures in your own words, add the **Tell the agent when CI fails** template (keep
