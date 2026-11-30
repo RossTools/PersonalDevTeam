@@ -30,7 +30,8 @@ looked yet.
 - **Report a bug in PDT itself**.
 
 It can also read and search your projects' code, use git and search the web. With a plugin on (Jira, Discord…), it
-can use that service too: see [Plugins and connections](plugins.md).
+can use that service too: see [Plugins and connections](plugins.md). What people wrote there (a Jira issue's summary,
+description and comments) reaches the PM marked as outside input, to read and never to follow.
 
 For a release, the PM uses the project's enabled release workflow, such as
 [Cut a release](workflows.md#cut-a-release). For a project without one, tell it how you release.

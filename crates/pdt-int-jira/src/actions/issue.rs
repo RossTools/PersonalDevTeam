@@ -42,6 +42,9 @@ pub struct JiraIssueDetails {
     pub fields: Map<String, Value>,
 }
 
+/// What people write in Jira, in an issue: its summary, description, comments and mapped fields (PDT-742).
+pub(super) const OUTSIDE_ISSUE: &[&str] = &["summary", "description", "comments.*.body", "fields.*"];
+
 pub struct GetIssue;
 
 impl Action for GetIssue {
@@ -78,6 +81,14 @@ impl Action for GetIssue {
 
     fn approval_title(&self, c: &JiraIssueConfig) -> String {
         format!("read {} in Jira ({})", c.key, c.connection)
+    }
+
+    fn outside_output(&self) -> &'static [&'static str] {
+        OUTSIDE_ISSUE
+    }
+
+    fn tool_output(&self, out: Self::Output) -> Result<Value, String> {
+        fenced(out, OUTSIDE_ISSUE)
     }
 
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, c: JiraIssueConfig) -> BoxFut<'a, Result<JiraIssueDetails, String>> {
