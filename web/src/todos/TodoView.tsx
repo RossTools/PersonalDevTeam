@@ -4,13 +4,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CalendarDays, ChevronLeft, Clock, FolderGit2, Link2, Repeat } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Button, Checkbox, EmptyState, Input, MenuButton, StatusDot, type MenuEntry } from '@ui';
+import { Button, Checkbox, EmptyState, Input, MenuButton, type MenuEntry } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Todo } from '../api/gen/Todo';
 import type { TodoPatch } from '../api/gen/TodoPatch';
 import { EndOfText } from '../common/EndOfText';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../common/LazyMarkdownEditor';
-import type { SaveState } from '../notes/useNoteDraft';
+import { DraftSaveStatus } from '../notes/DraftSaveStatus';
 import { DuePicker } from './LazyDuePicker';
 import { dueState, formatDay, repeatText } from './model';
 import { useTodoDraft } from './useTodoDraft';
@@ -84,7 +84,7 @@ export function TodoView({ todo: t, now, projects, onBack, onPatch, onDelete, on
             Todos
           </Button>
         </div>
-        <span className="ml-auto"><SaveStatus state={draft.state} onRetry={() => void draft.flush()} /></span>
+        <span className="ml-auto"><DraftSaveStatus state={draft.state} onRetry={() => void draft.flush()} /></span>
         <MenuButton label={`Actions for ${t.title}`} size="sm" entries={actions} className="text-muted-foreground" />
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
@@ -185,27 +185,5 @@ export function TodoView({ todo: t, now, projects, onBack, onPatch, onDelete, on
         />
       )}
     </div>
-  );
-}
-
-/** Saved, Saving…, or Not saved with Retry. */
-function SaveStatus({ state, onRetry }: { state: SaveState; onRetry: () => void }) {
-  return (
-    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      {state === 'error' ? (
-        <>
-          <StatusDot status="failed" label="Not saved" />
-          <span className="text-destructive">Not saved</span>
-          <Button variant="ghost" size="sm" onClick={onRetry}>Retry</Button>
-        </>
-      ) : state === 'saving' || state === 'pending' ? (
-        <>
-          <StatusDot status="waiting" label="Saving" />
-          Saving…
-        </>
-      ) : (
-        'Saved'
-      )}
-    </span>
   );
 }

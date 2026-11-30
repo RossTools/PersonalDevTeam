@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, FolderGit2, Globe, Pin, Ticket } from 'lucide-react';
-import { Alert, Button, EmptyState, IconButton, Input, MenuButton, RelativeTime, shortDate, Skeleton, StatusDot, useConfirm, type MenuEntry } from '@ui';
+import { Alert, Button, EmptyState, IconButton, Input, MenuButton, shortDate, Skeleton, useConfirm, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { PmNote } from '../api/gen/PmNote';
@@ -16,7 +16,8 @@ import { useTopBarActions } from '../shell/PhoneTopBar';
 import { NewTicketDialog } from '../shell/screens';
 import { ALL, HOST_WIDE, ticketDescription, titleFor, TITLE_MAX, wordCount, type Whose } from './model';
 import { useProjects } from '../projects/queries';
-import { useNoteDraft, type SaveState } from './useNoteDraft';
+import { useNoteDraft } from './useNoteDraft';
+import { DraftSaveStatus } from './DraftSaveStatus';
 import { plural } from '../common/text';
 import { pmKeys } from '../pm/queries';
 
@@ -206,7 +207,7 @@ function NotePage({ id, whose, scope, phone, onCreated, onGone, onKind }: NoteSc
   if (!draft.ready || mode === null) return <Skeleton lines={8} label="Loading the note" className="p-4" />;
 
   const words = wordCount(draft.body);
-  const status = <SaveStatus state={draft.state} savedAt={server?.updatedAt ?? null} onRetry={() => void draft.flush()} />;
+  const status = <DraftSaveStatus state={draft.state} savedAt={server?.updatedAt ?? null} onRetry={() => void draft.flush()} />;
   const toggle = <PreviewEdit aria-label="Mode" value={mode} onChange={switchMode} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -303,31 +304,6 @@ function Meta({ created, words }: { created: number | null; words: number }) {
     <p className="mt-3 mb-7 text-xs text-muted-foreground">
       {created !== null ? `Created ${shortDate(created)}` : 'New note'} · {plural(words, 'word')}
     </p>
-  );
-}
-
-/** Saved (and when), Saving…, or Not saved with Retry. */
-function SaveStatus({ state, savedAt, onRetry }: { state: SaveState; savedAt: number | null; onRetry: () => void }) {
-  return (
-    <span role="status" className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-      {state === 'error' ? (
-        <>
-          <StatusDot status="failed" label="Not saved" />
-          <span className="text-destructive">Not saved</span>
-          <Button variant="ghost" size="sm" onClick={onRetry}>Retry</Button>
-        </>
-      ) : state === 'saving' || state === 'pending' ? (
-        <>
-          <StatusDot status="waiting" label="Saving" />
-          Saving…
-        </>
-      ) : savedAt !== null ? (
-        <>
-          <StatusDot status="running" label="Saved" />
-          <span>Saved · edited <RelativeTime time={savedAt} /></span>
-        </>
-      ) : null}
-    </span>
   );
 }
 

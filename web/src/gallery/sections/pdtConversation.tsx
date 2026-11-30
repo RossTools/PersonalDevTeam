@@ -56,7 +56,7 @@ function Seeded({ children }: { children: ReactNode }) {
     qc.setQueryData(ticketKeys.card('SHOP-31'), ticket(31, { key: 'SHOP-31', title: 'Guest checkout: email-only orders', stage: 'todo', priority: 'high', labels: ['agentic'] }));
     for (const f of ['e2e/cart.spec.ts', 'src/checkout/session.ts']) qc.setQueryData(sessionKeys.file('gallery', f), true);
     qc.setQueryData(workflowKeys.run('r1'), { id: 'r1', workflowId: 'wf1', workflowName: 'Cut a release', status: 'running', error: null, steps: [] });
-    qc.setQueryData(watchKeys.session('pm'), [watch]);
+    qc.setQueryData(watchKeys.every, [watch]);
     return true;
   });
   return (

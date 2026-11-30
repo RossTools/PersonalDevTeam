@@ -1,18 +1,12 @@
 import { CircleAlert, CircleCheck, Clock, Timer } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Badge, OverlapBadge, useNow } from '@ui';
+import { Badge, countdown, OverlapBadge, useNow } from '@ui';
 import type { AgentBy } from '../api/gen/AgentBy';
 import type { TicketSummary } from '../api/gen/TicketSummary';
 import { plural } from '../common/text';
 
 type BadgeTicket = Pick<TicketSummary, 'blockedBy' | 'overlap' | 'overlapWith' | 'waiting' | 'clearToStart'> &
   Partial<Pick<TicketSummary, 'pipelineStage' | 'autoStartAt' | 'source' | 'admitted' | 'pickupHold' | 'pickupPaused' | 'pickupFailed' | 'createdBy' | 'proposed'>>;
-
-/** `m:ss` until `at`, never below 0:00. */
-export function countdown(at: number, now: number): string {
-  const s = Math.max(0, Math.ceil((at - now) / 1000));
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-}
 
 /** "Auto-starts in 1:30" while the ticket waits out its project's start delay (PDT-146), ticking every second. */
 function AutoStartBadge({ at }: { at: number }) {

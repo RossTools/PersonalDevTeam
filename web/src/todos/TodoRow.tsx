@@ -5,13 +5,12 @@
 import { useRef, useState, type DragEvent, type KeyboardEvent, type ReactNode } from 'react';
 import { CalendarDays, Clock, GripVertical, NotebookText, Repeat } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Checkbox, dragData, IconButton, Link, MenuButton, parseDragData, type MenuEntry } from '@ui';
+import { Checkbox, dragData, IconButton, Link, MenuButton, parseDragData, useCoarsePointer, type MenuEntry } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Todo } from '../api/gen/Todo';
 import type { TodoPatch } from '../api/gen/TodoPatch';
 import { ProjectKey } from '../common/BranchChip';
 import { InlineRename } from '../common/InlineRename';
-import { useMediaQuery } from '../common/useMediaQuery';
 import { dayText } from './due';
 import { DuePicker } from './LazyDuePicker';
 import { bodyPreview, formatDay, repeatText, type DueGroupId } from './model';
@@ -59,7 +58,7 @@ export function TodoRow({ todo: t, now, group, showProject, projects, highlighte
   const dueRef = useRef<HTMLButtonElement>(null);
   const calRef = useRef<HTMLDivElement>(null);
   const actsRef = useRef<HTMLDivElement>(null);
-  const coarse = useMediaQuery('(pointer: coarse)');
+  const coarse = useCoarsePointer();
   const canDrag = !!onDropHere && !editing && !completing;
   const pick = (from: Element | null) => {
     anchor.current = from;

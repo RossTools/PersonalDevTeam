@@ -7,7 +7,7 @@ import type { RemoteProjectView } from '../api/gen/RemoteProjectView';
 import { toast } from '@ui';
 import { renderWithQuery, Reply, stubApi, stubClipboard } from '../test-utils';
 import { AddProjectDialog } from './AddProjectDialog';
-import { minutesLeft, RemoteInstances } from './RemoteInstances';
+import { RemoteInstances } from './RemoteInstances';
 import { RemoteProjectsPage } from './RemoteProjectsPage';
 
 afterEach(() => {
@@ -178,11 +178,6 @@ describe('Remote instances (the owner)', () => {
     await waitFor(() => expect(window.location.pathname).toBe('/settings/host/remote-access'));
   });
 
-  it('says how long a pairing code has left', () => {
-    expect(minutesLeft(10 * 60_000, 0)).toBe('10 min');
-    expect(minutesLeft(30_000, 0)).toBe('1 min');
-    expect(minutesLeft(0, 5_000)).toBe('1 min');
-  });
 });
 
 const remote: RemoteProjectView = {

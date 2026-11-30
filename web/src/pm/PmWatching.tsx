@@ -11,15 +11,10 @@ import { STAGE_LABEL } from '../common/StageStepper';
 import { TicketPill } from '../common/TicketPill';
 import { plural } from '../common/text';
 import { runAction } from '../common/useAction';
-import { stopWatch, useAllWatches } from '../common/Watch';
+import { stopWatch, useSessionWatches } from '../common/Watch';
 import { watchEventsText } from '../conversation/pdtTools';
 import { routePath } from '../shell/route';
 import { RUN_STATUS } from '../workflows/runs';
-
-/** A conversation's watches, oldest first (empty while loading). */
-export function useSessionWatches(sessionId: string): WatchInfo[] {
-  return useAllWatches().data?.filter((w) => w.sessionId === sessionId) ?? [];
-}
 
 /** The watched ticket, run or document: its pill and title, its workflow's name, or its title; with its stage or status. */
 function Target({ w }: { w: WatchInfo }) {
@@ -79,7 +74,7 @@ function WatchRow({ w, title }: { w: WatchInfo; title: string }) {
 
 /** "👁 3" in a PM conversation's header while it watches anything; it opens the list. Nothing otherwise. */
 export function PmWatching({ sessionId, title }: { sessionId: string; title: string }) {
-  const watches = useSessionWatches(sessionId);
+  const watches = useSessionWatches(sessionId) ?? [];
   if (watches.length === 0) return null;
   const label = `Watching ${plural(watches.length, 'thing')}`;
   return (

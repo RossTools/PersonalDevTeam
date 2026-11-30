@@ -1,7 +1,7 @@
 import { createContext, memo, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ArrowDown, Pause } from 'lucide-react';
 import {
-  Alert, ApprovalCard, Button, clockTime, Dialog, DiffStat, diffStats, DiffViewer, Disclosure, formatDuration, ImageThumb, MessageBubble, parseDiff, RelativeTime, SectionLabel, Spinner, ToolCallRow, ToolOutput, useNow, type ApprovalAnswer,
+  Alert, ApprovalCard, Button, clockDuration, clockTime, Dialog, DiffStat, diffStats, DiffViewer, Disclosure, formatDuration, ImageThumb, MessageBubble, parseDiff, RelativeTime, SectionLabel, Spinner, ToolCallRow, ToolOutput, useNow, type ApprovalAnswer,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { AgentEvent } from '../api/gen/AgentEvent';
@@ -23,7 +23,7 @@ import { DecideCard } from './DecideCard';
 import { CreateTicketsCard, PdtToolCard, TicketPills, type PdtCall } from './PdtToolCard';
 import { pdtApproval } from './PdtProposal';
 import { inputKey, isCardTool, lookedUp } from './pdtTools';
-import { approvalTitle, clock, inputText, planOf, questionsOf, summarizeTools, toolVerb } from './tools';
+import { approvalTitle, inputText, planOf, questionsOf, summarizeTools, toolVerb } from './tools';
 
 type Ev<K extends AgentEvent['kind']> = Extract<AgentEvent, { kind: K }>;
 
@@ -135,7 +135,7 @@ function WorkingRow({ rows }: { rows: ConversationEvent[] }) {
         <Pause aria-hidden className="size-3.5 shrink-0" />
         <span>Waiting for you</span>
         <span aria-hidden>·</span>
-        <span className="shrink-0 tabular-nums">{clock(now - waiting.ts)}</span>
+        <span className="shrink-0 tabular-nums">{clockDuration(now - waiting.ts)}</span>
       </div>
     );
   }
@@ -156,7 +156,7 @@ function WorkingRow({ rows }: { rows: ConversationEvent[] }) {
           'Working…'
         )}
       </span>
-      {since !== null && <span className="shrink-0 tabular-nums">{clock(now - since)}</span>}
+      {since !== null && <span className="shrink-0 tabular-nums">{clockDuration(now - since)}</span>}
     </div>
   );
 }
