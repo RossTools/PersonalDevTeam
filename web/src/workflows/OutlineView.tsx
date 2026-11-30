@@ -118,7 +118,8 @@ export function OutlineView({ doc, onChange, catalog, check, selected, onSelect,
             <span className="min-w-0 truncate font-mono text-meta text-muted-foreground">{it.id}</span>
             {status && <span role="img" aria-label={status} className={cn('size-2 shrink-0 rounded-full', STATUS_DOT[status])} />}
             {issues.length > 0 && (
-              <span role="img" aria-label={issues.map((i) => i.message).join('; ')} title={issues.map((i) => i.message).join('\n')}
+              <span role="img" aria-label={`${issues.some((i) => i.severity === 'error') ? 'Error' : 'Warning'}: ${issues.map((i) => i.message).join('; ')}`}
+                title={issues.map((i) => i.message).join('\n')}
                 className={cn('ml-auto size-2 shrink-0 rounded-full', issues.some((i) => i.severity === 'error') ? 'bg-failed' : 'bg-waiting')} />
             )}
           </button>
@@ -133,7 +134,11 @@ export function OutlineView({ doc, onChange, catalog, check, selected, onSelect,
 
   const branch = (b: OutlineBranch): ReactNode => (
     <li key={`${b.from}:${b.port}`} className="py-0.5">
-      <SectionLabel as="div" className="flex items-center gap-2 px-2 pt-1">{b.label}</SectionLabel>
+      <SectionLabel as="div" className="flex items-center gap-2 px-2 pt-1">
+        {b.label}
+        {/* A run that takes an outcome nothing follows ends there: normal, so it is said quietly. */}
+        {b.items.length === 0 && <span className="font-normal normal-case text-muted-foreground">→ ends here</span>}
+      </SectionLabel>
       <ul className="flex flex-col">{b.items.map(item)}</ul>
       {edit && <AddStep catalog={catalog} onPick={(k) => insert(k, { node: b.from, port: b.port })} />}
     </li>
