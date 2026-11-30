@@ -433,6 +433,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   of the call's own and must never give them to its store's redactor (it would keep them), store them, log the
   request or put them in an error. Its own secrets serve only remote projects their `projects` name, win a name clash,
   and only their names cross the link (the heartbeat, the reply's `local`).
+- **A remote instance redacts what it sends its owner with its own redactor.** The owner's knows only the owner's
+  values, so `RemoteSide::push` / `push_run` (pdt-api `exec/remote.rs`) run the store's redactor over each session
+  event and run report (run output decoded first) before it is buffered; a new way to send output goes through them.
 - **Tokens are never returned by the API or logged**, and follow a redirect only to the same host. The forges'
   `get_pages` follows a `Link: next` page only on the API's own host, since `call` sends the token to any whole URL.
 - **An MCP server's sign-in addresses are https (or loopback http) before PDT uses them**: its authorization

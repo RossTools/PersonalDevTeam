@@ -463,7 +463,7 @@ struct ToOwner {
 
 impl ToOwner {
     fn push(&self, out: RunOut) {
-        self.st.exec.remote.push_run(&self.link_id, &self.run_id, &self.proc, out);
+        self.st.exec.remote.push_run(self.st.store.redactor(), &self.link_id, &self.run_id, &self.proc, out);
     }
 
     /// Whether the run is still this start's.
@@ -512,7 +512,13 @@ async fn forward(st: AppState, link_id: String, run_id: String, proc: String, st
     let push = |bytes: &[u8]| {
         if !bytes.is_empty() {
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
-            st.exec.remote.push_run(&link_id, &run_id, &proc, RunOut::Output { step: step.as_str().into(), data });
+            st.exec.remote.push_run(
+                st.store.redactor(),
+                &link_id,
+                &run_id,
+                &proc,
+                RunOut::Output { step: step.as_str().into(), data },
+            );
         }
     };
     push(&a.scrollback);
