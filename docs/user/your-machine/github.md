@@ -3,7 +3,8 @@
 Sign PDT in to GitHub, so it can follow your pull requests and CI, merge for you and let agents read CI logs.
 
 A *forge* is where your repositories live and pull requests happen. PDT works with GitHub (github.com and GitHub
-Enterprise Server). A project on anything else works too, without pull requests: PDT merges its branches locally.
+Enterprise Server) and, through its plugin, [GitLab](#gitlab) (gitlab.com and your own GitLab servers). A project on
+anything else works too, without pull requests: PDT merges its branches locally.
 
 ## Sign in
 
@@ -79,7 +80,27 @@ Click **Reconnect** (or paste a new token). PDT checks pull requests and issues 
 **Disconnect…** beside a login removes it from your keychain. PDT stops following pull requests and CI on that host
 until you connect again. PDT stays authorized on GitHub until you revoke it there, under **Settings › Applications**.
 
-## Not on GitHub
+## GitLab
+
+GitLab is an optional plugin. Turn it on in **Settings › Plugins › GitLab**, then sign in on its page:
+
+1. Leave **Host** as it is for gitlab.com, or enter your own server's address, like `https://gitlab.example.com`.
+2. Paste a token under **Or paste a token** and click **Test**: a personal access token with the `api` scope (in
+   GitLab, **User settings › Access tokens**), or a project or group access token with the `api` scope and the
+   Developer role or above (Maintainer to merge into a protected branch). If you use the GitLab CLI,
+   `glab auth status -t` shows its token.
+3. Click **Save login token**.
+
+To sign in with a code on your own server instead (GitLab 17.1 or later), register an OAuth application there with
+the device flow on, enter its ID under **OAuth App client ID** and click **Connect GitLab**.
+
+As with GitHub, the login goes into your keychain, you can be signed in to several GitLab hosts at once, and each
+project uses the login for the host its `origin` remote is on. PDT then does on GitLab what it does on GitHub: it
+follows each ticket's merge request, its approvals and pipelines, opens merge requests for agents, merges (through
+the merge train when the project uses one), retries failed jobs, reads, comments on and files issues, and sees new
+releases.
+
+## Not on GitHub or GitLab
 
 Click **Skip, my projects aren't on GitHub** in **Get started**, or just don't sign in. Everything but pull requests
 works the same: when you merge a ticket, PDT merges its branch into your base branch locally. See
