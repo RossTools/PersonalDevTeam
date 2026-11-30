@@ -229,7 +229,7 @@ pub(crate) async fn delete(
     Ok(StatusCode::NO_CONTENT)
 }
 
-/// The most `POST /api/todos/delete` takes at once.
+/// The most `POST /api/todos/delete` takes at once; the web client sends more in batches (`TODOS_DELETE_MAX`).
 const DELETE_MAX: usize = 1000;
 
 /// `POST /api/todos/delete`: deletes the todos in `ids` in one transaction (PDT-715), so Clear completed can't leave

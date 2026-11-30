@@ -346,14 +346,15 @@ impl Store {
     /// Snoozes an item (PDT-641), replacing a snooze it had.
     pub async fn snooze_inbox_item(&self, s: &InboxSnooze) -> Result<(), StoreError> {
         sqlx::query(
-            "INSERT INTO inbox_snoozes (item_id, until_ms, ticket_id, created_at) VALUES (?, ?, ?, ?) \
+            "INSERT INTO inbox_snoozes (item_id, until_ms, ticket_id, created_at, occurrence) VALUES (?, ?, ?, ?, ?) \
              ON CONFLICT(item_id) DO UPDATE SET until_ms = excluded.until_ms, ticket_id = excluded.ticket_id, \
-             created_at = excluded.created_at",
+             created_at = excluded.created_at, occurrence = excluded.occurrence",
         )
         .bind(&s.item_id)
         .bind(s.until)
         .bind(&s.ticket_id)
         .bind(s.created_at)
+        .bind(&s.occurrence)
         .execute(&self.pool)
         .await?;
         Ok(())
@@ -377,9 +378,11 @@ impl Store {
         sqlx::query("DELETE FROM inbox_snoozes WHERE item_id IN (SELECT id FROM inbox_items WHERE status != 'open')")
             .execute(&self.pool)
             .await?;
-        let rows = sqlx::query("SELECT item_id, until_ms, ticket_id, created_at FROM inbox_snoozes ORDER BY item_id")
-            .fetch_all(&self.pool)
-            .await?;
+        let rows = sqlx::query(
+            "SELECT item_id, until_ms, ticket_id, created_at, occurrence FROM inbox_snoozes ORDER BY item_id",
+        )
+        .fetch_all(&self.pool)
+        .await?;
         rows.iter()
             .map(|r| {
                 Ok(InboxSnooze {
@@ -388,6 +391,7 @@ impl Store {
                     ticket_id: r.try_get("ticket_id")?,
                     ticket_key: None,
                     created_at: r.try_get("created_at")?,
+                    occurrence: r.try_get("occurrence")?,
                 })
             })
             .collect()
@@ -642,6 +646,7 @@ mod tests {
             ticket_id: ticket.map(String::from),
             ticket_key: None,
             created_at: 5,
+            occurrence: None,
         };
         store.snooze_inbox_item(&snooze(Some(100), None)).await.unwrap();
         store.snooze_inbox_item(&snooze(None, Some("t1"))).await.unwrap();

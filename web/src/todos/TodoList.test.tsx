@@ -8,6 +8,7 @@ import { OpenTicketContext } from '../common/open';
 import { editorText, renderWithQuery, setEditorText, stubApi, type Call } from '../test-utils';
 import { AUTOSAVE_MS } from '../notes/useNoteDraft';
 import { holdTiming } from '../inbox/held';
+import { TODOS_DELETE_MAX } from '../api/todos';
 import { TodoList, type TodoFocus } from './TodoList';
 
 const todo = (id: string, position: number, more: Partial<Todo> = {}): Todo => ({
@@ -134,6 +135,17 @@ describe('TodoList', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Clear' }));
     await waitFor(() => expect(sent('POST', '/api/todos/delete')).toEqual([{ ids: ['e', 'd'] }]));
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
+  });
+
+  it('clears more completed todos than one request takes in batches', async () => {
+    const done = Array.from({ length: TODOS_DELETE_MAX + 2 }, (_, i) => todo(`x${i}`, i, { done: true, doneAt: 10 + i }));
+    calls = stubApi({ 'GET /api/todos': [list[0]!, ...done], 'POST /api/todos/delete': undefined });
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(sent('POST', '/api/todos/delete')).toHaveLength(2));
+    const batches = sent('POST', '/api/todos/delete') as { ids: string[] }[];
+    expect(batches.map((b) => b.ids.length)).toEqual([TODOS_DELETE_MAX, 2]);
+    expect(new Set(batches.flatMap((b) => b.ids)).size).toBe(TODOS_DELETE_MAX + 2);
   });
 
   it('holds a delete or a clear for Undo before sending it', async () => {
