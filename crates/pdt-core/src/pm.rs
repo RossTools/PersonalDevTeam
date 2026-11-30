@@ -57,6 +57,8 @@ pub const NEW_TITLE: &str = "New conversation";
 const AUTO_TITLE_CHARS: usize = 60;
 /// A briefing's summary of another conversation is at most this long.
 const SUMMARY_CHARS: usize = 120;
+/// A journal as a list of conversations shows it is at most this long.
+const JOURNAL_LINE_CHARS: usize = 160;
 
 /// The first line of `text` with its Markdown heading or list marks taken off, cut to `max` characters at a word
 /// (with "…"). Empty when the text has no words.
@@ -83,6 +85,11 @@ pub fn conversation_title(first: &str) -> String {
 /// One line saying where a conversation stands, from its last message (the briefing's list of the others).
 pub fn summary_line(last: &str) -> String {
     first_line(last, SUMMARY_CHARS)
+}
+
+/// A journal as a list of conversations shows it: its first line, shortened (the whole one is the conversation's own).
+pub fn journal_line(journal: &str) -> String {
+    first_line(journal, JOURNAL_LINE_CHARS)
 }
 
 const MAX_TITLE: usize = crate::limits::TITLE;
@@ -286,8 +293,11 @@ pub fn fts_query(q: &str) -> Option<String> {
 pub struct PmState {
     /// The newest open PM conversation (for clients that know only one); None when none is open.
     pub current: Option<Session>,
-    /// Every PM conversation: the open ones (latest activity first), then the ended ones (newest first).
+    /// The PM conversations: every open one (latest activity first), then the ended ones (newest first), only the
+    /// `?ended=N` newest of those when asked.
     pub sessions: Vec<PmSessionInfo>,
+    /// How many ended conversations `?ended=N` left out, not counting ones a reset carries on from.
+    pub ended_unlisted: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -306,7 +316,8 @@ pub struct PmSessionInfo {
     pub last_activity: i64,
     pub rotation: Rotation,
     pub reason: Option<RotateReason>,
-    /// Its journal entry: the latest checkpoint, or the one it wrote as it ended.
+    /// Its journal entry: the latest checkpoint, or the one it wrote as it ended. A list has its first line
+    /// ([`journal_line`]); `GET /api/pm/sessions/{id}` has the whole entry.
     pub journal: Option<String>,
     /// Where it is held besides PDT: `discord` for one the user talks to through the Discord bot's DMs (PDT-304).
     #[serde(default)]
@@ -1348,6 +1359,8 @@ mod tests {
         let word = "x".repeat(80);
         assert_eq!(conversation_title(&word).chars().count(), AUTO_TITLE_CHARS, "one long word is cut anyway");
         assert_eq!(summary_line("- Done: the PR merged.\n\nNext"), "Done: the PR merged.");
+        assert_eq!(journal_line("## Cutover\n\nStill open: DNS"), "Cutover");
+        assert!(journal_line(&"word ".repeat(100)).chars().count() <= JOURNAL_LINE_CHARS);
     }
 
     #[test]

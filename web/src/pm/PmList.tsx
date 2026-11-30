@@ -26,6 +26,8 @@ export function PmList({ selection, onSelect, onNew }: {
   const sessions = pm.data?.sessions ?? [];
   const open = openConversations(sessions);
   const ended = earlier(sessions);
+  // The ended conversations the poll leaves out (only the newest are listed).
+  const older = pm.data?.endedUnlisted ?? 0;
   const shown = shownConversation(sessions, pm.data?.current?.id, selection)?.session.id ?? null;
   const watches = useAllWatches().data;
   /** How many things each conversation watches. */
@@ -106,8 +108,8 @@ export function PmList({ selection, onSelect, onNew }: {
                 secondary={firstLine(s.journal) || (s.reason ? `Ended: ${REASON_LABEL[s.reason]}` : 'Ended')}
               />
             ))}
-            {ended.length > RECENT_ENDED && (
-              <ListRow id="earlier" title="All ended conversations" current={selection === 'earlier'} secondary={`${ended.length} in all`} />
+            {(ended.length > RECENT_ENDED || older > 0) && (
+              <ListRow id="earlier" title="All ended conversations" current={selection === 'earlier'} secondary={`${ended.length + older} in all`} />
             )}
           </List>
         </>

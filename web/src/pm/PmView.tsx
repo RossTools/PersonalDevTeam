@@ -16,7 +16,7 @@ import { InlineRename } from '../common/InlineRename';
 import { NoAgentNotice, useNoAgent } from '../common/NoAgentNotice';
 import { useTopBarActions } from '../shell/PhoneTopBar';
 import { PmWatching, useSessionWatches } from './PmWatching';
-import { earlier, firstLine, REASON_LABEL, resetting, shownConversation, usePm, usePmActions, useRefreshPm, useShownRef, useViaLabel, type PmSelection } from './usePm';
+import { earlier, firstLine, REASON_LABEL, resetting, showOlderEnded, shownConversation, usePm, usePmActions, usePmConversation, useRefreshPm, useShownRef, useViaLabel, type PmSelection } from './usePm';
 
 /** The start box's unsent text, kept like a conversation's (it has no session yet). */
 const PM_START_DRAFT = 'pm-start';
@@ -36,14 +36,19 @@ export function PmView({ selection, onSelect, onNew }: {
 }) {
   const pm = usePm();
   const phone = useMediaQuery(PHONE_QUERY);
-  const shown = selection === 'new' || selection === 'earlier' ? undefined
+  const listed = selection === 'new' || selection === 'earlier' ? undefined
     : shownConversation(pm.data?.sessions, pm.data?.current?.id, selection);
+  // An older ended conversation the list leaves out (a link to it, Show older's) is fetched on its own.
+  const unlisted = usePmConversation(pm.data && !listed && selection !== 'current' && selection !== 'new' && selection !== 'earlier' ? selection : null);
+  const shown = listed ?? unlisted.data;
+  const previousListed = shown?.resetFrom ? pm.data?.sessions.find((s) => s.session.id === shown.resetFrom) : undefined;
+  const previousUnlisted = usePmConversation(shown?.resetFrom && !previousListed ? shown.resetFrom : null);
   const onShow = useShownRef(shown?.session.id ?? null);
-  if (pm.isPending) return <Skeleton lines={8} className="p-4" />;
+  if (pm.isPending || (unlisted.isLoading && !shown)) return <Skeleton lines={8} className="p-4" />;
   if (selection === 'earlier') return <EarlierSessions onSelect={onSelect} phone={phone} />;
   const info = shown;
   if (!info) return <PmStart phone={phone} onStarted={(s) => onSelect(s.id)} />;
-  const previous = info.resetFrom ? pm.data?.sessions.find((s) => s.session.id === info.resetFrom) : undefined;
+  const previous = previousListed ?? previousUnlisted.data;
   // A reset puts the fresh conversation on screen in the old one's place, if the old one is still on show (PDT-308).
   const onReset = (old: string, fresh: string) => {
     if (onShow.current === old) onSelect(fresh);
@@ -62,6 +67,8 @@ function Conversation({ info, previous, phone, onSelect, onNew, onReset }: {
 }) {
   const s = info.session;
   const ended = !info.open;
+  // The list has the journal's first line: an ended conversation shows more of it.
+  const journal = usePmConversation(ended ? s.id : null).data?.journal ?? info.journal;
   const [renaming, setRenaming] = useState(false);
   const viaLabel = useViaLabel();
   const { rename, close, reset } = usePmActions(() => onSelect('current'), onReset);
@@ -145,7 +152,7 @@ function Conversation({ info, previous, phone, onSelect, onNew, onReset }: {
               You closed this conversation: it is writing its journal, then it ends. Start a new one to carry on.
             </p>
           ) : undefined}
-          readOnly={ended ? <Ended reason={info.reason} journal={info.journal} onNew={onNew} /> : undefined}
+          readOnly={ended ? <Ended reason={info.reason} journal={journal} onNew={onNew} /> : undefined}
         />
       </DocumentsBesideLayout>
     </div>
@@ -189,6 +196,7 @@ function Ended({ reason, journal, onNew }: { reason: RotateReason | null; journa
 function EarlierSessions({ onSelect, phone }: { onSelect: (s: PmSelection) => void; phone: boolean }) {
   const pm = usePm();
   const ended = earlier(pm.data?.sessions ?? []);
+  const older = pm.data?.endedUnlisted ?? 0;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       {!phone && <ViewHeader title="Ended PM conversations" leading={<BriefcaseBusiness aria-hidden className="size-4 text-muted-foreground" />} />}
@@ -212,6 +220,11 @@ function EarlierSessions({ onSelect, phone }: { onSelect: (s: PmSelection) => vo
               />
             ))}
           </List>
+        )}
+        {older > 0 && (
+          <div className="px-2 py-2">
+            <Button variant="ghost" size="sm" disabled={pm.isPlaceholderData} onClick={showOlderEnded}>Show older ({older} more)</Button>
+          </div>
         )}
       </div>
     </div>

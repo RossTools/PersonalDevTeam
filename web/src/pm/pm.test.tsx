@@ -25,11 +25,12 @@ const info = (s: Session, more: Partial<PmSessionInfo> = {}): PmSessionInfo => (
 });
 
 const endedOne = info({ ...session('s1', Date.UTC(2026, 9, 20, 9)), title: 'Old plans' }, { open: false, rotation: 'done', reason: 'age', journal: '## Today\nPlanned the PM.' });
-const ended: PmState = { current: null, sessions: [endedOne] };
+const ended: PmState = { current: null, sessions: [endedOne], endedUnlisted: 0 };
 const live = (id: string, title: string, more: Partial<Session> = {}) => ({ ...session(id, 1), status: 'running' as const, title, ...more });
 const two: PmState = {
   current: live('c2', 'A PDT bug'),
   sessions: [info(live('c2', 'A PDT bug')), info(live('c1', 'CB cutover', { unseen: true, activity: 'idle', attentionAt: 5 })), endedOne],
+  endedUnlisted: 0,
 };
 const conversationRoutes = {
   'GET /api/agents/claude/capabilities': { conversation: true, permissionModes: [], models: [], commands: [] },
@@ -91,13 +92,34 @@ describe('the PM', () => {
   it('shows a spinner, not a dot, while a conversation is working', async () => {
     stubApi({ 'GET /api/pm': { current: live('c2', 'A PDT bug'), sessions: [
       info(live('c2', 'A PDT bug')), info(live('c1', 'CB cutover', { unseen: true, activity: 'working' })),
-    ] } satisfies PmState });
+    ], endedUnlisted: 0 } satisfies PmState });
     renderWithQuery(<PmList selection="current" onSelect={() => {}} onNew={() => {}} />);
     const open = await screen.findByRole('grid', { name: 'PM conversations' });
     const row = await within(open).findByRole('row', { name: /CB cutover/ });
     expect(row).toHaveTextContent('Working…');
     expect(row.querySelector('[data-slot="spinner"]')).not.toBeNull();
     expect(within(row).queryByRole('img', { name: 'New reply' })).not.toBeInTheDocument();
+  });
+
+  it('polls only the newest ended conversations, lists older ones on Show older, and opens one the list leaves out', async () => {
+    const older = info({ ...session('s0', 1), title: 'Ancient plans' }, { open: false, rotation: 'done', reason: 'user', journal: 'Long ago.' });
+    const calls = stubApi({
+      ...conversationRoutes,
+      'GET /api/pm': (c) => (c.path.endsWith('ended=50') ? { ...ended, endedUnlisted: 1 } : { ...ended, sessions: [endedOne, older] }),
+      'GET /api/pm/sessions/s0': older,
+    });
+    const view = renderWithQuery(<PmView selection="earlier" onSelect={() => {}} onNew={() => {}} />);
+    const list = await screen.findByRole('grid', { name: 'Ended PM conversations' });
+    expect(calls.some((c) => c.path === '/api/pm?ended=50')).toBe(true);
+    expect(list).not.toHaveTextContent('Ancient plans');
+    await userEvent.click(screen.getByRole('button', { name: 'Show older (1 more)' }));
+    await waitFor(() => expect(screen.getByRole('grid', { name: 'Ended PM conversations' })).toHaveTextContent('Ancient plans'));
+    expect(calls.some((c) => c.path === '/api/pm?ended=100')).toBe(true);
+    view.unmount();
+
+    stubApi({ ...conversationRoutes, 'GET /api/pm': ended, 'GET /api/pm/sessions/s0': older });
+    renderWithQuery(<PmView selection="s0" onSelect={() => {}} onNew={() => {}} />);
+    expect(await screen.findByText(/Long ago\./)).toBeInTheDocument();
   });
 
   it('offers a new conversation when none is open', async () => {
@@ -250,11 +272,12 @@ describe('the PM', () => {
 
   it('shows an ended conversation read-only with why it ended and its journal', async () => {
     const closed = { ...endedOne, reason: 'user' as const };
-    stubApi({ ...conversationRoutes, 'GET /api/pm': { current: null, sessions: [closed] } });
+    // The list has the journal's first line; the conversation's own route has all of it.
+    stubApi({ ...conversationRoutes, 'GET /api/pm': { current: null, sessions: [{ ...closed, journal: 'Today' }], endedUnlisted: 0 }, 'GET /api/pm/sessions/s1': closed });
     const onNew = vi.fn();
     renderWithQuery(<PmView selection="s1" onSelect={() => {}} onNew={onNew} />);
     expect(await screen.findByText(/This conversation ended because you closed it\./)).toBeInTheDocument();
-    expect(screen.getByText(/Planned the PM/)).toBeInTheDocument();
+    expect(await screen.findByText(/Planned the PM/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Conversation actions' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'New conversation' }));
     expect(onNew).toHaveBeenCalled();
@@ -298,7 +321,7 @@ describe('the PM', () => {
       info(live('c1', 'CB cutover', { unseen: true, activity: 'idle', attentionAt: 5 }), { rotation: 'journal', reason: 'reset', resetFrom: 'c0' }),
       old,
       cut,
-    ] } satisfies PmState });
+    ], endedUnlisted: 0 } satisfies PmState });
     renderWithQuery(<PmList selection="c2" onSelect={() => {}} onNew={() => {}} />);
     const open = await screen.findByRole('grid', { name: 'PM conversations' });
     const row = await within(open).findByRole('row', { name: /CB cutover/ });
@@ -346,7 +369,7 @@ describe('the PM', () => {
     });
     const fresh = info(live('c1', 'CB cutover'), { resetFrom: 'c0' });
     const old = info({ ...session('c0', 1), title: 'CB cutover' }, { open: false, rotation: 'done', reason: 'reset', journal: 'Before.' });
-    stubApi({ ...conversationRoutes, 'GET /api/pm': { current: fresh.session, sessions: [fresh, old] } satisfies PmState });
+    stubApi({ ...conversationRoutes, 'GET /api/pm': { current: fresh.session, sessions: [fresh, old], endedUnlisted: 0 } satisfies PmState });
     renderWithQuery(<PmView selection="c1" onSelect={() => {}} onNew={() => {}} />);
     expect(await screen.findByText(/Ask about any project/)).toBeInTheDocument();
     expect(screen.getByPlaceholderText('Ask the PM…')).toBeInTheDocument();
@@ -358,7 +381,7 @@ describe('the PM', () => {
     const at = Date.UTC(2026, 9, 30, 9);
     const old = info({ ...session('c0', 1), title: 'CB cutover' }, { open: false, rotation: 'done', reason: 'reset', journal: 'Before.', lastActivity: at });
     const fresh = info(live('c1', 'CB cutover'), { resetFrom: 'c0' });
-    stubApi({ ...conversationRoutes, 'GET /api/pm': { current: fresh.session, sessions: [fresh, old] } satisfies PmState });
+    stubApi({ ...conversationRoutes, 'GET /api/pm': { current: fresh.session, sessions: [fresh, old], endedUnlisted: 0 } satisfies PmState });
     const onSelect = vi.fn();
     const first = renderWithQuery(<PmView selection="c1" onSelect={onSelect} onNew={() => {}} />);
     const link = await screen.findByRole('button', { name: /^Previous conversation \(reset .*2026/ });

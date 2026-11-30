@@ -476,7 +476,10 @@ that journal. The daily update and checkpoint are not hard-coded: the built-in *
 the `pm.update` and `pm.checkpoint` nodes (pdt-api `workflow/nodes/pm.rs`) on the schedule Settings → This host → PM
 sets (hourly by default); `pm.update` brings
 each running open conversation due (`pm_sessions.caught_up_at`, `pdt_core::pm::update_due`) up to date through the
-outbox. Journaling at Close, Reset and compaction stays in `pm.rs`. A conversation can be
+outbox. Journaling at Close, Reset and compaction stays in `pm.rs`. Every screen polls `GET /api/pm`, so it stays
+light: the web asks for only the newest ended conversations (`?ended=N`, raised by Show older, one shared query) and a
+list has each journal's first line; `GET /api/pm/sessions/{id}` has one conversation with its whole journal (and one
+the list left out). A conversation can be
 held elsewhere too (`pm_sessions.via`, the integration's id, which the web names by its plugin label): the Discord integration passes the user's DMs to one (pdt-int-discord `dm.rs`),
 through the SDK's `pm` and `conversations` modules (start, send, close; every conversation's events as they are stored,
 `conversations::subscribe_all`; answering a request as the user). Its bot holds a Gateway websocket (`gateway.rs`) in
