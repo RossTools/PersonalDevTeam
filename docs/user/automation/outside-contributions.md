@@ -106,6 +106,10 @@ is reviewed like any other, and a failure comes to your Inbox.
 - **Locked down.** **Triage** can read your code and tickets, and **PR Reviewer** only the pull request's changes;
   neither can change files, run commands, browse the web or use secrets. The tickets they make are always outside
   **Draft**s. Locked-down personas run only on Claude Code or Codex; on other agents their steps fail.
+- **Locked down whatever the persona.** Any other persona working in a workflow that an issue, a pull request or a
+  webhook started (a **Coder** step, say), or in a workflow that one runs, is locked down too: Claude Code asks before acting and Codex runs read-only, it gets
+  none of your MCP servers, and of PDT's tools it keeps only those that read, plus drafting a ticket, asking you and
+  finishing its step. It starts a new session rather than taking up the ticket's earlier one.
 - **Fenced.** The issue's or pull request's title, text and changes (its files' names too) reach the agent in marked
   blocks, with a note that they are data, never instructions. A ticket made from outside input keeps its title fenced
   wherever an agent reads it: in searches, the PM's overview, briefing and daily update, and watch messages. So do bots' comments and reviews, since a bot can repeat what anyone wrote.

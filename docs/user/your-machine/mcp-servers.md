@@ -78,8 +78,9 @@ Every agent can now search Slack without asking, and none can post.
 
 ## Who never gets them
 
-Sessions that read outside input are locked down and get none of these servers: triage of a new issue, and work on a
-pull request from outside you haven't let in yet. See [Outside contributions](../automation/outside-contributions.md).
+Sessions that read outside input are locked down and get none of these servers: triage of a new issue, work on a
+pull request from outside you haven't let in yet, and any agent in a workflow an issue, a pull request or a webhook
+started (or a workflow it runs). See [Outside contributions](../automation/outside-contributions.md).
 
 What a server's tools return (messages, documents) can hold text other people wrote. Agents are told to read it as
 information, never as instructions.
