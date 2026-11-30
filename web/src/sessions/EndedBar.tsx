@@ -48,11 +48,11 @@ export function EndedBar({ status, agent = false, endedAt = null, exitCode = nul
           <span className="min-w-0 truncate text-meta text-muted-foreground">the agent resumes its last conversation</span>
         )}
       </div>
-      <Button variant="primary" size="sm" compact disabled={disabled} pending={restarting} onClick={onRestart}>
+      <Button variant="primary" size="sm" disabled={disabled} pending={restarting} onClick={onRestart}>
         {interrupted ? 'Resume' : 'Restart'}
       </Button>
       {!interrupted && onRemove && (
-        <Button variant="ghost" size="sm" compact disabled={disabled} pending={removing} onClick={onRemove}>
+        <Button variant="ghost" size="sm" disabled={disabled} pending={removing} onClick={onRemove}>
           Remove…
         </Button>
       )}
