@@ -155,3 +155,62 @@ async fn a_remote_attempt_goes_through_local_ci_there_to_a_merge_here() {
     assert_eq!(rev(&next, "HEAD"), head);
     assert!(next.join("ok.txt").is_file());
 }
+
+#[tokio::test]
+async fn a_stalled_remote_holds_up_only_its_own_branch() {
+    let env = setup().await;
+    let (_, _, worktree) = start(&env, "Over there").await;
+    commit(&worktree, "work.txt");
+
+    // Another local-forge project here, with a change request of its own.
+    let repo = env.owner.tmp.path().join("other");
+    common::init_repo(&repo);
+    std::fs::create_dir_all(repo.join(".pdt")).unwrap();
+    std::fs::write(repo.join(".pdt/project.toml"), CONFIG).unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "config"]);
+    let body = json!({"name": "Other", "repoPath": repo.to_string_lossy()});
+    let (s, p) = call(&env.owner.app, "POST", "/api/projects", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let other = p["id"].as_str().unwrap().to_string();
+    common::approve_commands(&env.owner.app, &other, None).await;
+    let (s, t) =
+        call_as_ui(&env.owner.app, "POST", &format!("/api/projects/{other}/tickets"), Some(json!({"title": "Here"})))
+            .await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    let here = t["id"].as_str().unwrap().to_string();
+    let start = json!({"agent": "claude", "noSession": true});
+    let (s, started) = call(&env.owner.app, "POST", &format!("/api/tickets/{here}/start"), Some(start)).await;
+    assert_eq!(s, StatusCode::CREATED, "{started}");
+    let attempt = started["attempt"]["id"].as_str().unwrap().to_string();
+    let wt = started["attempt"]["worktreeId"].as_str().unwrap();
+    let wt = env.owner.state.store.get_worktree(wt).await.unwrap().unwrap();
+    commit(Path::new(&wt.path), "ok.txt");
+    pdt_api::refresh_prs(&env.owner.state).await;
+    let t = wait_for(&env, &here, |t| t["attempt"]["pr"]["ci"]["state"] == "passed").await;
+    assert_eq!(t["attempt"]["pr"]["state"], "open", "{t:#}");
+
+    // win-box takes the connection and never answers: the remote attempt's read waits on it.
+    env.owner.state.link.set_latency(std::time::Duration::from_secs(3600));
+    let git_calls = env.owner.state.link.calls_to("/api/link/exec/git");
+    let st = env.owner.state.clone();
+    let stalled = tokio::spawn(async move { pdt_api::refresh_prs(&st).await });
+    wait_until("the remote branch's read", async || {
+        let n = env.owner.state.link.calls_to("/api/link/exec/git");
+        if n > git_calls { Ok(()) } else { Err(n) }
+    })
+    .await;
+
+    // The other project's change request still merges.
+    let path = format!("/api/attempts/{attempt}/merge");
+    let merge = call(&env.owner.app, "POST", &path, Some(json!({"by": "user"})));
+    let (s, r) = tokio::time::timeout(std::time::Duration::from_secs(30), merge)
+        .await
+        .expect("the merge waited on the stalled remote");
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let t = wait_for(&env, &here, |t| t["attempt"]["state"] == "merged").await;
+    assert_eq!(t["attempt"]["pr"]["state"], "merged", "{t:#}");
+    assert!(repo.join("ok.txt").is_file());
+    assert!(!stalled.is_finished());
+    stalled.abort();
+}

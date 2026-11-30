@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useRef } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useRef, useSyncExternalStore } from 'react';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useConfirm } from '@ui';
 import { api } from '../api/client';
 import type { PmSessionInfo } from '../api/gen/PmSessionInfo';
@@ -7,12 +7,50 @@ import type { PmState } from '../api/gen/PmState';
 import type { RotateReason } from '../api/gen/RotateReason';
 import { runAction } from '../common/useAction';
 import { usePlugins } from '../plugins/queries';
-import { POLL } from '../common/poll';
+import { POLL, READS_POLL } from '../common/poll';
 import { pmKeys } from './queries';
 
-/** The PM's conversations, polled with the rest of the UI (PDT-81). */
+/** How many ended conversations the PM's poll lists at first, and how many more each Show older adds (PDT-760). */
+export const ENDED_PAGE = 50;
+let endedShown = ENDED_PAGE;
+const endedListeners = new Set<() => void>();
+const subscribeEnded = (f: () => void) => {
+  endedListeners.add(f);
+  return () => { endedListeners.delete(f); };
+};
+
+/** Lists the next [ENDED_PAGE] older ended conversations, in every reader of the poll. */
+export function showOlderEnded() {
+  endedShown += ENDED_PAGE;
+  endedListeners.forEach((f) => f());
+}
+
+/**
+ * The PM's conversations (PDT-81): every open one and only the newest ended ones (ended ones pile up). One query for
+ * every reader: Show older raises it for all of them. Only the shell polls (`poll`, [usePmSummary]); the others read
+ * its answers.
+ */
+function usePmQuery(poll = false) {
+  const ended = useSyncExternalStore(subscribeEnded, () => endedShown);
+  return {
+    queryKey: pmKeys.list(ended),
+    queryFn: () => api.pm(ended),
+    placeholderData: keepPreviousData,
+    ...(poll ? { refetchInterval: POLL.live } : READS_POLL),
+  };
+}
+
+/** The PM's conversations, read from the shell's poll. */
 export function usePm() {
-  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, refetchInterval: POLL.live });
+  return useQuery(usePmQuery());
+}
+
+/**
+ * One conversation with its whole journal (the list has its first line), or one the list leaves out (an older ended
+ * one). Null: none.
+ */
+export function usePmConversation(id: string | null | undefined) {
+  return useQuery({ queryKey: pmKeys.one(id ?? null), queryFn: () => api.pmConversation(id!), enabled: !!id });
 }
 
 /** A PM conversation as the shell reads it (the rail's dot, the phone's title): nothing that changes while it works. */
@@ -29,10 +67,11 @@ const selectSummary = (pm: PmState) => ({ current: pm.current?.id ?? null, conve
 
 /**
  * The PM's conversations for the shell, from the same poll: kept the same object while their ids, titles and unread
- * marks are, so a turn running doesn't re-render the whole app (PDT-454).
+ * marks are, so a turn running doesn't re-render the whole app (PDT-454). Only the shell polls (`poll`); the other
+ * readers of the PM's state read its answers.
  */
-export function usePmSummary() {
-  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, refetchInterval: POLL.live, select: selectSummary });
+export function usePmSummary({ poll = false } = {}) {
+  return useQuery({ ...usePmQuery(poll), select: selectSummary });
 }
 
 /** A PM conversation that is open, as a picker lists it. */
@@ -47,7 +86,7 @@ const selectOpen = (pm: PmState): PmOpenConversation[] =>
 
 /** The PM's open conversations, from the same poll: the same array while their ids and titles are. */
 export function usePmOpenConversations() {
-  return useQuery({ queryKey: pmKeys.pm, queryFn: api.pm, refetchInterval: POLL.live, select: selectOpen });
+  return useQuery({ ...usePmQuery(), select: selectOpen });
 }
 
 export function useRefreshPm() {

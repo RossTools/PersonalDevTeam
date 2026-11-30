@@ -4,6 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery, stubApi } from '../test-utils';
 import { applyThemePref } from '@ui';
 import { AppShell } from './AppShell';
+import { pmKeys } from '../pm/queries';
+import { ENDED_PAGE } from '../pm/usePm';
 import { project, shell, hostRoutes, health, stubPhone, stubAlpha, sess, tabOf, stubWorkspaces } from './fixtures';
 
 vi.mock('../terminal/TerminalView', () => ({
@@ -499,7 +501,7 @@ describe('phone', () => {
       stubApi(pmRoutes({ activity: 'working', attentionAt: 5, unseen: true }));
       const { qc } = renderWithQuery(<AppShell />);
       // Once the PM's state is in, the rail has drawn from it.
-      await waitFor(() => expect(qc.getQueryState(['pm'])?.status).toBe('success'));
+      await waitFor(() => expect(qc.getQueryState(pmKeys.list(ENDED_PAGE))?.status).toBe('success'));
       expect(within(rail()).getByRole('button', { name: 'Project manager' })).toBeInTheDocument();
     });
   });

@@ -275,6 +275,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   result is written only if the step is still `running` with the same attempt.
 - **Never hold a global lock across git or the network.** Ticket Start fetches the base before it takes its
   project's start lock (`AppState::ticket_start_locks`), which covers only the checks, the worktree and the rows.
+  The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
+  lock every local-forge project shares.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
@@ -605,6 +607,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `useBacklog` results are memoized, the views it passes them to (Sidebar, WorkspaceBar, SessionView, RunView,
   BottomPanel) are `memo`, and its handlers are `useCallback`. Keep new props to those views stable, and read a fast-
   changing query in the shell through a `select` that keeps only what it shows (`usePmSummary`).
+- **A query the shell polls has one timer** (web `common/poll.ts` `READS_POLL`): TanStack runs a `refetchInterval`
+  per observer and shares a request only while one is in flight. Every project's sessions (`useWorkspaces`), the PM
+  (`usePmSummary`) and the Inbox (`useInbox`) are polled only by the always-mounted shell (`{ poll: true }`); any
+  other view reads them without a timer of its own (the hooks' default), or each view would add a request every 2 s.
 - **What a view shows when it is left comes back** (web `common/viewState.ts`): keep a view's choices (a file, a
   toggle, a scroll, a draft) with `useViewState` / `useRememberedScroll`, not `useState`, under a name that includes
   the ids of what it shows. The shell scopes them by workspace tab (or by view); a closed tab's are dropped.

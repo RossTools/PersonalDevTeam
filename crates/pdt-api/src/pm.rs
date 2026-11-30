@@ -67,64 +67,106 @@ async fn persona(st: &AppState) -> Result<pdt_core::persona::Persona, ApiError> 
     st.store.persona_by_builtin(PERSONA).await?.ok_or_else(|| ApiError::internal("the built-in PM persona is missing"))
 }
 
-/// `GET /api/pm`.
-pub(crate) async fn state(State(st): State<AppState>) -> Result<Json<PmState>, ApiError> {
-    Ok(Json(pm_state(&st).await?))
+/// `GET /api/pm?ended=N`: every open PM conversation and the `N` newest ended ones (without it, every one), each
+/// with its journal's first line.
+pub(crate) async fn state(
+    State(st): State<AppState>,
+    ApiQuery(q): ApiQuery<crate::sessions::RecentQuery>,
+) -> Result<Json<PmState>, ApiError> {
+    Ok(Json(pm_state(&st, q.ended).await?))
 }
 
-/// `GET /api/pm/sessions`: every PM conversation, the open ones first (PDT-149).
-pub(crate) async fn list(State(st): State<AppState>) -> Result<Json<Vec<PmSessionInfo>>, ApiError> {
-    Ok(Json(pm_state(&st).await?.sessions))
+/// `GET /api/pm/sessions?ended=N`: the PM conversations, the open ones first (PDT-149), as `GET /api/pm` lists them.
+pub(crate) async fn list(
+    State(st): State<AppState>,
+    ApiQuery(q): ApiQuery<crate::sessions::RecentQuery>,
+) -> Result<Json<Vec<PmSessionInfo>>, ApiError> {
+    Ok(Json(pm_state(&st, q.ended).await?.sessions))
 }
 
-async fn pm_state(st: &AppState) -> Result<PmState, ApiError> {
+/// `GET /api/pm/sessions/{id}`: one PM conversation with its whole journal (PDT-760: lists have its first line).
+pub(crate) async fn get_one(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<PmSessionInfo>, ApiError> {
+    let rows = st.store.list_pm_sessions().await?;
+    let in_flight = st.pm_resets.lock().map(|r| r.clone()).unwrap_or_default();
+    let row = rows.iter().find(|r| r.session_id == id).ok_or_else(|| ApiError::not_found("PM conversation"))?;
+    let (is_open, _) = openness(row, &rows, &in_flight);
+    let mut info = session_info(&st, row, is_open).await?.ok_or_else(|| ApiError::not_found("PM conversation"))?;
+    info.journal = st.store.session_journal(&id).await?.map(|n| n.body);
+    Ok(Json(info))
+}
+
+/// Whether a PM conversation is open, and whether a later one carries on from it (its reset finished).
+fn openness(row: &PmSessionRow, rows: &[PmSessionRow], in_flight: &std::collections::HashSet<String>) -> (bool, bool) {
+    // One being reset stays listed (and in place) while its reset runs, until the fresh one takes its place
+    // (PDT-308). One whose reset never finished (pdtd stopped mid-way) is an ended conversation like a closed one.
+    let replaced = rows.iter().any(|r| r.reset_from.as_deref() == Some(row.session_id.as_str()));
+    let resetting = in_flight.contains(&row.session_id) && !replaced;
+    (row.rotation != Rotation::Done || resetting, replaced)
+}
+
+/// A PM conversation as a list shows it (its journal's first line); None when its session has gone.
+async fn session_info(st: &AppState, row: &PmSessionRow, is_open: bool) -> Result<Option<PmSessionInfo>, ApiError> {
+    let Some(session) = st.store.get_session(&row.session_id).await? else { return Ok(None) };
+    let last_activity = match (is_open, row.listed_at) {
+        (false, _) => row.ended_at.unwrap_or(row.created_at),
+        (true, Some(at)) if row.reason == Some(RotateReason::Reset) => at,
+        (true, listed_at) => {
+            let base = listed_at.unwrap_or(row.created_at);
+            st.store.last_session_event_ts(&row.session_id).await?.unwrap_or(base).max(base)
+        }
+    };
+    let journal = st.store.session_journal(&row.session_id).await?.map(|n| pm::journal_line(&n.body));
+    Ok(Some(PmSessionInfo {
+        open: is_open,
+        title: session.title.clone(),
+        unseen: session.unseen,
+        last_activity,
+        session,
+        rotation: row.rotation,
+        reason: row.reason,
+        journal,
+        via: row.via.clone(),
+        reset_from: row.reset_from.clone(),
+    }))
+}
+
+/// The PM conversations, with only the `ended` newest ended ones (every one without it). An ended one past those
+/// costs no query beyond the list's own (PDT-760: every screen polls this, and ended ones only pile up).
+async fn pm_state(st: &AppState, ended: Option<i64>) -> Result<PmState, ApiError> {
     let mut open = vec![];
-    let mut ended = vec![];
+    let mut listed = vec![];
+    let mut ended_unlisted = 0u32;
+    let mut ended_seen = 0i64;
     // Newest first: the first open one is the newest (`current`, for clients that know only one).
     let mut current = None;
     let rows = st.store.list_pm_sessions().await?;
     let in_flight = st.pm_resets.lock().map(|r| r.clone()).unwrap_or_default();
     for row in &rows {
-        let Some(session) = st.store.get_session(&row.session_id).await? else { continue };
-        // One being reset stays listed (and in place) while its reset runs, until the fresh one takes its place
-        // (PDT-308). One whose reset never finished (pdtd stopped mid-way) is an ended conversation like a closed one.
-        let replaced = rows.iter().any(|r| r.reset_from.as_deref() == Some(row.session_id.as_str()));
-        let resetting = in_flight.contains(&row.session_id) && !replaced;
-        let is_open = row.rotation != Rotation::Done || resetting;
-        if is_open && current.is_none() {
-            current = Some(session.clone());
-        }
-        let last_activity = match (is_open, row.listed_at) {
-            (false, _) => row.ended_at.unwrap_or(row.created_at),
-            (true, Some(at)) if row.reason == Some(RotateReason::Reset) => at,
-            (true, listed_at) => {
-                let base = listed_at.unwrap_or(row.created_at);
-                st.store.last_session_event_ts(&row.session_id).await?.unwrap_or(base).max(base)
+        let (is_open, replaced) = openness(row, &rows, &in_flight);
+        if !is_open {
+            ended_seen += 1;
+            if ended.is_some_and(|n| ended_seen > n.max(0)) {
+                ended_unlisted += u32::from(!replaced);
+                continue;
             }
-        };
-        let journal = st.store.session_journal(&row.session_id).await?.map(|n| n.body);
-        let info = PmSessionInfo {
-            open: is_open,
-            title: session.title.clone(),
-            unseen: session.unseen,
-            last_activity,
-            session,
-            rotation: row.rotation,
-            reason: row.reason,
-            journal,
-            via: row.via.clone(),
-            reset_from: row.reset_from.clone(),
-        };
-        if is_open { open.push(info) } else { ended.push(info) }
+        }
+        let Some(info) = session_info(st, row, is_open).await? else { continue };
+        if is_open && current.is_none() {
+            current = Some(info.session.clone());
+        }
+        if is_open { open.push(info) } else { listed.push(info) }
     }
     open.sort_by_key(|i| std::cmp::Reverse(i.last_activity));
-    open.extend(ended);
-    Ok(PmState { current, sessions: open })
+    open.extend(listed);
+    Ok(PmState { current, sessions: open, ended_unlisted })
 }
 
 /// When a PM conversation last had activity, as the list orders it.
 async fn last_activity(st: &AppState, id: &str) -> Result<i64, ApiError> {
-    let state = pm_state(st).await?;
+    let state = pm_state(st, Some(0)).await?;
     Ok(state.sessions.iter().find(|i| i.session.id == id).map_or_else(now_ms, |i| i.last_activity))
 }
 
@@ -146,7 +188,7 @@ pub(crate) async fn start(
 
 /// Every PM conversation, the open ones first.
 pub async fn conversations(st: &AppState) -> Result<Vec<PmSessionInfo>, ApiError> {
-    Ok(pm_state(st).await?.sessions)
+    Ok(pm_state(st, None).await?.sessions)
 }
 
 /// A new PM conversation held `via` an integration too (`discord`), titled `title` or after its first message, which
@@ -1009,7 +1051,8 @@ async fn briefing_data(
         })
         .collect();
     let mut others = vec![];
-    for info in pm_state(st).await?.sessions {
+    // Only the open ones: the ended ones cost nothing.
+    for info in pm_state(st, Some(0)).await?.sessions {
         if !info.open || info.session.id == session_id || Some(info.session.id.as_str()) == reset_from {
             continue;
         }
@@ -1215,11 +1258,11 @@ pub(crate) fn takes_messages(s: &Session) -> bool {
 
 /// This module's API routes; `routes::router` merges them under `/api`.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
-    use axum::routing::{get, patch, post};
+    use axum::routing::{get, post};
     axum::Router::new()
         .route("/pm", get(state))
         .route("/pm/sessions", get(list).post(start))
-        .route("/pm/sessions/{id}", patch(self::patch).delete(close))
+        .route("/pm/sessions/{id}", get(get_one).patch(self::patch).delete(close))
         .route("/pm/sessions/{id}/reset", post(reset))
         .route("/pm/notes", get(list_notes).post(create_note))
         .route("/pm/notes/{id}", get(get_note).patch(patch_note).delete(delete_note))

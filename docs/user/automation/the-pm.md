@@ -49,7 +49,7 @@ working one shows a spinner.
   conversation's **⋯** menu (in its header, or right-click it in the list).
 - **Close…** when the topic is done: the PM writes a short journal entry (what was done, what's still open) and the
   conversation becomes read-only. The newest ended ones are listed under **Ended**, the rest under **All ended
-  conversations**.
+  conversations** (**Show older** at its foot lists the oldest).
 - **Reset…** when the topic carries on but the conversation has grown long or muddled: the PM writes its journal
   entry, and a fresh conversation takes its place with the same name, agent, model and permission mode, starting from
   that entry. It runs the PM persona as it is now, with any tools and instructions changed since. **Previous conversation** at its top opens the old history, read-only.

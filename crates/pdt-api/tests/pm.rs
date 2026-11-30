@@ -21,14 +21,14 @@ async fn a_pm_whose_agent_is_missing_says_so_by_name_and_starts_nothing() {
     let msg = v["message"].as_str().unwrap();
     assert!(msg.starts_with("Claude isn't installed") && !msg.contains("pdt-no-such-claude-xyz"), "{msg}");
     let (_, pm) = call(&env.app, "GET", "/api/pm", None).await;
-    assert_eq!(pm, json!({"current": null, "sessions": []}));
+    assert_eq!(pm, json!({"current": null, "sessions": [], "endedUnlisted": 0}));
 }
 
 #[tokio::test]
 async fn the_pm_answers_from_pdt_and_creates_tickets_after_a_yes() {
     let env = setup().await;
     let (_, pm) = call(&env.app, "GET", "/api/pm", None).await;
-    assert_eq!(pm, json!({"current": null, "sessions": []}));
+    assert_eq!(pm, json!({"current": null, "sessions": [], "endedUnlisted": 0}));
 
     let id = start_pm(&env, "who").await;
     let said = wait_said(&env, &id, 1).await;
@@ -409,6 +409,46 @@ async fn several_pm_conversations_run_at_once_each_with_its_own_transcript() {
     for id in [&cb, &pdt, &named, &fresh] {
         call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
     }
+}
+
+/// PDT-760: every screen polls `GET /api/pm`; it lists a journal's first line and, asked with `?ended=N`, only the `N`
+/// newest ended conversations. One conversation's own route has its whole journal.
+#[tokio::test]
+async fn the_pm_list_has_journals_first_lines_and_only_the_newest_ended_conversations() {
+    let env = setup().await;
+    let open = start_pm(&env, "Plan the cutover").await;
+    wait_said(&env, &open, 1).await;
+    let said = ask(&env, &open, r#"mcp: write_journal {"body": "Cutover set.\n\nStill open: DNS."}"#).await;
+    assert!(said.contains("\"written\": true"), "{said}");
+    let mut ended = vec![];
+    for _ in 0..3 {
+        let (_, v) = call(&env.app, "POST", "/api/pm/sessions", Some(json!({}))).await;
+        let id = v["id"].as_str().unwrap().to_string();
+        let (s, _) = call(&env.app, "DELETE", &format!("/api/pm/sessions/{id}"), None).await;
+        assert_eq!(s, StatusCode::NO_CONTENT);
+        ended.push(id);
+    }
+
+    let (_, pm) = call(&env.app, "GET", "/api/pm?ended=1", None).await;
+    let ids: Vec<&str> =
+        pm["sessions"].as_array().unwrap().iter().map(|i| i["session"]["id"].as_str().unwrap()).collect();
+    assert_eq!(ids, [open.as_str(), ended[2].as_str()], "every open one, then the newest ended one: {pm}");
+    assert_eq!(pm["endedUnlisted"], 2);
+    assert_eq!(pm["sessions"][0]["journal"], "Cutover set.", "a list has the journal's first line");
+    let (_, pm) = call(&env.app, "GET", "/api/pm", None).await;
+    assert_eq!((pm["sessions"].as_array().unwrap().len(), pm["endedUnlisted"].as_u64()), (4, Some(0)), "{pm}");
+
+    let (s, one) = call(&env.app, "GET", &format!("/api/pm/sessions/{open}"), None).await;
+    assert_eq!(s, StatusCode::OK, "{one}");
+    assert_eq!(
+        (one["open"].as_bool(), one["journal"].as_str()),
+        (Some(true), Some("Cutover set.\n\nStill open: DNS."))
+    );
+    let (s, one) = call(&env.app, "GET", &format!("/api/pm/sessions/{}", ended[0]), None).await;
+    assert_eq!((s, one["open"].as_bool()), (StatusCode::OK, Some(false)), "an ended one the list left out: {one}");
+    let (s, _) = call(&env.app, "GET", "/api/pm/sessions/nope", None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    call(&env.app, "POST", &format!("/api/sessions/{open}/kill"), None).await;
 }
 
 /// The conversation's events of `kind` with their text (`markdown` or `text`), in order.
