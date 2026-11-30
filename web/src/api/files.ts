@@ -75,8 +75,8 @@ export const filesApi = {
   fileDownloadUrl: (projectId: string, at: Checkout, path: string, o: DownloadOptions = {}) =>
     `/api/projects/${enc(projectId)}/files/download?${downloadQuery(at, path, o)}`,
   /** Fails with why a download would (a folder over the size cap, a file gone), before the browser saves an error. */
-  checkFileDownload: (projectId: string, at: Checkout, path: string, o: DownloadOptions = {}) =>
-    request<void>(`/api/projects/${enc(projectId)}/files/download?${downloadQuery(at, path, o, true)}`),
+  checkFileDownload: (projectId: string, at: Checkout, path: string, o: DownloadOptions = {}, signal?: AbortSignal) =>
+    request<void>(`/api/projects/${enc(projectId)}/files/download?${downloadQuery(at, path, o, true)}`, { signal }),
   /** Tells an agent session which files the user changed (it gets it once it is free). */
   tellFilesChanged: (projectId: string, t: TellFilesChanged) =>
     request<void>(`/api/projects/${enc(projectId)}/files/tell`, { method: 'POST', body: JSON.stringify(t) }),

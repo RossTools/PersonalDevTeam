@@ -75,8 +75,17 @@ export function stubApi(given: Record<string, Route>): Call[] {
     const key = exact in routes ? exact : `${call.method} ${call.path.split('?')[0]}`;
     if (!(key in routes)) return new Response(JSON.stringify({ code: 'not_found', message: exact }), { status: 404 });
     const route = routes[key];
-    // A function route may return a promise, to hold the response until the test resolves it.
-    const value = await (typeof route === 'function' ? (route as (c: Call) => unknown)(call) : route);
+    // A function route may return a promise, to hold the response until the test resolves it (or the request's
+    // signal aborts it, as fetch would).
+    const answer = Promise.resolve(typeof route === 'function' ? (route as (c: Call) => unknown)(call) : route);
+    const signal = init?.signal;
+    const value = await (signal
+      ? Promise.race([answer, new Promise<never>((_, reject) => {
+          const abort = () => reject(new DOMException('The operation was aborted.', 'AbortError'));
+          if (signal.aborted) abort();
+          else signal.addEventListener('abort', abort);
+        })])
+      : answer);
     if (value instanceof Reply) return new Response(JSON.stringify(value.body), { status: value.status });
     if (value instanceof Response) return value;
     return value === undefined ? new Response(null, { status: 204 }) : new Response(JSON.stringify(value), { status: 200 });
