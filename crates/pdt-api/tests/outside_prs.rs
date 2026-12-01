@@ -934,6 +934,48 @@ async fn a_merge_approved_again_after_its_watch_ran_out_is_watched_again() {
     assert_eq!(r["status"], "succeeded", "{r}");
 }
 
+/// PDT-807: on a reviewed pull request, each "Didn't merge" keeps the review that led to the approval, and the second
+/// drops the first's reason: blocked first by a merge watch that ran out, then by a merge no longer set. (The watch's
+/// limit is cut to two polls here.)
+#[tokio::test]
+async fn a_reviewed_prs_second_didnt_merge_keeps_its_review_and_drops_the_first_reason() {
+    let env = setup_with(Some(None)).await;
+    let (_, w) = call(&env.app, "GET", &format!("/api/workflows/{}", env.wf), None).await;
+    let mut doc = w["doc"].clone();
+    for n in doc["nodes"].as_array_mut().unwrap().iter_mut().filter(|n| n["id"] == "watch_wait") {
+        n["maxVisits"] = json!(2);
+    }
+    let (s, v) = call(&env.app, "PUT", &format!("/api/workflows/{}", env.wf), Some(json!({"doc": doc}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let mut seen = HashSet::new();
+    let pr = approved(&env, 42, &mut seen).await;
+    let id = newest_run(&env).await;
+    env.gh.set_runs(&pr.head_branch, vec![ci(&pr.head_branch, "sha-42", CiState::Passed)]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "watch_wait");
+    set_to_merge(&env, &pr, true);
+    time_passes(&env, &id).await;
+    time_passes(&env, &id).await;
+    let (node, step) = waiting(&env, &id).await;
+    assert_eq!(node, "blocked", "not merged in time");
+    let q = gates(&env).await[0]["body"]["question"].as_str().unwrap().to_string();
+    assert!(q.contains("It was set to merge but hadn't merged after 12 hours."), "{q}");
+    assert!(q.contains("Suggests merge."), "the review: {q}");
+
+    answer(&env, &id, &step, "approve_merge", None).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_ci");
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "watch_wait", "merged again and watched");
+    // Taken off auto-merge this time.
+    env.gh.set_pr(&pr.head_branch, Some(change(&pr)));
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "blocked");
+    let q = gates(&env).await[0]["body"]["question"].as_str().unwrap().to_string();
+    assert!(q.contains("It isn't set to merge."), "{q}");
+    assert!(!q.contains("hadn't merged after 12 hours"), "the first block's reason is gone: {q}");
+    assert!(q.contains("Suggests merge."), "the review is still there: {q}");
+}
+
 /// Dependabot's text for a grouped update (#613): its release notes, at GitHub's cap of 65,535 characters.
 const DEPENDABOT_BODY: &str = include_str!("fixtures/outside_prs/dependabot-613-body.md");
 

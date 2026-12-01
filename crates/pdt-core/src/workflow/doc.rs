@@ -51,7 +51,8 @@ pub struct Node {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub max_visits: Option<u32>,
     /// A visit here starts every loop limit over: visits count from the last time the run passed it (a person's
-    /// go-ahead, so a path taken again after it gets its whole budget again).
+    /// go-ahead, so a path taken again after it gets its whole budget again), and `{{pass.<node>}}` reads only
+    /// outputs since.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(optional, as = "Option<bool>")]
     pub resets_visits: bool,
@@ -136,9 +137,15 @@ impl WorkflowDoc {
     /// The visits of `node` that count toward its loop limit, from the run's finished steps (node and `seq`): those
     /// after the run last passed a node that `resets_visits`.
     pub fn loop_visits(&self, node: &str, finished: &[(&str, i64)]) -> usize {
-        let resets = |id: &str| self.node(id).is_some_and(|n| n.resets_visits);
-        let from = finished.iter().filter(|(id, _)| resets(id)).map(|(_, seq)| *seq).max();
+        let from = self.pass_start(finished);
         finished.iter().filter(|(id, seq)| *id == node && from.is_none_or(|f| *seq > f)).count()
+    }
+
+    /// Where the run's current pass starts, from its finished steps (node and `seq`): the `seq` of the last one of a
+    /// node that `resets_visits`. `{{pass.<node>}}` reads only outputs from there on (PDT-807).
+    pub fn pass_start(&self, finished: &[(&str, i64)]) -> Option<i64> {
+        let resets = |id: &str| self.node(id).is_some_and(|n| n.resets_visits);
+        finished.iter().filter(|(id, _)| resets(id)).map(|(_, seq)| *seq).max()
     }
 }
 
@@ -180,6 +187,8 @@ mod tests {
         // Out of order, the latest reset still counts.
         assert_eq!(d.loop_visits("poll", &[("poll", 4), ("go", 3), ("poll", 1), ("go", 0)]), 1);
         assert_eq!(d.loop_visits("go", &steps), 0);
+        assert_eq!(d.pass_start(&steps), Some(3));
+        assert_eq!(d.pass_start(&steps[..2]), None);
     }
 
     #[test]

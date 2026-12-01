@@ -351,7 +351,9 @@ no runs: PDT reads it from the **Notification rules** workflow as it makes each 
 **projects** set to give those projects their own levels.
 
 A step's settings can use what came before: `{{trigger.ticketKey}}` is the event's ticket, `{{steps.review.summary}}`
-is what the step called `review` handed in; the settings panel has a picker for these. Secrets go in as
+is what the step called `review` handed in; the settings panel has a picker for these. `{{pass.review.summary}}` is
+the same, but only if that step ran since the run last passed a step with **Start them over here**, so a question
+asked again after a go-ahead gives only this time's reasons. Secrets go in as
 `{{secret.name}}` and are filled in only as the step runs (see [Secrets](../your-machine/secrets.md)).
 
 What a step read from another service, such as a Jira issue's summary, description and comments, reaches an agent

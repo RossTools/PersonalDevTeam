@@ -163,17 +163,35 @@ pub(crate) fn trigger_value(st: &AppState, e: &LogEvent) -> Value {
     v
 }
 
-/// The run's context for references: `trigger`, `steps.<node>` (latest output), `state`, `run`, `workflow`.
-fn context(wf: &Workflow, run: &Run, steps: &[Step], state: serde_json::Map<String, Value>, dry_run: bool) -> Value {
-    let mut outputs = serde_json::Map::new();
+/// The run's context for references: `trigger`, `steps.<node>` (latest output), `pass.<node>` (latest output since
+/// the run last passed a node that resets visits: `WorkflowDoc::pass_start`), `state`, `run`, `workflow`.
+fn context(
+    wf: &Workflow,
+    doc: &WorkflowDoc,
+    run: &Run,
+    steps: &[Step],
+    state: serde_json::Map<String, Value>,
+    dry_run: bool,
+) -> Value {
+    let finished: Vec<(&str, i64)> = steps
+        .iter()
+        .filter(|s| matches!(s.status, StepStatus::Succeeded | StepStatus::Failed))
+        .map(|s| (s.node_id.as_str(), s.seq))
+        .collect();
+    let from = doc.pass_start(&finished);
+    let (mut outputs, mut pass) = (serde_json::Map::new(), serde_json::Map::new());
     for s in steps.iter().filter(|s| s.status == StepStatus::Succeeded) {
         outputs.insert(s.node_id.clone(), s.output.clone());
+        if from.is_none_or(|f| s.seq >= f) {
+            pass.insert(s.node_id.clone(), s.output.clone());
+        }
     }
     let state: serde_json::Map<String, Value> =
         state.into_iter().filter(|(k, _)| !k.starts_with(super::nodes::schedule::RESERVED_STATE)).collect();
     json!({
         "trigger": run.trigger,
         "steps": outputs,
+        "pass": pass,
         "state": state,
         "run": {"id": run.id, "workflowId": run.workflow_id, "dryRun": dry_run},
         "workflow": {"id": wf.id, "name": wf.name},
@@ -187,14 +205,16 @@ pub(crate) fn outside_fields(reg: &crate::integrations::Registry, trigger: &Valu
     t.outside_of(trigger)
 }
 
-/// The outside parts of the steps' outputs in `ctx` (`steps.<node>.<path>`), as their nodes' kinds declare them
-/// (`NodeKind::outside_output`, PDT-742).
+/// The outside parts of the steps' outputs in `ctx` (`steps.<node>.<path>`, and the same under `pass`), as their
+/// nodes' kinds declare them (`NodeKind::outside_output`, PDT-742).
 pub(crate) fn step_outside(reg: &crate::integrations::Registry, doc: &WorkflowDoc, ctx: &Value) -> Vec<String> {
     let Some(steps) = ctx["steps"].as_object() else { return vec![] };
     steps
         .keys()
         .filter_map(|id| Some((id, reg.catalog().get(&doc.node(id)?.kind)?)))
-        .flat_map(|(id, kind)| kind.outside_output().iter().map(move |p| format!("steps.{id}.{p}")))
+        .flat_map(|(id, kind)| {
+            kind.outside_output().iter().flat_map(move |p| ["steps", "pass"].map(|root| format!("{root}.{id}.{p}")))
+        })
         .collect()
 }
 
@@ -849,7 +869,7 @@ async fn claim<'a>(
         return fail_step(st, doc, run, step, e, true).await.map(ended);
     }
     let state = st.store.workflow_state(&wf.id).await.map_err(err)?;
-    let ctx = context(wf, run, steps, state.clone(), false);
+    let ctx = context(wf, doc, run, steps, state.clone(), false);
     let mut input = resolve_keeping(&config, &ctx, &["event", "secret"]);
     let origin = crate::untrusted::origin(st, run).await.map(|r| r.trigger);
     let called = crate::untrusted::called_with_outside(st, run).await;

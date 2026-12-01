@@ -518,7 +518,9 @@ engine's tick waits, writing a probe row (`Store::probe_writes`) after a backoff
 works, events that could not be logged (kept in memory by `emit_event`) are logged, and unprocessed events start their
 runs, each once by its run key. A node's loop limit (`maxVisits`) counts its finished steps in the run since the run
 last passed a node marked `resetsVisits` (`WorkflowDoc::loop_visits`; the outside-PR template's recorded approval, so
-each Approve & merge gets the whole CI wait and merge watch again). Agent steps start a session with a
+each Approve & merge gets the whole CI wait and merge watch again). References read `steps.<node>` (its latest output
+in the run) or `pass.<node>` (the latest since that reset, `WorkflowDoc::pass_start`: "Didn't merge" reads its
+reasons there, so an earlier block's don't stay). Agent steps start a session with a
 persona and wait for its `submit_outcome`; messages to agents go through the outbox (`workflow/outbox.rs`), which
 waits for the agent to be idle. Built-in workflows (`workflow/builtins/`) and templates (the Pipeline:
 `workflow/pipeline.rs`) are installed by PDT and follow newer versions until the user edits them. A template fills

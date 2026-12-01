@@ -86,13 +86,15 @@ as a review; it is reviewed again when its author pushes. Close closes it, with 
 
 /// The Inbox question when it didn't merge (CI failed, GitHub refused, the merge queue dropped it, or it waited too
 /// long), from a read of the pull request just before asking (`why`). Every way there says why (PDT-776): the read's
-/// own error, a sentence for each wait that ran out, and the error of the step GitHub or CI failed at.
+/// own error, a sentence for each wait that ran out, and the error of the step GitHub or CI failed at. Those come
+/// from `pass`, this approval's steps only (`approved` resets visits), so an earlier block's reason doesn't stay
+/// (PDT-807); the review that led to the approval comes from `steps`.
 const BLOCKED: &str = "**[{{trigger.repo}}#{{trigger.number}}]({{trigger.url}})** by {{trigger.author}} didn't \
 merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}}{{steps.why.error}} {{steps.why.ciUrl}}\n\
-{{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{steps.merge.reason}} {{steps.update.reason}} \
-{{steps.ci_limit.value}}{{steps.watch_limit.value}}{{steps.base_limit.value}}\n\n\
-{{steps.check_ci.error}} {{steps.base.error}} {{steps.base_now.error}} {{steps.update.error}} \
-{{steps.still_approved.error}} {{steps.merge.error}} {{steps.watch.error}}\n\n\
+{{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{pass.merge.reason}} {{pass.update.reason}} \
+{{pass.ci_limit.value}}{{pass.watch_limit.value}}{{pass.base_limit.value}}\n\n\
+{{pass.check_ci.error}} {{pass.base.error}} {{pass.base_now.error}} {{pass.update.error}} \
+{{pass.still_approved.error}} {{pass.merge.error}} {{pass.watch.error}}\n\n\
 {{steps.review.summary}}\n\n\
 Approve & merge tries again once CI passes. Request changes posts your note on it as a review. Close closes it.";
 
@@ -517,7 +519,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
             2360,
             -480,
             "blocked",
-            "This pull request can't merge yet: {{steps.merge.reason}} {{steps.why.ciUrl}}",
+            "This pull request can't merge yet: {{pass.merge.reason}} {{steps.why.ciUrl}}",
         ),
         close("blocked_close", 2360, -360, "blocked"),
         // Everyone else, majors and other bots: the PR Reviewer reads the diff, the user decides.
@@ -1063,7 +1065,7 @@ mod tests {
     }
 
     /// PDT-776: "Didn't merge" says why on every way to it: each step whose error leads there has its error in the
-    /// question, and each wait that runs out has a sentence of its own.
+    /// question, and each wait that runs out has a sentence of its own. Each from this approval's pass (PDT-807).
     #[test]
     fn didnt_merge_says_why_on_every_way_there() {
         for tickets in [false, true] {
@@ -1074,7 +1076,7 @@ mod tests {
                 d.edges.iter().filter(|e| e.to == "why" && e.port == "error").map(|e| e.from.as_str()).collect();
             assert!(into_why.len() >= 6, "{into_why:?}");
             for n in into_why {
-                assert!(q.contains(&format!("{{{{steps.{n}.error}}}}")), "{n}'s error: {q}");
+                assert!(q.contains(&format!("{{{{pass.{n}.error}}}}")), "{n}'s error: {q}");
             }
             for (wait, port, limit) in [
                 ("wait_ci", "error", "ci_limit"),
@@ -1086,7 +1088,7 @@ mod tests {
                 assert_eq!(d.next(limit, "default"), ["why"], "{limit}");
                 let says = d.node(limit).unwrap().config["value"].as_str().unwrap();
                 assert!(says.ends_with('.') && !says.contains("loop limit"), "a sentence: {says}");
-                assert!(q.contains(&format!("{{{{steps.{limit}.value}}}}")), "{limit}: {q}");
+                assert!(q.contains(&format!("{{{{pass.{limit}.value}}}}")), "{limit}: {q}");
             }
         }
     }
