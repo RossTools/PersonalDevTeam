@@ -139,6 +139,7 @@ fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch
     };
     let mut last_heard = Instant::now();
     let kill = |child: &mut std::process::Child| {
+        kill_tree(child);
         let _ = child.kill();
         let _ = child.wait();
     };
@@ -184,6 +185,30 @@ fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch
     }
     Err(command_failed(why))
 }
+
+/// Ends what git started along with it. On Windows, killing `git.exe` alone leaves the git it runs (Git for
+/// Windows' launcher starts the real one) and its transport helpers going, holding the staging folder's files open
+/// so it can't be removed until they end on their own. Elsewhere a child left running doesn't stop the removal.
+#[cfg(windows)]
+fn kill_tree(child: &std::process::Child) {
+    use std::os::windows::process::CommandExt;
+    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+    // The system copy, not whatever `taskkill` the PATH would find first.
+    let program = std::env::var_os("SystemRoot")
+        .map(|root| std::path::PathBuf::from(root).join("System32").join("taskkill.exe"))
+        .filter(|p| p.is_file())
+        .unwrap_or_else(|| std::path::PathBuf::from("taskkill.exe"));
+    let _ = Command::new(program)
+        .args(["/T", "/F", "/PID", &child.id().to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .creation_flags(CREATE_NO_WINDOW)
+        .status();
+}
+
+#[cfg(not(windows))]
+fn kill_tree(_child: &std::process::Child) {}
 
 /// Whether `line` is one of git's progress reports (`Receiving objects:  45% (450/1000)`, `…, done.`) rather than
 /// something it has to say.
