@@ -188,20 +188,24 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
         "list_todos" => {
             let a: ListTodos = args(a)?;
             let f = crate::todos::filter(st, a.project.as_deref(), a.done).await.map_err(api)?;
-            let todos: Vec<Value> = st
-                .store
-                .list_todos(&f)
-                .await
-                .map_err(store)?
-                .into_iter()
-                .map(|t| {
-                    json!({"id": t.id, "title": t.title, "body": t.body, "done": t.done, "project": t.project_key,
-                           "ticket": t.ticket_key, "ticketTitle": t.ticket_title, "createdAt": t.created_at,
-                           "updatedAt": t.updated_at, "doneAt": t.done_at, "dueOn": t.due_on, "dueTime": t.due_time,
-                           "recurrence": t.recurrence})
-                })
-                .collect();
-            Ok(json!({"todos": todos}))
+            // A linked external ticket's title is what an outsider wrote (PDT-743): fenced, as `get_ticket` does.
+            let outside = crate::untrusted::Outside::new();
+            let mut external = std::collections::HashMap::new();
+            let mut todos: Vec<Value> = vec![];
+            for t in st.store.list_todos(&f).await.map_err(store)? {
+                let ticket_title = match (&t.ticket_id, t.ticket_title) {
+                    (Some(id), Some(title)) => {
+                        let fence = crate::untrusted::external_ticket(st, id, &mut external).await.map_err(api)?;
+                        Some(if fence { outside.wrap(&title) } else { title })
+                    }
+                    (_, title) => title,
+                };
+                todos.push(json!({"id": t.id, "title": t.title, "body": t.body, "done": t.done,
+                                  "project": t.project_key, "ticket": t.ticket_key, "ticketTitle": ticket_title,
+                                  "createdAt": t.created_at, "updatedAt": t.updated_at, "doneAt": t.done_at,
+                                  "dueOn": t.due_on, "dueTime": t.due_time, "recurrence": t.recurrence}));
+            }
+            Ok(outside.noted(json!({"todos": todos})))
         }
         other => Err(format!("no tool is called {other}")),
     }

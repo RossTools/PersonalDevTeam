@@ -175,8 +175,10 @@ A workflow page edits one draft three ways:
 
 - **Graph**: steps as boxes joined by arrows. **Add node** adds a step after the selected one; drag from a step's
   port (one of its exits) to another step to join them; **Delete** removes one; **Arrange** tidies the layout.
-- **Outline**: an indented list, each trigger with its steps and a branch per exit; use a row's **⋯** to add, move or
-  remove a step. An exit nothing follows reads **→ ends here**: a run that takes it simply ends. The default on a phone.
+- **Outline**: a tree, each trigger with its steps and a branch per exit. Up and Down move between rows, Left and Right
+  fold and unfold a step's branches, Enter opens a step. A row's **⋯** (or right-click) adds, moves or removes a step,
+  and an exit's **Add step** adds one there. An exit nothing follows reads **→ ends here**: a run that takes it simply
+  ends. The default on a phone.
 - **Text**: the whole workflow as JSON or TOML.
 
 Click a step to change its settings, its **Title**, and **When it fails**: **Retries**, **Time limit**, **Visits per

@@ -741,8 +741,19 @@ pub(crate) mod tests {
         assert_eq!(hand_over_args(&given, &dir), want(&["--x"]), "the resolved folder replaces the given one");
     }
 
+    /// The data folder's pdt-host lock, held until dropped.
+    pub(crate) struct HeldLock(std::fs::File);
+
+    impl Drop for HeldLock {
+        /// Unlocks before closing: a child another test forks in the meantime shares the open file (until it execs),
+        /// and closing only this copy would leave the lock held for that moment (PDT-806).
+        fn drop(&mut self) {
+            let _ = self.0.unlock();
+        }
+    }
+
     /// Holds the data folder's pdt-host lock, as a running pdt-host does.
-    pub(crate) fn hold_lock(cfg: &HostConfig) -> std::fs::File {
+    pub(crate) fn hold_lock(cfg: &HostConfig) -> HeldLock {
         std::fs::create_dir_all(&cfg.data_dir).unwrap();
         let f = std::fs::File::options()
             .create(true)
@@ -751,7 +762,7 @@ pub(crate) mod tests {
             .open(cfg.data_dir.join("pdt-host.lock"))
             .unwrap();
         f.lock().unwrap();
-        f
+        HeldLock(f)
     }
 
     #[test]

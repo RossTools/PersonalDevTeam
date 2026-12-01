@@ -20,7 +20,8 @@
 //! from there into the project's checkout first (`exec::pull_branch`), so the change request, its merge and the push
 //! go on here as for any branch, and CI runs in its worktree there (`exec::start_remote_ci`), its output in the same
 //! log. A refused push's catching up merges the base into the branch there. The branch is brought here before the
-//! lock every project's change requests share is taken, so an instance that is slow or hangs holds up only that branch.
+//! lock every project's change requests share is taken, and a merge's push and catching up run after it is let go, so
+//! an instance or a git remote that is slow or hangs holds up only that branch (and its project's other merges).
 
 use crate::error::{ApiError, OrNotFound};
 use crate::extract::ApiPath;
@@ -63,11 +64,15 @@ pub(crate) struct LocalCiState {
     /// Each running CI process by run id, with the signal that stops it.
     live: Mutex<HashMap<i64, Arc<tokio::sync::Notify>>>,
     /// One change request moves on at a time (two reads at once would open two, or start CI twice). Never held across
-    /// a call to a remote instance: a remote attempt's branch is brought here under its branch's lock first.
+    /// git's remote or a call to a remote instance: a remote attempt's branch is brought here under its branch's lock
+    /// first, and a merge pushed to `[push] remote` (with a refused push's catching up) runs after it is let go, under
+    /// the branch's lock and its project's [`Self::pushing`] lock (PDT-811).
     step: tokio::sync::Mutex<()>,
     /// By (project, branch): one read of a branch's change request at a time, from bringing a remote attempt's branch
     /// here to the end of its step, so the branch doesn't move under its own step (PDT-751).
     branches: Mutex<HashMap<(String, String), BranchLock>>,
+    /// By project: one merge pushed to its remote at a time, as each moves the project's base (PDT-811).
+    pushes: Mutex<HashMap<String, BranchLock>>,
     /// How many refused pushes each change request recovered from, by id (PDT-245).
     recoveries: Mutex<HashMap<i64, u32>>,
     /// (project, branch) of each run that ended.
@@ -82,6 +87,7 @@ impl Default for LocalCiState {
             live: Default::default(),
             step: Default::default(),
             branches: Default::default(),
+            pushes: Default::default(),
             recoveries: Default::default(),
             ended: tx,
             ended_rx: Mutex::new(Some(rx)),
@@ -103,6 +109,13 @@ impl LocalCiState {
         let mut m = self.branches.lock().unwrap_or_else(|e| e.into_inner());
         m.retain(|_, l| Arc::strong_count(l) > 1);
         m.entry((project.to_string(), branch.to_string())).or_default().clone()
+    }
+
+    /// The lock of `project`'s merges pushed to its remote (the locks no merge holds are dropped).
+    fn pushing(&self, project: &str) -> BranchLock {
+        let mut m = self.pushes.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, l| Arc::strong_count(l) > 1);
+        m.entry(project.to_string()).or_default().clone()
     }
 }
 
@@ -192,7 +205,7 @@ impl LocalForge {
             Some(a) if a.instance_id.is_some() => Some(self.pull(&a).await),
             _ => None,
         };
-        let _one = self.ci.step.lock().await;
+        let one = self.ci.step.lock().await;
         let change = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)?;
         let attempt = self.attempt(branch).await?;
         let remote = match &attempt {
@@ -280,6 +293,12 @@ impl LocalForge {
         let remote = remote.flatten();
         let ready = change.auto_merge && reached && mergeable == Mergeable::Mergeable && ci == Some(CiState::Passed);
         if ready && let Some(push) = &self.push {
+            // The push, and a refused one's catching up, wait on the remote (git's, or the instance the branch is on):
+            // every project's change requests wait on `step`, so it is let go first. The branch's lock keeps this
+            // change request's reads out, and the project's push lock its other merges.
+            drop(one);
+            let pushing = self.ci.pushing(&self.project_id);
+            let _pushing = pushing.lock().await;
             let message = format!("Merge {branch}: {}", change.title);
             // Merged or not, the stored change request has the news (merged, or no longer set to merge).
             self.merge_and_push(&attempt, &change, push, &message, remote.as_ref()).await?;
