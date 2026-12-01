@@ -5,3 +5,10 @@ slow-timeout = { period = "30s", terminate-after = 4 }
 
 [profile.ci]
 fail-fast = false
+
+# Windows runners sometimes stall every process for ~30 s, and a web run that a runs test waits on misses its 30 s
+# wait. One retry there, only for those tests; nextest still reports a retried pass as FLAKY.
+[[profile.ci.overrides]]
+platform = 'cfg(windows)'
+filter = 'binary_id(pdt-api::integration) & test(/^runs::/)'
+retries = 1
