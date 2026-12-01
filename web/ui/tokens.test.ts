@@ -158,8 +158,8 @@ describe('switch contrast (PDT-578)', () => {
 });
 
 describe('code comment contrast (PDT-764)', () => {
-  // Comments are the faintest syntax colour; AA (4.5:1) on the page, the editor and every diff line they sit on. The
-  // dark theme's changed-word highlights don't pass yet, so only the light theme checks them.
+  // Comments are the faintest syntax colour; AA (4.5:1) on the page, the editor, every diff line and every changed-word
+  // highlight they sit on, in both themes.
   const lines = ['--pdt-bg', '--pdt-surface', '--pdt-diff-add', '--pdt-diff-del'];
   const words = ['--pdt-diff-add-strong', '--pdt-diff-del-strong'];
   for (const [theme, marker] of [
@@ -181,7 +181,7 @@ describe('code comment contrast (PDT-764)', () => {
       const under = solid(t.endsWith('-strong') ? t.replace('-strong', '') : '--pdt-surface');
       return `#${[r, g, b].map((c, i) => Math.round(c * a + parseInt(under.slice(1 + 2 * i, 3 + 2 * i), 16) * (1 - a)).toString(16).padStart(2, '0')).join('')}`;
     };
-    it.each(theme === 'light' ? [...lines, ...words] : lines)(`${theme}: comments pass AA on %s`, (bg) => {
+    it.each([...lines, ...words])(`${theme}: comments pass AA on %s`, (bg) => {
       expect(contrast(get('--pdt-code-comment'), solid(bg))).toBeGreaterThanOrEqual(4.5);
     });
   }
