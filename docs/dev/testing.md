@@ -11,6 +11,9 @@ How PDT's own tests are run and what they must never touch. Before pushing, run 
   in two builds) and split across parallel jobs, each in a fresh checkout with the archives' `target/` (docs/SDLC.md
   "Build once, test in partitions"): a test may run in any job, and can rely only on the checkout, its own test
   binary and its package's binaries (`env!("CARGO_BIN_EXE_…")`), not on anything else a build wrote.
+- **Retries:** none, except on Windows CI for pdt-api's `runs::` tests (one retry, `.config/nextest.toml`): the
+  runners there sometimes stall every process for about 30 s, longer than those tests wait for a web run to answer. A
+  retried pass shows as FLAKY in the log; a flaky test anywhere else is fixed, not retried.
 - **Slow requests:** a request still running after 2 s logs a warning (`crates/pdt-api/src/slow.rs`), but the tests
   install no tracing subscriber and nextest hides a passing test's output. With `PDT_SLOW_REQUESTS_LOG` set to a
   file, each warning is also appended there as a line naming the test. CI's test jobs set it, print the file in a
