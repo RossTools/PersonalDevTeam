@@ -33,7 +33,7 @@ pub(crate) async fn guard(State(st): State<AppState>, req: Request, next: Next) 
     let caller = caller(req.headers());
     match check(&caller, st.owner().as_deref()) {
         Ok(()) if matches!(caller, Caller::Tailnet { .. }) => {
-            let revoke = Revoke(Some(Watched { st, caller, changed }));
+            let revoke = Revoke::watch(st, caller, changed);
             let mut req = req;
             req.extensions_mut().insert(revoke.clone());
             let res = next.run(req).await;
@@ -70,6 +70,12 @@ struct Watched {
 }
 
 impl Revoke {
+    /// Watches `caller`, already let in, for losing access. `changed` is subscribed before the check that let it in,
+    /// so a change in between is not missed. A caller that is not from the tailnet is never revoked.
+    pub(crate) fn watch(st: AppState, caller: Caller, changed: tokio::sync::watch::Receiver<u64>) -> Self {
+        Self(matches!(caller, Caller::Tailnet { .. }).then(|| Watched { st, caller, changed }))
+    }
+
     pub(crate) async fn revoked(self) {
         let Some(Watched { st, caller, mut changed }) = self.0 else { return std::future::pending().await };
         loop {

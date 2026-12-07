@@ -25,8 +25,8 @@ Set the owner on the machine itself: until there is one, PDT turns every remote 
   Funnel are refused.
 - **From the internet**: nobody. PDT doesn't use Funnel and opens no port.
 
-Changing the owner or turning remote access off takes effect at once: terminals and live views already open over
-the tailnet close, and only the new owner can open them again.
+Changing the owner or turning remote access off takes effect at once: terminals, live views and web runs' WebSockets
+already open over the tailnet close, and only the new owner can open them again.
 
 Runs started from PDT (a dev server, say) get an HTTPS address on the tailnet too, so their links work from your
 phone. Only the owner gets through to them, as with PDT itself: PDT checks each request before passing it on to

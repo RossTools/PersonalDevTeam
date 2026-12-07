@@ -530,7 +530,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **A tailnet connection closes when its caller loses access.** The owner check runs once per request, so a
   WebSocket or event stream would outlive a change of owner or remote access turned off. The identity guard ends a
   tailnet caller's `text/event-stream` body itself; a WebSocket handler takes `identity_guard::Revoke` and runs its
-  socket's work in `Revoke::guard`. Settings saves bump `AppState::access_changed`, which makes them check again.
+  socket's work in `Revoke::guard`; a web run's proxy (`remote_proxy.rs`) runs each upgraded tunnel in it too, from a
+  `Revoke::watch` subscribed before its owner check. Settings saves bump `AppState::access_changed`, which makes them check again.
 - **A browser can't change anything from another page.** The host guard refuses an `Origin` that isn't an allowed
   host, and a change (not GET, HEAD or OPTIONS) whose `Sec-Fetch-Site` is there but isn't `same-origin` or `none`. A
   route that reads its body as raw bytes and parses JSON from it reads it through `host_guard::optional_json`, which
