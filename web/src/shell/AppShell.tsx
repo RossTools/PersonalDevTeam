@@ -1001,7 +1001,7 @@ export function AppShell() {
               <ScreenSuspense><PhoneInboxItem items={inboxItems} snoozed={snoozedItems} updates={updateItems}
                 itemId={inboxId} loading={inbox.isLoading} onMove={moveInbox} onList={() => goBack(routePath(viewRoute('inbox')))} onOpenTarget={openTarget} /></ScreenSuspense>
             ) : view === 'inbox' ? (
-              <ScreenSuspense><InboxView items={inboxItems} snoozed={snoozedItems} updates={updateItems} selectedId={inboxId} onSelect={setInboxId} onOpenTarget={openTarget} loading={inbox.isPending} failed={inboxFailed} onSettings={() => showProjectSettings(NOTIFICATIONS)} /></ScreenSuspense>
+              <ScreenSuspense><InboxView items={inboxItems} snoozed={snoozedItems} updates={updateItems} selectedId={inboxId} onSelect={setInboxId} onOpenTarget={openTarget} loading={inbox.isPending} failed={inboxFailed} error={inbox.error} onRetry={() => void inbox.refetch()} onSettings={() => showProjectSettings(NOTIFICATIONS)} /></ScreenSuspense>
             ) : view === 'pm' ? (
               <ScreenSuspense><PmView selection={pmSelection} onSelect={setPmSelection} onNew={newPmSession} /></ScreenSuspense>
             ) : view === 'notes' ? (

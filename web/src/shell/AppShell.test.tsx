@@ -296,7 +296,7 @@ describe('Get started (PDT-230)', () => {
     });
     renderWithQuery(<AppShell />);
     expect((await screen.findByText(/Can't reach the host/)).closest('[role=alert]')).toBeInTheDocument();
-    expect(await screen.findAllByText(/Can't load the Inbox/)).not.toHaveLength(0);
+    expect(await screen.findAllByText(/The Inbox could not be loaded/)).not.toHaveLength(0);
     expect(screen.queryByText(/Nothing waits on you/)).toBeNull();
   });
 
@@ -331,11 +331,11 @@ describe('Get started (PDT-230)', () => {
     });
     const { qc } = renderWithQuery(<AppShell />);
     // The list column and the work area.
-    await waitFor(() => expect(screen.getAllByText(/Can't load the Inbox/)).toHaveLength(2));
-    expect(await screen.findByText("Can't load updates.")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getAllByText(/The Inbox could not be loaded/)).toHaveLength(2));
+    expect(await screen.findByText('Updates could not be loaded.')).toBeInTheDocument();
     await act(() => { void qc.invalidateQueries({ queryKey: ['inbox'] }); });
     await waitFor(() => expect(calls.filter((c) => c.path.startsWith('/api/inbox')).length).toBeGreaterThan(1));
-    expect(screen.getAllByText(/Can't load the Inbox/)).toHaveLength(2);
+    expect(screen.getAllByText(/The Inbox could not be loaded/)).toHaveLength(2);
     expect(screen.queryByText(/Nothing waits on you/)).toBeNull();
     expect(screen.queryByText(/Can't reach the host/)).toBeNull();
   });
