@@ -115,8 +115,9 @@ reviewed. An update whose versions PDT can't read (from its title, or for a grou
 is reviewed like any other, and a failure comes to your Inbox.
 
 Dependabot doesn't answer reviews, so its pull requests aren't offered **Request changes**. Instead:
-- **Ignore this version** comments `@dependabot ignore this major version` (or `minor` or `patch`, matching the
-  update), and Dependabot closes it. A grouped update only takes commands for each of its dependencies, so it isn't
+- **Ignore this major version** (or **minor** or **patch**, the part of the version the update changes) comments
+  that command for Dependabot, `@dependabot ignore this minor version`, and Dependabot closes it. A pre-1.0 update
+  names the part that changed: ignoring `0.3.1` to `0.4.0` skips only the `0.4` releases, not every later `0.x` one. A grouped update only takes commands for each of its dependencies, so it isn't
   offered this: use **Hand to a Coder** or **Close**.
 - **Recreate** comments `@dependabot recreate`: Dependabot makes the update again from scratch, and the new version is
   reviewed like the first.
