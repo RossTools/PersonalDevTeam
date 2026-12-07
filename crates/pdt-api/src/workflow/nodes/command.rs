@@ -334,20 +334,30 @@ fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
         if a == "-" {
             return reads;
         }
-        // Flags that take the next arg as their value, not a script file.
-        if matches!(a, "-o" | "+o" | "-O" | "+O" | "-W" | "-X" | "-I") {
+        // A flag that takes the next arg as its value, not a script file.
+        if value_flag(name, a) {
             args.next();
             continue;
         }
-        // A shell's cluster (`-eus`): `c` takes code from the args, `s` reads it from stdin, the rest are settings.
+        // `deno run -`, `bun run -`: the script comes after the subcommand.
+        if matches!(name, "deno" | "bun") && a == "run" {
+            continue;
+        }
+        // A shell's cluster (`-eus`, `-euo pipefail`, `+o`): `c` takes code from the args, `s` reads it from stdin,
+        // `o` and `O` take the next arg as their value, the rest are settings.
         if shell
-            && let Some(f) = a.strip_prefix('-').filter(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphabetic()))
+            && let Some(f) =
+                a.strip_prefix(['-', '+']).filter(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphabetic()))
         {
-            if f.contains('c') {
+            let minus = a.starts_with('-');
+            if minus && f.contains('c') {
                 return None;
             }
-            if f.contains('s') {
+            if minus && f.contains('s') {
                 return reads;
+            }
+            for _ in f.chars().filter(|c| matches!(c, 'o' | 'O') || (name == "fish" && *c == 'C')) {
+                args.next();
             }
             continue;
         }
@@ -361,6 +371,63 @@ fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
         }
     }
     reads
+}
+
+/// A flag of interpreter `name` that takes the next arg as its value (`bash -o pipefail`, `node -r dotenv/config`),
+/// so that arg isn't a script file. Joined values (`--require=x`, `-Ilib`) are a single arg and need nothing here.
+fn value_flag(name: &str, arg: &str) -> bool {
+    let flags: &[&str] = match name {
+        "bash" => &["--rcfile", "--init-file"],
+        "fish" => &["--init-command", "--features", "--debug", "--debug-output", "--profile"],
+        "python" => &["-W", "-X", "--check-hash-based-pycs"],
+        "node" => &[
+            "-r",
+            "--require",
+            "--import",
+            "--loader",
+            "--experimental-loader",
+            "-C",
+            "--conditions",
+            "--env-file",
+            "--input-type",
+            "--title",
+            "--inspect-port",
+        ],
+        "ruby" => &["-r", "-I", "-C", "-E", "--encoding", "--external-encoding", "--internal-encoding"],
+        "perl" => &["-I", "-M", "-m"],
+        "php" => &["-d", "-c", "-z"],
+        "lua" => &["-l"],
+        "osascript" => &["-l", "-s"],
+        "deno" | "bun" => &["--config", "-c", "--import-map", "--env-file", "-r", "--preload", "--cwd"],
+        "pwsh" | "powershell" => {
+            let a = arg.to_ascii_lowercase();
+            return matches!(
+                a.as_str(),
+                "-executionpolicy"
+                    | "-ex"
+                    | "-ep"
+                    | "-workingdirectory"
+                    | "-wd"
+                    | "-outputformat"
+                    | "-of"
+                    | "-o"
+                    | "-inputformat"
+                    | "-if"
+                    | "-inp"
+                    | "-windowstyle"
+                    | "-w"
+                    | "-configurationname"
+                    | "-config"
+                    | "-settingsfile"
+                    | "-settings"
+                    | "-custompipename"
+                    | "-version"
+                    | "-v"
+            );
+        }
+        _ => &[],
+    };
+    flags.contains(&arg)
 }
 
 /// `/usr/bin/python3.12` → `python`; `C:\\Windows\\cmd.exe` → `cmd`.
