@@ -331,11 +331,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Every HTTP client names itself with `brand::user_agent`** (the build's version) and connects within pdt-core
   `outbound::CONNECT_TIMEOUT`; downloads end within `outbound::DOWNLOAD_TIMEOUT`. Discord's bot calls keep the
   User-Agent Discord requires.
-- **Outside text never reaches a shell as code.** A `command` step's `script` refuses `{{…}}` references (only a
-  template's `params` may stay); they go through `env`. `check` refuses them on save, and `NodeKind::check_at_run`
-  (pdt-api `workflow/catalog.rs`, called by the engine before it resolves a step's input) stops a workflow saved before
-  the rule. A rule that guards against injection belongs in `check_at_run` too, since stored documents aren't
-  revalidated.
+- **Outside text never reaches a shell as code.** A `command` step's `script`, `program` and `cwd` refuse `{{…}}`
+  references (only a template's `params` may stay). So do its `args` when a shell or interpreter is the program or one
+  it starts: all of them after a code flag (`sh -c`, `env bash -euxc`, `cmd /C`, `-Comm`), after `env -S`, or for
+  PowerShell without `-File`, and otherwise any flag (`--eval=…`, `-c"…"`). They go through `env`. `check` refuses them on save, and
+  `NodeKind::check_at_run` (pdt-api `workflow/catalog.rs`, called by the engine before it resolves a step's input)
+  stops a workflow saved before the rule. A rule that guards against injection belongs in `check_at_run` too, since
+  stored documents aren't revalidated.
 - **Event payloads are an API.** Users' workflows read them as `{{trigger.x}}`; renaming a field breaks them silently.
 - **A workflow never reacts to its own runs by default.** The events in pdt-core `events::OWN_RUN_EVENTS` (`run.*`,
   `inbox.*`, `session.needs_you`, `session.turn_ended`, `session.exited`, `agent.stalled`, `agent.loop_limit`,

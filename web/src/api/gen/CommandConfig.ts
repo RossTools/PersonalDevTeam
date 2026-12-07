@@ -4,9 +4,15 @@ import type { Shell } from "./Shell";
 
 export type CommandConfig = { 
 /**
- * The program: a name on PATH or a full path, run without a shell. Or leave it out and write a `script`.
+ * The program: a name on PATH or a full path, run without a shell. Or leave it out and write a `script`. It can't
+ * hold `{{…}}` references (only a template's `{{params.*}}`).
  */
-program: string, args: Array<string>, 
+program: string, 
+/**
+ * The program's arguments. When they give a shell or interpreter code to run (`sh -c`, `python -c`, `cmd /C`),
+ * they can't hold `{{…}}` references, as a `script` can't: put them in `env`.
+ */
+args: Array<string>, 
 /**
  * A script, run as `<shell> -c <script>` instead of `program`. It can't hold `{{…}}` references (only a
  * template's `{{params.*}}`): they would be pasted in unquoted, so a PR title could run code. Put them in `env` and
@@ -19,7 +25,7 @@ script?: string,
 shell: Shell, 
 /**
  * `scratch` (a fresh folder for the run), `project` (the project's main checkout), `attempt` (the attempt's
- * worktree) or a full path.
+ * worktree) or a full path. It can't hold `{{…}}` references (only a template's `{{params.*}}`).
  */
 cwd: string, 
 /**
