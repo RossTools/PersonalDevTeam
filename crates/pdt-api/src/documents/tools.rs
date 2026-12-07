@@ -105,7 +105,7 @@ fn tool(decl: ToolDecl, title: &'static str, description: &'static str) -> ToolF
 /// A document by id, or by its exact title when one has it.
 pub(crate) async fn find(st: &AppState, given: &str) -> Result<Document, String> {
     let g = given.trim();
-    if let Some(d) = st.store.get_document(g).await.map_err(|e| e.to_string())? {
+    if let Some(d) = st.store.get_document(g).await.map_err(crate::workflow::err)? {
         return Ok(d);
     }
     let f = DocumentFilter { q: Some(g.to_string()), ..Default::default() };
@@ -113,7 +113,7 @@ pub(crate) async fn find(st: &AppState, given: &str) -> Result<Document, String>
         .store
         .list_documents(&f)
         .await
-        .map_err(|e| e.to_string())?
+        .map_err(crate::workflow::err)?
         .into_iter()
         .filter(|d| d.title.eq_ignore_ascii_case(g))
         .collect();
@@ -287,7 +287,7 @@ impl Action for DocumentsList {
                 None => None,
             };
             let f = DocumentFilter { project, ticket, kind: i.kind, provider: None, q: i.q, limit: None };
-            let list = st.store.list_documents(&f).await.map_err(|e| e.to_string())?;
+            let list = st.store.list_documents(&f).await.map_err(crate::workflow::err)?;
             let fence = Outside::new();
             Ok(fence.noted(json!({"documents": list.iter().map(|d| fence.brief(d)).collect::<Vec<_>>()})))
         })
@@ -769,9 +769,9 @@ impl Action for DocumentLink {
             let input = DocumentLinkInput { project_id: i.project, ticket_id: i.ticket };
             let link = link_of(st, &input).await.map_err(api)?;
             if i.unlink {
-                st.store.unlink_document(&d.id, &link).await.map_err(|e| e.to_string())?;
+                st.store.unlink_document(&d.id, &link).await.map_err(crate::workflow::err)?;
             } else {
-                st.store.link_document(&d.id, &link, now_ms()).await.map_err(|e| e.to_string())?;
+                st.store.link_document(&d.id, &link, now_ms()).await.map_err(crate::workflow::err)?;
             }
             if let Some(s) = &unasked {
                 let summary = if i.unlink { format!("Unlinked from {what}") } else { format!("Linked to {what}") };

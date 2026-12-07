@@ -181,7 +181,7 @@ async fn own_values(
 ) -> Result<(HashMap<String, String>, Vec<pdt_core::secret::Secret>), String> {
     let mut values = HashMap::new();
     let mut used = vec![];
-    for s in st.store.list_secrets().await.map_err(|e| e.to_string())? {
+    for s in st.store.list_secrets().await.map_err(crate::workflow::err)? {
         if secret::for_remote_project(&s, &link.project_id) && names.iter().any(|n| n.eq_ignore_ascii_case(&s.name)) {
             values.insert(s.name.clone(), crate::vault::value(st, &s).await?);
             used.push(s);
