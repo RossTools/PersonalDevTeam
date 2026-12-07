@@ -213,3 +213,48 @@ async fn the_polled_lists_read_only_their_rows() {
         assert_eq!(sorts, [plan.len() - 1], "only the listed rows are sorted: {sql}\n{plan:#?}");
     }
 }
+
+/// More polled queries (PDT-832), each with the index it must search: the engine's per-step recovery check
+/// (`latest_session_message`), the Inbox poll's snoozes (`inbox_snoozes`), approvals (`session_events_of_kind`) and
+/// waiting sessions (`list_notifications` live needs-you), the overlaps loop (`overlap_rows` for every project) and
+/// the storage loop's `prune_watches`.
+#[tokio::test]
+async fn the_inbox_and_loop_queries_search_their_indexes() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(&tmp.path().join("pdt.db")).await.unwrap();
+    let overlap_rows = format!("{} ORDER BY t.project_id, t.number", crate::tickets::overlap::OVERLAP_ROWS);
+    let cases: &[(&str, &str)] = &[
+        (
+            "SELECT text FROM session_messages WHERE session_id = ? AND dedupe = ? \
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+            "SEARCH session_messages USING INDEX session_messages_by_session (session_id=? AND dedupe=?)",
+        ),
+        (
+            "DELETE FROM inbox_snoozes WHERE EXISTS \
+             (SELECT 1 FROM inbox_items i WHERE i.id = inbox_snoozes.item_id AND i.status != 'open')",
+            "SEARCH i USING INDEX sqlite_autoindex_inbox_items_1 (id=?)",
+        ),
+        (
+            "SELECT seq FROM session_events WHERE session_id = ? AND kind = ? ORDER BY pos",
+            "SEARCH session_events USING INDEX session_events_by_kind (session_id=? AND kind=?)",
+        ),
+        (
+            "SELECT id FROM notifications WHERE dismissed_at IS NULL AND needs_you = 1 \
+             AND (project_id = ? OR project_id IS NULL) AND cleared_at IS NULL \
+             ORDER BY created_at DESC, seq DESC LIMIT ?",
+            "SEARCH notifications USING INDEX notifications_needs_you_live (needs_you=?)",
+        ),
+        (&overlap_rows, "SCAN t USING INDEX tickets_open"),
+        (
+            "DELETE FROM watches WHERE ended_at IS NOT NULL AND ended_at < ?",
+            "SEARCH watches USING INDEX watches_ended (ended_at>? AND ended_at<?)",
+        ),
+    ];
+    for (sql, uses) in cases {
+        let plan = plan(&store, sql).await;
+        assert!(plan.iter().any(|d| d == uses), "{sql}\n{plan:#?}");
+        let scans: Vec<&str> = scans(&plan).into_iter().filter(|d| d != uses).collect();
+        assert!(scans.iter().all(|d| d.starts_with("SCAN inbox_snoozes")), "{sql}\n{plan:#?}");
+        assert!(!plan.iter().any(|d| d == "USE TEMP B-TREE FOR ORDER BY"), "{sql}\n{plan:#?}");
+    }
+}

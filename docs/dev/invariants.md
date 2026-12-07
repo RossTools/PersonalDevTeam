@@ -278,7 +278,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `ticket_events`, `workflow_runs`, `workflow_steps`, `agent_steps`) grow for 30 days and `sessions` is never
   pruned, so a full scan in a loop costs seconds per pass on a long-used database. A condition on an expression
   (`COALESCE(a.ticket_id, s.ticket_id) = ?`) can't use an index; write it as indexed alternatives joined by `OR`. A partial index is only used when the query repeats its `WHERE` (`status != 'done'`), not
-  for a narrower one (`status = 'waiting'` against `status IN (…)`); a column a deleted row's foreign key points from
+  for a narrower one (`status = 'waiting'` against `status IN (…)`), nor for a bound `?` where it names a literal
+  (`needs_you = 1`, written as a literal in `list_notifications`); a column a deleted row's foreign key points from
   needs an index too, or each delete scans that table. pdt-store's `query_plans.rs` checks the loops' queries with
   `EXPLAIN QUERY PLAN`; add a query a loop or poll starts running there.
 - **Everything runs at least once, maybe more.** Events are deduplicated by their key, runs by their run key. A new
