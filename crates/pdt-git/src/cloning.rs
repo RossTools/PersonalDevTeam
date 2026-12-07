@@ -35,9 +35,20 @@ pub fn clone(url: &str, dest: &Path) -> Result<(), GitError> {
 /// complete: a clone cut short (the process stopped) is never left at `dest`. A `staging` left by an earlier clone
 /// is removed first.
 pub fn clone_watched(url: &str, dest: &Path, staging: &Path, watch: CloneWatch<'_>) -> Result<(), GitError> {
-    let ssh = std::env::var("GIT_SSH_COMMAND")
-        .unwrap_or_else(|_| "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new".to_string());
+    let ssh = match std::env::var("GIT_SSH_COMMAND") {
+        Ok(own) => batch_mode(&own),
+        Err(_) => "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new".to_string(),
+    };
     clone_with_ssh(url, dest, staging, &ssh, watch)
+}
+
+/// A user's own `GIT_SSH_COMMAND` with `-o BatchMode=yes` added, so ssh fails rather than asks for a passphrase or
+/// password. Only when it runs ssh itself: a wrapper script or plink may not take ssh's options.
+fn batch_mode(own: &str) -> String {
+    let program = own.split_whitespace().next().unwrap_or("");
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program).trim_matches(['"', '\'']);
+    let is_ssh = name.eq_ignore_ascii_case("ssh") || name.eq_ignore_ascii_case("ssh.exe");
+    if is_ssh && !own.contains("BatchMode") { format!("{own} -o BatchMode=yes") } else { own.to_string() }
 }
 
 fn clone_with_ssh(url: &str, dest: &Path, staging: &Path, ssh: &str, watch: CloneWatch<'_>) -> Result<(), GitError> {
@@ -90,13 +101,20 @@ fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch
         .env("LANGUAGE", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_SSH_COMMAND", ssh)
+        // Git Credential Manager shows its own window, which `GIT_TERMINAL_PROMPT=0` doesn't stop.
+        .env("GCM_INTERACTIVE", "never")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
         cmd.env_remove(var);
     }
-    cmd.args(PDT_GIT_CONFIG).arg("-C").arg(parent).args(["clone", "--progress", "--", url]).arg(dest);
+    cmd.args(PDT_GIT_CONFIG).args(["-c", "credential.interactive=never"]).arg("-C").arg(parent);
+    cmd.args(["clone", "--progress", "--", url]).arg(dest);
+    // Its own process group, so a kill ends its transport helpers too (`git-remote-https`, `index-pack`, ssh),
+    // which would otherwise go on downloading into the removed folder.
+    #[cfg(unix)]
+    std::os::unix::process::CommandExt::process_group(&mut cmd, 0);
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
     })?;
@@ -132,17 +150,12 @@ fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch
             return;
         }
         (watch.progress)(&line);
-        // Progress lines are noise in an error; git's own words (`fatal: …`) are kept.
+        // Progress lines are noise in an error; git's own words (`fatal: …`) are kept, the last of them.
         if !is_progress(&line) {
-            said.push(line);
+            keep_last(said, line, SAID_KEPT);
         }
     };
     let mut last_heard = Instant::now();
-    let kill = |child: &mut std::process::Child| {
-        kill_tree(child);
-        let _ = child.kill();
-        let _ = child.wait();
-    };
     let status = loop {
         match rx.recv_timeout(Duration::from_millis(50)) {
             Ok(line) => {
@@ -152,18 +165,18 @@ fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch
             Err(mpsc::RecvTimeoutError::Timeout | mpsc::RecvTimeoutError::Disconnected) => {}
         }
         if watch.cancel.load(Ordering::Relaxed) {
-            kill(&mut child);
+            kill_tree(&mut child);
             return Err(GitError::Cancelled);
         }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if last_heard.elapsed() >= watch.stall => {
-                kill(&mut child);
+                kill_tree(&mut child);
                 return Err(GitError::Command(format!("git clone stalled: no progress for {}", in_words(watch.stall))));
             }
             Ok(None) => {}
             Err(e) => {
-                kill(&mut child);
+                kill_tree(&mut child);
                 return Err(GitError::Command(e.to_string()));
             }
         }
@@ -186,11 +199,39 @@ fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch
     Err(command_failed(why))
 }
 
-/// Ends what git started along with it. On Windows, killing `git.exe` alone leaves the git it runs (Git for
-/// Windows' launcher starts the real one) and its transport helpers going, holding the staging folder's files open
-/// so it can't be removed until they end on their own. Elsewhere a child left running doesn't stop the removal.
+/// How many of git's own lines an error keeps (the last ones: `fatal: …` comes at the end).
+const SAID_KEPT: usize = 50;
+
+fn keep_last(said: &mut Vec<String>, line: String, max: usize) {
+    if said.len() >= max {
+        said.drain(..=said.len() - max);
+    }
+    said.push(line);
+}
+
+/// Ends git and what it started along with it, and waits for git. Killing git alone leaves its transport helpers
+/// going: on Unix they keep downloading into the removed folder; on Windows the git it runs (Git for Windows'
+/// launcher starts the real one) and the helpers hold the staging folder's files open so it can't be removed.
+pub(crate) fn kill_tree(child: &mut std::process::Child) {
+    kill_group(child);
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+/// Signals the process group git leads (started with `process_group(0)`).
+#[cfg(unix)]
+fn kill_group(child: &std::process::Child) {
+    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: signals a process group; no memory is involved.
+        unsafe {
+            libc::kill(-pid, libc::SIGKILL);
+        }
+    }
+}
+
+/// Ends the process tree under git.
 #[cfg(windows)]
-pub(crate) fn kill_tree(child: &std::process::Child) {
+fn kill_group(child: &std::process::Child) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // The system copy, not whatever `taskkill` the PATH would find first.
@@ -206,9 +247,6 @@ pub(crate) fn kill_tree(child: &std::process::Child) {
         .creation_flags(CREATE_NO_WINDOW)
         .status();
 }
-
-#[cfg(not(windows))]
-fn kill_tree(_child: &std::process::Child) {}
 
 /// Whether `line` is one of git's progress reports (`Receiving objects:  45% (450/1000)`, `…, done.`) rather than
 /// something it has to say.
@@ -320,6 +358,65 @@ mod tests {
         assert!(matches!(r, Err(GitError::Cancelled)), "{r:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
         assert!(!dest.exists());
+    }
+
+    /// Cancelling ends what git started too: the transport helper (here the ssh stand-in, which notes its pid and
+    /// waits) is gone, not left downloading into the removed folder.
+    #[cfg(unix)]
+    #[test]
+    fn a_cancelled_clone_leaves_no_helper_running() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dest = tmp.path().join("cancelled");
+        let pid_file = tmp.path().join("ssh.pid");
+        let ssh = format!("sh -c 'echo $$ > \"{}\"; exec sleep 30'", pid_file.display());
+        let cancel = AtomicBool::new(false);
+        let r = std::thread::scope(|s| {
+            s.spawn(|| {
+                let until = Instant::now() + Duration::from_secs(10);
+                while !pid_file.is_file() && Instant::now() < until {
+                    std::thread::sleep(Duration::from_millis(20));
+                }
+                std::thread::sleep(Duration::from_millis(100));
+                cancel.store(true, Ordering::Relaxed);
+            });
+            let watch = CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} };
+            clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, &ssh, watch)
+        });
+        assert!(matches!(r, Err(GitError::Cancelled)), "{r:?}");
+        let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
+        // Killed, then reaped by init: give it a moment to stop being a zombie.
+        let until = Instant::now() + Duration::from_secs(5);
+        // SAFETY: signal 0 only checks that the process exists.
+        while unsafe { libc::kill(pid, 0) } == 0 && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        // SAFETY: as above.
+        let alive = unsafe { libc::kill(pid, 0) } == 0;
+        if alive {
+            // SAFETY: ends the stand-in this test started.
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        assert!(!alive, "the ssh helper outlived the cancelled clone");
+        assert!(!dest.exists());
+    }
+
+    #[test]
+    fn a_users_ssh_command_never_prompts() {
+        assert_eq!(batch_mode("ssh -i ~/.ssh/work"), "ssh -i ~/.ssh/work -o BatchMode=yes");
+        assert_eq!(batch_mode("/usr/bin/ssh"), "/usr/bin/ssh -o BatchMode=yes");
+        assert_eq!(batch_mode("ssh -o BatchMode=no"), "ssh -o BatchMode=no", "the user's own choice stands");
+        assert_eq!(batch_mode("plink -batch"), "plink -batch", "not ssh: left as is");
+    }
+
+    #[test]
+    fn keeps_only_the_last_of_what_git_says() {
+        let mut said = Vec::new();
+        for i in 0..120 {
+            keep_last(&mut said, i.to_string(), SAID_KEPT);
+        }
+        assert_eq!(said.len(), SAID_KEPT);
+        assert_eq!(said.first().map(String::as_str), Some("70"));
+        assert_eq!(said.last().map(String::as_str), Some("119"));
     }
 
     #[test]
