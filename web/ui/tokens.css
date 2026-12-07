@@ -16,8 +16,8 @@
   --pdt-fg: #17181d;
   --pdt-muted: #565b6a;
   --pdt-accent: #2563eb;
-  /* The accent as text and icons (text-link: links, ticks, tinted badges): 4.5:1 or more on every surface and on
-     accent-soft, where the accent itself (a fill colour) falls short. Tested in tokens.test.ts. */
+  /* The accent as text and icons (text-link: links, ticks, tinted badges) and the unread dot (bg-link): 4.5:1 or more
+     on every surface and on accent-soft, where the accent itself (a fill colour) falls short. Tested in tokens.test.ts. */
   --pdt-link: #1d4ed8;
   --pdt-on-accent: #ffffff;
   --pdt-accent-soft: #dfe8fd;

@@ -80,6 +80,33 @@ describe('dark mode keeps its look (PDT-249)', () => {
   });
 });
 
+describe('muted text contrast in dark (PDT-841)', () => {
+  const dark = block(":root[data-theme='dark']");
+  it.each(['--pdt-bg', '--pdt-surface', '--pdt-surface-2'])('muted text passes AA (4.5:1) on %s', (bg) => {
+    expect(contrast(dark.get('--pdt-muted')!, dark.get(bg)!)).toBeGreaterThanOrEqual(4.5);
+  });
+});
+
+describe('unread dot contrast (PDT-841)', () => {
+  // UnseenDot (bg-link) is often the only sign of something unseen: 3:1 on every surface a row sits on, hovered
+  // (surface-2) and selected (accent-soft) included (WCAG 1.4.11).
+  const surfaces = ['--pdt-bg', '--pdt-surface', '--pdt-surface-2', '--pdt-accent-soft'];
+  for (const [theme, marker] of [
+    ['light', ':root {'],
+    ['dark', ":root[data-theme='dark']"],
+  ] as const) {
+    const palette = block(marker);
+    const get = (t: string) => {
+      const v = palette.get(t);
+      expect(v, `${theme} ${t}`).toMatch(/^#[0-9a-f]{6}$/i);
+      return v!;
+    };
+    it.each(surfaces)(`${theme}: the dot passes 3:1 on %s`, (bg) => {
+      expect(contrast(get('--pdt-link'), get(bg))).toBeGreaterThanOrEqual(3);
+    });
+  }
+});
+
 describe('focus ring contrast (PDT-447)', () => {
   // Opaque, so it can be contrast-checked as is; 3:1 against every surface it is drawn on (WCAG 1.4.11, 2.4.11).
   const surfaces = ['--pdt-bg', '--pdt-surface', '--pdt-surface-2', '--pdt-accent-soft'];
