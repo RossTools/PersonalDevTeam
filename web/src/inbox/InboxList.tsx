@@ -2,6 +2,7 @@ import { X } from 'lucide-react';
 import { Badge, Button, EmptyState, IconButton, List, ListHeading, ListRow, RelativeTime } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
+import { ListColumnHeader } from '../common/ListColumnHeader';
 import { TicketKey } from '../common/TicketKey';
 import { grouped, selectedUpdate, updateSelection } from './model';
 import { KindIcon } from './kinds';
@@ -26,19 +27,21 @@ function EmptyLine({ failed, what, children }: { failed?: boolean; what: string;
  * Needs you: the items under their sections, most urgent first. Each row: the kind's icon in its colour, the title,
  * then the ticket's key and who asks; the age on the right.
  */
-export function NeedsYouGroups({ items, selectedId, onSelect, loading, failed }: {
+export function NeedsYouGroups({ items, selectedId, onSelect, loading, failed, sayEmpty = true }: {
   items: InboxItem[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   loading?: boolean;
   /** The Inbox can't be loaded (or the host reached): an empty list says so rather than that nothing waits. */
   failed?: boolean;
+  /** Says that nothing waits when the list is empty (off where the detail pane says it instead). */
+  sayEmpty?: boolean;
 }) {
   const groups = grouped(items);
   const rowContext = useRowContext();
   return (
     <>
-      {groups.length === 0 && (failed || !loading) && <EmptyLine failed={failed} what="the Inbox">Nothing waits on you.</EmptyLine>}
+      {groups.length === 0 && (failed || (!loading && sayEmpty)) && <EmptyLine failed={failed} what="the Inbox">Nothing waits on you.</EmptyLine>}
       {groups.map((g) => (
         // A long section shows its first rows (and the selected one's, wherever it is) until Show all.
         <CollapsibleListSection
@@ -119,7 +122,7 @@ export function UpdatesList({ updates, selectedId, onSelect, onClear, loading, f
 }
 
 /**
- * The Inbox's list column (PDT-108): **Needs you**, **Snoozed** (PDT-641), **Recently answered** (PDT-623), then **Updates**, with Mark all read, Clear all
+ * The Inbox's list column (PDT-108): **Needs you** (empty, just its heading: the detail pane says nothing waits), **Snoozed** (PDT-641), **Recently answered** (PDT-623), then **Updates**, with Mark all read, Clear all
  * (and Clear on each Update) and a way to the notification settings.
  */
 export function InboxList({ items, updates = [], selectedId, onSelect, onReadAll, onClear, onClearAll, onSettings, loading, failed, updatesFailed }: {
@@ -137,9 +140,10 @@ export function InboxList({ items, updates = [], selectedId, onSelect, onReadAll
 }) {
   const unread = updates.some((u) => u.readAt === null && u.clearedAt === null);
   return (
-    <nav aria-label="Inbox items" className="flex flex-col gap-0.5 py-1">
+    <nav aria-label="Inbox items" className="flex flex-col gap-0.5 pb-1">
+      <ListColumnHeader title="Inbox" />
       <ListHeading>Needs you</ListHeading>
-      <NeedsYouGroups items={items} selectedId={selectedId} onSelect={onSelect} loading={loading} failed={failed} />
+      <NeedsYouGroups items={items} selectedId={selectedId} onSelect={onSelect} loading={loading} failed={failed} sayEmpty={false} />
       <Snoozed selectedId={selectedId} onSelect={onSelect} />
       <RecentlyAnswered />
       <section aria-label="Updates">

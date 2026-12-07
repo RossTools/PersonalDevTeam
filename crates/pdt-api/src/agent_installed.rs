@@ -1,7 +1,8 @@
 //! Whether an agent can start here: switched on, its program on this machine, and not known to be logged out. Checked
 //! when any local session is made (`sessions::create_session`), and before Start makes a branch and worktree for it
 //! (PDT-718, PDT-788): the agent is refused up front, by name, instead of failing later with its program's path or a
-//! login error.
+//! login error. A local session started again (Restart, a conversation reopened, the startup auto-resume) is checked
+//! for its program and login only (`ensure_ready`, PDT-859): a switched-off agent's sessions carry on.
 
 use crate::error::{ApiError, codes};
 use crate::routes::AppState;
@@ -12,6 +13,12 @@ use pdt_core::session::AgentKind;
 /// open, and checking the login again now doesn't close it).
 pub(crate) async fn ensure(st: &AppState, agent: AgentKind) -> Result<(), ApiError> {
     ensure_on(st, agent).await?;
+    ensure_ready(st, agent).await
+}
+
+/// 409 `agent_not_found` when the agent's program can't be found here, 409 `agent_logged_out` while its login is known
+/// to have failed: `ensure` without the switched-off check.
+pub(crate) async fn ensure_ready(st: &AppState, agent: AgentKind) -> Result<(), ApiError> {
     let program = match agent {
         AgentKind::Acp(_) => crate::conversations::acp_agent(st, agent).await?.command,
         _ => {

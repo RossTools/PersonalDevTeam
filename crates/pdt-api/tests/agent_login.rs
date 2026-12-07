@@ -368,3 +368,59 @@ async fn a_blind_login_item_refuses_until_check_again() {
     assert_eq!(s, StatusCode::CREATED, "{v}");
     env.state.ptys.shutdown().await;
 }
+
+/// PDT-859: the startup auto-resume leaves a terminal session interrupted while its agent's login item is open, and a
+/// Restart is refused with how to log in; once Check again finds the agent logged in, the session resumes by itself.
+#[tokio::test]
+async fn auto_resume_waits_for_the_login() {
+    use pdt_core::session::{AgentKind, Session, SessionKind, SessionStatus};
+    let env = setup().await;
+    failed_turn(&env, "Failed to authenticate. API Error: 401 authentication_error").await;
+    let item =
+        wait_until("the login item", async || inbox(&env).await.into_iter().find(|i| i["kind"] == "agent_login")).await;
+    assert_eq!(item["body"]["blind"], false, "{item:#}");
+    let session = Session {
+        id: "int".into(),
+        project_id: env.project.clone(),
+        worktree_id: None,
+        kind: SessionKind::AgentTui,
+        agent: Some(AgentKind::Claude),
+        bypass_permissions: false,
+        title: "int".into(),
+        cwd: env._tmp.path().join("repo").to_string_lossy().into_owned(),
+        status: SessionStatus::Running,
+        exit_code: None,
+        created_at: 1,
+        ended_at: None,
+        external_session_id: None,
+        fresh_started_at: None,
+        activity: None,
+        attention_at: None,
+        last_viewed_at: None,
+        unseen: false,
+        attempt_id: None,
+        ticket: None,
+        mode: pdt_core::conversation::SessionMode::Terminal,
+        model: None,
+        permission_mode: None,
+        persona: None,
+        background: vec![],
+        instance: None,
+    };
+    env.state.store.insert_session(&session).await.unwrap();
+    env.state.store.end_session("int", SessionStatus::Interrupted, None, 1).await.unwrap();
+    assert_eq!(pdt_api::resume_interrupted(&env.state).await, 0);
+    let (_, v) = call(&env.app, "GET", "/api/sessions/int", None).await;
+    assert_eq!(v["status"], "interrupted", "{v}");
+    let (s, v) = call(&env.app, "POST", "/api/sessions/int/restart", Some(json!({"cols": 80, "rows": 24}))).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("agent_logged_out")), "{v}");
+    assert!(v["message"].as_str().unwrap().starts_with("Claude isn't logged in."), "{v}");
+    std::fs::remove_file(&env.marker).unwrap();
+    let id = item["id"].as_str().unwrap();
+    let (s, v) =
+        call(&env.app, "POST", &format!("/api/inbox/{id}/answer"), Some(json!({"choice": "check_again"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    conversation::wait_session(&env.app, "int", "status", "running").await;
+    assert!(env.state.ptys.is_running("int"));
+    env.state.ptys.shutdown().await;
+}

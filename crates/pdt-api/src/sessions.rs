@@ -872,6 +872,11 @@ pub(crate) async fn restart_locked(
         }
         return Ok(());
     }
+    // Refused by name, as a new session is, when its program is missing or its login is known to have failed
+    // (PDT-859): before anything is marked, so the session keeps its status.
+    if let Some(agent) = session.agent {
+        crate::agent_installed::ensure_ready(st, agent).await?;
+    }
     let resume = match planned {
         Some(r) => r,
         None => plan_resume(st, &session).await,
@@ -956,6 +961,14 @@ impl ResumePlan {
             }
             match restart_locked(st, &s.id, size, Some(plan)).await {
                 Ok(()) => true,
+                // Its agent isn't logged in: resumed once it is (`resume_after_login`).
+                Err(e) if e.code() == codes::AGENT_LOGGED_OUT => {
+                    tracing::warn!(session = %s.id, error = %e, "not resuming a session until its agent is logged in");
+                    if let Some(agent) = s.agent {
+                        st.resume_after_login.lock().unwrap_or_else(|e| e.into_inner()).insert(s.id.clone(), agent);
+                    }
+                    false
+                }
                 Err(e) => {
                     tracing::warn!(session = %s.id, error = ?e, "could not resume session; it stays interrupted");
                     false
@@ -988,6 +1001,36 @@ pub async fn plan_resume_interrupted(st: &AppState) -> ResumePlan {
         plan.push((s, resume));
     }
     ResumePlan(plan)
+}
+
+/// The agents whose login some interrupted session waits for (`resume_after_login`).
+pub(crate) fn waiting_for_login(st: &AppState) -> Vec<AgentKind> {
+    let waiting = st.resume_after_login.lock().unwrap_or_else(|e| e.into_inner());
+    let mut agents: Vec<AgentKind> = waiting.values().copied().collect();
+    agents.sort_by_key(|a| a.as_str().to_string());
+    agents.dedup();
+    agents
+}
+
+/// Resumes the sessions the auto-resume left interrupted because `agent` wasn't logged in, now that it is. Returns how
+/// many started.
+pub(crate) async fn resume_after_login(st: &AppState, agent: AgentKind) -> usize {
+    let ids: Vec<String> = {
+        let mut waiting = st.resume_after_login.lock().unwrap_or_else(|e| e.into_inner());
+        let ids = waiting.iter().filter(|(_, a)| **a == agent).map(|(id, _)| id.clone()).collect::<Vec<_>>();
+        waiting.retain(|_, a| *a != agent);
+        ids
+    };
+    let mut plan = Vec::new();
+    for id in ids {
+        if let Ok(Some(s)) = st.store.get_session(&id).await
+            && s.status == SessionStatus::Interrupted
+        {
+            let resume = plan_resume(st, &s).await;
+            plan.push((s, resume));
+        }
+    }
+    ResumePlan(plan).start(st).await
 }
 
 /// Plans and starts the resume of every interrupted session. Returns how many started.
