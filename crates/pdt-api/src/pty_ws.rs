@@ -97,7 +97,7 @@ const RESUME_WAIT: std::time::Duration = std::time::Duration::from_secs(30);
 /// usual, or reports `not_running` if the resume skipped or failed it, shutdown began, or the wait ran out.
 async fn wait_for_resume(mut socket: WebSocket, st: AppState, id: String, gzip: bool) {
     // Subscribed before the first check, so a change in between is not missed.
-    let mut changed = st.resume_changed.subscribe();
+    let mut changed = st.sessions.resume_changed.subscribe();
     let deadline = tokio::time::Instant::now() + RESUME_WAIT;
     // The browser sends its size as soon as it connects, before there is a terminal to apply it to.
     let mut size = None;
@@ -263,7 +263,7 @@ mod tests {
     async fn classify_follows_the_pending_mark_and_the_terminal() {
         let (st, _tmp) = state().await;
         assert!(matches!(classify(&st, "s"), Outcome::NotRunning), "nothing pending, no terminal");
-        st.pending_resume.lock().unwrap().insert("s".into());
+        st.sessions.pending_resume.lock().unwrap().insert("s".into());
         assert!(matches!(classify(&st, "s"), Outcome::Wait), "pending, no terminal yet");
         // The resume starts the terminal, then clears the mark: a connection arriving at any point in between
         // or after attaches (the pending mark is read first, so it can never report "not running" for a live PTY).

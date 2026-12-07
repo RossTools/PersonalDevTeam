@@ -32,30 +32,13 @@ pub struct AppState {
     pub store: Store,
     pub ptys: pdt_agents::PtyManager,
     pub platform: pdt_core::session::Platform,
-    /// Exit-recorder task per session, so a restart can wait for the previous run's exit write to land first.
-    pub(crate) exit_tasks:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, tokio::task::JoinHandle<()>>>>,
-    /// Per-session lock serializing kill, restart and remove, so concurrent requests cannot interleave.
-    pub(crate) session_locks:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>>,
     /// Minimum gap between two fresh Codex launches in one folder. Codex's conversations are matched to sessions by
     /// start time, so launches this close together would be ambiguous.
     pub codex_spawn_spacing: std::time::Duration,
-    /// When the last fresh Codex launch in each folder (see `folder_key`) happened, in ms.
-    pub(crate) codex_spawns: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
     /// Refused webhook requests per hook name, to slow guessing a secret.
     pub(crate) hook_failures: std::sync::Arc<crate::hooks::HookFailures>,
     /// Set when pdtd starts shutting down, so a background auto-resume stops launching sessions.
     pub shutting_down: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// Sessions the startup auto-resume has yet to finish with (restarted, skipped or failed). A terminal that
-    /// connects to one of them waits for the outcome instead of being told it is not running.
-    pub(crate) pending_resume: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
-    /// Sessions the startup auto-resume left interrupted because their agent wasn't logged in, with the agent: resumed
-    /// once its login item closes (`sessions::resume_after_login`).
-    pub(crate) resume_after_login:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, pdt_core::session::AgentKind>>>,
-    /// Bumped whenever `pending_resume` shrinks or shutdown starts, to wake those terminals.
-    pub(crate) resume_changed: std::sync::Arc<tokio::sync::watch::Sender<u64>>,
     /// Notified by POST /api/shutdown; pdtd's serve loop waits on it.
     pub shutdown: std::sync::Arc<tokio::sync::Notify>,
     /// pdtd's data directory (runs, per-session agent settings, update downloads).
@@ -124,8 +107,6 @@ pub struct AppState {
     pub(crate) local_ci: std::sync::Arc<crate::local_forge::LocalCiState>,
     /// The user's yes to the PM's calls that may let an external ticket in (PDT-201).
     pub(crate) grants: std::sync::Arc<crate::untrusted::Grants>,
-    /// Asking-tool calls waiting on their Inbox item for the user's answer (PDT-492).
-    pub(crate) confirm_waits: std::sync::Arc<crate::workflow::agent::ConfirmWaits>,
     /// How long an asking tool's call waits for the user's answer before it returns "still waiting" (PDT-589): a
     /// little under the agent's own budget for PDT's tools, so the agent never sees the call time out. The answer
     /// then comes as a message. Tests shorten it.
@@ -146,39 +127,14 @@ pub struct AppState {
     pub remote_watch: crate::remote::RemoteWatch,
     /// The clones Add project by URL has under way.
     pub(crate) clone_jobs: std::sync::Arc<crate::project_clones::CloneJobs>,
-    /// The driver of each active run in this daemon run (stop requests, completion).
-    pub(crate) run_controls: std::sync::Arc<
-        std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<crate::run_manager::RunControl>>>,
-    >,
-    /// The runs a restart PDT makes on its own is waiting on, with how many times each was asked to stop meanwhile;
-    /// the restart is cancelled when the count moves (the user's Stop wins). Kept only while a restart waits.
-    pub(crate) run_stops:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::run_manager::StopCount>>>,
-    /// Serializes run starts (limit check, port choice, row creation), so concurrent starts can neither exceed the
-    /// run limit nor pick the same port. Never held across git: a run's new worktree is made before it (PDT-752).
-    pub(crate) run_start_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
-    /// Serializes a project's ticket Starts' checks and attempt rows, so two Starts of one ticket can't both start it
-    /// and the project's cap holds. Keyed by project: one project's Start never waits for another's (PDT-440). Let go
-    /// while Start makes the worktree, and the checks run again after (PDT-861).
-    pub(crate) ticket_start_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
-    /// One per branch of a project (`start::worktree_lock_key`), held while its worktree is made: `git worktree add`
-    /// may run hooks for minutes, so Start and run starts make it under this, not a project's start lock (PDT-861).
-    pub(crate) worktree_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
     /// The finishes going on, per ticket: they run one at a time and spare each other's workflow runs (PDT-182).
     pub(crate) finishes: std::sync::Arc<crate::finish::Finishes>,
     /// Each active attempt's changed files, refreshed by `refresh_overlaps` (actual overlap).
     pub(crate) changed_files: crate::overlap::ChangedFiles,
-    /// Parsed run configurations, by checkout (`crate::runconfig::ConfigCache`).
-    pub(crate) run_configs: std::sync::Arc<crate::runconfig::ConfigCache>,
     /// How long stopping a run waits for its processes to end before reporting `run_stopping`.
     pub run_stop_wait: std::time::Duration,
     /// The program agent hooks run (`<this pdtd> hook …`).
     pub hook_program: std::path::PathBuf,
-    /// The activity tracker of each agent session running in this daemon run.
-    pub(crate) activity: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::activity::Tracker>>>,
-    /// Per-session ordering point for activity transitions and their store writes.
-    pub(crate) activity_order:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>>,
     /// The thresholds of the time-based activity signals (tests shorten them).
     pub activity_timing: pdt_core::activity::Timing,
     /// How often `run_activity_ticker` checks them.
@@ -200,49 +156,9 @@ pub struct AppState {
     pub home_dir: HomeDir,
     /// Conversation sessions' runtimes (structured agents).
     pub conversations: crate::conversations::Conversations,
-    /// The asking tools each Claude session's process was launched with an ask rule for, by session (PDT-535,
-    /// `mcp::server_for`): `mcp::tools::confirmable` trusts Claude's prompt only for those.
-    pub(crate) claude_ask_rules: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>>,
-    /// Serializes the workflow engine's state changes (claiming a step, writing its result, matching events) and
-    /// the commands that change runs. Never held while a node runs.
-    pub(crate) engine_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
-    /// One lock per run, held while the engine advances it (node bodies included) and by the commands that act on
-    /// one of its steps, so they never see a step half-run. Taken before `engine_lock`.
-    pub(crate) run_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
-    /// One per agent: its sessions' login failures open one item (PDT-604).
-    pub(crate) agent_login_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
-    /// Steps' results the engine could not write (PDT-323), written once writes work.
-    pub(crate) unsaved_results: std::sync::Arc<crate::workflow::engine::UnsavedResults>,
-    /// Agent steps start one at a time (the host's running cap), though runs advance side by side.
-    pub(crate) agent_step_start: std::sync::Arc<tokio::sync::Mutex<()>>,
-    /// How many runs advance at once.
-    pub(crate) engine_runs: std::sync::Arc<tokio::sync::Semaphore>,
     /// How long an engine tick waits for the runs it advances before it goes on without them (they keep running).
     /// `new` waits long, so a test's tick ends with its runs; pdtd sets a short wait.
     pub engine_tick_wait: std::time::Duration,
-    /// Parsed workflow documents of enabled workflows, for the schedule and matching passes.
-    pub(crate) workflow_docs: std::sync::Arc<crate::workflow::engine::DocCache>,
-    /// The built-in workflows were installed or updated in this daemon run.
-    pub(crate) builtins_installed: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// pdt-mcp's host key (`<data dir>/mcp.key`), once read.
-    pub(crate) mcp_key: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
-    /// pdt-mcp's `notifications/tools/list_changed`: the sessions' streams' wake-up, and what each was told.
-    pub(crate) mcp_tools: std::sync::Arc<crate::mcp::ToolWatch>,
-    /// The built-in personas were installed or updated in this daemon run.
-    pub(crate) personas_installed: std::sync::Arc<std::sync::atomic::AtomicBool>,
-    /// Tickets auto-start failed to start, with their `updated_at` and the error then: skipped until they change, or
-    /// until the user's Try again (PDT-381). Start refusing for now (an overlap, the cap, a blocker) is never one.
-    pub(crate) auto_start_failed:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, pdt_core::pickup::FailedStart>>>,
-    /// Tickets "Pick up tickets" last passed over for overlapping work in flight (PDT-329): the Board shows why while
-    /// it is recent. Each choose replaces its projects' entries.
-    pub(crate) pickup_holds:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::scheduler::PickupHold>>>,
-    /// Held by `ticket.start` while it checks and starts (PDT-327): two pickup runs never start the same ticket or go
-    /// over a cap together.
-    pub(crate) pickup_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
-    /// What the pickup watch saw last (startable tickets, tickets in flight, free agent slots), to log what changed.
-    pub(crate) pickup_watch: std::sync::Arc<std::sync::Mutex<crate::scheduler::PickupWatch>>,
     /// Worktrees' sizes as last measured, and the storage loop's state (PDT-324).
     pub(crate) storage: std::sync::Arc<crate::storage::StorageState>,
     /// Reads a disk's free space. `new` reads none (no disk is ever low), so tests never depend on the machine's own
@@ -261,8 +177,6 @@ pub struct AppState {
     pub(crate) pm_resets: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
     /// Makes and clears notifications (PDT-108), and streams them.
     pub notifier: std::sync::Arc<crate::notifications::Notifier>,
-    /// What the Inbox and session sensors remember (PDT-364).
-    pub(crate) sensors: std::sync::Arc<crate::workflow::sensors::Sensors>,
     /// The background loops' last passes (PDT-127), for `/api/health` and `host.loop_stale`.
     pub loops: std::sync::Arc<crate::loops::Loops>,
     /// The longest one member of the 60 s poll may take (tests shorten it).
@@ -292,6 +206,18 @@ pub struct AppState {
     pub link: std::sync::Arc<crate::link::LinkRuntime>,
     /// Remote attempts' sessions and git, on both ends of a project link (PDT-632).
     pub exec: std::sync::Arc<crate::exec::ExecRuntime>,
+    /// The sessions' locks, exit recorders, resume bookkeeping and activity trackers.
+    pub(crate) sessions: crate::sessions::SessionState,
+    /// The runs' controls and start lock.
+    pub(crate) runs: crate::run_manager::RunsState,
+    /// The workflow engine's locks and caches.
+    pub(crate) engine: crate::workflow::engine::EngineState,
+    /// "Pick up tickets"' failures, holds and watch.
+    pub(crate) pickup: crate::scheduler::PickupState,
+    /// Start's locks.
+    pub(crate) starts: crate::start::StartState,
+    /// pdt-mcp's host key and tool watch.
+    pub(crate) mcp_server: crate::mcp::McpServerState,
 }
 
 impl AppState {
@@ -317,16 +243,9 @@ impl AppState {
             store,
             ptys: pdt_agents::PtyManager::new(),
             platform,
-            exit_tasks: Default::default(),
-            claude_ask_rules: Default::default(),
-            session_locks: Default::default(),
             codex_spawn_spacing: std::time::Duration::from_secs(5),
-            codex_spawns: Default::default(),
             hook_failures: Default::default(),
             shutting_down: Default::default(),
-            pending_resume: Default::default(),
-            resume_after_login: Default::default(),
-            resume_changed: std::sync::Arc::new(tokio::sync::watch::channel(0).0),
             access_changed: std::sync::Arc::new(tokio::sync::watch::channel(0).0),
             shutdown: std::sync::Arc::new(tokio::sync::Notify::new()),
             data_dir,
@@ -364,7 +283,6 @@ impl AppState {
             pr_watch: Default::default(),
             local_ci: Default::default(),
             grants: Default::default(),
-            confirm_waits: Default::default(),
             ask_wait: crate::workflow::agent::ASK_WAIT,
             ui_token: Default::default(),
             remote_https_port: crate::remote::HOST_HTTPS_PORT,
@@ -373,18 +291,10 @@ impl AppState {
             remote_applied: Default::default(),
             remote_watch: Default::default(),
             clone_jobs: Default::default(),
-            run_controls: Default::default(),
-            run_stops: Default::default(),
-            run_start_lock: Default::default(),
-            ticket_start_locks: Default::default(),
-            worktree_locks: Default::default(),
             finishes: Default::default(),
             changed_files: Default::default(),
-            run_configs: Default::default(),
             run_stop_wait: std::time::Duration::from_secs(20),
             hook_program: std::env::current_exe().unwrap_or_default(),
-            activity: Default::default(),
-            activity_order: Default::default(),
             activity_timing: Default::default(),
             activity_tick: std::time::Duration::from_secs(5),
             update: std::sync::Arc::new(
@@ -402,18 +312,7 @@ impl AppState {
             instance: pdt_core::instance::InstanceInfo::new(pdt_core::brand::Profile::Dev, 0),
             home_dir,
             conversations: Default::default(),
-            engine_lock: Default::default(),
-            run_locks: Default::default(),
-            agent_login_locks: Default::default(),
-            unsaved_results: Default::default(),
-            agent_step_start: Default::default(),
-            engine_runs: std::sync::Arc::new(tokio::sync::Semaphore::new(crate::workflow::engine::CONCURRENT_RUNS)),
             engine_tick_wait: std::time::Duration::from_secs(10 * 60),
-            workflow_docs: Default::default(),
-            auto_start_failed: Default::default(),
-            pickup_holds: Default::default(),
-            pickup_lock: Default::default(),
-            pickup_watch: Default::default(),
             storage: Default::default(),
             disk_space: std::sync::Arc::new(|_| None),
             mcp: Default::default(),
@@ -422,16 +321,11 @@ impl AppState {
             toolchain_lock: Default::default(),
             link: Default::default(),
             exec: Default::default(),
-            builtins_installed: Default::default(),
-            mcp_key: Default::default(),
-            mcp_tools: Default::default(),
-            personas_installed: Default::default(),
             watch_wait_ms: (pdt_core::watch::QUIET_MS, pdt_core::watch::MAX_WAIT_MS),
             document_watch_wait_ms: (pdt_core::watch::DOCUMENT_QUIET_MS, pdt_core::watch::DOCUMENT_MAX_WAIT_MS),
             pm_reset_wait_ms: pdt_core::pm::RESET_WAIT_MS,
             pm_resets: Default::default(),
             notifier: Default::default(),
-            sensors: Default::default(),
             loops: Default::default(),
             poll_part_limit: crate::loops::POLL_PART_LIMIT,
             sensor_timeout: std::time::Duration::from_secs(30),
@@ -439,6 +333,12 @@ impl AppState {
             typing_quiet: std::time::Duration::from_secs(20),
             outbox_stuck: Default::default(),
             bug_report_nonces: Default::default(),
+            sessions: Default::default(),
+            runs: Default::default(),
+            engine: Default::default(),
+            pickup: Default::default(),
+            starts: Default::default(),
+            mcp_server: Default::default(),
         }
     }
 }
@@ -452,7 +352,7 @@ impl AppState {
 
     /// How many times a run configuration file has been read; an unchanged one is not read again.
     pub fn run_config_reads(&self) -> u64 {
-        self.run_configs.reads()
+        self.runs.run_configs.reads()
     }
 
     pub(crate) fn owner(&self) -> Option<String> {
@@ -461,31 +361,43 @@ impl AppState {
 
     /// Takes the session's lock. The map's std mutex is only held to look the lock up, never across an await.
     pub(crate) async fn lock_session(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
-        let lock =
-            self.session_locks.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default().clone();
+        let lock = self
+            .sessions
+            .session_locks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(id.to_string())
+            .or_default()
+            .clone();
         lock.lock_owned().await
     }
 
     /// The session's lock if nobody holds it now.
     pub(crate) fn try_lock_session(&self, id: &str) -> Option<tokio::sync::OwnedMutexGuard<()>> {
-        let lock =
-            self.session_locks.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default().clone();
+        let lock = self
+            .sessions
+            .session_locks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .entry(id.to_string())
+            .or_default()
+            .clone();
         lock.try_lock_owned().ok()
     }
 
     pub(crate) fn resume_pending(&self, id: &str) -> bool {
-        self.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).contains(id)
+        self.sessions.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).contains(id)
     }
 
     /// The auto-resume is done with this session, whatever the outcome.
     pub(crate) fn finish_resume(&self, id: &str) {
-        self.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.sessions.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
         self.wake_resume_waiters();
     }
 
     /// Wakes terminals waiting for an auto-resume to re-check (also used when shutdown starts).
     pub fn wake_resume_waiters(&self) {
-        self.resume_changed.send_modify(|v| *v += 1);
+        self.sessions.resume_changed.send_modify(|v| *v += 1);
     }
 
     /// Whether a session's terminal runs: here, or on the remote instance it was started on (PDT-633).
@@ -515,7 +427,7 @@ impl AppState {
     }
 
     pub(crate) fn forget_session_lock(&self, id: &str) {
-        self.session_locks.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+        self.sessions.session_locks.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     }
 }
 

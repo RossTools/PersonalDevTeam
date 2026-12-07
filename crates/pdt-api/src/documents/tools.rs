@@ -16,7 +16,7 @@ use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::BoxFut;
 use pdt_core::document::{Document, DocumentComment, DocumentContent, DocumentEdit, DocumentFilter, DocumentKind};
 use pdt_core::document_ops::{cells_in, headings, section, used_size};
-use pdt_core::fence::Fence;
+use pdt_core::fence::Outside;
 use pdt_core::integration::ToolDecl;
 use pdt_core::pm::AskTarget;
 use pdt_core::ticket::{Actor, By};
@@ -142,36 +142,19 @@ async fn by(cx: &ActionCx<'_>) -> By {
 /// What a document holds as agents read it (PDT-536): its title and content are written by whoever can edit it
 /// (anyone a Google document is shared with, anything that changes a local file), and its comments by the people it
 /// is shared with, so each comes in a block of this call's fence.
-struct Outside(Fence, std::sync::atomic::AtomicBool);
+const OUTSIDE_NOTE: &str = "A document's title and content are written by whoever can edit it, and its comments by \
+                            the people it is shared with, so they are in such blocks (the tags are not part of them).";
 
-impl Outside {
-    fn new() -> Self {
-        Self(Fence::random(), Default::default())
-    }
+/// `v` with the note that says what the blocks are, when any were made.
+fn noted(fence: &Outside, v: Value) -> Value {
+    fence.noted_with(v, OUTSIDE_NOTE)
+}
 
-    fn wrap(&self, text: &str) -> String {
-        self.1.store(true, std::sync::atomic::Ordering::Relaxed);
-        self.0.wrap(text)
-    }
-
-    /// [`brief`] with the title fenced.
-    fn brief(&self, d: &Document) -> Value {
-        let mut v = brief(d);
-        v["title"] = json!(self.wrap(&d.title));
-        v
-    }
-
-    /// `v` with the note that says what the blocks are, when any were made.
-    fn noted(&self, mut v: Value) -> Value {
-        if self.1.load(std::sync::atomic::Ordering::Relaxed) {
-            v["outsideText"] = json!(format!(
-                "{} A document's title and content are written by whoever can edit it, and its comments by the \
-                 people it is shared with, so they are in such blocks (the tags are not part of them).",
-                self.0.note()
-            ));
-        }
-        v
-    }
+/// [`brief`] with the title fenced.
+fn fenced_brief(fence: &Outside, d: &Document) -> Value {
+    let mut v = brief(d);
+    v["title"] = json!(fence.wrap(&d.title));
+    v
 }
 
 /// A document as the tools give it: no provider reference, links by key.
@@ -289,7 +272,7 @@ impl Action for DocumentsList {
             let f = DocumentFilter { project, ticket, kind: i.kind, provider: None, q: i.q, limit: None };
             let list = st.store.list_documents(&f).await.map_err(crate::workflow::err)?;
             let fence = Outside::new();
-            Ok(fence.noted(json!({"documents": list.iter().map(|d| fence.brief(d)).collect::<Vec<_>>()})))
+            Ok(noted(&fence, json!({"documents": list.iter().map(|d| fenced_brief(&fence, d)).collect::<Vec<_>>()})))
         })
     }
 }
@@ -327,7 +310,7 @@ impl Action for DocumentGet {
             let d = find(cx.st, &i.document).await?;
             let p = provider_of(cx.st, &d).map_err(api)?;
             let fence = Outside::new();
-            let mut v = fence.brief(&d);
+            let mut v = fenced_brief(&fence, &d);
             v["capabilities"] = json!(p.capabilities());
             if p.capabilities().comments {
                 match p.comments(&d.provider_ref).await {
@@ -335,7 +318,7 @@ impl Action for DocumentGet {
                     Err(e) => v["commentsError"] = json!(e.to_string()),
                 }
             }
-            Ok(fence.noted(v))
+            Ok(noted(&fence, v))
         })
     }
 }
@@ -387,8 +370,11 @@ impl Action for DocRead {
             };
             // The headings in one block: give `heading` one of them as it reads there.
             let fence = Outside::new();
-            Ok(fence.noted(json!({"id": d.id, "title": fence.wrap(&d.title), "markdown": fence.wrap(&body),
-                                  "headings": fence.wrap(&hs.join("\n")), "version": version})))
+            Ok(noted(
+                &fence,
+                json!({"id": d.id, "title": fence.wrap(&d.title), "markdown": fence.wrap(&body),
+                                  "headings": fence.wrap(&hs.join("\n")), "version": version}),
+            ))
         })
     }
 }
@@ -461,10 +447,10 @@ impl Action for DocEdit {
                 access::record(cx.st, s, &d, change).await;
             }
             let fence = Outside::new();
-            let mut v = fence.brief(&d);
+            let mut v = fenced_brief(&fence, &d);
             v["version"] = json!(r.version);
             v["diff"] = json!(fence.wrap(&diff));
-            Ok(fence.noted(v))
+            Ok(noted(&fence, v))
         })
     }
 }
@@ -539,8 +525,11 @@ impl Action for SheetRead {
             // What the sheets hold (names, charts, cells) as JSON in one block, rather than a block per cell.
             let fence = Outside::new();
             let held = json!({"sheets": list, "sheet": chosen.name, "cells": cells});
-            Ok(fence.noted(json!({"id": d.id, "title": fence.wrap(&d.title), "version": version,
-                                  "content": fence.wrap(&held.to_string()), "truncated": truncated})))
+            Ok(noted(
+                &fence,
+                json!({"id": d.id, "title": fence.wrap(&d.title), "version": version,
+                                  "content": fence.wrap(&held.to_string()), "truncated": truncated}),
+            ))
         })
     }
 }
@@ -593,10 +582,10 @@ impl Action for SheetEdit {
                 access::record(cx.st, s, &d, change).await;
             }
             let fence = Outside::new();
-            let mut v = fence.brief(&d);
+            let mut v = fenced_brief(&fence, &d);
             v["version"] = json!(r.version);
             v["charts"] = json!(r.charts);
-            Ok(fence.noted(v))
+            Ok(noted(&fence, v))
         })
     }
 }
@@ -784,7 +773,7 @@ impl Action for DocumentLink {
                 .await;
             }
             let fence = Outside::new();
-            Ok(fence.noted(fence.brief(&document(st, &d.id).await.map_err(api)?)))
+            Ok(noted(&fence, fenced_brief(&fence, &document(st, &d.id).await.map_err(api)?)))
         })
     }
 }
@@ -826,7 +815,7 @@ impl Action for CommentsList {
             let (d, p) = with_comments(cx.st, &d.id).await.map_err(api)?;
             let c = p.comments(&d.provider_ref).await.map_err(|e| api(e.into()))?;
             let fence = Outside::new();
-            Ok(fence.noted(json!({"comments": fenced(c, i.include_resolved, &fence)})))
+            Ok(noted(&fence, json!({"comments": fenced(c, i.include_resolved, &fence)})))
         })
     }
 }
@@ -955,7 +944,7 @@ impl Action for DocumentOpenBeside {
             let b = open_beside_doc(cx.st, &s.id, &d.id, Actor::Agent).await.map_err(api)?;
             let fence = Outside::new();
             let tabs: Vec<String> = b.tabs.iter().map(|t| fence.wrap(&t.document.title)).collect();
-            Ok(fence.noted(json!({"opened": fence.wrap(&d.title), "tabs": tabs})))
+            Ok(noted(&fence, json!({"opened": fence.wrap(&d.title), "tabs": tabs})))
         })
     }
 }

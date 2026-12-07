@@ -99,7 +99,7 @@ pub(crate) async fn start_branch(
         .filter(|b| !own.contains(b))
         .collect();
     let (repo, name, key) = (PathBuf::from(&project.repo_path), name.to_string(), ticket.summary.key.clone());
-    let (locks, project_id) = (st.worktree_locks.clone(), project.id.clone());
+    let (locks, project_id) = (st.starts.worktree_locks.clone(), project.id.clone());
     crate::routes::blocking(move || {
         let origin = pdt_git::remote_url(&repo, "origin").is_some();
         unique(&name, |c| {

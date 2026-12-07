@@ -251,7 +251,7 @@ pub(crate) async fn start_step(cx: &StepCx<'_>, c: AgentConfig) -> R<Outcome> {
     // its message through the outbox, which keeps to the cap itself.
     let admitted = cx.step.wait.get("admitted").and_then(Value::as_bool) == Some(true);
     // Steps of different runs start side by side (PDT-128): one at a time here, so two can't both take the last slot.
-    let _starting = st.agent_step_start.lock().await;
+    let _starting = st.engine.agent_step_start.lock().await;
     if c.owner == Owner::Agent && reused.is_none() && !admitted && !crate::scheduler::slot_free(st).await {
         tracing::info!(run = %cx.run.id, node = %cx.node.id, "an agent step waits for a slot");
         return Ok(Outcome::Wait {

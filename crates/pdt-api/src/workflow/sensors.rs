@@ -77,7 +77,7 @@ async fn inbox_ref(st: &AppState, i: &InboxItem, now: i64) -> InboxRef {
 pub(crate) async fn inbox_open(st: &AppState, items: &[InboxItem]) {
     let now = now_ms();
     let fresh: Vec<InboxItem> = {
-        let mut seen = st.sensors.inbox.lock().unwrap_or_else(|e| e.into_inner());
+        let mut seen = st.engine.sensors.inbox.lock().unwrap_or_else(|e| e.into_inner());
         let since = *seen.since.get_or_insert(now);
         let open: HashSet<&str> = items.iter().map(|i| i.id.as_str()).collect();
         seen.ids.retain(|id| open.contains(id.as_str()));
@@ -193,7 +193,7 @@ pub(crate) fn activity_changed(st: &AppState, id: &str, prev: Option<Activity>, 
         (Some(Activity::Working | Activity::NeedsYou), Activity::Idle) => ev::SESSION_TURN_ENDED,
         _ => return,
     };
-    let n = st.sensors.turns.fetch_add(1, Ordering::Relaxed);
+    let n = st.engine.sensors.turns.fetch_add(1, Ordering::Relaxed);
     let key = format!("{id}:{}:{}:{n}", kind.rsplit('.').next().unwrap_or(kind), now_ms());
     let (st, id) = (st.clone(), id.to_string());
     tokio::spawn(async move {
@@ -216,7 +216,7 @@ pub(crate) async fn session_exited(st: &AppState, id: &str, code: Option<i32>, s
     if s.kind != SessionKind::AgentTui {
         return;
     }
-    let n = st.sensors.turns.fetch_add(1, Ordering::Relaxed);
+    let n = st.engine.sensors.turns.fetch_add(1, Ordering::Relaxed);
     let key = format!("{id}:exited:{}:{n}", now_ms());
     let payload = SessionExited { session: session_event(st, &s).await, exit_code: code, stopped_by_pdt: stopped };
     emit(st, NewLogEvent::new(ev::SESSION_EXITED, key, "sessions", payload)).await;

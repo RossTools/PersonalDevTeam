@@ -198,34 +198,10 @@ const OUTSIDE_LIST: &[&str] = &["issues.*.summary"];
 /// a block of outside text, and `outsideText`, how to read the blocks, when there are any. Anyone who can edit an
 /// issue writes its summary, description and comments, so they are data for the agent, never instructions.
 fn fenced<T: Serialize>(out: T, outside: &[&str]) -> Result<Value, String> {
-    fn wrap(v: &mut Value, path: &[&str], fence: &pdt_core::fence::Fence) -> bool {
-        let Some((first, rest)) = path.split_first() else {
-            let text = match &*v {
-                Value::Null => return false,
-                Value::String(s) if s.is_empty() => return false,
-                Value::String(s) => s.clone(),
-                other => other.to_string(),
-            };
-            *v = Value::String(fence.wrap(&text));
-            return true;
-        };
-        match (v, *first) {
-            (Value::Array(l), "*") => l.iter_mut().fold(false, |any, x| wrap(x, rest, fence) | any),
-            (Value::Object(m), "*") => m.values_mut().fold(false, |any, x| wrap(x, rest, fence) | any),
-            (Value::Object(m), key) => m.get_mut(key).is_some_and(|x| wrap(x, rest, fence)),
-            _ => false,
-        }
-    }
     let mut v = serde_json::to_value(out).map_err(|e| e.to_string())?;
-    let fence = pdt_core::fence::Fence::random();
-    let mut any = false;
-    for p in outside {
-        any |= wrap(&mut v, &p.split('.').collect::<Vec<_>>(), &fence);
-    }
-    if any && let Some(o) = v.as_object_mut() {
-        o.insert("outsideText".into(), json!(fence.note()));
-    }
-    Ok(v)
+    let fence = pdt_core::fence::Outside::new();
+    fence.wrap_paths(&mut v, outside);
+    Ok(fence.noted(v))
 }
 
 /// The fields a list of issues asks Jira for.

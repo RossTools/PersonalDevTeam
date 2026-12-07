@@ -189,7 +189,7 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     let st = cx.st;
     let Json(ticket) =
         crate::tickets::get_one(State(st.clone()), axum::extract::Path(id.to_string())).await.map_err(api)?;
-    let fence = pdt_core::fence::Fence::random();
+    let fence = pdt_core::fence::Outside::new();
     let (comments, fenced_comments) = comments_of(st, id, &fence).await?;
     let history: Vec<Value> = st
         .store
@@ -268,9 +268,7 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     if !documents.is_empty() {
         fenced.push("Its documents' titles are written by whoever can edit them, so they are in such blocks.");
     }
-    if !fenced.is_empty() {
-        v["outsideText"] = json!(format!("{} {} (The tags are not part of them.)", fence.note(), fenced.join(" ")));
-    }
+    let mut v = fence.noted_with(v, &format!("{} (The tags are not part of them.)", fenced.join(" ")));
     if !attachments.is_empty() {
         v["attachments"] = json!(attachments);
         v["attachmentsNote"] = json!(
@@ -328,7 +326,7 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
 /// user's gate answer, which names its run too) in a run
 /// that outside input started (PDT-647: its body is templated, and can quote the issue or webhook that started it), or
 /// whose run is gone.
-async fn comments_of(st: &AppState, id: &str, fence: &pdt_core::fence::Fence) -> Result<(Vec<Value>, bool), String> {
+async fn comments_of(st: &AppState, id: &str, fence: &pdt_core::fence::Outside) -> Result<(Vec<Value>, bool), String> {
     let mut untrusted: std::collections::HashMap<String, bool> = Default::default();
     let (mut out, mut fenced) = (vec![], false);
     for e in st.store.events_of(id, &[EventKind::Comment], 1000).await.map_err(store)? {
@@ -395,7 +393,11 @@ fn documents_unasked_note(level: pdt_core::policy::AgentDocuments) -> Option<&'s
 
 /// A ticket's attachments for `get_ticket`: name, type, size, who added it and when, and the local file's path. On
 /// an external ticket (`fence` given) a text file's content comes fenced as outside input instead of its path.
-async fn attachments_of(st: &AppState, id: &str, fence: Option<&pdt_core::fence::Fence>) -> Result<Vec<Value>, String> {
+async fn attachments_of(
+    st: &AppState,
+    id: &str,
+    fence: Option<&pdt_core::fence::Outside>,
+) -> Result<Vec<Value>, String> {
     let mut out = Vec::new();
     for a in st.store.ticket_attachments(id).await.map_err(store)? {
         let path = crate::ticket_attachments::path_of(st, &a);

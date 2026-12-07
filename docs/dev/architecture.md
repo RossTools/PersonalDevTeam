@@ -146,7 +146,7 @@ conversation logic: `conversations::ensure_live` opens a remote session with `ex
 `RemoteLive` is the `LiveConversation` (send, answer, interrupt, set, close are signed calls under
 `/api/link/exec/*`), and the adapter's outputs come back through the same `EventSink`, so storing, activity, cards,
 approvals and workflows don't know the difference. On the remote instance (`exec/remote.rs`) the open runs the agent's
-own adapter in the remote project's checkout (`remote_projects.checkout_path`, default `<data dir>/checkouts/<owner's
+own adapter in the remote project's checkout (`exec/checkout.rs`: `remote_projects.checkout_path`, default `<data dir>/checkouts/<owner's
 project id>`, or `<link id>` where an older one already is; cloned from the owner's `origin` on first use, one at a
 time per link and into a staging folder renamed into place), writes the session's instructions and pdt-mcp config (its own
 address, the owner's token and tools, none of its own MCP servers), records an `exec_sessions` row (its end clears the token, and rows ended over ten minutes ago are pruned at each end and
@@ -292,7 +292,7 @@ for 30 days after they end, deleting the rest and any whose run is gone. On Wind
 object only `PtyManager` holds (`pty/job.rs`), so the whole tree ends when pdtd does, however it ends, or when the
 session is removed; a process that asks to break away (a detached run) may. When remote access changes the host, the runs (never tests) that use
 `$PDT_RUN_HOST` or `$PDT_RUN_URL` restart (`run_manager::restart_host_dependent_runs`); any stop of the run meanwhile
-cancels that restart (`AppState::run_stops`), and one that cannot start again fails the run with the reason.
+cancels that restart (`RunsState::run_stops`), and one that cannot start again fails the run with the reason.
 
 **Tickets.** Numbered per project (`<KEY>-<n>`, never reused), in a stage (draft, ready, todo, in progress, done,
 won't do), ordered by a fractional `rank`, linked (`blocks`, `relates`), with a timeline of events (comments are
@@ -327,7 +327,7 @@ prompt is pdt-core `start::start_prompt`; before the branch it refuses a local a
 program isn't found or whose login item is open and its login check, run then, doesn't close it (`agent_installed.rs`, which every new local session checks too, in
 `sessions::create_session`; a local session started again, by Restart, a conversation's reopen or the startup
 auto-resume, is checked for its program and login only, in `sessions::restart_locked` and `conversations::reopen`.
-The auto-resume keeps the sessions its login refused in `AppState::resume_after_login` and starts them once the item
+The auto-resume keeps the sessions its login refused in `SessionState::resume_after_login` and starts them once the item
 closes: Check again, or the login watch's next pass). An attempt ends as merged or abandoned. Merge detection (pdt-git
 `merge.rs`, run by the poll) counts a branch as merged when its head is in the base, its patch is (a squash), or the
 forge says its PR merged; it counts only once the branch had commits of its own. Finish (pdt-api `finish.rs`) moves
@@ -664,10 +664,10 @@ one-minute `schedule` lead to `tickets.candidates` → `tickets.choose` → `tic
 the rules, pure, in pdt-core `pickup.rs`). A config field left out is the project's auto-start setting, so Settings
 edits the built-in's parameters without editing the workflow. The pickup watch (pdt-api `scheduler.rs`, every 10 s)
 emits the triggers, for projects with auto-start on: `ticket.startable` once per ticket each time it becomes startable
-(`policy::startable` and the start delay over; what it told is kept in `AppState::pickup_watch`, so a restart tells
+(`policy::startable` and the start delay over; what it told is kept in `PickupState::pickup_watch`, so a restart tells
 again), and `slot.freed` when a ticket in flight ended (room under the cap, or a hot area free), its cap (or a remote
 instance's) rose, one of its remote instances came back online, or the host's free agent slots went from none to
-some. `ticket.start` holds `AppState::pickup_lock` while it checks and starts, so concurrent pickup runs
+some. `ticket.start` holds `PickupState::pickup_lock` while it checks and starts, so concurrent pickup runs
 neither start a ticket twice (the store's one-active-attempt rule is the backstop) nor go over the caps a pick was
 chosen under (project, area and label, and the overlap rule, carried on each pick); it takes the first of each project's chosen tickets
 still free. Having checked the caps and the overlap rule itself, it sets `ValidStart::pickup_checked`, so Start
@@ -675,7 +675,7 @@ doesn't refuse for the project's running cap (a step's cap may be higher) and re
 (`start::refusing_overlaps`): choose and Start keep tickets apart by the same rule. Start refusing for now
 (`start_blocked`: a blocker, a conflict) is a skip, never a failure: the ticket's `pickup_hold` says why, and the next
 run tries it again. A real failure (a git error, say) is skipped until the ticket changes
-(`AppState::auto_start_failed`, with the error, which fills `TicketSummary::pickup_failed` while auto-start is on), or
+(`PickupState::auto_start_failed`, with the error, which fills `TicketSummary::pickup_failed` while auto-start is on), or
 until Try again (`POST /api/tickets/{id}/retry-auto-start`, `scheduler::forget_failed_start`); a failed write (a full
 disk) is tried again on the next run. The
 watch also announces starts left half-done: an active attempt whose `started` timeline event never reached the event
@@ -686,7 +686,7 @@ log (pdtd stopped, or the write failed, between `start_attempt` and `announce_st
 candidates project's `OverlapPolicy` (`avoid` when it has hot areas, else `off`); `tickets.choose`'s `overlap`,
 `hotAreas`, `perArea` and `untaggedAlongsideHot` override it (`OverlapOverride`). `OverlapPolicy::check` compares a
 candidate's areas with the tickets in flight. Choose keeps the overlap reasons it passed over in
-`AppState::pickup_holds` (replacing its projects' entries each run, not on a dry run), and the ticket list and detail
+`PickupState::pickup_holds` (replacing its projects' entries each run, not on a dry run), and the ticket list and detail
 fill `TicketSummary::pickup_hold` from it for tickets that could still start, while the hold is under three minutes
 old (a pickup that stopped running stops renewing it); the pickup watch drops a project's holds when its auto-start
 is off. Agents tag areas through `update_ticket`
@@ -821,7 +821,7 @@ open views reload, charts are replaced; a failed write drops the record), sets t
 change's `restored_at`, and adds a `document` event by the user to the restored change's ticket. Nothing is written
 unless that backup is recorded: a failed read or record fails the request, and a document too large to back up
 answers 409 `restore_not_kept` unless `?force=true` (the UI asks again, saying it can't be undone). Other providers keep no copy: their own history has the versions. A document's title, content and comments
-come fenced as outside input (`Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
+come fenced as outside input (pdt-core `fence::Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
 in one block). The documents open beside a conversation are `documents_beside` rows (session, document, position, who opened
 it, when it was focused: the newest focused is the tab shown), served at `/api/sessions/{id}/documents`; the web's
 `DocumentsBesideLayout` (`web/src/documents/BesidePanel.tsx`) wraps the agent and PM conversation views, and
@@ -935,6 +935,8 @@ own file, and the central list takes at most one line, so tickets built side by 
 | A built-in persona's prompt | pdt-core `persona/<id>.md` (read with `include_str!`) | A new persona adds an entry to `BUILTIN_PERSONAS` in `persona.rs` |
 | A built-in workflow | Its own module in pdt-api `workflow/builtins/` | Its module exports `ID` and `BUILTIN`; its `mod` line and its `<module>::BUILTIN,` line in `BUILTINS` (or the integration's list) in `builtins/mod.rs` |
 | A background loop | pdt-api `background.rs` (`start_background`) | |
+| State kept in memory for a running pdtd | Its area's state struct, owned by its module (`SessionState` in `sessions.rs`, `RunsState`, `EngineState`, `PickupState`, `StartState`, `McpServerState`, `exec::ExecRuntime`, `link::LinkRuntime`), which derives `Default` | A new area adds its field to `AppState` and its `Default::default()` line in `AppState::with_platform` (`routes.rs`). A tunable tests change stays on `AppState` |
+| A `/link/exec/…` route on the remote end | Its area's module in pdt-api `exec/` (checkouts, worktrees and git in `checkout.rs`); it takes `link::Signed<Req>`, which checks the owner's signature before the body is read | Its `.route(…)` line in `exec::router` |
 | A lazy screen or dialog | Its feature folder | One line in `web/src/shell/screens.tsx`, and the place in `AppShell.tsx` that shows it |
 | A Settings page of its own | Its feature folder | Its kind in `web/src/shell/route.ts` and `SettingsNav`, its lazy line in `web/src/shell/screens.tsx`, and one entry in `web/src/shell/settingsPages.tsx` |
 

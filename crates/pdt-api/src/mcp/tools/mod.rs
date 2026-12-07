@@ -111,7 +111,7 @@ groups![step, secrets, update_ticket, workflows, overview, notes, watches, ticke
 
 /// Whether the session's running Claude process was launched with an ask rule for `tool` (`mcp::server_for`).
 fn has_ask_rule(st: &crate::AppState, session_id: &str, tool: &str) -> bool {
-    let rules = st.claude_ask_rules.lock().unwrap_or_else(|e| e.into_inner());
+    let rules = st.sessions.claude_ask_rules.lock().unwrap_or_else(|e| e.into_inner());
     rules.get(session_id).is_some_and(|r| r.iter().any(|t| t == tool))
 }
 

@@ -103,7 +103,7 @@ pub(crate) async fn start_manual(
             configured.and_then(|k| resolve(&Value::String(k), &json!({"trigger": trigger})).as_str().map(String::from))
         })
         .unwrap_or_else(|| format!("manual:{}", uuid::Uuid::now_v7()));
-    let _engine = st.engine_lock.lock().await;
+    let _engine = st.engine.engine_lock.lock().await;
     Ok(start_run(st, wf, &doc, &node.id, trigger, None, key, None).await?)
 }
 
@@ -229,7 +229,7 @@ pub(crate) async fn resume_locked(st: &AppState, run_id: &str, note: Option<Stri
 /// Cancels a run. It takes only the engine lock, so it never waits for a step that is running (a hung request): that
 /// step's result is dropped when it comes.
 pub(crate) async fn cancel_run(st: &AppState, run_id: &str) -> C<()> {
-    let _engine = st.engine_lock.lock().await;
+    let _engine = st.engine.engine_lock.lock().await;
     cancel_locked(st, run_id).await
 }
 
@@ -251,7 +251,7 @@ pub(crate) async fn cancel_because(st: &AppState, run_id: &str, why: &str) -> C<
 /// through `workflow.call`, goes on by `failed`), and every open Inbox item of its runs closes, since nothing could
 /// answer them once it is gone. Under the engine lock, so no run of it starts meanwhile. False for an unknown one.
 pub(crate) async fn delete_workflow(st: &AppState, id: &str) -> R<bool> {
-    let _engine = st.engine_lock.lock().await;
+    let _engine = st.engine.engine_lock.lock().await;
     for status in [RunStatus::Running, RunStatus::Waiting] {
         let f = pdt_store::RunFilter {
             workflow_id: Some(id.into()),

@@ -250,7 +250,7 @@ async fn cancel_runs(st: &AppState, ticket_id: &str, by: Option<&By>) {
     for run in runs.iter().filter(|r| !r.status.is_finished() && !keep.contains(&r.id)) {
         let why = "cancelled: the ticket was finished";
         let done = {
-            let _engine = st.engine_lock.lock().await;
+            let _engine = st.engine.engine_lock.lock().await;
             crate::workflow::engine::cancel_because(st, &run.id, why).await
         };
         if let Err(e) = done {

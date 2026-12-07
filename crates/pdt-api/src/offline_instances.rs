@@ -23,7 +23,7 @@ pub(crate) async fn forget(st: &AppState, link_id: &str) {
 
 /// The tickets pickup holds for `i` lately (their ids), oldest hold first.
 fn waiting_for(st: &AppState, i: &RemoteInstance, now: i64) -> Vec<String> {
-    let holds = st.pickup_holds.lock().unwrap_or_else(|e| e.into_inner());
+    let holds = st.pickup.pickup_holds.lock().unwrap_or_else(|e| e.into_inner());
     let mut out: Vec<(&String, i64)> = holds
         .iter()
         .filter(|(_, h)| {

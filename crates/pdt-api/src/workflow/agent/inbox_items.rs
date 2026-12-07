@@ -52,7 +52,7 @@ pub(crate) async fn ask_confirm(
         body["rows"] = rows;
     }
     let id = uuid::Uuid::now_v7().to_string();
-    let mut reg = st.confirm_waits.register(&id);
+    let mut reg = st.engine.confirm_waits.register(&id);
     let item = open_ask(st, s, id, InboxKind::Confirm, title, body).await?;
     reg.rekey(&item.id);
     Ok((item, reg))

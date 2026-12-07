@@ -30,6 +30,7 @@
 //! Owner → remote calls are signed with the owner's key for the link and checked by `link::from_owner`; the remote's
 //! with its key, checked by `link::from_remote`.
 
+mod checkout;
 mod ci;
 mod files;
 mod git_sync;
@@ -41,6 +42,7 @@ mod runs;
 mod secrets;
 mod terminals;
 
+pub(crate) use checkout::{checkout_dir, has_checkout};
 pub(crate) use ci::{start as start_remote_ci, stop as stop_remote_ci};
 pub(crate) use files::{FilesOp, download, files};
 pub(crate) use git_sync::pull_branch;
@@ -51,7 +53,7 @@ pub(crate) use owner::{
     make_worktree, open as open_remote, remove_worktree, update_base, worktree_instance,
 };
 pub use remote::RunningView;
-pub(crate) use remote::{checkout_dir, close_link, has_checkout, hosted_busy, is_relayed, relay_mcp, running_view};
+pub(crate) use remote::{close_link, hosted_busy, is_relayed, relay_mcp, running_view};
 pub(crate) use remote_pty::relay_activity;
 pub(crate) use review::{changed_files, changes, file_sides, merge_check};
 pub(crate) use runs::RemoteConfig;
@@ -111,6 +113,8 @@ const MAX_MCP_BODY: usize = 6 * crate::mcp::MAX_BODY + 64 * 1024;
 pub struct ExecRuntime {
     owner: owner::OwnerSide,
     remote: remote::RemoteSide,
+    /// The remote projects' checkouts here, on the remote end.
+    checkouts: checkout::Checkouts,
     runs: runs::RunsSide,
     /// Remote attempts' local CI runs, on the owner.
     ci: ci::CiSide,
@@ -477,9 +481,9 @@ pub(crate) fn router() -> axum::Router<crate::AppState> {
         .route("/link/exec/set", post(remote::set_route))
         .route("/link/exec/close", post(remote::close_route))
         .route("/link/exec/events", post(remote::events_route))
-        .route("/link/exec/worktree", post(remote::worktree_route))
-        .route("/link/exec/remove-worktree", post(remote::remove_worktree_route))
-        .route("/link/exec/git", post(remote::git_route))
+        .route("/link/exec/worktree", post(checkout::worktree_route))
+        .route("/link/exec/remove-worktree", post(checkout::remove_worktree_route))
+        .route("/link/exec/git", post(checkout::git_route))
         .route("/link/exec/mcp", post(owner::mcp_route).layer(DefaultBodyLimit::max(MAX_MCP_BODY)))
         .route("/link/exec/run/start", post(runs::start_route))
         .route("/link/exec/run/stop", post(runs::stop_route))
