@@ -56,18 +56,8 @@ impl NewWorktree {
         if branch.is_empty() {
             return Err(WorktreeValidationError::EmptyBranch);
         }
-        let bad = branch.chars().any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c))
-            || branch.starts_with('-')
-            || branch.starts_with('/')
-            || branch.ends_with('/')
-            || branch.ends_with('.')
-            || branch.ends_with(".lock")
-            || branch.contains("..")
-            || branch.contains("//")
-            || branch.contains("@{")
-            || branch == "HEAD"
-            || branch == "@";
-        if bad {
+        // One rule for every branch PDT takes (git's, capped); `HEAD` is a name git takes but a worktree can't use.
+        if !crate::branch_name::valid_branch_name(branch) || branch == "HEAD" {
             return Err(WorktreeValidationError::InvalidBranch(branch.into()));
         }
         let base = self.base.as_deref().map(str::trim).filter(|b| !b.is_empty()).map(String::from);
@@ -122,9 +112,16 @@ mod tests {
             "a.",
             "HEAD",
             "@",
+            ".a",
+            "a/.b",
+            "a.lock/b",
+            "tab\tin",
+            "nbsp\u{a0}in",
         ] {
             assert!(matches!(nw(bad, None).validate(), Err(WorktreeValidationError::InvalidBranch(_))), "{bad}");
         }
+        let long = "a".repeat(crate::branch_name::MAX_BRANCH + 1);
+        assert!(matches!(nw(&long, None).validate(), Err(WorktreeValidationError::InvalidBranch(_))));
     }
 
     #[test]

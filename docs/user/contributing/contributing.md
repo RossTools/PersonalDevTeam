@@ -4,7 +4,7 @@ Report a bug or a security issue, suggest a feature, or work on PDT itself.
 
 ## Report a bug
 
-Use **Report a bug…** in PDT (in the command palette, or **Settings › This host › Bug reports**). Fill in what
+Use **Report a bug** in PDT (in the command palette, or **Settings › This host › Bug reports**). Fill in what
 happened, what you expected and how to reproduce it. **Include diagnostics** attaches the end of PDT's log, with
 tokens, your machine's names, your instances' names and your projects', repositories' and branches' names taken out; you can read it before
 you send. The dialog says where the report goes:

@@ -309,6 +309,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **`git worktree add` has a deadline.** It runs the repository's `post-checkout` hook and LFS filters, so pdt-git
   runs it with no prompts, kills it with its process group (process tree on Windows) after
   `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).
+- **Worktrees of one repository are made at once, not one at a time**, so a slow hook holds up no other Start. git
+  processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails at once,
+  so pdt-git's runners try a command again on that failure (`retry_config_race`), a `worktree add` only while its
+  folder isn't there (a hook's git can fail that way after the worktree is made), and `ensure_excluded` rewrites
+  `info/exclude` one at a time.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
@@ -446,7 +451,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
   is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), joining refuses a link or project
   id that isn't a UUID (they name `checkouts/<id>` and the link's keychain account), and every route that turns a branch
-  into a worktree folder checks it first (`exec::remote::valid_branch`: `worktree_path` only replaces `/`). A bundle
+  into a worktree folder goes through `exec::remote::worktree_in` (or `worktree_of`, which also needs the folder there):
+  the branch passes `valid_branch` (`worktree_path` only replaces `/`), and `pdt_git::check_worktree_path` refuses a
+  folder a symlink the clone committed (`.worktrees -> ../..`) sends outside the checkout. A bundle
   request names at most `MAX_HAVE` commits (one `git cat-file` each), a received bundle stops at `MAX_BUNDLE`, and
   pdtd removes the bundle files a previous run left at startup (pdt-api `exec/git_sync.rs`).
 - **On the owner, a remote instance's event reaches a session only through the link it runs on.** `exec::owner::route`
@@ -563,7 +570,7 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   instance; `run_manager::relaunch` and `stop` hand it to `exec`. The remote instance keeps no `runs` row for it.
 - **The owner never names a path on a remote instance's disk.** Files and Changes requests name a branch (or none, for
   the remote project's checkout) and paths inside it; the remote instance finds the folder itself
-  (`exec::files::place`: a valid branch name, `pdt_git::check_worktree_path`, inside its checkout) and cleans and
+  (`exec::files::place`, through `exec::remote::worktree_of`) and cleans and
   checks every path again with the Files view's own checks. A remote worktree's `path` on the owner is for display:
   never read it here, ask `exec::worktree_instance` first.
 - **A remote project's checkout stays where it was made.** Every worktree, session row and run of the link is inside

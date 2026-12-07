@@ -257,12 +257,43 @@ pub(super) async fn checked<T: serde::de::DeserializeOwned>(
 }
 
 /// Checks a branch the owner names before it becomes a worktree's folder (`worktree_path` only replaces `/`, so on
-/// Windows a `\\..\\` or `C:\\` would leave `.worktrees`).
-pub(super) fn valid_branch(branch: &str) -> Result<(), ApiError> {
+/// Windows a `\\..\\` or `C:\\` would leave `.worktrees`), and gives it back as checked (trimmed).
+pub(super) fn valid_branch(branch: &str) -> Result<String, ApiError> {
     pdt_core::worktree::NewWorktree { branch: branch.to_string(), base: None }
         .validate()
-        .map(|_| ())
+        .map(|v| v.branch)
         .map_err(|e| ApiError::invalid(e.to_string()))
+}
+
+/// `branch`'s worktree folder in `repo` (a remote project's checkout), which may not be there yet: the branch must be
+/// a plain branch name, and no symlink on the way may send the folder outside the checkout (PDT-643: the checkout is
+/// a clone of the owner's repository, which can commit `.worktrees -> ../..`). Blocking (it looks at the folders).
+pub(super) fn worktree_in(repo: &Path, branch: &str) -> Result<PathBuf, ApiError> {
+    let path = worktree_path(repo, &valid_branch(branch)?);
+    pdt_git::check_worktree_path(repo, &path)?;
+    Ok(path)
+}
+
+/// `branch`'s worktree folder in the remote project's checkout for the owner on `link` ([`worktree_in`]), which must
+/// be there (`worktree_missing` when it isn't). Blocking.
+pub(super) fn worktree_of(st: &AppState, link: &OwnerLink, branch: &str) -> Result<PathBuf, ApiError> {
+    let path = worktree_in(&checkout_dir(st, link), branch)?;
+    if !path.is_dir() {
+        return Err(crate::review::missing());
+    }
+    Ok(path)
+}
+
+/// [`worktree_of`] for an agent or terminal the owner opens here: a missing worktree is a `remote_project` refusal
+/// that names this instance, which the owner shows as it is.
+pub(super) async fn open_worktree(st: &AppState, link: &OwnerLink, branch: &str) -> Result<PathBuf, ApiError> {
+    match worktree_of(st, link, branch) {
+        Err(e) if e.code() == codes::WORKTREE_MISSING => Err(ApiError::conflict(
+            codes::REMOTE_PROJECT,
+            format!("{} has no worktree for {}", link::instance_name(st).await?, branch.trim()),
+        )),
+        r => r,
+    }
 }
 
 /// The folder for a session's files (instructions, attachments), `<data>/sessions/<id>`: the owner's session id must
@@ -312,10 +343,7 @@ pub(crate) async fn open_route(
     let (link, req): (OwnerLink, OpenReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let dir = session_dir(&st, &req.session_id)?;
     let cwd = match (&req.branch, &req.base) {
-        (Some(b), _) => {
-            valid_branch(b)?;
-            worktree_path(&checkout_dir(&st, &link), b)
-        }
+        (Some(b), _) => open_worktree(&st, &link, b).await?,
         (None, Some(base)) => ensure_checkout(&st, &link, base).await?,
         (None, None) => checkout_dir(&st, &link),
     };
@@ -333,7 +361,7 @@ pub(crate) async fn open_route(
     if !cwd.is_dir() {
         return Err(ApiError::conflict(
             codes::REMOTE_PROJECT,
-            format!("{} has no worktree at {cwd_text}", link::instance_name(&st).await?),
+            format!("{} has no checkout at {cwd_text}", link::instance_name(&st).await?),
         ));
     }
     let instructions = match &req.instructions {
@@ -710,10 +738,10 @@ pub(crate) async fn worktree_route(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<WorktreeMade>, ApiError> {
-    let (link, req): (OwnerLink, WorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
-    valid_branch(&req.branch)?;
+    let (link, mut req): (OwnerLink, WorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
+    req.branch = valid_branch(&req.branch)?;
     let repo = ensure_checkout(&st, &link, &req.base).await?;
-    let target = worktree_path(&repo, &req.branch);
+    let target = worktree_in(&repo, &req.branch)?;
     let (r, t, b, base) = (repo.clone(), target.clone(), req.branch.clone(), req.base.clone());
     let (base_commit, _) = tokio::task::spawn_blocking(move || {
         pdt_git::ensure_excluded(&r, &format!("/{WORKTREES_DIR}/"))?;
@@ -732,10 +760,10 @@ pub(crate) async fn remove_worktree_route(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Removed>, ApiError> {
-    let (link, req): (OwnerLink, RemoveWorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
-    valid_branch(&req.branch)?;
+    let (link, mut req): (OwnerLink, RemoveWorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
+    req.branch = valid_branch(&req.branch)?;
     let repo = checkout_dir(&st, &link);
-    let path = worktree_path(&repo, &req.branch);
+    let path = worktree_in(&repo, &req.branch)?;
     let rows = st.store.list_open_exec_sessions(Some(&link.link_id)).await?;
     let busy = {
         let running = st.exec.remote.running();
@@ -763,10 +791,10 @@ pub(crate) async fn git_route(
     headers: HeaderMap,
     body: Bytes,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, GitReq) = checked(&st, &method, &uri, &headers, &body).await?;
-    valid_branch(&req.branch)?;
+    let (link, mut req): (OwnerLink, GitReq) = checked(&st, &method, &uri, &headers, &body).await?;
+    req.branch = valid_branch(&req.branch)?;
     let repo = checkout_dir(&st, &link);
-    let worktree = worktree_path(&repo, &req.branch);
+    let worktree = worktree_in(&repo, &req.branch)?;
     Ok(Json(match req.op {
         GitOp::HasChanges { base, base_commit } => {
             let branch = req.branch.clone();

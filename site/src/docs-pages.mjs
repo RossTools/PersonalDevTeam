@@ -11,7 +11,8 @@ export const DEVELOPER_PAGES = ['dev/architecture.md', 'dev/invariants.md', 'dev
 
 /**
  * The user docs (docs/user/<section>/<page>.md), in sidebar order. Each section's `summary` is its line on the docs
- * home. A page's sidebar label is its title (its first `# heading`).
+ * home: a string, or a function of the section's pages the published docs have, for a summary that names a page the
+ * newest release may lack. A page's sidebar label is its title (its first `# heading`).
  */
 export const USER_SECTIONS = [
   {
@@ -35,7 +36,8 @@ export const USER_SECTIONS = [
   {
     dir: 'your-machine',
     label: 'Your machine',
-    summary: 'Updates, remote access from a phone or another computer, remote projects, GitHub, secrets, MCP servers, settings and where your data lives.',
+    summary: (pages) =>
+      `Updates, remote access from a phone or another computer, ${pages.includes('remote-projects') ? 'remote projects, ' : ''}GitHub, secrets, MCP servers, settings and where your data lives.`,
     pages: ['updates', 'remote-access', 'remote-projects', 'github', 'secrets', 'mcp-servers', 'settings', 'your-data'],
   },
   {
@@ -84,13 +86,18 @@ export function isPublished(path) {
 }
 
 /**
- * USER_SECTIONS with only the pages `exists(path under docs/)` finds, and without sections left with none of their own. The site
- * publishes the newest stable release's user docs (site/README.md), which may not have a page main lists yet.
+ * USER_SECTIONS with only the pages `exists(path under docs/)` finds, each `summary` a string for those pages, and
+ * without sections left with none of their own. The site publishes the newest stable release's user docs
+ * (site/README.md), which may not have a page main lists yet.
  */
 export function presentSections(exists) {
-  return USER_SECTIONS.map((s) => ({
-    ...s,
-    pages: s.pages.filter((p) => exists(`user/${s.dir}/${p}.md`)),
-    more: s.more?.filter((p) => exists(p)),
-  })).filter((s) => s.pages.length > 0);
+  return USER_SECTIONS.map((s) => {
+    const pages = s.pages.filter((p) => exists(`user/${s.dir}/${p}.md`));
+    return {
+      ...s,
+      pages,
+      summary: typeof s.summary === 'function' ? s.summary(pages) : s.summary,
+      more: s.more?.filter((p) => exists(p)),
+    };
+  }).filter((s) => s.pages.length > 0);
 }

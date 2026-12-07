@@ -47,8 +47,9 @@ async fn two_first_tickets_share_one_clone_whose_folder_stays_until_leave_delete
         let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
         call_with(&remote.app, "POST", PATH, Some(body), &headers).await
     };
-    let (one, two) = tokio::join!(worktree("one"), worktree("two"));
-    for (b, (s, v)) in [("one", one), ("two", two)] {
+    // At once in one `.git`: on Windows git can fail reading a config another git is replacing (PDT-871).
+    let (one, two, three, four) = tokio::join!(worktree("one"), worktree("two"), worktree("three"), worktree("four"));
+    for (b, (s, v)) in [("one", one), ("two", two), ("three", three), ("four", four)] {
         assert_eq!(s, StatusCode::OK, "{b}: {v}");
         let wt = checkout.join(".worktrees").join(b);
         assert!(pdt_git::rev_parse(&wt, "HEAD").is_some(), "{b}");
@@ -132,6 +133,36 @@ async fn what_the_owner_sends_is_checked_before_it_names_a_folder_or_a_command()
         assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
         let (s, v) = signed("/api/link/exec/git", json!({"branch": branch, "op": {"op": "head"}})).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
+    }
+
+    // A clone can commit `.worktrees -> ../..`: no agent starts, and no worktree is made or removed, where it points.
+    #[cfg(unix)]
+    {
+        let worktrees = p.checkout.join(".worktrees");
+        if worktrees.exists() {
+            std::fs::rename(&worktrees, p.remote.tmp.path().join("worktrees-before")).unwrap();
+        }
+        let out = p.remote.tmp.path().join("out");
+        std::fs::create_dir_all(out.join("evil")).unwrap();
+        std::os::unix::fs::symlink(&out, &worktrees).unwrap();
+        let open = json!({
+            "sessionId": uuid::Uuid::now_v7().to_string(), "agent": "claude", "title": "x", "ticketKey": null,
+            "branch": "evil", "base": "main", "externalId": null, "hasHistory": false, "model": null,
+            "permissionMode": "ask", "credentials": "subscription", "instructions": null, "mcp": null,
+        });
+        let unsafe_path = |s: StatusCode, v: &serde_json::Value| {
+            (s, v["code"].as_str()) == (StatusCode::BAD_REQUEST, Some("worktree_path_unsafe"))
+        };
+        let (s, v) = signed("/api/link/exec/open", open).await;
+        assert!(unsafe_path(s, &v), "open: {s} {v}");
+        let make = json!({"branch": "other", "base": "main", "existingBranch": false});
+        let (s, v) = signed("/api/link/exec/worktree", make).await;
+        assert!(unsafe_path(s, &v), "make: {s} {v}");
+        let remove = json!({"branch": "evil", "force": true, "deleteBranch": true});
+        let (s, v) = signed("/api/link/exec/remove-worktree", remove).await;
+        assert!(unsafe_path(s, &v), "remove: {s} {v}");
+        assert!(out.join("evil").is_dir() && !out.join("other").exists());
+        assert!(p.remote.state.store.list_open_exec_sessions(None).await.unwrap().is_empty());
     }
 
     // A bundle request names a handful of commits, not one process each for thousands.

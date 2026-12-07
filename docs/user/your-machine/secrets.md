@@ -13,7 +13,7 @@ only where it's needed.
 2. Give it a **Name** (letters, digits, `_` and `-`, starting with a letter: `NPM_TOKEN`).
 3. Write a **Description**: what it's for. Agents see this, never the value.
 4. Paste the **Value** (at least 6 characters).
-5. Under **Projects** and **Agents**, tick who may use it, or leave **Every project** and **Every agent**. "Agents"
+5. Under **Projects** and **Agents**, tick who may use it, or tick none to let every project and every agent use it. "Agents"
    here are personas (the Coder, the Reviewer…); **The PM (personal workflows)** is the PM and your workflows that
    belong to no project.
 6. **Save**.

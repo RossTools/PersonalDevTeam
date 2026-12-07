@@ -51,10 +51,17 @@ test('which docs are published', () => {
 
 test('the sidebar leaves out pages the published docs lack', () => {
   const all = presentSections(() => true);
-  assert.deepEqual(all, USER_SECTIONS.map((s) => ({ ...s, more: s.more })));
+  assert.deepEqual(
+    all.map((s) => s.pages),
+    USER_SECTIONS.map((s) => s.pages),
+  );
+  assert.ok(all.every((s) => typeof s.summary === 'string'));
+  assert.match(all.find((s) => s.dir === 'your-machine').summary, /remote projects/);
   const sections = presentSections((p) => p !== 'user/your-machine/remote-projects.md' && !p.startsWith('user/troubleshooting/'));
   const machine = sections.find((s) => s.dir === 'your-machine');
   assert.ok(!machine.pages.includes('remote-projects'));
+  assert.doesNotMatch(machine.summary, /remote projects/);
+  assert.match(machine.summary, /^Updates, remote access from a phone or another computer, GitHub,/);
   assert.ok(machine.pages.includes('settings'));
   assert.ok(!sections.some((s) => s.dir === 'troubleshooting'));
   assert.deepEqual(sections.find((s) => s.dir === 'contributing').more, USER_SECTIONS.at(-1).more);

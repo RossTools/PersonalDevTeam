@@ -25,7 +25,6 @@ use pdt_agents::PtyEvent;
 use pdt_core::link::{OwnerLink, RemoteInstance};
 use pdt_core::run::{Run, RunKind, RunState, RunStep, pty_id, run_data_dir};
 use pdt_core::runconfig::RunDef;
-use pdt_core::worktree::worktree_path;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -572,7 +571,7 @@ pub(crate) async fn start_route(
     }
     let checkout = super::checkout_dir(&st, &link);
     let cwd = match &req.branch {
-        Some(b) => worktree_path(&checkout, b),
+        Some(b) => super::remote::worktree_in(&checkout, b)?,
         None => checkout,
     };
     if !cwd.is_dir() {
@@ -677,7 +676,7 @@ pub(crate) async fn config_route(
     let (link, req): (OwnerLink, ConfigReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let checkout = super::checkout_dir(&st, &link);
     let dir = match &req.branch {
-        Some(b) => worktree_path(&checkout, b),
+        Some(b) => super::remote::worktree_in(&checkout, b)?,
         None => checkout,
     };
     let file = crate::runconfig::read_file(&dir).await?;
