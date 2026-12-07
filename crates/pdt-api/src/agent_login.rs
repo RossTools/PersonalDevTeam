@@ -134,6 +134,9 @@ pub(crate) async fn answer(st: &AppState, item: &InboxItem, choice: Option<&str>
         return Err(ApiError::conflict(codes::CANNOT_ANSWER, format!("{label} still isn't logged in. {hint}")));
     }
     let resumed = resume(st, agent, item, "user").await;
+    // And the sessions the auto-resume left for its login (PDT-859), in the background: Codex launches are spaced out.
+    let bg = st.clone();
+    tokio::spawn(async move { crate::sessions::resume_after_login(&bg, agent).await });
     Ok(json!({"loggedIn": true, "resumed": resumed}))
 }
 
@@ -175,7 +178,8 @@ fn resumed_note(n: usize) -> String {
 
 /// One pass of the login watch: each agent with an open item whose login check now says it is logged in has its
 /// steps go on. One whose check said logged in all along (`blind`) waits for Check again. A step that waits for an
-/// agent with no open item (held by a new step's start just as the item closed) goes on too.
+/// agent with no open item (held by a new step's start just as the item closed) goes on too, and so do the sessions
+/// the startup auto-resume left for that agent's login.
 pub async fn watch_logins(st: &AppState) {
     let Ok(items) = st.store.open_inbox_items_of(InboxKind::AgentLogin).await else { return };
     for agent in login::waiting_agents(st).await {
@@ -196,6 +200,13 @@ pub async fn watch_logins(st: &AppState) {
         }
         if crate::checks::agent_logged_in(st, agent).await == Some(true) {
             resume(st, agent, &item, "check").await;
+        }
+    }
+    // The sessions the auto-resume left for a login that is no longer known to have failed (PDT-859): its item closed
+    // just now, at Check again, or when a new session checked the login.
+    for agent in crate::sessions::waiting_for_login(st) {
+        if open_item(st, agent).await.is_none() {
+            crate::sessions::resume_after_login(st, agent).await;
         }
     }
 }

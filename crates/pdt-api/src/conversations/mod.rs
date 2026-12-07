@@ -505,6 +505,12 @@ async fn stop_conv(st: &AppState, session: &Session, c: &Arc<Conv>) -> Result<()
 
 /// Reopens a stopped or interrupted conversation (Restart).
 pub(crate) async fn reopen(st: &AppState, session: &Session) -> Result<(), ApiError> {
+    // Refused by name, as a new session is, when its program is missing or its login is known to have failed (PDT-859).
+    if session.instance.is_none()
+        && let Some(agent) = session.agent
+    {
+        crate::agent_installed::ensure_ready(st, agent).await?;
+    }
     let c = conv(st, session).await?;
     ensure_live(st, &c, session).await.map(|_| ())
 }

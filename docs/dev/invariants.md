@@ -33,7 +33,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   data folder's `clones/`. Shutdown cancels the clones (`shutdown_clones`: git killed, staging removed) before
   anything else, and startup removes the staging folders of records a killed pdtd left (`remove_unfinished_clones`,
   only folders named as staging folders, never in a rehearsal). Adding a staging folder by path is refused
-  (`clone_unfinished`).
+  (`clone_unfinished`). git runs in its own process group (process tree on Windows), and cancelling, a stall or
+  shutdown kills the whole group (`cloning::kill_tree`), so no transport helper goes on downloading into the removed
+  folder. It never prompts: `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `credential.interactive=never`, and
+  `-o BatchMode=yes` on ssh (added to a user's own `GIT_SSH_COMMAND` when it runs ssh).
 - **A clone by URL checks what would refuse its project before git starts.** The key in use and a repository that is
   a remote project here are checked in `project_clones::clone` before the job starts, and again by `projects::add`
   (a race), so a long download is never thrown away over them. A finished clone stays on `GET /projects/clones`

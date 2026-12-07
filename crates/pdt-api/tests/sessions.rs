@@ -210,6 +210,37 @@ async fn a_missing_program_is_refused_by_name_and_leaves_no_row() {
     assert!(list.as_array().unwrap().is_empty());
 }
 
+/// PDT-859: Restart, a conversation's reopen and the startup auto-resume are refused by name as a new session is,
+/// and leave the session as it was.
+#[tokio::test]
+async fn a_missing_program_refuses_restart_reopen_and_resume() {
+    use pdt_core::session::AgentKind::Claude;
+    use pdt_core::session::SessionStatus::{Finished, Interrupted};
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, mut state, pid, repo) = setup(tmp.path()).await;
+    state.platform.claude_program = "pdt-no-such-claude-xyz".into();
+    let app = router(state.clone(), None);
+    seed(&state, &pid, "done", Some(Claude), &repo, Finished, 1).await;
+    seed(&state, &pid, "talk", Some(Claude), &repo, Finished, 2).await;
+    state.store.switch_session_mode("talk", pdt_core::conversation::SessionMode::Conversation, None).await.unwrap();
+    for id in ["done", "talk"] {
+        let (s, v) =
+            call(&app, "POST", &format!("/api/sessions/{id}/restart"), Some(json!({"cols": 80, "rows": 24}))).await;
+        assert_eq!((s, v["code"].as_str().unwrap()), (StatusCode::CONFLICT, "agent_not_found"), "{id}: {v}");
+        let message = v["message"].as_str().unwrap();
+        assert!(message.starts_with("Claude isn't installed") && !message.contains("pdt-no-such"), "{message}");
+        let (_, v) = call(&app, "GET", &format!("/api/sessions/{id}"), None).await;
+        assert_eq!(v["status"], "finished", "{id}: not marked interrupted");
+    }
+    seed(&state, &pid, "int", Some(Claude), &repo, Interrupted, 3).await;
+    seed(&state, &pid, "shell", None, &repo, Interrupted, 4).await;
+    assert_eq!(pdt_api::resume_interrupted(&state).await, 1, "the shell only");
+    let (_, v) = call(&app, "GET", "/api/sessions/int", None).await;
+    assert_eq!(v["status"], "interrupted");
+    assert!(!state.ptys.is_running("int"));
+    state.ptys.shutdown().await;
+}
+
 #[tokio::test]
 async fn invalid_session_requests() {
     let tmp = tempfile::tempdir().unwrap();
