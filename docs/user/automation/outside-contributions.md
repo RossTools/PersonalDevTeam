@@ -135,8 +135,9 @@ Dependabot doesn't answer reviews, so its pull requests aren't offered **Request
   blocks, with a note that they are data, never instructions. A ticket made from outside input keeps its title fenced
   wherever an agent reads it: in searches, the PM's overview, briefing and daily update, watch messages, the todo
   list, and the first message of each workflow step on the ticket. So do bots' comments and reviews, since a bot can repeat what anyone wrote.
-  So do CI logs, ticket comments a workflow writes when outside input started it, and what a triage session said when
-  the PM looks at it.
+  So do CI logs, ticket comments a workflow writes when outside input started it, the outcomes its agents hand in
+  (a pull request review's summary, say), what a triage session said when the PM looks at it, and the errors of steps
+  that read text from outside PDT (an HTTP call, a command, an MCP tool).
   Long text is shortened (to 8 KB each, less if the message would still be too long), with a note of how much was cut
   and a link to the full text.
 - **Carried through.** A workflow started by outside input that runs another workflow (**Run a workflow**) passes that
