@@ -823,7 +823,7 @@ open views reload, charts are replaced; a failed write drops the record), sets t
 change's `restored_at`, and adds a `document` event by the user to the restored change's ticket. Nothing is written
 unless that backup is recorded: a failed read or record fails the request, and a document too large to back up
 answers 409 `restore_not_kept` unless `?force=true` (the UI asks again, saying it can't be undone). Other providers keep no copy: their own history has the versions. A document's title, content and comments
-come fenced as outside input (`Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
+come fenced as outside input (pdt-core `fence::Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
 in one block). The documents open beside a conversation are `documents_beside` rows (session, document, position, who opened
 it, when it was focused: the newest focused is the tab shown), served at `/api/sessions/{id}/documents`; the web's
 `DocumentsBesideLayout` (`web/src/documents/BesidePanel.tsx`) wraps the agent and PM conversation views, and
