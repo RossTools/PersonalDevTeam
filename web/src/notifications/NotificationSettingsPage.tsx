@@ -46,7 +46,7 @@ export function NotificationSettingsPage() {
     <Page
       crumb="Settings"
       title="Notifications"
-      description="Needs you counts in the Inbox's badge and the page title; Updates wait on nothing."
+      description="Choose how far each kind of notice reaches you. Anything that needs you always stays in the Inbox."
       actions={
         <Button size="sm" variant="secondary" disabled={!editable || changed.length === 0} pending={save.isPending}
           onClick={() => void put({ levels: Object.fromEntries(changed.map((k) => [k.kind, null])) })}>

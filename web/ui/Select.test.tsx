@@ -33,6 +33,18 @@ describe('Select', () => {
     expect(trigger.className).toContain('h-control-md');
   });
 
+  it('shows each option\'s description in the list, and only the label on the button', async () => {
+    render(
+      <Select aria-label="Mode" value="a" onChange={() => {}}
+        options={[{ value: 'a', label: 'Alpha', description: 'The first one.' }, { value: 'b', label: 'Beta', description: 'The second one.' }]} />,
+    );
+    const trigger = screen.getByRole('button', { name: /Mode/ });
+    expect(trigger).toHaveTextContent(/^Alpha$/);
+    await userEvent.click(trigger);
+    const beta = within(screen.getByRole('listbox')).getByRole('option', { name: 'Beta' });
+    expect(beta).toHaveAccessibleDescription('The second one.');
+  });
+
   it('opens with a click, selects with a click and calls onChange(value)', async () => {
     const onChange = vi.fn();
     render(<Host onChange={onChange} />);

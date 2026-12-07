@@ -1,4 +1,4 @@
-import { Autocomplete, useFilter, type Key } from 'react-aria-components';
+import { Autocomplete, Text, useFilter, type Key } from 'react-aria-components';
 import { cn } from '@ui/lib/utils';
 import {
   Select as SelectRoot,
@@ -16,6 +16,8 @@ import { useFieldControl } from './fieldContext';
 export interface SelectOption<V extends string = string> {
   value: V;
   label: string;
+  /** A line under the label in the list (what the choice does); the closed Select shows only the label. */
+  description?: string;
   disabled?: boolean;
 }
 
@@ -61,7 +63,12 @@ export function Select<V extends string = string>({
   const { contains } = useFilter({ sensitivity: 'base' });
   const items = options.map((o) => (
     <SelectItem key={o.value} id={o.value} textValue={o.label}>
-      {o.label}
+      {o.description ? (
+        <span className="flex flex-col py-0.5">
+          <Text slot="label">{o.label}</Text>
+          <Text slot="description" className="max-w-72 text-xs whitespace-normal text-muted-foreground">{o.description}</Text>
+        </span>
+      ) : o.label}
     </SelectItem>
   ));
   return (
@@ -85,7 +92,9 @@ export function Select<V extends string = string>({
         size={size === 'sm' ? 'sm' : 'default'}
         className={cn(quiet && 'w-auto border-transparent bg-transparent text-muted-foreground hover:bg-muted hover:text-foreground')}
       >
-        <SelectValue />
+        <SelectValue>
+          {({ isPlaceholder, selectedText, defaultChildren }) => (isPlaceholder ? defaultChildren : selectedText)}
+        </SelectValue>
       </SelectTrigger>
       {searchable ? (
         <SelectPopover className="flex max-h-80 flex-col">

@@ -265,7 +265,7 @@ impl NotificationKind {
     pub fn when(self) -> &'static str {
         match self {
             K::SessionNeedsYou => "A session waits on a permission prompt or a question.",
-            K::InboxQuestion => "An agent asks you something (ask_user).",
+            K::InboxQuestion => "An agent asks you something.",
             K::InboxApproval => "A conversation asks to use a tool.",
             K::InboxGate => "A workflow waits at a gate, or work is ready to accept.",
             K::InboxManual => "A manual step waits for you.",
