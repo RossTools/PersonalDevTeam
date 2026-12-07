@@ -344,7 +344,7 @@ fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
             continue;
         }
         // A shell's cluster (`-eus`, `-euo pipefail`, `+o`): `c` takes code from the args, `s` reads it from stdin,
-        // `o` and `O` take the next arg as their value, the rest are settings.
+        // `o` and `O` (fish: `C`, `d`, `o`, `f`, `p`, `D`) take the next arg as their value, the rest are settings.
         if shell
             && let Some(f) =
                 a.strip_prefix(['-', '+']).filter(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphabetic()))
@@ -356,7 +356,12 @@ fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
             if minus && f.contains('s') {
                 return reads;
             }
-            for _ in f.chars().filter(|c| matches!(c, 'o' | 'O') || (name == "fish" && *c == 'C')) {
+            let takes_value = |c: char| match name {
+                // fish: init command, debug categories and output, features, profile file, stack frames.
+                "fish" => matches!(c, 'C' | 'd' | 'o' | 'f' | 'p' | 'D'),
+                _ => matches!(c, 'o' | 'O'),
+            };
+            for _ in f.chars().filter(|c| takes_value(*c)) {
                 args.next();
             }
             continue;
