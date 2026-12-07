@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { FileText } from 'lucide-react';
-import { Button, Dialog, Link } from '@ui';
+import { Button, Chip, Dialog, Link } from '@ui';
 import { downloadUrl } from './download';
 import { QueryStatus } from './QueryStatus';
 import { ticketKeys } from '../tickets/queries';
@@ -69,14 +69,9 @@ export function AttachmentLink({ src, name, children }: { src: string; name: str
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="relative touch-hit inline-flex h-5 max-w-full min-w-0 items-center gap-1 rounded-md bg-muted px-1.5 align-middle font-mono text-meta text-foreground outline-none hover:bg-accent hover:text-link focus-visible:ring-2 focus-visible:ring-ring"
-      >
-        <FileText aria-hidden className="size-3 shrink-0 text-muted-foreground" />
-        <span className="min-w-0 truncate">{children ?? name}</span>
-      </button>
+      <Chip icon={<FileText aria-hidden />} onClick={() => setOpen(true)} className="align-middle">
+        {children ?? name}
+      </Chip>
       {open && (
         <Dialog
           onClose={() => setOpen(false)}

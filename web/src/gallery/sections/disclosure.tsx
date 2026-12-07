@@ -4,6 +4,7 @@ import { ChoiceCard, ChoiceCardGroup } from '@ui/ChoiceCard';
 import { Disclosure } from '@ui/Disclosure';
 import { ListHeading, SectionLabel } from '@ui/SectionLabel';
 import { TabPanel, Tabs } from '@ui/Tabs';
+import { Button } from '@ui/Button';
 import { IconButton } from '@ui/IconButton';
 import { Plus } from 'lucide-react';
 
@@ -90,6 +91,7 @@ function render() {
         <div className="flex w-full max-w-sm flex-col divide-y divide-border rounded-md border border-border">
           <Disclosure variant="row" title="Details" summary="Ready · High · ui" panelClassName="px-2 pb-2 text-sm">Stage, priority, labels.</Disclosure>
           <Disclosure variant="row" title="Alpha" aria-label="Alpha" trailing={<Badge>ALP</Badge>} panelClassName="px-2 pb-2 text-sm">General · Runs · Agents</Disclosure>
+          <Disclosure variant="row" title="Completed · 3" triggerClassName="flex-1 text-muted-foreground" actions={<Button variant="ghost" size="sm">Clear</Button>} panelClassName="px-2 pb-2 text-sm">Three done todos</Disclosure>
         </div>
       </Row>
       <Row label="ChoiceCard · ChoiceCardGroup">

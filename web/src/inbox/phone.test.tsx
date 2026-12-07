@@ -268,7 +268,7 @@ describe('phone triage', () => {
     expect(barLabels()).toEqual(['Take over', 'Nudge']);
     await userEvent.click(bar().getByRole('button', { name: 'Take over' }));
     const sheet = await screen.findByRole('dialog', { name: /Take over/ });
-    await userEvent.click(within(sheet).getByRole('button', { name: 'changes_requested' }));
+    await userEvent.click(within(within(sheet).getByRole('menu', { name: 'Outcomes' })).getByRole('menuitem', { name: 'changes_requested' }));
     await waitFor(() => expect(answered(calls)).toEqual({ choice: 'outcome:changes_requested' }));
   });
 
@@ -295,10 +295,10 @@ describe('phone triage', () => {
     expect(barLabels()).toEqual(['More', 'Once more']);
     await userEvent.click(bar().getByRole('button', { name: 'More' }));
     const sheet = await screen.findByRole('dialog', { name: 'More choices' });
-    expect(within(sheet).getAllByRole('button').map((b) => b.textContent).filter((t) => t !== '')).toEqual(
+    expect(within(within(sheet).getByRole('menu', { name: 'More choices' })).getAllByRole('menuitem').map((b) => b.textContent)).toEqual(
       expect.arrayContaining(['Take over: approved', 'Take over: changes_requested', 'Stop']),
     );
-    await userEvent.click(within(sheet).getByRole('button', { name: 'Stop' }));
+    await userEvent.click(within(sheet).getByRole('menuitem', { name: 'Stop' }));
     await waitFor(() => expect(answered(calls)).toEqual({ choice: 'stop' }));
   });
 

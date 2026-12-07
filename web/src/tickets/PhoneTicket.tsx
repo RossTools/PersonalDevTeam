@@ -4,8 +4,8 @@
 // top bar's ⋯.
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, Pencil, Plus } from 'lucide-react';
-import { Alert, Button, Disclosure, EmptyState, IconButton, Sheet, TabPanel, Textarea, useConfirm, type MenuEntry } from '@ui';
+import { ChevronDown, Pencil, Plus } from 'lucide-react';
+import { Alert, Button, Disclosure, EmptyState, IconButton, MenuList, Sheet, TabPanel, Textarea, useConfirm, type MenuEntry } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Ticket } from '../api/gen/Ticket';
 import type { TicketStage } from '../api/gen/TicketStage';
@@ -251,7 +251,7 @@ function StateLine({ ticket: t }: { ticket: Ticket }) {
   );
 }
 
-/** The stage as a pill; its sheet lists every stage as a big row, the current one ticked. */
+/** The stage as a pill; its sheet lists every stage as a menu, the current one ticked. */
 function StagePill({ ticket: t }: { ticket: Ticket }) {
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -267,15 +267,7 @@ function StagePill({ ticket: t }: { ticket: Ticket }) {
         {STAGE_LABEL[t.stage]} <ChevronDown aria-hidden />
       </Button>
       <Sheet side="bottom" title="Move to" open={open} onOpenChange={setOpen}>
-        <div role="group" aria-label="Stages" className="flex flex-col gap-1.5">
-          {STAGES.map((s) => (
-            <Button key={s} size="lg" className="w-full justify-start px-3" aria-current={s === t.stage ? 'true' : undefined}
-              onClick={() => pick(s)}>
-              <span className="flex-1 truncate text-left">{STAGE_LABEL[s]}</span>
-              {s === t.stage && <Check aria-hidden />}
-            </Button>
-          ))}
-        </div>
+        <MenuList label="Stages" entries={STAGES.map((s) => ({ label: STAGE_LABEL[s], checked: s === t.stage, onSelect: () => pick(s) }))} />
       </Sheet>
     </>
   );

@@ -15,6 +15,8 @@ export interface DisclosureProps {
   visible?: ReactNode;
   /** At the trigger's end (a badge). */
   trailing?: ReactNode;
+  /** Beside the trigger, outside it: buttons of their own (Clear). */
+  actions?: ReactNode;
   children: ReactNode;
   /** Controlled; leave out for a disclosure that keeps its own state. */
   open?: boolean;
@@ -47,6 +49,7 @@ export function Disclosure({
   leading,
   visible,
   trailing,
+  actions,
   children,
   open,
   defaultOpen,
@@ -83,8 +86,8 @@ export function Disclosure({
         className,
       )}
     >
-      {({ isExpanded }) => (
-        <>
+      {({ isExpanded }) => {
+        const trigger = (
           <Button
             slot="trigger"
             aria-label={ariaLabel}
@@ -115,12 +118,17 @@ export function Disclosure({
               </>
             )}
           </Button>
-          {card && visible}
-          <DisclosurePanel className={cn(isExpanded && (card ? 'px-3.5 pb-3.5' : row ? 'pt-1' : 'mt-1'), panelClassName)}>
-            {isExpanded && children}
-          </DisclosurePanel>
-        </>
-      )}
+        );
+        return (
+          <>
+            {actions ? <div className="flex min-w-0 items-center gap-1">{trigger}{actions}</div> : trigger}
+            {card && visible}
+            <DisclosurePanel className={cn(isExpanded && (card ? 'px-3.5 pb-3.5' : row ? 'pt-1' : 'mt-1'), panelClassName)}>
+              {isExpanded && children}
+            </DisclosurePanel>
+          </>
+        );
+      }}
     </DisclosurePrimitive>
   );
 }

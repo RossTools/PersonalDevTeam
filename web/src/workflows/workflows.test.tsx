@@ -101,17 +101,17 @@ describe('workflow page', () => {
     const calls = page();
     expect(await screen.findByText('CI failed')).toBeInTheDocument();
     expect(screen.getByText('Tell the agent')).toBeInTheDocument();
-    expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('group', { name: 'Unsaved changes' })).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     const name = within(screen.getByRole('region', { name: 'Workflow details' })).getByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.type(name, 'Renamed');
-    const bar = screen.getByRole('region', { name: 'Unsaved changes' });
+    const bar = screen.getByRole('group', { name: 'Unsaved changes' });
     await userEvent.type(within(bar).getByRole('textbox', { name: 'Note for this version' }), 'new name');
     await waitFor(() => expect(within(bar).getByRole('button', { name: 'Save' })).toBeEnabled());
     await userEvent.click(within(bar).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ note: 'new name', propose: false, doc: { name: 'Renamed' } }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Unsaved changes' })).not.toBeInTheDocument());
   });
 
   it('keeps the side panel closed until a node or Details opens it; Esc or ✕ closes it', async () => {
@@ -200,13 +200,13 @@ describe('workflow page', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Details' }));
     const name = within(await screen.findByRole('region', { name: 'Workflow details' })).getByRole('textbox', { name: 'Name' });
     await userEvent.type(name, ' edited');
-    expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();
+    expect(screen.getByRole('group', { name: 'Unsaved changes' })).toBeInTheDocument();
     const banner = screen.getByText(/An agent proposed version 2/).closest('[data-tone]') as HTMLElement;
     await userEvent.click(within(banner).getByRole('button', { name: 'Accept' }));
     const ask = await screen.findByRole('alertdialog', { name: /Accept and lose your unsaved changes/ });
     await userEvent.click(within(ask).getByRole('button', { name: 'Accept' }));
     await waitFor(() => expect(calls.some((c) => c.path === '/api/workflows/w1/versions/2/accept')).toBe(true));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument());
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Unsaved changes' })).not.toBeInTheDocument());
   });
 });
 
