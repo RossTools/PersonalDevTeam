@@ -60,6 +60,24 @@ describe('KeymapEditor', () => {
     expect(within(row('Rename the tab')).getByText('Changed')).toBeInTheDocument();
   });
 
+  it('tells a screen reader it waits for a key, and what the key did', async () => {
+    render(<Harness />);
+    // One status region, mounted before recording starts, whose words change.
+    const said = screen.getAllByRole('status').find((s) => !s.closest('li'))!;
+    expect(said).toHaveTextContent('');
+    await record('r', 'Rename the tab');
+    expect(said).toHaveTextContent('Press the new key for Rename the tab (after the prefix). Escape cancels.');
+    expect(within(row('Rename the tab')).getByRole('button', { name: 'Stop recording Rename the tab (after the prefix)' })).not.toHaveAttribute('aria-live');
+    press('e');
+    expect(said).toHaveTextContent('Rename the tab (after the prefix) is now Ctrl+] e');
+    await record('e', 'Rename the tab');
+    press('x');
+    expect(said).toHaveTextContent('Ctrl+] x is already “Close the tab (stops its session or run)”. Swap or cancel.');
+    await record('e', 'Rename the tab');
+    press('Escape');
+    expect(said).toHaveTextContent('Cancelled. Rename the tab (after the prefix) stays Ctrl+] e');
+  });
+
   it('cancels on Esc', async () => {
     render(<Harness />);
     await record('r', 'Rename the tab');

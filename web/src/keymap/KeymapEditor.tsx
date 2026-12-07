@@ -84,20 +84,33 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
   const [recording, setRecordingId] = useState<string | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const [resetting, setResetting] = useState(false);
+  // What a screen reader hears, in one region that stays mounted (one inserted with its text is often not read):
+  // waiting for a key, the key taken, or what's wrong with it.
+  const [said, say] = useState('');
 
   const targetOf = (id: string): Target | undefined => (id === 'prefix' ? 'prefix' : SHORTCUTS.find((s) => s.id === id));
 
   const propose = (t: Target, key: string) => {
     setRecordingId(null);
     const now = t === 'prefix' ? km.prefix : km.keys.get(t.id);
-    if (key === now) return;
+    if (key === now) {
+      say(`${nameOf(t)} is still ${keyText(km, t, key) ?? key}`);
+      return;
+    }
     const issues = checkKey(km, t, key, otherKm);
     if (issues.length === 0) {
       setProposal(null);
-      onChange(withKey(overrides, t, key, mac));
+      take(t, key);
     } else {
-      setProposal({ target: t, key, issues });
+      const p = { target: t, key, issues };
+      setProposal(p);
+      say(proposalSaid(km, p));
     }
+  };
+
+  const take = (t: Target, key: string) => {
+    say(`${nameOf(t)} is now ${keyText(km, t, key) ?? key}`);
+    onChange(withKey(overrides, t, key, mac));
   };
 
   // The listener reads the latest keymap through a ref (the changes may arrive while recording).
@@ -116,6 +129,7 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
       if (MODIFIER_KEYS.has(e.key)) return;
       if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         setRecordingId(null);
+        say(`Cancelled. ${nameOf(t)} stays ${keyText(km, t) ?? 'off'}`);
         return;
       }
       const key = t !== 'prefix' && t.kind === 'chord' ? chordKeyOf(e) : comboOf(e);
@@ -149,7 +163,9 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
 
   const record = (t: Target) => {
     setProposal(null);
-    setRecordingId((r) => (r === idOf(t) ? null : idOf(t)));
+    const stop = recording === idOf(t);
+    setRecordingId(stop ? null : idOf(t));
+    say(stop ? `Cancelled. ${nameOf(t)} stays ${keyText(km, t) ?? 'off'}` : `Press the new key for ${nameOf(t)}. Escape cancels.`);
   };
 
   const prefixText = formatPrefix(km);
@@ -174,14 +190,17 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
         <ProposalNotice
           km={km}
           p={proposal}
-          onUse={(key) => { setProposal(null); onChange(withKey(overrides, proposal.target, key, mac)); }}
+          onUse={(key) => { setProposal(null); take(proposal.target, key); }}
           onSwap={(key, other) => {
             const next = swapped(overrides, km, proposal.target, key, other);
             setProposal(null);
-            if (next) onChange(next);
+            if (!next) return;
+            const was = keyText(km, other, proposal.target === 'prefix' ? km.prefix : km.keys.get(proposal.target.id) ?? null);
+            say(`${nameOf(proposal.target)} is now ${keyText(km, proposal.target, key) ?? key}, and ${nameOf(other)} is now ${was ?? 'off'}`);
+            onChange(next);
           }}
           onRetry={() => record(proposal.target)}
-          onCancel={() => setProposal(null)}
+          onCancel={() => { setProposal(null); say(`Cancelled. ${nameOf(proposal.target)} stays ${keyText(km, proposal.target) ?? 'off'}`); }}
         />
       );
     }
@@ -234,6 +253,7 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
 
   return (
     <>
+      <span role="status" className="sr-only">{said}</span>
       <p className="hidden text-sm text-muted-foreground pointer-coarse:block">Shortcuts need a hardware keyboard.</p>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1">
@@ -305,6 +325,26 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
   );
 }
 
+/** A shortcut as the announcements name it, as its chip does: "Rename the tab (after the prefix)". */
+const nameOf = (t: Target) => (t === 'prefix' ? 'The prefix' : `${plainLabel(t)} (${HOW[t.kind].toLowerCase()})`);
+
+/** A proposal's alert title: why the key waits on the user. */
+function proposalTitle(km: Keymap, p: Proposal): string {
+  const shown = keyText(km, p.target, p.key) ?? p.key;
+  if (p.issues.some((i) => i.kind === 'error')) return `${shown} can't be used`;
+  const conflict = conflicts(p.issues)[0];
+  if (conflict) return `${shown} is already ${conflict.with === 'prefix' ? 'the prefix' : `“${conflict.label}”`}`;
+  return `${shown} may be needed elsewhere`;
+}
+
+/** A proposal as the editor's status says it: the alert's title and what the user can do. */
+function proposalSaid(km: Keymap, p: Proposal): string {
+  const error = p.issues.find((i) => i.kind === 'error');
+  if (error) return `${proposalTitle(km, p)}. ${error.message}`;
+  const conflict = conflicts(p.issues)[0];
+  return `${proposalTitle(km, p)}. ${conflict ? (canSwap(km, p.target, conflict.with) ? 'Swap or cancel.' : 'Cancel, and give that one another key first.') : 'Use it anyway or cancel.'}`;
+}
+
 const formatPrefix = (km: Keymap) => keyText(km, 'prefix') ?? DEFAULT_PREFIX;
 
 /** A key as its column shows it: a chord's key alone (the column says "After Ctrl+]"), else the whole key. */
@@ -359,7 +399,7 @@ function KeyChip({ name, text, recording, onClick }: { name: string; text: strin
   if (recording) {
     return (
       <Button size="xs" compact variant="secondary" aria-label={`Stop recording ${name}`} onClick={onClick}>
-        <span aria-live="polite">Press a key… Esc cancels</span>
+        Press a key… Esc cancels
       </Button>
     );
   }
@@ -386,13 +426,13 @@ function ProposalNotice({ km, p, onUse, onSwap, onRetry, onCancel }: {
   onRetry: () => void;
   onCancel: () => void;
 }) {
-  const shown = keyText(km, p.target, p.key) ?? p.key;
+  const title = proposalTitle(km, p);
   const error = p.issues.find((i) => i.kind === 'error');
   const conflict = conflicts(p.issues)[0];
   const warnings = p.issues.filter((i): i is Extract<KeyIssue, { kind: 'warning' }> => i.kind === 'warning');
   if (error) {
     return (
-      <Alert tone="error" title={`${shown} can't be used`} action={<Actions><Button size="xs" variant="secondary" onClick={onRetry}>Try another</Button><Button size="xs" variant="secondary" onClick={onCancel}>Cancel</Button></Actions>}>
+      <Alert tone="error" title={title} action={<Actions><Button size="xs" variant="secondary" onClick={onRetry}>Try another</Button><Button size="xs" variant="secondary" onClick={onCancel}>Cancel</Button></Actions>}>
         {error.message}
       </Alert>
     );
@@ -401,7 +441,7 @@ function ProposalNotice({ km, p, onUse, onSwap, onRetry, onCancel }: {
   return (
     <Alert
       tone="warning"
-      title={conflict ? `${shown} is already ${conflict.with === 'prefix' ? 'the prefix' : `“${conflict.label}”`}` : `${shown} may be needed elsewhere`}
+      title={title}
       action={
         <Actions>
           {conflict
