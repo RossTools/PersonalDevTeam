@@ -827,6 +827,8 @@ mod tests {
             write_private(&handle, "new.env".as_ref(), b"x").unwrap();
             assert_eq!(std::fs::metadata(&new).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        // Windows won't remove a folder that is open.
+        drop(handle);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
