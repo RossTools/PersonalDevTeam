@@ -15,7 +15,7 @@ const removable =
  * project or ticket, an active filter): plain text on the soft fill, with an × button named `removeLabel`; its
  * children may hold a `Link`, and a string truncates; once it is gone, focus goes to the next removable chip's ×, else
  * the one before, else the control beside it (the Filter or Add button). With `href` it is a link (http(s) links open in a new tab
- * with `rel=noreferrer` unless `external={false}`). It forwards its ref and other props (`data-slot`, a hover card's
+ * with `rel=noreferrer` unless `external={false}`), whose hit area grows on touch screens. It forwards its ref and other props (`data-slot`, a hover card's
  * handlers) to the element.
  */
 export function Chip({
@@ -85,7 +85,7 @@ export function Chip({
         rel={ext ? 'noreferrer' : undefined}
         className={cn(
           base,
-          'outline-none hover:bg-accent hover:text-link focus-visible:ring-2 focus-visible:ring-ring',
+          'relative touch-hit outline-none hover:bg-accent hover:text-link focus-visible:ring-2 focus-visible:ring-ring',
           className,
         )}
       >

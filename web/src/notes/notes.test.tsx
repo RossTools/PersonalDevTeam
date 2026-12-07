@@ -190,7 +190,8 @@ describe('notes: a note', () => {
     await act(async () => vi.advanceTimersByTime(1));
     vi.useRealTimers();
     await waitFor(() => expect(patches(calls)).toEqual([{ title: 'Plan', body: 'Hello world' }]));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Saved · edited/));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Saved$/));
+    expect(screen.getByRole('status').parentElement).toHaveTextContent(/Saved · edited/);
   });
 
   it('never lets a poll overwrite an unsaved edit, but takes changes made elsewhere when nothing is unsaved', async () => {
@@ -278,10 +279,13 @@ describe('notes: a note', () => {
     setEditorText(body, 'Hi');
     fireEvent.focusOut(body);
     expect(await screen.findByText(/could not be saved: disk full/)).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Not saved');
+    // The live region says it once: no dot's name, no Retry in it.
+    expect(screen.getByRole('status')).toHaveTextContent(/^Not saved$/);
     fail = false;
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/Saved/));
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Saved$/));
+    // The ticking time is beside it, not in it.
+    expect(screen.getByText(/edited/)).toBeInTheDocument();
     expect(patches(calls)).toHaveLength(2);
   });
 
