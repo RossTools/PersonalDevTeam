@@ -57,22 +57,47 @@ pub struct Recommend {
     #[serde(default)]
     #[ts(optional)]
     pub choice: Option<String>,
-    /// Values of `choice` that name a choice by another word (`{"merge": "approve_merge"}`).
+    /// Values of `choice` that name a choice by another word (`{"merge": "approve_merge"}`), or a list of them, the
+    /// first one offered taken (`{"changes": ["request_changes", "hand_to_coder"]}`: one `when` leaves out).
     #[serde(default, rename = "as")]
     #[ts(rename = "as")]
-    pub alias: std::collections::BTreeMap<String, String>,
+    pub alias: std::collections::BTreeMap<String, AliasTo>,
     /// Who recommends it, as the Inbox says it ("Reviewer recommends: Close"). Default: "PDT".
     #[serde(default)]
     #[ts(optional)]
     pub by: Option<String>,
 }
 
+/// What a recommendation's value stands for: a choice, or choices in order of preference.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(untagged)]
+#[ts(export)]
+pub enum AliasTo {
+    One(String),
+    Many(Vec<String>),
+}
+
+impl AliasTo {
+    fn names(&self) -> &[String] {
+        match self {
+            AliasTo::One(c) => std::slice::from_ref(c),
+            AliasTo::Many(c) => c,
+        }
+    }
+}
+
 impl Recommend {
-    /// The choice of `choices` it names, if any.
+    /// Whether it recommends anything (its choice filled in to something).
+    fn given(&self) -> bool {
+        self.choice.as_deref().is_some_and(|c| !c.trim().is_empty())
+    }
+
+    /// The choice of `choices` it names, if any: the first offered of those its value stands for.
     fn of<'a>(&self, choices: &'a [String]) -> Option<&'a String> {
         let v = self.choice.as_deref()?.trim();
-        let v = self.alias.get(v).map(String::as_str).unwrap_or(v);
-        choices.iter().find(|c| c.as_str() == v)
+        let one = [v.to_string()];
+        let names = self.alias.get(v).map(AliasTo::names).unwrap_or(&one);
+        names.iter().find_map(|n| choices.iter().find(|c| *c == n))
     }
 }
 
@@ -239,7 +264,7 @@ impl NodeKind for Gate {
         if let Some(x) = c.offer_when.keys().chain(c.titles.keys()).find(|x| !c.choices.contains(x)) {
             return Err(format!("when or titles names {x}, which is not a choice"));
         }
-        let aliases = c.recommend.iter().flat_map(|r| r.alias.values());
+        let aliases = c.recommend.iter().flat_map(|r| r.alias.values().flat_map(AliasTo::names));
         if let Some(a) = aliases.into_iter().find(|a| !c.choices.contains(a)) {
             return Err(format!("recommend.as names {a}, which is not a choice"));
         }
@@ -282,8 +307,10 @@ impl NodeKind for Gate {
             if let Some(ci) = c.ci.as_ref().and_then(|ci| ci.body(cx.run.project_id.as_deref())) {
                 body["ci"] = ci;
             }
-            // Enter takes the recommended choice, else the first.
-            let primary = recommended.or(choices.first());
+            // Enter takes the recommended choice, else the first; none when what was recommended isn't offered here,
+            // so Enter never takes a choice (a merge) the recommendation was against.
+            let dropped = recommended.is_none() && c.recommend.as_ref().is_some_and(Recommend::given);
+            let primary = if dropped { None } else { recommended.or(choices.first()) };
             let item = cx
                 .inbox_item(InboxKind::Gate, group, title, body)
                 .ticket(ticket.clone())
@@ -331,7 +358,7 @@ mod tests {
         let r = |v: Option<&str>| Recommend {
             choice: v.map(String::from),
             alias: [("merge", "approve_merge"), ("changes", "request_changes")]
-                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .map(|(a, b)| (a.to_string(), AliasTo::One(b.to_string())))
                 .into(),
             by: None,
         };
@@ -340,6 +367,15 @@ mod tests {
         assert_eq!(r(Some("")).of(&choices), None);
         assert_eq!(r(Some("ship_it")).of(&choices), None);
         assert_eq!(r(None).of(&choices), None);
+        // A list: the first one offered.
+        let many = Recommend {
+            choice: Some("changes".into()),
+            alias: [("changes".to_string(), AliasTo::Many(vec!["nope".into(), "close".into()]))].into(),
+            by: None,
+        };
+        assert_eq!(many.of(&choices).map(String::as_str), Some("close"));
+        assert_eq!(many.of(&choices[..2]), None, "none of them offered");
+        assert!(many.given() && !r(Some(" ")).given() && !r(None).given());
         let bad = json!({"question": "q", "choices": ["go"], "recommend": {"choice": "x", "as": {"x": "nope"}}});
         assert!(Gate.check(&bad).unwrap_err().contains("nope"));
     }

@@ -570,7 +570,7 @@ impl NodeKind for PrLabel {
             "Label a GitHub pull request",
             "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). \
              With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s \
-             are added. Output: `added` and `dropped`.",
+             are added. Output: `added`, `dropped`, and `at` (ms) when some were added, to tell CI runs since.",
             &[("out", "Then")],
             false,
         )
@@ -598,11 +598,12 @@ impl NodeKind for PrLabel {
                 let would = format!("label {repo}#{number}: {}", add.join(", "));
                 return Ok(Outcome::next("out", json!({"would": would, "added": add, "dropped": dropped})));
             }
-            if !add.is_empty() {
-                let (r, labels) = (repo.clone(), add.clone());
-                gh(cx, move |f| f.add_labels(&r, u64::from(number), &labels)).await?;
+            if add.is_empty() {
+                return Ok(Outcome::next("out", json!({"added": add, "dropped": dropped})));
             }
-            Ok(Outcome::next("out", json!({"added": add, "dropped": dropped})))
+            let (r, labels) = (repo.clone(), add.clone());
+            gh(cx, move |f| f.add_labels(&r, u64::from(number), &labels)).await?;
+            Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "at": now_ms()})))
         })
     }
 }

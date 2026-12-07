@@ -65,6 +65,10 @@ pub struct GithubChangeRequestOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub failed_jobs: Option<String>,
+    /// With `ci`: when the newest CI run on its head was started (ms), to tell runs since something (labels added).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub ci_since: Option<i64>,
     /// With `ci`, when open: whether it is set to merge (in the merge queue, on auto-merge, or held for PDT to merge).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -140,9 +144,15 @@ fn change_output(pr: ChangeRequest) -> GithubChangeRequestOutput {
         failure: None,
         ci_url: None,
         failed_jobs: None,
+        ci_since: None,
         merge_set: None,
         merge_note: None,
     }
+}
+
+/// When the newest of a CI status's runs was started (ms).
+fn newest_run(ci: Option<&CiStatus>) -> Option<i64> {
+    ci?.runs.iter().filter_map(|r| pdt_core::conversation::devin::iso_ms(&r.created_at)).max()
 }
 
 /// A pull request read with its CI, and the port it leaves by: `failed` when it is open and a check on its head
@@ -189,6 +199,7 @@ fn ci_output(pr: PullRequestStatus) -> (&'static str, GithubChangeRequestOutput)
         state: state_name(pr.state).into(),
         merged: pr.state == PrState::Merged,
         head_sha: pr.head_sha,
+        ci_since: newest_run(pr.ci.as_ref()),
         ci: pr.ci.map(|c| c.state),
         failure,
         ci_url,
@@ -260,6 +271,7 @@ pub(crate) async fn read_with_ci(
     let mut out = change_output(pr);
     (out.merge_set, out.merge_note) = (Some(set), Some(note));
     out.ci = status.as_ref().map(|c| c.state);
+    out.ci_since = newest_run(status.as_ref());
     let port = match status.filter(|c| c.state == CiState::Failed) {
         Some(c) => {
             (out.failure, out.ci_url, out.failed_jobs) =

@@ -37,12 +37,16 @@ didn't open (from outside contributors and bots):
    recommends: Hand to a Coder**), and choosing anything else asks you to confirm:
    - **Approve & merge** merges it once CI passes;
    - **Run full CI, then merge** first adds the labels that make your CI run more checks (such as `windows`), then
-     merges once CI passes. It's offered when the workflow lists those labels (**Labels that run more CI**);
+     merges once a CI run that started after them passes. It's offered when the workflow lists those labels (**Labels that run more CI**);
    - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
      changed API, a lockfile to tidy), with the review and your note. It says to build on the pull request's branch
      when the fix needs its changes, and on its own otherwise;
    - **Request changes** posts your note (or the reviewer's suggested feedback) on the pull request as a review;
    - **Close** closes it, with your note as a comment.
+
+   When the reviewer suggests something this pull request isn't offered (asking Dependabot for changes, or skipping
+   one version of a grouped update), the nearest choice leads instead (**Hand to a Coder** or **Close**), never a
+   merge.
 
 Nothing is posted on the pull request until you choose (bringing an approved one up to date with its base, below, is
 the only exception). When its author pushes again, the question is replaced and

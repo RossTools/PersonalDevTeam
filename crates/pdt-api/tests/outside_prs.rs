@@ -1892,12 +1892,12 @@ async fn another_prs_push_doesnt_wake_the_base_wait() {
 
 // ---- PDT-822: acting on the reviewer's suggestion ----
 
-/// The choices the gate offers, and the one Enter takes.
+/// The choices the gate offers, and the one Enter takes (empty for none).
 fn offered(gate: &Value) -> (Vec<String>, String) {
     let choices = gate["choices"].as_array().unwrap();
     let ids = choices.iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
-    let primary = choices.iter().find(|c| c["primary"] == true).unwrap()["id"].as_str().unwrap().to_string();
-    (ids, primary)
+    let primary = choices.iter().find(|c| c["primary"] == true).map(|c| c["id"].as_str().unwrap().to_string());
+    (ids, primary.unwrap_or_default())
 }
 
 /// A Dependabot update is never asked for changes it won't answer: Ignore this version and Recreate instead, the
@@ -1953,6 +1953,33 @@ async fn a_dependabot_update_is_asked_with_its_own_choices() {
     assert_eq!(said.last().unwrap().2, "@dependabot recreate");
 }
 
+/// A suggestion the pull request isn't offered leads to the nearest choice that is, never to a merge: `ignore` on a
+/// grouped update to Close, `changes` on Dependabot's to Hand to a Coder.
+#[tokio::test]
+async fn a_suggestion_not_offered_never_makes_merge_the_default() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let group = RepoChangeRequest {
+        body: "Updates `a` from 1.0.0 to 2.0.0\nUpdates `b` from 1.0.0 to 1.1.0".into(),
+        ..outside(707, "dependabot[bot]", "Bump the cargo group with 2 updates", "dependabot/cargo/g707", 1)
+    };
+    look(&env, vec![group]).await;
+    let session = reviewer(&env, &mut seen).await;
+    review(&env, &session, "ignore", "").await;
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    let (ids, primary) = offered(&gate);
+    assert_eq!(ids, ["approve_merge", "hand_to_coder", "recreate", "close"], "{gate}");
+    assert_eq!(primary, "close", "{gate}");
+    assert_eq!(gate["body"]["recommendation"]["choice"], "close", "the Inbox asks again before a merge: {gate}");
+
+    let bump = outside(708, "dependabot[bot]", "Bump axum from 0.7.0 to 0.8.0", "dependabot/cargo/a708", 2);
+    look(&env, vec![bump]).await;
+    let session = reviewer(&env, &mut seen).await;
+    review(&env, &session, "changes", "Port it.").await;
+    let gate = gates(&env).await.into_iter().find(|g| g["title"].as_str().unwrap().starts_with("#708")).unwrap();
+    assert_eq!(offered(&gate).1, "hand_to_coder", "{gate}");
+}
+
 /// Run full CI, then merge: the labels the reviewer named (of those that run more CI) go on, and it merges once CI
 /// on its head passes, as Approve & merge does.
 #[tokio::test]
@@ -1972,18 +1999,29 @@ async fn run_full_ci_then_merge_adds_the_labels_and_waits_for_ci() {
     assert!(gate["body"]["question"].as_str().unwrap().contains("- Look at it"), "the checks by hand: {gate}");
     untouched(&env.gh);
 
+    // Its head's CI passed before the labels: that run doesn't count for them.
+    env.gh.set_runs("patch-703", vec![ci("patch-703", "sha-703", CiState::Passed)]);
     answer(&env, &run_id, &step, "full_ci_merge", None).await;
     let labels = env.gh.added_labels.lock().unwrap().clone();
     assert_eq!(labels, [(RELEASE_REPO.to_string(), 703, vec!["windows".to_string()])], "only a CI label");
     assert_eq!(waiting(&env, &run_id).await.0, "wait_ci");
-    env.gh.set_runs("patch-703", vec![ci("patch-703", "sha-703", CiState::Passed)]);
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_ci", "not on the run from before the labels");
+    assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "not merged yet");
+    // The labelled run passes.
+    let labelled = CiRun {
+        id: "2".into(),
+        created_at: "2999-01-01T00:00:00Z".into(),
+        ..ci("patch-703", "sha-703", CiState::Passed)
+    };
+    env.gh.set_runs("patch-703", vec![labelled]);
     time_passes(&env, &run_id).await;
     assert_eq!(waiting(&env, &run_id).await.0, "watch_wait", "set to merge, and watched");
     let calls = env.gh.calls.lock().unwrap().clone();
     assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 703 squash")), "{calls:?}");
 }
 
-/// Without labels that run more CI, the choice isn't offered.
+/// Without labels that run more CI, the choice isn't offered, and Enter doesn't take a merge the review held back.
 #[tokio::test]
 async fn run_full_ci_needs_labels() {
     let env = setup_with(Some(None)).await;
@@ -1994,7 +2032,7 @@ async fn run_full_ci_needs_labels() {
     let gate = gates(&env).await.into_iter().next().expect("asked");
     let (ids, primary) = offered(&gate);
     assert!(!ids.contains(&"full_ci_merge".to_string()), "{gate}");
-    assert_eq!(primary, "approve_merge", "{gate}");
+    assert_eq!(primary, "", "no choice leads: {gate}");
 }
 
 /// Hand to a Coder: a ticket for the fix, in To do for an agent, let in by the user's answer, with what the review
