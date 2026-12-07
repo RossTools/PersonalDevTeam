@@ -33,7 +33,8 @@ each card says who has it ("Reviewer · working", "Your turn"). See [Workflows](
 ## Write a ticket
 
 1. Click **New ticket**.
-2. Pick the **Project** and write a **Title** and **Description** (Markdown; **Preview** renders it). The agent reads
+2. Pick the **Project** and write a **Title** and **Description** (Markdown; **Preview** renders it, and `- [ ]` / `- [x]`
+   lines show as checkboxes you read but don't tick). The agent reads
    exactly this, so say what should change, why, and how to check it.
 3. Optionally set **Stage**, **Priority** and **Labels**, then click **Create ticket**.
 

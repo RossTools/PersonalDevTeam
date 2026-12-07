@@ -74,7 +74,8 @@ Something you can't act on yet (a pull request waiting for another fix to land, 
 A snoozed item isn't counted on the rail. It is listed under **Snoozed**, below **Needs you**, with when it comes
 back, and whether its ticket is waiting on it. Pick one to read it (you can't answer it while it's snoozed);
 **Unsnooze**, in its row or at the top of the item, brings it back now. It comes back by itself when its time comes or
-its ticket closes. One that is answered or goes away meanwhile (its workflow moved on) stays gone.
+its ticket closes. One that is answered or goes away meanwhile (its workflow moved on) stays gone. A snooze covers that one
+occurrence: a session that waits on you again later shows again, snoozed or not.
 
 ## What lands in Needs you
 
@@ -146,7 +147,8 @@ your ticket proposals, they wait here and in the PM's conversation as one table:
   change says "PDT can't save changes" instead of saving. Free up space; PDT saves again on its own within seconds,
   starts what waited, and the item goes.
 - **Low disk space**: a disk with PDT's data or a project is running out of space (with how much is free).
-  **Open Storage** shows what each worktree takes; **Clean all finished** removes finished tickets' build output. When
+  **Open Storage** shows what each worktree takes; **Clean all finished** removes finished tickets' build output, after confirming how many worktrees and about how much
+  space. When
   it is almost full, pickup pauses too (auto-start starts no new tickets). The item goes once there is more space (see
   [Disk space](../your-machine/your-data.md#disk-space)).
 - **Triaged tickets**: a workflow drafted a ticket from a new issue. **Approve** moves it to **To do**, **Reject** to
@@ -173,7 +175,8 @@ your ticket proposals, they wait here and in the PM's conversation as one table:
 - Review and QA passed a ticket's work and it waits for you before merging. Accepting shows the pull request, its CI
   and the change's size first; a rejection's note goes back to the coding agent.
 - Gates: a workflow wants your decision, or it's your turn to do a step by hand. The full question is shown formatted,
-  with its links, and the links row has its pull request (merge request on GitLab). Pick a choice; the optional note
+  with its links, and the links row has its pull request (merge request on GitLab). **CI now** shows the pull request's CI as it is
+  now, with the failed jobs, **Run** (the CI run) and **Checks** (the pull request's checks). Pick a choice; the optional note
   goes on the ticket as your comment, so a "no" can say what to change.
 
 **Dismiss** closes a question, stalled item or notice you don't need. Answered and dismissed items go; open ones stay

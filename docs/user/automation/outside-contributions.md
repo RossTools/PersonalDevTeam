@@ -14,7 +14,7 @@ issue on the repository:
 1. The **Triage** agent reads it, searches your tickets, and looks at the code.
 2. It drafts a ticket for it, marks it a duplicate of one of your tickets, or leaves it (a question, spam, already
    fixed).
-3. A drafted ticket waits in the Inbox under **Triaged tickets**. **Approve** moves it to **To do**; **Reject** moves it
+3. A drafted ticket waits in the Inbox under **To act on** (a **Triaged ticket**). **Approve** moves it to **To do**; **Reject** moves it
    to **Won't do**. Moving it on the board yourself does the same.
 
 A ticket from outside stays a **Draft** until you let it in. Until then, no agent or the PM can move it to **To do**,
