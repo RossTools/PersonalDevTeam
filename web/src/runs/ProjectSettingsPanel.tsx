@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { Alert, Button, EmptyState, Field, MenuButton, Section, Select, SettingsRow, Skeleton, Switch, Textarea } from '@ui';
+import { Alert, Button, EmptyState, Field, MenuButton, Section, Select, SettingsRow, Skeleton, Switch, Textarea, type SelectOption } from '@ui';
 import { AutoSaveRow, AutoSaveText, SaveStatus } from '../common/AutoSave';
 import { api } from '../api/client';
 import { runAction } from '../common/useAction';
@@ -310,32 +310,36 @@ function Merging({ project, settings }: { project: Project; settings: ProjectSet
   );
 }
 
-const MERGE_BY: { value: MergeBy; label: string }[] = [
-  { value: 'agents', label: 'Agents, workflows and people' },
-  { value: 'user', label: 'Only a person' },
-  { value: 'external', label: 'Nobody in PDT (merged elsewhere)' },
+const MERGE_BY: SelectOption<MergeBy>[] = [
+  { value: 'agents', label: 'Agents, workflows and people', description: 'Workflows and agents merge on their own, and so can you.' },
+  { value: 'user', label: 'Only a person', description: 'Only you, with Merge… on the ticket.' },
+  { value: 'external', label: 'Nobody in PDT (merged elsewhere)', description: 'Pull requests merge outside PDT; PDT notices when they do.' },
 ];
-const AUTO_START: { value: AutoStart; label: string }[] = [
+const AUTO_START: SelectOption<AutoStart>[] = [
   { value: 'off', label: 'Off' },
   { value: 'todo', label: 'To do tickets' },
   { value: 'ready', label: 'To do, then Ready tickets' },
 ];
-const AUTO_START_ORDER: { value: AutoStartOrder; label: string }[] = [
-  { value: 'priority', label: 'Priority, then rank' },
-  { value: 'rank', label: 'Backlog rank' },
+const AUTO_START_ORDER: SelectOption<AutoStartOrder>[] = [
+  { value: 'priority', label: 'Priority, then rank', description: 'The most urgent ticket first (urgent, high, medium, low, none), then backlog rank.' },
+  { value: 'rank', label: 'Backlog rank', description: 'The top ticket first, whatever its priority.' },
 ];
-const TRIAGE_APPROVAL: { value: TriageApproval; label: string }[] = [
-  { value: 'inbox', label: 'Wait in the Inbox' },
-  { value: 'off', label: 'Off: stay in the backlog' },
+const TRIAGE_APPROVAL: SelectOption<TriageApproval>[] = [
+  { value: 'inbox', label: 'Wait in the Inbox', description: 'Approve moves it to To do, Reject to Won’t do.' },
+  { value: 'off', label: 'Off: stay in the backlog', description: 'It stays where it is until you move it.' },
 ];
-const AGENT_DOCUMENTS: { value: AgentDocuments; label: string }[] = [
-  { value: 'off', label: 'Off: always ask' },
-  { value: 'own_ticket', label: 'On their own ticket' },
-  { value: 'project', label: 'Across the project' },
+const AGENT_DOCUMENTS: SelectOption<AgentDocuments>[] = [
+  { value: 'off', label: 'Off: always ask', description: 'You confirm each change.' },
+  { value: 'own_ticket', label: 'On their own ticket', description: 'New documents on their ticket, and the ones already linked to it.' },
+  { value: 'project', label: 'Across the project', description: 'Also new documents on the project, and any document linked to it.' },
 ];
-const RESOLVE_CONFLICTS: { value: ResolveConflicts; label: string }[] = [
-  { value: 'merge_time', label: 'At merge time' },
-  { value: 'immediately', label: 'Immediately' },
+const RESOLVE_CONFLICTS: SelectOption<ResolveConflicts>[] = [
+  {
+    value: 'merge_time',
+    label: 'At merge time',
+    description: 'When the ticket is next to merge, PDT merges the base in and regenerates generated files; only real conflicts reach an agent.',
+  },
+  { value: 'immediately', label: 'Immediately', description: 'The agent is told as soon as its pull request conflicts.' },
 ];
 const START_DELAYS: { value: string; label: string }[] = [
   { value: '0', label: 'None: at once' },
@@ -350,10 +354,10 @@ const NO_CAP = 'none';
 const CAPS = [1, 2, 3, 4, 5, 6, 8, 10];
 
 /**
- * The project's policies: who may merge, whether an automated merge needs a person's approval or green CI
- * (PDT-151), the cap on
- * running tickets, auto-start and its quiet period, and whether the PM asks before acting (PDT-81). Merge and Start enforce them, whatever
- * a workflow says. Each saves at once.
+ * The project's policies, in three groups (PDT-850): merging (who may merge, a person's approval or green CI first
+ * (PDT-151), conflicts), starting work (the cap on running tickets, auto-start and its quiet period, hot areas), and
+ * what agents do without asking (the PM, PDT-81; documents; triage). Merge and Start enforce them, whatever a workflow
+ * says. Each saves at once; each row's help is one line, and a choice's meaning is in its option's description.
  */
 function Pipeline({ project, settings, personal }: { project: Project; settings: ProjectSettingsView | undefined; personal: boolean }) {
   const save = useSaveProjectSettings(project, settings);
@@ -361,13 +365,14 @@ function Pipeline({ project, settings, personal }: { project: Project; settings:
   const p = settings?.policy;
   const cap = p?.maxRunningAttempts ? String(p.maxRunningAttempts) : NO_CAP;
   return (
-    <Section
-      label="Pipeline and policies"
-      description="What workflows and agents may do here. Merge and Start keep to these whatever a workflow asks."
-    >
+    <>
+      <Section
+        label="Pipeline and policies"
+        description="What workflows and agents may do here. Merge and Start keep to these whatever a workflow asks."
+      />
       {!personal && (
-        <>
-          <AutoSaveRow label="Who may merge" description="Merge… in PDT is a person's merge; a workflow's or an agent's is automated.">
+        <Section label="Merging">
+          <AutoSaveRow label="Who may merge" description="Who can merge this project's pull requests: you only, or also workflows and agents.">
             {(track) => (
               <Select<MergeBy>
                 aria-label="Who may merge"
@@ -381,7 +386,7 @@ function Pipeline({ project, settings, personal }: { project: Project; settings:
           </AutoSaveRow>
           <AutoSaveRow
             label="A person approves before an automated merge"
-            description="Approve in Changes, or Accept in the Inbox, at the branch's current head."
+            description="An automated merge waits until you approve the branch's current head, in Changes or with Accept in the Inbox."
           >
             {(track) => (
               <Switch
@@ -409,7 +414,7 @@ function Pipeline({ project, settings, personal }: { project: Project; settings:
           )}
           <AutoSaveRow
             label="An automated merge waits for green CI"
-            description="A workflow's or an agent's merge of a pull request waits for CI on its head to pass, and goes back to the coder when it fails, whatever GitHub's branch protection requires. A repository without CI merges at once."
+            description="A failure goes back to the coder. A repository without CI merges at once."
           >
             {(track) => (
               <Switch
@@ -422,7 +427,7 @@ function Pipeline({ project, settings, personal }: { project: Project; settings:
           </AutoSaveRow>
           <AutoSaveRow
             label="When to resolve conflicts"
-            description="At merge time: a conflict with the base while a ticket is in code, review or QA is shown on the ticket but doesn't interrupt its agent. When the ticket is next to merge, the base is merged in automatically, generated files are regenerated (merge.regenerate in .pdt/project.toml), and only real conflicts go to an agent. Immediately: the agent is told as soon as its pull request conflicts."
+            description="When an agent is told that its pull request conflicts with the base branch."
           >
             {(track) => (
               <Select<ResolveConflicts>
@@ -435,148 +440,155 @@ function Pipeline({ project, settings, personal }: { project: Project; settings:
               />
             )}
           </AutoSaveRow>
-        </>
+        </Section>
       )}
-      <AutoSaveRow
-        label="Running tickets at once"
-        description="Counts every ticket with an active attempt, however it started. Start asks before going over it; auto-start never goes over it, and starts one at a time when there is no cap."
+      <Section
+        label="Starting work"
+        description="Auto-start is the built-in Pick up tickets workflow; edit or copy it in Workflows to pick up tickets your own way."
       >
-        {(track) => (
-          <Select<string>
-            aria-label="Running tickets at once"
-            className="w-56 max-w-full"
-            options={[{ value: NO_CAP, label: p?.autoStart && p.autoStart !== 'off' ? 'No cap (auto-start: 1)' : 'No cap' }, ...CAPS.map((n) => ({ value: String(n), label: String(n) }))]}
-            value={cap}
-            disabled={!settings}
-            onChange={(v) => void track(set({ maxRunningAttempts: v === NO_CAP ? 0 : Number(v) }))}
-          />
-        )}
-      </AutoSaveRow>
-      <AutoSaveRow
-        label="Auto-start"
-        description="Starts tickets on its own, skipping blocked and conflicting ones, while the project is under its cap. The built-in Pick up tickets workflow does it with these settings; edit or copy it in Workflows to pick up tickets your own way."
-      >
-        {(track) => (
-          <Select<AutoStart>
-            aria-label="Auto-start"
-            className="w-56 max-w-full"
-            options={AUTO_START}
-            value={p?.autoStart ?? 'off'}
-            disabled={!settings}
-            onChange={(a) => void track(set({ autoStart: a }))}
-          />
-        )}
-      </AutoSaveRow>
-      {p && p.autoStart !== 'off' && (
         <AutoSaveRow
-          label="Auto-start picks by"
-          description="Priority: the most urgent ticket first (urgent, high, medium, low, none), then backlog rank. Backlog rank: the top ticket first, whatever its priority. To do tickets always come before Ready ones."
-        >
-          {(track) => (
-            <Select<AutoStartOrder>
-              aria-label="Auto-start picks by"
-              className="w-56 max-w-full"
-              options={AUTO_START_ORDER}
-              value={p.autoStartOrder}
-              disabled={!settings}
-              onChange={(o) => void track(set({ autoStartOrder: o }))}
-            />
-          )}
-        </AutoSaveRow>
-      )}
-      {p && p.autoStart !== 'off' && (
-        <AutoSaveRow
-          label="Quiet period before auto-start"
-          description="Auto-start takes a ticket only once it has gone this long unchanged since it was created, edited, linked or commented on, so blockers linked just after it was made count. Start is never delayed."
+          label="Running tickets at once"
+          description="Every ticket with an active attempt counts. Start asks before going over it; auto-start never does."
         >
           {(track) => (
             <Select<string>
-              aria-label="Quiet period before auto-start"
+              aria-label="Running tickets at once"
               className="w-56 max-w-full"
-              options={START_DELAYS.some((d) => d.value === String(p.startDelaySeconds))
-                ? START_DELAYS
-                : [...START_DELAYS, { value: String(p.startDelaySeconds), label: `${p.startDelaySeconds} seconds` }]}
-              value={String(p.startDelaySeconds)}
+              options={[{ value: NO_CAP, label: p?.autoStart && p.autoStart !== 'off' ? 'No cap (auto-start: 1)' : 'No cap' }, ...CAPS.map((n) => ({ value: String(n), label: String(n) }))]}
+              value={cap}
               disabled={!settings}
-              onChange={(v) => void track(set({ startDelaySeconds: Number(v) }))}
+              onChange={(v) => void track(set({ maxRunningAttempts: v === NO_CAP ? 0 : Number(v) }))}
             />
           )}
         </AutoSaveRow>
-      )}
-      <AutoSaveRow
-        label="Hot areas"
-        description="Areas where two tickets in flight at once often collide. Auto-start doesn't start a ticket in one while another ticket in it is in flight, and takes the next instead; the ticket shows why it waits."
-      >
-        {(track) => (
-          <div className="w-72 max-w-full">
-            <AreasEditor
-              projectId={project.id}
-              areas={p?.hotAreas ?? []}
-              disabled={!settings}
-              onChange={(a) => void track(set({ hotAreas: a }))}
-            />
-          </div>
-        )}
-      </AutoSaveRow>
-      {p && (p.hotAreas ?? []).length > 0 && (
         <AutoSaveRow
-          label="Tickets without areas run alongside hot ones"
-          description="A ticket without areas may touch anything. On: it starts while a hot area's ticket is in flight, and the other way round. Off: it waits."
+          label="Auto-start"
+          description="Starts tickets on its own while the project is under its cap, skipping blocked and conflicting ones."
+        >
+          {(track) => (
+            <Select<AutoStart>
+              aria-label="Auto-start"
+              className="w-56 max-w-full"
+              options={AUTO_START}
+              value={p?.autoStart ?? 'off'}
+              disabled={!settings}
+              onChange={(a) => void track(set({ autoStart: a }))}
+            />
+          )}
+        </AutoSaveRow>
+        {p && p.autoStart !== 'off' && (
+          <AutoSaveRow
+            label="Auto-start picks by"
+            description="Which ticket goes first. To do tickets always come before Ready ones."
+          >
+            {(track) => (
+              <Select<AutoStartOrder>
+                aria-label="Auto-start picks by"
+                className="w-56 max-w-full"
+                options={AUTO_START_ORDER}
+                value={p.autoStartOrder}
+                disabled={!settings}
+                onChange={(o) => void track(set({ autoStartOrder: o }))}
+              />
+            )}
+          </AutoSaveRow>
+        )}
+        {p && p.autoStart !== 'off' && (
+          <AutoSaveRow
+            label="Quiet period before auto-start"
+            description="Auto-start waits until a ticket has gone this long unchanged, so blockers linked just after it count. Start never waits."
+          >
+            {(track) => (
+              <Select<string>
+                aria-label="Quiet period before auto-start"
+                className="w-56 max-w-full"
+                options={START_DELAYS.some((d) => d.value === String(p.startDelaySeconds))
+                  ? START_DELAYS
+                  : [...START_DELAYS, { value: String(p.startDelaySeconds), label: `${p.startDelaySeconds} seconds` }]}
+                value={String(p.startDelaySeconds)}
+                disabled={!settings}
+                onChange={(v) => void track(set({ startDelaySeconds: Number(v) }))}
+              />
+            )}
+          </AutoSaveRow>
+        )}
+        <AutoSaveRow
+          label="Hot areas"
+          description="Areas where two tickets in flight often collide. Auto-start runs one ticket at a time in each, and the others show why they wait."
+        >
+          {(track) => (
+            <div className="w-72 max-w-full">
+              <AreasEditor
+                projectId={project.id}
+                areas={p?.hotAreas ?? []}
+                disabled={!settings}
+                onChange={(a) => void track(set({ hotAreas: a }))}
+              />
+            </div>
+          )}
+        </AutoSaveRow>
+        {p && (p.hotAreas ?? []).length > 0 && (
+          <AutoSaveRow
+            label="Tickets without areas run alongside hot ones"
+            description="A ticket without areas may touch anything. Off: it waits while a hot area's ticket is in flight, and the other way round."
+          >
+            {(track) => (
+              <Switch
+                aria-label="Tickets without areas run alongside hot ones"
+                checked={p.untaggedAlongsideHot ?? true}
+                disabled={save.isPending}
+                onChange={(on) => void track(set({ untaggedAlongsideHot: on }))}
+              />
+            )}
+          </AutoSaveRow>
+        )}
+      </Section>
+      <Section label="Without asking" description="What agents may do before you confirm it.">
+        <AutoSaveRow
+          label="The PM acts without asking"
+          description="The PM creates and edits this project's tickets and messages its sessions. Off: you confirm each change."
         >
           {(track) => (
             <Switch
-              aria-label="Tickets without areas run alongside hot ones"
-              checked={p.untaggedAlongsideHot ?? true}
-              disabled={save.isPending}
-              onChange={(on) => void track(set({ untaggedAlongsideHot: on }))}
+              aria-label="The PM acts without asking"
+              checked={p?.pmActs ?? false}
+              disabled={!settings || save.isPending}
+              onChange={(on) => void track(set({ pmActs: on }))}
             />
           )}
         </AutoSaveRow>
-      )}
-      <AutoSaveRow
-        label="The PM acts without asking"
-        description="The project manager creates and edits this project's tickets and messages its sessions without asking you first. Off: you confirm each change."
-      >
-        {(track) => (
-          <Switch
-            aria-label="The PM acts without asking"
-            checked={p?.pmActs ?? false}
-            disabled={!settings || save.isPending}
-            onChange={(on) => void track(set({ pmActs: on }))}
-          />
-        )}
-      </AutoSaveRow>
-      <AutoSaveRow
-        label="Agents change documents without asking"
-        description="Agents other than the PM create, edit and link documents without asking you first. On their own ticket: new documents on it, and the ones already linked to it. Across the project: also new documents on the project, and any document linked to it. Each change shows on the document and the agent's ticket. Replying to and resolving comments always asks."
-      >
-        {(track) => (
-          <Select<AgentDocuments>
-            aria-label="Agents change documents without asking"
-            className="w-56 max-w-full"
-            options={AGENT_DOCUMENTS}
-            value={p?.agentDocuments ?? 'off'}
-            disabled={!settings}
-            onChange={(v) => void track(set({ agentDocuments: v }))}
-          />
-        )}
-      </AutoSaveRow>
-      <AutoSaveRow
-        label="Triaged tickets"
-        description="A ticket triage drafts from an issue waits in your Inbox: Approve moves it to To do (letting in one that came from outside PDT), Reject to Won't do. Off: it stays in the backlog until you move it."
-      >
-        {(track) => (
-          <Select<TriageApproval>
-            aria-label="Triaged tickets"
-            className="w-56 max-w-full"
-            options={TRIAGE_APPROVAL}
-            value={p?.triageApproval ?? 'inbox'}
-            disabled={!settings}
-            onChange={(t) => void track(set({ triageApproval: t }))}
-          />
-        )}
-      </AutoSaveRow>
-    </Section>
+        <AutoSaveRow
+          label="Agents change documents without asking"
+          description="Agents other than the PM create, edit and link documents; each change shows on the document. Replying to comments always asks."
+        >
+          {(track) => (
+            <Select<AgentDocuments>
+              aria-label="Agents change documents without asking"
+              className="w-56 max-w-full"
+              options={AGENT_DOCUMENTS}
+              value={p?.agentDocuments ?? 'off'}
+              disabled={!settings}
+              onChange={(v) => void track(set({ agentDocuments: v }))}
+            />
+          )}
+        </AutoSaveRow>
+        <AutoSaveRow
+          label="Triaged tickets"
+          description="Where a ticket that triage drafts from an issue waits for you."
+        >
+          {(track) => (
+            <Select<TriageApproval>
+              aria-label="Triaged tickets"
+              className="w-56 max-w-full"
+              options={TRIAGE_APPROVAL}
+              value={p?.triageApproval ?? 'inbox'}
+              disabled={!settings}
+              onChange={(t) => void track(set({ triageApproval: t }))}
+            />
+          )}
+        </AutoSaveRow>
+      </Section>
+    </>
   );
 }
 
