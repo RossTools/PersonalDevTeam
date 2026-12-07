@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery, Reply, stubApi } from '../test-utils';
 import { HostSettingsPage } from './HostSettingsPage';
 import { UpdateBanner } from './UpdateBanner';
+import { NewBuildBanner } from './NewBuildBanner';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -45,6 +46,7 @@ const update = (over: object = {}) => ({
 const tool = (ok: boolean) => ({ found: true, ok, detail: ok ? 'ok' : 'not logged in' });
 const checks = (ok: boolean) => ({ claude: tool(ok), codex: tool(ok), devin: { found: false, ok: false, detail: 'not found' }, git: tool(true), gitIdentity: tool(true), tailscale: tool(true), checkedAt: 1 });
 const local = { caller: 'local', login: null };
+const health = { status: 'ok', name: 'PDT', version: '0.1.6', profile: 'dev', port: 8512, dev: true, webBuild: null };
 const release = { version: '0.1.7', tag: 'v0.1.7', nightly: false, notes: 'Fixes', publishedAt: null, changes: null, releases: null };
 
 describe('HostSettingsPage', () => {
@@ -852,22 +854,68 @@ describe('UpdateBanner', () => {
 
   it('reloads the page once the host answers with a new version', async () => {
     const reload = vi.fn();
-    vi.stubGlobal('location', { ...location, reload });
     let n = 0;
-    stubApi({ 'GET /api/host/update': () => (++n === 1 ? update({ state: 'installing' }) : update({ current: '0.1.7' })) });
-    renderWithQuery(<UpdateBanner />);
+    stubApi({
+      'GET /api/health': health,
+      'GET /api/host/update': () => (++n === 1 ? update({ state: 'installing' }) : update({ current: '0.1.7' })),
+    });
+    renderWithQuery(<><UpdateBanner /><NewBuildBanner reload={reload} /></>);
     expect(await screen.findByRole('status')).toHaveTextContent('Installing the update');
     await waitFor(() => expect(reload).toHaveBeenCalledTimes(1));
   });
 
   it('does not reload while the version stays the same', async () => {
     const reload = vi.fn();
-    vi.stubGlobal('location', { ...location, reload });
     let n = 0;
-    const calls = stubApi({ 'GET /api/host/update': () => update({ state: ++n === 1 ? 'installing' : 'idle' }) });
-    renderWithQuery(<UpdateBanner />);
-    await waitFor(() => expect(calls.length).toBeGreaterThan(1));
+    const calls = stubApi({ 'GET /api/health': health, 'GET /api/host/update': () => update({ state: ++n === 1 ? 'installing' : 'idle' }) });
+    renderWithQuery(<><UpdateBanner /><NewBuildBanner reload={reload} /></>);
+    await waitFor(() => expect(calls.filter((c) => c.path === '/api/host/update').length).toBeGreaterThan(1));
     expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('holds the reload for a new version while a dialog is open, offering it in a banner', async () => {
+    const reload = vi.fn();
+    let n = 0;
+    stubApi({
+      'GET /api/health': health,
+      'GET /api/host/update': () => (++n === 1 ? update({ state: 'installing' }) : update({ current: '0.1.7' })),
+    });
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.append(dialog);
+    try {
+      renderWithQuery(<><UpdateBanner /><NewBuildBanner reload={reload} /></>);
+      expect(await screen.findByText('PDT was updated', {}, { timeout: 5000 })).toBeInTheDocument();
+      expect(reload).not.toHaveBeenCalled();
+      await userEvent.click(screen.getByRole('button', { name: 'Reload' }));
+      expect(reload).toHaveBeenCalledTimes(1);
+    } finally {
+      dialog.remove();
+    }
+  });
+
+  it('reloads at once for an update this page started, even with a dialog open', async () => {
+    const reload = vi.fn();
+    let installed = false;
+    stubApi({
+      'GET /api/health': health,
+      'GET /api/host/update': () => (installed ? update({ current: '0.1.7' }) : update({ state: 'available', latest: release })),
+      'POST /api/host/update/install': () => {
+        installed = true;
+        return update({ state: 'installing' });
+      },
+    });
+    renderWithQuery(<><UpdateBanner /><NewBuildBanner reload={reload} /></>);
+    await userEvent.click(await screen.findByRole('button', { name: 'Update' }));
+    const dialog = document.createElement('div');
+    dialog.setAttribute('aria-modal', 'true');
+    document.body.append(dialog);
+    try {
+      await waitFor(() => expect(reload).toHaveBeenCalled());
+      expect(screen.queryByText('PDT was updated')).toBeNull();
+    } finally {
+      dialog.remove();
+    }
   });
 
   it('reports a rollback with its log and can be dismissed', async () => {
