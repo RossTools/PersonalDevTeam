@@ -82,7 +82,7 @@ pub(crate) async fn apply(st: &AppState, t: &mut Ticket) {
 /// it is taken. A name is the ticket's own (not taken) when one of its attempts had it, or when it has the ticket's
 /// `pdt-<KEY>` prefix (no other ticket's branch can, so the default names never change). Any other name is taken when
 /// a worktree of the project (a chat's, another ticket's kept after Won't do), a local branch, `origin`'s branch or
-/// the worktree folder has it.
+/// the worktree folder has it, or one is being made for it.
 pub(crate) async fn start_branch(
     st: &AppState,
     project: &Project,
@@ -99,6 +99,7 @@ pub(crate) async fn start_branch(
         .filter(|b| !own.contains(b))
         .collect();
     let (repo, name, key) = (PathBuf::from(&project.repo_path), name.to_string(), ticket.summary.key.clone());
+    let (locks, project_id) = (st.worktree_locks.clone(), project.id.clone());
     tokio::task::spawn_blocking(move || {
         let origin = pdt_git::remote_url(&repo, "origin").is_some();
         unique(&name, |c| {
@@ -106,6 +107,8 @@ pub(crate) async fn start_branch(
                 return false;
             }
             other.iter().any(|o| o == c)
+                // Another Start or a run making its worktree right now (PDT-861).
+                || locks.try_lock(&crate::start::worktree_lock_key(&project_id, c)).is_none()
                 || pdt_git::branch_exists(&repo, c)
                 || (origin && pdt_git::rev_parse(&repo, &format!("refs/remotes/origin/{c}")).is_some())
                 || worktree_path(&repo, c).exists()

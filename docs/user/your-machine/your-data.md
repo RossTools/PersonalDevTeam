@@ -31,6 +31,7 @@ The main things in it:
 - `logs/`: PDT's logs (below);
 - `sessions/`, `pm/` and `runs/`: what PDT keeps for agent sessions, the PM and runs (a run's own data folder, its
   log);
+- `local-ci/`: the logs of the CI command of projects on the local forge;
 - `network.json`: the port and allowed hosts from **Settings › This host › Network**;
 - `update/`: downloads and the database copy taken before an update;
 - on Linux without a system keyring, `secrets.json` (see [Secrets](secrets.md#where-values-are-kept)).
@@ -98,9 +99,10 @@ Or let your usual backup tool (Time Machine and the like) include the data folde
 in `documents/`; if you keep them in another folder (**Settings › This host › Documents**, or a project's), back that
 folder up too. Their comments and charts are in the database.
 
-Old history is pruned as PDT goes: finished workflow runs, ended Inbox items, notifications and the event log after
-30 days; automatic workflow runs that had nothing to do after two days. Tickets, comments and conversations'
-messages stay.
+Old history is pruned as PDT goes: finished workflow runs, ended Inbox items, notifications and the event log after 30
+days; automatic workflow runs that had nothing to do after two days. Each local change request keeps the logs of its
+last five CI runs, for 30 days after they end; removing a project removes its CI logs. Tickets, comments and
+conversations' messages stay.
 
 ## Move to another machine
 

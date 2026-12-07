@@ -5,6 +5,7 @@ use crate::{Store, StoreError};
 use pdt_core::pr::{CiState, PrState};
 use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
+use std::collections::HashSet;
 
 /// A change request on the local forge.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -245,6 +246,20 @@ impl Store {
         .await?;
         Ok(r.rows_affected() > 0)
     }
+
+    /// The CI runs whose logs are kept (PDT-855): each change request's newest `keep` runs, less those that ended
+    /// before `ended_after`. Any other log (a run that is gone with its project too) can be deleted.
+    pub async fn kept_local_ci_logs(&self, keep: u32, ended_after: i64) -> Result<HashSet<i64>, StoreError> {
+        let ids: Vec<i64> = sqlx::query_scalar(
+            "SELECT id FROM (SELECT id, ended_at, ROW_NUMBER() OVER (PARTITION BY change_id ORDER BY id DESC) AS n \
+             FROM local_ci_runs) WHERE n <= ? AND (ended_at IS NULL OR ended_at >= ?)",
+        )
+        .bind(keep as i64)
+        .bind(ended_after)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(ids.into_iter().collect())
+    }
 }
 
 #[cfg(test)]
@@ -300,5 +315,25 @@ mod tests {
         let runs = s.local_ci_runs(c.id).await.unwrap();
         assert_eq!((runs[0].state, runs[0].exit_code, runs[0].ended_at), (CiState::Failed, Some(2), Some(12)));
         assert_eq!(s.local_ci_run(r.id).await.unwrap().unwrap().command, "make");
+    }
+
+    #[tokio::test]
+    async fn the_newest_runs_of_each_change_keep_their_logs_until_they_are_old() {
+        let (s, _tmp, p) = store().await;
+        let a = s.open_local_change(&p, "a", "main", "A", "h", 10).await.unwrap();
+        let b = s.open_local_change(&p, "b", "main", "B", "h", 10).await.unwrap();
+        let mut ra = vec![];
+        for i in 0..4 {
+            let r = s.add_local_ci_run(a.id, "h", "make", 20 + i).await.unwrap();
+            s.finish_local_ci_run(r.id, CiState::Passed, Some(0), 100 + i).await.unwrap();
+            ra.push(r.id);
+        }
+        let running = s.add_local_ci_run(b.id, "h", "make", 30).await.unwrap();
+        let kept = s.kept_local_ci_logs(2, 0).await.unwrap();
+        assert_eq!(kept, HashSet::from([ra[2], ra[3], running.id]), "the newest two of each");
+        let kept = s.kept_local_ci_logs(2, 103).await.unwrap();
+        assert_eq!(kept, HashSet::from([ra[3], running.id]), "ended before the cut-off: gone; running: kept");
+        s.delete_project(&p).await.unwrap();
+        assert!(s.kept_local_ci_logs(2, 0).await.unwrap().is_empty(), "gone with the project");
     }
 }

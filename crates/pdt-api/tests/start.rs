@@ -647,6 +647,53 @@ async fn a_slow_fetch_in_one_project_holds_up_no_other_start() {
     env.state.ptys.shutdown().await;
 }
 
+/// PDT-861: Start makes the worktree without its project's lock: a slow `git worktree add` (a post-checkout hook that
+/// waits for a file) holds up no other Start in the project, and a second Start of the same ticket meanwhile is
+/// refused once the first is done, not given a second attempt.
+#[tokio::test]
+async fn a_slow_worktree_holds_up_no_other_start_in_the_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    let (entered, release) = (tmp.path().join("hook-entered"), tmp.path().join("hook-release"));
+    let [mark, go] = [&entered, &release].map(|p| p.to_string_lossy().replace('\\', "/"));
+    // Only the slow ticket's worktree waits (the hook runs in the new worktree).
+    let script = format!(
+        "#!/bin/sh\ncase \"$PWD\" in *slow*) touch '{mark}'; while [ ! -e '{go}' ]; do sleep 0.05; done;; esac\n"
+    );
+    let hook = env.repo.join(".git").join("hooks").join("post-checkout");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let slow = ticket(&env, json!({"title": "Slow", "stage": "ready"})).await;
+    let quick = ticket(&env, json!({"title": "Quick", "stage": "ready"})).await;
+    let no_session = json!({"agent": "claude", "noSession": true});
+    let start_slow = || {
+        let (app, body, slow) = (env.app.clone(), no_session.clone(), slow.clone());
+        tokio::spawn(async move { call(&app, "POST", &format!("/api/tickets/{slow}/start"), Some(body)).await })
+    };
+    let first = start_slow();
+    wait_until("the slow worktree's hook", async || entered.exists()).await;
+    let again = start_slow();
+    let other = tokio::time::timeout(std::time::Duration::from_secs(20), start(&env, &quick, no_session.clone())).await;
+    // Release the hook either way, so a failing test doesn't leave it waiting.
+    std::fs::write(&release, "").unwrap();
+    let (s, v) = other.expect("the other Start waited for the slow worktree");
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let (a, b) = (first.await.unwrap(), again.await.unwrap());
+    let mut codes = [a.0, b.0];
+    codes.sort();
+    assert_eq!(codes, [StatusCode::CREATED, StatusCode::CONFLICT], "{} / {}", a.1, b.1);
+    let t = get_ticket(&env, &slow).await;
+    assert_eq!(t["attempts"].as_array().unwrap().len(), 1, "{t}");
+    let (_, wts) = call(&env.app, "GET", &format!("/api/projects/{}/worktrees", env.pid), None).await;
+    assert_eq!(wts.as_array().unwrap().len(), 2, "one worktree each: {wts}");
+    env.state.ptys.shutdown().await;
+}
+
 #[tokio::test]
 async fn closing_a_ticket_ends_its_attempt() {
     let tmp = tempfile::tempdir().unwrap();

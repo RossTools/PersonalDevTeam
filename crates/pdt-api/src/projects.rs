@@ -283,6 +283,7 @@ pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -
     st.store.delete_project(&id).await?;
     // Its tickets' attachments are PDT's own files, not the project's.
     crate::ticket_attachments::prune(&st).await;
+    crate::local_forge::prune_local_ci_logs(&st).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

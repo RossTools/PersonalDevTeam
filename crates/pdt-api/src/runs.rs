@@ -164,8 +164,8 @@ async fn config_for(st: &AppState, project: &Project, place: &Place) -> Result<R
     crate::runconfig::load_effective(st, &project.id, &cwd).await
 }
 
-/// The worktree for `branch`: an existing one, else a new one at `.worktrees/<branch>`. Callers hold the project's
-/// `ticket_start_locks` entry, never `run_start_lock` (git may be slow).
+/// The worktree for `branch`: an existing one, else a new one at `.worktrees/<branch>`. Callers hold the branch's
+/// `worktree_locks` entry, never `run_start_lock` or a project's start lock (git may be slow).
 async fn worktree_for(st: &AppState, project: &Project, branch: &str) -> Result<String, ApiError> {
     let existing = st.store.list_worktrees(&project.id).await?;
     if let Some(wt) = existing.iter().find(|w| w.branch == branch) {
@@ -328,8 +328,8 @@ pub(crate) async fn create(
             if input.kind == RunKind::Run && input.stop_run_id.is_none() {
                 check_run_limit(&st, None).await?;
             }
-            // The project's start lock, as ticket Start takes for its worktree: one worktree per branch.
-            let _project = st.ticket_start_locks.lock(&project.id).await;
+            // The branch's worktree lock, as ticket Start takes to make one: one worktree per branch (PDT-861).
+            let _branch = st.worktree_locks.lock(&crate::start::worktree_lock_key(&project.id, branch)).await;
             Some(worktree_for(&st, &project, branch).await?)
         }
     };

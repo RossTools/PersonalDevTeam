@@ -115,7 +115,7 @@ pub use github::refresh_prs;
 pub use github_issues::refresh_issues;
 pub use github_pulls::refresh_pulls;
 pub use github_workflow_runs::refresh_workflow_runs;
-pub use local_forge::run_local_ci_watch;
+pub use local_forge::{prune_local_ci_logs, run_local_ci_watch};
 pub use pdt_agents::launch::isolated_platform;
 pub use project_clones::{remove_unfinished_clones, shutdown_clones};
 

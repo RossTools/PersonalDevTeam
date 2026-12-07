@@ -36,7 +36,7 @@ static LAST_CHECKPOINT: std::sync::atomic::AtomicI64 = std::sync::atomic::Atomic
 
 /// Housekeeping pdtd runs every minute: reads `.pdt/workflows/` in each project's repo, stops idle MCP servers and
 /// lists stale ones' tools again, prunes old events, finished runs, told messages, ended Inbox items and watches,
-/// and old conversation frames, and every ten minutes empties the database's WAL.
+/// and old conversation frames and local CI logs, and every ten minutes empties the database's WAL.
 pub async fn maintain_workflows(st: &AppState) {
     repo::sync_all(st).await;
     crate::mcp_client::maintain(st).await;
@@ -66,6 +66,7 @@ pub async fn maintain_workflows(st: &AppState) {
     if let Err(e) = st.store.prune_session_event_raw(now - pdt_store::RAW_RETENTION_MS).await {
         tracing::warn!(error = %e, "could not prune old conversation frames");
     }
+    crate::local_forge::prune_local_ci_logs(st).await;
     let last = LAST_CHECKPOINT.load(std::sync::atomic::Ordering::Relaxed);
     if now - last >= CHECKPOINT_EVERY_MS {
         LAST_CHECKPOINT.store(now, std::sync::atomic::Ordering::Relaxed);
