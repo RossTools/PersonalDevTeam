@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Toaster, toast } from './Toaster';
@@ -40,5 +40,62 @@ describe('toast', () => {
     await screen.findByText('Hello');
     const ol = container.ownerDocument.querySelector<HTMLElement>('[data-sonner-toaster]')!;
     expect(ol.style.getPropertyValue('--offset-bottom')).toBe('8rem');
+  });
+
+  describe('with an action', () => {
+    afterEach(() => { vi.useRealTimers(); });
+    const after = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    // Sonner marks a dismissed toast on the next frame, then takes it away 200 ms later.
+    const gone = (text: string) => {
+      after(100);
+      after(300);
+      expect(screen.queryByText(text)).not.toBeInTheDocument();
+    };
+
+    it('stays at least 10 s, where one without stays the default 4 s', () => {
+      vi.useFakeTimers();
+      render(<Toaster />);
+      act(() => {
+        toast.success('Deleted filter Mine', { action: { label: 'Undo', onClick: () => {} } });
+        toast.success('Saved');
+      });
+      after(5000);
+      expect(screen.queryByText('Saved')).not.toBeInTheDocument();
+      expect(screen.getByText('Deleted filter Mine')).toBeInTheDocument();
+      after(4000);
+      expect(screen.getByText('Deleted filter Mine')).toBeInTheDocument();
+      after(1000);
+      gone('Deleted filter Mine');
+    });
+
+    it('waits while focus is in it, and goes once focus leaves', () => {
+      vi.useFakeTimers();
+      render(<><button type="button">Elsewhere</button><Toaster /></>);
+      act(() => { toast.success('Removed link Design', { action: { label: 'Undo', onClick: () => {} } }); });
+      after(3000);
+      act(() => { screen.getByRole('button', { name: 'Undo' }).focus(); });
+      after(30_000);
+      expect(screen.getByText('Removed link Design')).toBeInTheDocument();
+      act(() => { screen.getByRole('button', { name: 'Elsewhere' }).focus(); });
+      after(6000);
+      expect(screen.getByText('Removed link Design')).toBeInTheDocument();
+      after(1000);
+      gone('Removed link Design');
+    });
+
+    it('waits while the pointer is over it', () => {
+      vi.useFakeTimers();
+      render(<Toaster />);
+      act(() => { toast.success('Removed link Design', { action: { label: 'Undo', onClick: () => {} } }); });
+      after(1000);
+      fireEvent.pointerEnter(screen.getByText('Removed link Design'));
+      after(30_000);
+      expect(screen.getByText('Removed link Design')).toBeInTheDocument();
+      fireEvent.pointerLeave(screen.getByText('Removed link Design'));
+      after(8000);
+      expect(screen.getByText('Removed link Design')).toBeInTheDocument();
+      after(1000);
+      gone('Removed link Design');
+    });
   });
 });

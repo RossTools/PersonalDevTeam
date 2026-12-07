@@ -132,7 +132,9 @@ project's done status). An issue you linked by hand is left as it is unless you 
 done** under it. GitLab issues are never closed this way.
 
 An address no tracker recognizes (a design, some docs) can be added as a plain link instead: give it a label, or leave
-it empty to show the site's name. Plain links are listed under **Other links**; **⋯** › **Remove link** removes one, with **Undo** on the toast.
+it empty to show the site's name. Plain links are listed under **Other links**; **⋯** › **Remove link** removes one, with **Undo** on the toast. A toast with **Undo** on it stays at least ten
+seconds, and waits while the pointer or the keyboard focus is on it; after a removal, keyboard focus moves to the next
+link.
 
 The PM links issues too, when you ask it: it asks before each one unless the project lets it act.
 

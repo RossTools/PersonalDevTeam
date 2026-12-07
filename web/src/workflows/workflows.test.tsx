@@ -113,7 +113,7 @@ describe('workflow page', () => {
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument());
   });
 
-  it('removes a step from the outline, and undo brings it back', async () => {
+  it('removes a step from the outline, focus going to the row in its place, and undo brings it back', async () => {
     page();
     await userEvent.click(await screen.findByRole('radio', { name: 'Outline' }));
     const steps = screen.getByRole('treegrid', { name: 'Steps' });
@@ -121,6 +121,8 @@ describe('workflow page', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Tell the agent' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove' }));
     await waitFor(() => expect(within(steps).queryByText('Tell the agent')).not.toBeInTheDocument());
+    // Focus goes to the row in its place, not the page.
+    await waitFor(() => expect(within(steps).getAllByRole('row')).toContain(document.activeElement));
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(within(steps).getByText('Tell the agent')).toBeInTheDocument();
   });

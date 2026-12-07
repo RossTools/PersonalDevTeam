@@ -11,7 +11,7 @@ import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DecideRow } from '../api/gen/DecideRow';
 import { DECISION_LABEL, decisionDetails } from '../common/DecideRows';
-import { focusLost } from '../common/focusLost';
+import { focusLost } from '@ui/lib/focusLost';
 import { Markdown } from '../common/Markdown';
 import { capitalize, plural } from '../common/text';
 import { LabelChips } from '../common/LabelChips';

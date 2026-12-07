@@ -653,9 +653,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **New tools and node kinds change the integrations snapshot** (`crates/pdtd/src/integrations/`): update it on
   purpose.
 - **The UI re-renders every 2 s**: effects must be idempotent, and never focus from an inline ref callback.
-- **A control that removes itself hands focus on** (web `common/focusLost.ts`): an Unsnooze, Remove or Approve whose
-  row (or button) goes once it lands calls `useKeepFocus()`'s `keep(from, to)` as it acts, so focus that fell to the
-  body goes to the next row or the control that stays; focus the user moved elsewhere stays there. An Inbox section
+- **A control that removes itself hands focus on** (web `ui/lib/focusLost.ts`): an Unsnooze, Remove, Unlink, Delete
+  or Approve whose row (or button) goes once it lands calls `useKeepFocus()`'s `keep(from, to)` as it acts, so focus
+  that fell to the body goes to the next row, else the one before, else the control that stays (the list's add or
+  filter button); focus the user moved elsewhere stays there. A menu's item does it too: the menu gives focus back to
+  its trigger, which went with the row. A removable `Chip` does it itself (the next chip's ×, else the control beside
+  it). An Inbox section
   with Show all is a `CollapsibleListSection` (web `inbox/ListSection.tsx`), which moves focus to the first row it shows.
 - **The shell re-renders only when a poll brings something new** (web `shell/AppShell.tsx`): the `useWorkspaces` and
   `useBacklog` results are memoized, the views it passes them to (Sidebar, WorkspaceBar, SessionView, RunView,
@@ -668,6 +671,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **What a view shows when it is left comes back** (web `common/viewState.ts`): keep a view's choices (a file, a
   toggle, a scroll, a draft) with `useViewState` / `useRememberedScroll`, not `useState`, under a name that includes
   the ids of what it shows. The shell scopes them by workspace tab (or by view); a closed tab's are dropped.
+- **A toast with an action stays at least 10 s** (web `ui/Toaster.tsx`), on its own timer that pauses while the
+  pointer is over the toasts, focus is in them or the page is hidden (Sonner's own pauses only on hover): an Undo that
+  replaced a confirm has to be reachable from the keyboard.
 - **A failed mutation is reported once.** The app's QueryClient (web `common/queryClient.ts`) toasts a mutation's error
   unless it has its own `onError` or `meta: { errorShown: true }`. Give a `useMutation` that renders its error inline
   (or awaits `mutateAsync` in a save status) that meta, and a hook that returns its mutation's error the same, so the

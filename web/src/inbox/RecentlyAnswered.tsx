@@ -5,7 +5,7 @@ import { Button, ListRow, RelativeTime } from '@ui';
 import { capitalize } from '../common/text';
 import { api } from '../api/client';
 import type { InboxAnswered } from '../api/gen/InboxAnswered';
-import { useKeepFocus } from '../common/focusLost';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import { isRecord } from '../common/guards';
 import { useOpenTicket } from '../common/open';
 import { POLL } from '../common/poll';

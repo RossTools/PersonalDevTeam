@@ -91,7 +91,9 @@
   `<Button slot="drag">` handle. Sheets open from a button, never an edge swipe. Never make a long-press target natively `draggable` on touch
   screens (Android turns the long press into a drag): drag from a handle, or only with a fine pointer.
 - **Pending and errors.** Actions show `pending` on their control; forms show errors with `Alert`/`Field`; everything
-  else toasts (`toast.error(message)`). In features (web/src/common): a button's action is `useAction` (pending, toasts
+  else toasts (`toast.error(message)`); a toast with an `action` (Undo) stays at least 10 s and waits while hovered or
+  focused. A control that removes its own row hands focus on with `useKeepFocus` (`@ui/lib/focusLost`); a removable
+  `Chip` does it itself. In features (web/src/common): a button's action is `useAction` (pending, toasts
   its failure), a form's or dialog's is `useFormAction` (pending, `error` for its `Alert`, ignores a double submit). A
   query's loading and failure are `QueryStatus` (Skeleton, then "X could not be loaded: …", `retry` for a Retry
   button), or `LoadError` alone beside data shown another way.

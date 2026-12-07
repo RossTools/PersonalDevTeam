@@ -8,7 +8,7 @@ import { Button, IconButton, WatchMark, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { WatchInfo } from '../api/gen/WatchInfo';
-import { useKeepFocus } from './focusLost';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import { runAction } from './useAction';
 import { POLL } from './poll';
 import { listText } from './text';
