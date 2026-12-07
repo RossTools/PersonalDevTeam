@@ -47,8 +47,9 @@ async fn two_first_tickets_share_one_clone_whose_folder_stays_until_leave_delete
         let headers: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
         call_with(&remote.app, "POST", PATH, Some(body), &headers).await
     };
-    let (one, two) = tokio::join!(worktree("one"), worktree("two"));
-    for (b, (s, v)) in [("one", one), ("two", two)] {
+    // At once in one `.git`: on Windows git can fail reading a config another git is replacing (PDT-871).
+    let (one, two, three, four) = tokio::join!(worktree("one"), worktree("two"), worktree("three"), worktree("four"));
+    for (b, (s, v)) in [("one", one), ("two", two), ("three", three), ("four", four)] {
         assert_eq!(s, StatusCode::OK, "{b}: {v}");
         let wt = checkout.join(".worktrees").join(b);
         assert!(pdt_git::rev_parse(&wt, "HEAD").is_some(), "{b}");
