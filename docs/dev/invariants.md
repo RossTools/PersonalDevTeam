@@ -457,7 +457,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the `shell_environment_policy.exclude` it gets (pdt-agents `mcp.rs`), after the user's own patterns.
 - **The secret tools are no way round the agent's sandbox.** `run_with_secrets` and `write_secret_file` run in pdtd, so
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
-  `.git` and off symlinks (pdt-api `vault.rs` `session_path`). Don't mark them non-asking or let the PM act for them.
+  `.git` and off symlinks (pdt-api `vault.rs` `session_path`; `write_in` writes through a cap-std `Dir` on the
+  session's folder, never by path, or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
   is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
   `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
