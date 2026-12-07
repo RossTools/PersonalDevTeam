@@ -254,12 +254,14 @@ describe('ticket tab', () => {
     expect(await within(dialog).findByText('That would make a cycle: ALP-1 → ALP-5 → ALP-1')).toBeInTheDocument();
   });
 
-  it('removes a link from its menu (an incoming block is removed from the blocker)', async () => {
-    const calls = stub({ 'DELETE /api/tickets/t2/links': ticket(2) });
+  it('removes a link from its menu (an incoming block is removed from the blocker), and Undo links it again', async () => {
+    const calls = stub({ 'DELETE /api/tickets/t2/links': ticket(2), 'POST /api/tickets/t2/links': ticket(2) });
     view();
     await userEvent.click(await screen.findByRole('button', { name: 'Link to ALP-2' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove link' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'DELETE')).toMatchObject({ path: '/api/tickets/t2/links', body: { to: 't1', kind: 'blocks' } }));
+    await userEvent.click(within((await screen.findByText('Removed link to ALP-2')).closest('li')!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')).toMatchObject({ path: '/api/tickets/t2/links', body: { to: 't1', kind: 'blocks' } }));
   });
 
   it('opens a linked ticket from its key', async () => {

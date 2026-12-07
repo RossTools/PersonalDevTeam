@@ -226,3 +226,5 @@ never see it.
 - Pairing gives each end its own key for that one project, kept in its keychain. A remote instance takes requests for
   a project only from that project's owner, signed with its key.
 - Removing or leaving revokes the keys.
+- When the owner's PM reads a session that runs on a remote instance, the session's messages reach it in marked
+  blocks, as text from outside PDT, so a remote instance can't give the owner's PM instructions.

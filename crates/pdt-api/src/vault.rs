@@ -139,7 +139,7 @@ async fn values_checked(
 
 /// The secret called `n` and its value, when `who` (None: the user) may use it; Err says why not.
 pub(crate) async fn lookup(st: &AppState, n: &str, who: Option<User<'_>>) -> Result<(Secret, String), String> {
-    let s = st.store.secret_by_name(n).await.map_err(|e| e.to_string())?.ok_or_else(|| {
+    let s = st.store.secret_by_name(n).await.map_err(crate::workflow::err)?.ok_or_else(|| {
         format!("no secret is called {n}: the user adds it in Settings → Secrets (agents ask with request_secret)")
     })?;
     if who.is_some_and(|w| !s.allows(w)) {
@@ -359,7 +359,7 @@ pub(crate) struct WriteSecretFile {
 
 /// `list_secrets`: the secrets this session may use.
 pub(crate) async fn list_tool(st: &AppState, s: &Session) -> Result<Value, String> {
-    let all = st.store.list_secrets().await.map_err(|e| e.to_string())?;
+    let all = st.store.list_secrets().await.map_err(crate::workflow::err)?;
     let mut mine: Vec<Value> = all
         .iter()
         .filter(|x| x.allows(session_user(s)))
@@ -386,7 +386,7 @@ pub(crate) async fn request_tool(st: &AppState, s: &Session, a: RequestSecret) -
     if purpose.is_empty() {
         return Err("say what the secret is for (purpose): the user reads it".into());
     }
-    if let Some(x) = st.store.secret_by_name(&name).await.map_err(|e| e.to_string())? {
+    if let Some(x) = st.store.secret_by_name(&name).await.map_err(crate::workflow::err)? {
         if x.allows(session_user(s)) {
             return Ok(json!({"name": x.name, "stored": true}));
         }
@@ -412,7 +412,7 @@ pub(crate) async fn answer_request(st: &AppState, item: &InboxItem, answer: &Inb
     // Its session must still be there to tell.
     crate::workflow::agent::asker(st, item).await?;
     let api = |e: ApiError| e.message().to_string();
-    let s = match st.store.secret_by_name(&name).await.map_err(|e| e.to_string())? {
+    let s = match st.store.secret_by_name(&name).await.map_err(crate::workflow::err)? {
         // Added meanwhile: the user's entry replaces its value.
         Some(s) => {
             put_value(st, &s, v).await.map_err(api)?;
@@ -742,7 +742,7 @@ pub(crate) async fn fill_step(
     let st = cx.st;
     let mut names = named.templates.clone();
     for r in &named.refs {
-        if st.store.secret_by_name(r).await.map_err(|e| e.to_string())?.is_some() {
+        if st.store.secret_by_name(r).await.map_err(crate::workflow::err)?.is_some() {
             names.push(r.clone());
         }
     }
@@ -759,7 +759,7 @@ pub(crate) async fn fill_step(
     let project = match cx.run.project_id.as_deref().or(cx.workflow.project_id.as_deref()) {
         Some(p) => p,
         None => {
-            host = st.store.host_project().await.map_err(|e| e.to_string())?.map(|p| p.id).unwrap_or_default();
+            host = st.store.host_project().await.map_err(crate::workflow::err)?.map(|p| p.id).unwrap_or_default();
             host.as_str()
         }
     };

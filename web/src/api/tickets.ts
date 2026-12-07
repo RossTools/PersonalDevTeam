@@ -51,6 +51,9 @@ export const ticketsApi = {
     request<Ticket>(`/api/tickets/${enc(id)}/issues`, { method: 'POST', body: JSON.stringify(l) }),
   unlinkIssue: (id: string, r: IssueRef) =>
     request<Ticket>(`/api/tickets/${enc(id)}/issues${queryString({ system: r.system, key: r.key })}`, { method: 'DELETE' }),
+  /** Undo for `unlinkIssue`: links it again as it was; 404 when there is nothing to undo. */
+  relinkIssue: (id: string, r: IssueRef) =>
+    request<Ticket>(`/api/tickets/${enc(id)}/issues/relink`, { method: 'POST', body: JSON.stringify(r) }),
   /** A linked issue's "Close it when this ticket is done". */
   setIssueClose: (id: string, c: IssueClose) =>
     request<Ticket>(`/api/tickets/${enc(id)}/issues`, { method: 'PATCH', body: JSON.stringify(c) }),

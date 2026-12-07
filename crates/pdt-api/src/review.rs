@@ -6,12 +6,12 @@
 //! call over the project link, kept on the owner until the worktree changes (`exec::changes`).
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
 use crate::forge::ProjectForge;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -390,9 +390,7 @@ async fn deliver(st: &AppState, session: &Session, text: &str) -> Result<(), Api
     if session.mode == SessionMode::Conversation {
         crate::conversations::send_user_message(st, session, text).await
     } else {
-        crate::activity::type_message(st, &session.id, text).await.map_err(|e| {
-            ApiError::conflict(codes::SESSION_NOT_RUNNING, format!("could not type into the session: {e}"))
-        })
+        Ok(crate::activity::type_message(st, &session.id, text).await?)
     }
 }
 
@@ -637,7 +635,7 @@ pub(crate) async fn merge(
     State(st): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<MergeResult>, ApiError> {
     // The body is optional: empty means a merge commit.
     let input: MergeRequest = crate::host_guard::optional_json(&headers, &body)?;

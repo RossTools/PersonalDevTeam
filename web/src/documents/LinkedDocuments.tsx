@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, FilePlus2, FileSpreadsheet, FileText, Link2, PanelRight, Unlink } from 'lucide-react';
-import { Button, EmptyState, IconButton, Link, MenuButton } from '@ui';
+import { Button, EmptyState, IconButton, Link, MenuButton, toast } from '@ui';
 import { routePath } from '../shell/route';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
@@ -72,9 +72,15 @@ function LinkedDocuments({ link, projectId, ticket, empty, wrap }: {
     invalidateDocuments(qc);
     openDocument(d.id);
   });
+  // Unlinked at once, with Undo on its toast: it links the document again.
   const unlink = (d: Document) => void runAction(async () => {
     await api.unlinkDocument(d.id, link);
     invalidateDocuments(qc, [d.id]);
+    const undo = () => void runAction(async () => {
+      await api.linkDocument(d.id, link);
+      invalidateDocuments(qc, [d.id]);
+    });
+    toast.success(`Unlinked ${d.title}`, { action: { label: 'Undo', onClick: undo } });
   });
   const done = () => setDialog(null);
   const beside = useBesideTargets(ticket ? [ticket.id] : []);

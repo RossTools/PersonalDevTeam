@@ -3,7 +3,8 @@
 //! the project's connection ([`crate::Integration::read_issue`]); nothing here names a tracker. A link made by hand
 //! records that (`manual`), and Done leaves its issue alone unless the user turns on "Close it when this ticket is
 //! done" ([`pdt_store::Store::set_close_on_done`]). The ticket view, `link_issue` / `unlink_issue` and
-//! `create_ticket`'s `external` come here.
+//! `create_ticket`'s `external` come here. Undo for unlinking puts a link back as it was
+//! ([`pdt_store::Store::relink_external`]).
 
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiQuery;
@@ -346,6 +347,29 @@ async fn unlink(
     reply(&st, t.map_err(no_link)?).await
 }
 
+/// `POST /api/tickets/{id}/issues/relink`: Undo for unlinking: links the issue again as it was when it was unlinked
+/// (how it was made, whether Done closes it), then reads its title and state again (a tracker that can't answer leaves
+/// them for later). 404 when the ticket links it already or never unlinked it; 409 `already_linked` when another ticket
+/// links it since.
+async fn relink(
+    State(st): State<AppState>,
+    Path(id): Path<String>,
+    body: Result<Json<IssueRef>, JsonRejection>,
+) -> Result<(StatusCode, Json<Ticket>), ApiError> {
+    let Json(r) = body?;
+    let t = st.store.relink_external(&id, &r.system, &r.key, pdt_core::ticket::Actor::User, now_ms()).await;
+    match t.map_err(no_link)? {
+        Ok(_) => {
+            refresh(&st, &id).await?;
+            Ok((StatusCode::CREATED, reply(&st, st.ticket(&id).await?).await?))
+        }
+        Err(other) => {
+            let key = st.store.get_ticket_summary(&other).await?.map_or(other, |t| t.key);
+            Err(LinkError::Elsewhere(key).into())
+        }
+    }
+}
+
 /// `PATCH /api/tickets/{id}/issues`: turns a linked issue's "Close it when this ticket is done" on or off.
 async fn set_close(
     State(st): State<AppState>,
@@ -392,6 +416,7 @@ pub(crate) fn router() -> axum::Router<crate::AppState> {
     use axum::routing::{delete, post};
     axum::Router::new()
         .route("/tickets/{id}/issues", post(link).delete(unlink).patch(set_close))
+        .route("/tickets/{id}/issues/relink", post(relink))
         .route("/tickets/{id}/issues/refresh", post(refresh_route))
         .route("/tickets/{id}/web-links", post(add_web))
         .route("/tickets/{id}/web-links/{link}", delete(remove_web))

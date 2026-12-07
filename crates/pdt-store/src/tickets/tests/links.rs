@@ -115,6 +115,54 @@ async fn an_issue_linked_by_hand_is_closed_on_done_only_when_asked() {
 }
 
 #[tokio::test]
+async fn an_unlinked_issue_links_again_as_it_was() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = store_with_project(tmp.path()).await;
+    add(&store, "t1", new("Fix")).await;
+    add(&store, "t2", new("Other")).await;
+    assert!(matches!(
+        store.relink_external("t1", "github", "o/r#5", Actor::User, 2).await,
+        Err(TicketError::NotFound("link"))
+    ));
+    // Filed from the ticket, with Done turned off: neither is what linking by hand would give.
+    let mut link =
+        StoredExternalLink::new("t1", "github", "o/r", "o/r#5", "https://github.com/o/r/issues/5", LinkOrigin::Created);
+    (link.title, link.state) = (Some("Crash".into()), Some(IssueState::Open));
+    store.link_external(&link, Actor::User, 3).await.unwrap().unwrap();
+    store.set_close_on_done("t1", "github", "o/r#5", false, 4).await.unwrap();
+    let before = store.get_ticket("t1").await.unwrap().unwrap().summary.external;
+    store.unlink_external("t1", "github", "o/r#5", Actor::User, 5).await.unwrap();
+
+    let t = store.relink_external("t1", "github", "o/r#5", Actor::User, 6).await.unwrap().unwrap();
+    // The title is outside input, so the event doesn't keep it: it is read again from the tracker.
+    let unread = ExternalLink { title: None, state: None, ..before[0].clone() };
+    assert_eq!(t.summary.external, [unread]);
+    assert_eq!(store.issue_links_to_read("t1", 6).await.unwrap().len(), 1, "read again when next viewed");
+    assert_eq!(store.external_links("t1", "github").await.unwrap()[0].connection_id, "o/r");
+    assert_eq!(
+        events(&store, "t1").await,
+        [EventKind::Created, EventKind::Linked, EventKind::Unlinked, EventKind::Linked]
+    );
+    assert!(
+        matches!(
+            store.relink_external("t1", "github", "o/r#5", Actor::User, 7).await,
+            Err(TicketError::NotFound("link"))
+        ),
+        "linked already: nothing to undo"
+    );
+
+    // Linked to another ticket since: that one keeps it.
+    store.unlink_external("t1", "github", "o/r#5", Actor::User, 8).await.unwrap();
+    let elsewhere = StoredExternalLink { ticket_id: "t2".into(), ..link };
+    store.link_external(&elsewhere, Actor::User, 9).await.unwrap().unwrap();
+    assert_eq!(store.relink_external("t1", "github", "o/r#5", Actor::User, 10).await.unwrap(), Err("t2".into()));
+    assert!(matches!(
+        store.relink_external("nope", "github", "o/r#5", Actor::User, 10).await,
+        Err(TicketError::NotFound("ticket"))
+    ));
+}
+
+#[tokio::test]
 async fn plain_links_are_kept_apart_from_issues() {
     let tmp = tempfile::tempdir().unwrap();
     let store = store_with_project(tmp.path()).await;

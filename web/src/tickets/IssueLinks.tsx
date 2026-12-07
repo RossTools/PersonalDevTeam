@@ -63,10 +63,18 @@ export function IssueRows({ ticket }: { ticket: Ticket }) {
 function IssueRow({ ticket, link, plugin, onGone }: { ticket: Ticket; link: ExternalLink; plugin: Plugin | undefined; onGone: (row: Element | null) => void }) {
   const qc = useQueryClient();
   const row = useRef<HTMLLIElement>(null);
+  // Unlinked at once, with Undo on its toast: the server links it again as it was (how it was made, whether Done
+  // closes it), which linking it again by hand wouldn't.
   const [unlink] = useAction(async () => {
     onGone(row.current);
-    await api.unlinkIssue(ticket.id, { system: link.system, key: link.key });
+    const ref = { system: link.system, key: link.key };
+    await api.unlinkIssue(ticket.id, ref);
     invalidateTickets(qc, [ticket.id]);
+    const undo = () => void runAction(async () => {
+      await api.relinkIssue(ticket.id, ref);
+      invalidateTickets(qc, [ticket.id]);
+    });
+    toast.success(`Unlinked ${link.key}`, { action: { label: 'Undo', onClick: undo } });
   });
   const [setClose, setting] = useAction(async (on: boolean) => {
     await api.setIssueClose(ticket.id, { system: link.system, key: link.key, closeOnDone: on });

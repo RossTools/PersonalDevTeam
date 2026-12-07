@@ -11,10 +11,11 @@
 
 use super::owner::{branch_head, send};
 use crate::error::ApiError;
+use crate::extract::ApiBytes;
 use crate::link::Signed;
 use crate::link::{self, PeerError};
 use crate::routes::AppState;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -133,7 +134,7 @@ pub(crate) async fn base_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Response, ApiError> {
     let i = link::from_remote(&st, &method, &uri, &headers, &body).await?;
     let req: BundleReq = serde_json::from_slice(&body).map_err(|e| ApiError::invalid(e.to_string()))?;

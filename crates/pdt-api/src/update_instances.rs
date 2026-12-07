@@ -6,12 +6,12 @@
 //! the owner speaks, so a mismatch can always be fixed from the owner.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiPath;
 use crate::link::{self, PeerError};
 use crate::routes::{AppState, now_ms};
 use crate::update::{self, CheckResult};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method};
 use pdt_core::host::UpdateChannel;
@@ -144,7 +144,7 @@ async fn update_one(
     State(st): State<AppState>,
     ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<InstanceUpdateReply>, ApiError> {
     let body: UpdateInstanceBody = crate::host_guard::optional_json(&headers, &body)?;
     let force = body.force.unwrap_or(false);
@@ -196,7 +196,7 @@ pub(crate) async fn link_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<InstanceUpdateReply>, ApiError> {
     let link = link::from_owner_any_protocol(&st, &method, &uri, &headers, &body).await?;
     let req: UpdateReq = serde_json::from_slice(&body).map_err(|e| ApiError::invalid(e.to_string()))?;

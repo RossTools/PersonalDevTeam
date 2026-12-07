@@ -1,9 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus } from 'lucide-react';
-import { Button, Chip, Dialog, download, EmptyState, Link, MenuButton, RelativeTime, Skeleton, useConfirm, type MenuEntry } from '@ui';
+import { Button, Chip, Dialog, download, EmptyState, Link, MenuButton, RelativeTime, Skeleton, toast, useConfirm, type MenuEntry } from '@ui';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
+import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
 import { ProjectKey } from '../common/BranchChip';
 import { TicketKey } from '../common/TicketKey';
 import { useRememberedScroll } from '../common/viewState';
@@ -103,13 +104,15 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
   if (doc.error) return <LoadError what="The document" error={doc.error} className="m-4" />;
   if (!d) return <EmptyState className="mt-16 border-0">This document is gone.</EmptyState>;
 
-  const unlinkProject = (projectId: string) => void runAction(async () => {
-    await api.unlinkDocument(id, { projectId });
+  // Unlinked at once, with Undo on its toast: it links the same project or ticket again.
+  const unlink = (to: DocumentLinkInput, name: string) => void runAction(async () => {
+    await api.unlinkDocument(id, to);
     settle();
-  });
-  const unlinkTicket = (ticketId: string) => void runAction(async () => {
-    await api.unlinkDocument(id, { ticketId });
-    settle();
+    const undo = () => void runAction(async () => {
+      await api.linkDocument(id, to);
+      settle();
+    });
+    toast.success(`Unlinked ${name}`, { action: { label: 'Undo', onClick: undo } });
   });
   const unlinked = (projects.data ?? []).filter((p) => !d.projects.some((l) => l.id === p.id));
   return (
@@ -150,12 +153,12 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
             <span aria-hidden>·</span>
             <span role="group" aria-label="Links" className="contents">
               {d.projects.map((p) => (
-                <Chip key={p.id} onRemove={() => unlinkProject(p.id)} removeLabel={`Unlink ${p.name}`}>
+                <Chip key={p.id} onRemove={() => unlink({ projectId: p.id }, p.name)} removeLabel={`Unlink ${p.name}`}>
                   <ProjectKey projectKey={p.key} /> {p.name}
                 </Chip>
               ))}
               {d.tickets.map((t) => (
-                <Chip key={t.id} onRemove={() => unlinkTicket(t.id)} removeLabel={`Unlink ${t.key}`}>
+                <Chip key={t.id} onRemove={() => unlink({ ticketId: t.id }, t.key)} removeLabel={`Unlink ${t.key}`}>
                   <Link tone="quiet" className="min-w-0 gap-1" onClick={() => openTicket({ id: t.id, projectId: t.projectId })} title={t.title}>
                     <TicketKey ticketKey={t.key} /> <span className="truncate">{t.title}</span>
                   </Link>
