@@ -14,6 +14,7 @@ import type { TicketSort } from '../api/gen/TicketSort';
 import type { TicketStage } from '../api/gen/TicketStage';
 import type { Ticket } from '../api/gen/Ticket';
 import type { TicketSummary } from '../api/gen/TicketSummary';
+import { LoadError } from '../common/QueryStatus';
 import { PriorityIcon, PRIORITIES, PRIORITY_LABEL } from '../common/PriorityIcon';
 import { STAGE_LABEL, StageStepper } from '../common/StageStepper';
 import { TicketKey } from '../common/TicketKey';
@@ -647,9 +648,7 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
   } else if (pages.isPending) {
     body = <div className="p-3"><Skeleton lines={3} label="Loading tickets" /></div>;
   } else if (pages.isError && !pages.data) {
-    body = (
-      <EmptyState action={<Button size="sm" onClick={() => void pages.refetch()}>Retry</Button>}>{pages.error.message}</EmptyState>
-    );
+    body = <div className="p-3"><LoadError what="Tickets" error={pages.error} onRetry={() => void pages.refetch()} /></div>;
   } else {
     body = (
       <DataList<TicketSummary>
