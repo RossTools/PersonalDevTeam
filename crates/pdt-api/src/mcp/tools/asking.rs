@@ -50,9 +50,9 @@ pub(crate) async fn ask_for_call(cx: &Cx<'_>, tool: &str, ask: Ask<'_>) -> Resul
         Some(a) => (a, "the turn ended"),
         None => {
             let rows = ask.rows.map(|r| json!(r)).unwrap_or_default();
-            let item = crate::workflow::agent::ask_confirm(st, s, tool, cx.input, rows).await?;
+            let (item, reg) = crate::workflow::agent::ask_confirm(st, s, tool, cx.input, rows).await?;
             crate::notifications::kick(st);
-            let a = crate::workflow::agent::wait_confirm(st, &item).await;
+            let a = crate::workflow::agent::wait_confirm(st, &item, reg).await;
             crate::notifications::kick(st);
             (a, "its Inbox item closed")
         }
