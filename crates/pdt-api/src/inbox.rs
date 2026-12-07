@@ -140,10 +140,11 @@ pub(crate) async fn snooze(
     if r.until.is_none() && ticket_id.is_none() {
         return Err(ApiError::invalid("say until when (until) or until which ticket is done (ticket)"));
     }
-    // Which occurrence is snoozed: a listed item's, as the Inbox lists it now.
+    // Which occurrence is snoozed: a listed item's, as the Inbox lists it now. One no longer listed (answered in
+    // another tab) is refused (PDT-860): its snooze would know no occurrence, so it would hide the next one.
     let occurrence = match &item {
         Some(i) => i.occurrence(),
-        None => open_items(&st, None).await?.into_iter().find(|i| i.id == id).and_then(|i| i.occurrence()),
+        None => open_items(&st, None).await?.into_iter().find(|i| i.id == id).or_404("inbox item")?.occurrence(),
     };
     st.store
         .snooze_inbox_item(&InboxSnooze {

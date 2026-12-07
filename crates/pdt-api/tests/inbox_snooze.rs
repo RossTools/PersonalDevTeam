@@ -80,9 +80,10 @@ async fn an_item_snoozed_for_a_while_comes_back_at_its_time_or_when_unsnoozed() 
     let week = now_ms() + 7 * 24 * 3_600_000;
     let (s, v) = call(&app, "POST", "/api/inbox/g1/snooze", Some(json!({"until": week}))).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
-    // Any item, stored or not (an approval's id).
+    // A listed item no longer listed (an approval answered meanwhile) is not there to snooze (PDT-860).
     let (s, _) = call(&app, "POST", "/api/inbox/approval:c1:r1/snooze", Some(json!({"until": week}))).await;
-    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    assert_eq!(st.store.inbox_snoozes().await.unwrap().len(), 1);
     let (ids, snoozed, _) = inbox(&app).await;
     assert_eq!(ids, ["g2"]);
     assert_eq!(snoozed[0]["snooze"]["until"], json!(week));

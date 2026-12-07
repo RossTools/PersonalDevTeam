@@ -70,7 +70,7 @@ PDT says so, with **Back to the folder**.
   in its menu, or **Download as .zip** at the top of the folder on a phone. The `.zip` holds what the tree shows, so files `.gitignore` leaves
   out stay out; **Download as .zip, including ignored files** puts them in too (never the `.git` folder). PDT shows
   "Preparing…" while it gathers the files, until the download starts; **Cancel** on it stops. A `.zip` holds at most 2 GB and 200,000 files; past that PDT says so and
-  downloads nothing.
+  downloads nothing. If files grow past 2 GB while the `.zip` is made, the download stops with an error.
 
 Nothing outside the checkout downloads, including what a link inside it points to elsewhere. Downloads work from a
 phone over [remote access](../your-machine/remote-access.md) too.
