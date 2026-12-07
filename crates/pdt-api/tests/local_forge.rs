@@ -392,7 +392,11 @@ async fn a_push_with_no_access_is_a_notice() {
     let t = wait_for(&env, |t| t["attempt"]["pr"]["autoMerge"] == false).await;
     assert_eq!((t["attempt"]["state"].as_str(), rev(&env.repo, "main")), (Some("active"), main), "not merged");
     let n = notices(&env).await;
-    assert!(n[0].body["text"].as_str().unwrap().contains("could not push `main` to the remote `origin`"), "{n:#?}");
+    let text = n[0].body["text"].as_str().unwrap();
+    assert!(text.contains("could not push `main` to the remote `origin`"), "{n:#?}");
+    // A short form of git's error: no folders, no wrapper text.
+    let tmp_dir = tmp.path().to_str().unwrap();
+    assert!(!text.contains(tmp_dir) && !text.contains("git command failed"), "{text}");
 }
 
 #[tokio::test]
@@ -413,7 +417,10 @@ async fn a_push_remote_that_is_not_one_of_the_repositorys_remotes_pushes_nothing
     let t = wait_for(&env, |t| t["attempt"]["pr"]["autoMerge"] == false).await;
     assert_eq!((t["attempt"]["state"].as_str(), rev(&env.repo, "main")), (Some("active"), main), "not merged");
     let n = notices(&env).await;
-    assert!(n[0].body["text"].as_str().unwrap().contains("not one of this repository's remotes"), "{n:#?}");
+    let text = n[0].body["text"].as_str().unwrap();
+    // A single-line error: the notice has it without git's wrapper.
+    assert!(text.contains("not one of this repository's remotes"), "{n:#?}");
+    assert!(!text.contains("git command failed"), "{text}");
     let refs = std::process::Command::new("git").current_dir(&elsewhere).args(["for-each-ref"]).output().unwrap();
     assert!(refs.stdout.is_empty(), "nothing was pushed there: {}", String::from_utf8_lossy(&refs.stdout));
 }

@@ -390,9 +390,7 @@ async fn deliver(st: &AppState, session: &Session, text: &str) -> Result<(), Api
     if session.mode == SessionMode::Conversation {
         crate::conversations::send_user_message(st, session, text).await
     } else {
-        crate::activity::type_message(st, &session.id, text).await.map_err(|e| {
-            ApiError::conflict(codes::SESSION_NOT_RUNNING, format!("could not type into the session: {e}"))
-        })
+        Ok(crate::activity::type_message(st, &session.id, text).await?)
     }
 }
 
