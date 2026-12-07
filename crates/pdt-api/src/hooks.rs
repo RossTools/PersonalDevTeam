@@ -4,11 +4,11 @@
 //! the tailnet with no user identity), never over Funnel; the secret is what lets them in.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use crate::workflow::nodes::webhook::WEBHOOK_CONNECTION;
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use hmac::{Hmac, KeyInit, Mac};
@@ -125,7 +125,7 @@ pub(crate) async fn receive(
     ApiQuery(query): ApiQuery<BTreeMap<String, String>>,
     method: Method,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     if st.hook_failures.limited(&name, now_ms()) {
         tracing::warn!(hook = %name, "refused a webhook request: too many without the secret");

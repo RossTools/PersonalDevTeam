@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::link::{self, PeerError};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
@@ -658,7 +659,7 @@ pub(crate) async fn mcp_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<McpReply>, ApiError> {
     let i = link::from_remote(&st, &method, &uri, &headers, &body).await?;
     let req: McpReq = serde_json::from_slice(&body).map_err(|e| ApiError::invalid(e.to_string()))?;
@@ -677,7 +678,7 @@ pub(crate) async fn mcp_route(
     if let Some(a) = req.accept.as_deref().and_then(|a| HeaderValue::from_str(a).ok()) {
         h.insert(header::ACCEPT, a);
     }
-    let res = crate::mcp::post(State(st), h, Bytes::from(req.body)).await.into_response();
+    let res = crate::mcp::post(State(st), h, ApiBytes(Bytes::from(req.body))).await.into_response();
     let status = res.status().as_u16();
     let content_type = res.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
     let bytes = axum::body::to_bytes(res.into_body(), usize::MAX).await.map_err(ApiError::internal)?;
