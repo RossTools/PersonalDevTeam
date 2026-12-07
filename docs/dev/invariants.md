@@ -329,8 +329,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `outbound::CONNECT_TIMEOUT`; downloads end within `outbound::DOWNLOAD_TIMEOUT`. Discord's bot calls keep the
   User-Agent Discord requires.
 - **Outside text never reaches a shell as code.** A `command` step's `script`, `program` and `cwd` refuse `{{…}}`
-  references (only a template's `params` may stay), and so do its `args` when a shell or interpreter runs code from
-  them (`sh -c`, `env bash -lc`, `cmd /C`); they go through `env`. `check` refuses them on save, and
+  references (only a template's `params` may stay). So do its `args` when a shell or interpreter is the program or one
+  it starts: all of them after a code flag (`sh -c`, `env bash -lc`, `cmd /C`, `-Comm`) or for PowerShell without
+  `-File`, and otherwise any flag (`--eval=…`, `-c"…"`). They go through `env`. `check` refuses them on save, and
   `NodeKind::check_at_run` (pdt-api `workflow/catalog.rs`, called by the engine before it resolves a step's input)
   stops a workflow saved before the rule. A rule that guards against injection belongs in `check_at_run` too, since
   stored documents aren't revalidated.

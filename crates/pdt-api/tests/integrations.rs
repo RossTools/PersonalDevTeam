@@ -217,6 +217,16 @@ async fn program_cwd_and_shell_args_refuse_data_references() {
         ("node", json!(["-e", "{{trigger.title}}"])),
         ("cmd.exe", json!(["/C", "echo {{trigger.title}}"])),
         ("pwsh", json!(["-NoProfile", "-Command", "Write-Output {{state.x}}"])),
+        ("pwsh", json!(["-NoProfile", "-Comma", "Write-Output {{state.x}}"])),
+        // Windows PowerShell runs a bare arg as -Command.
+        ("powershell.exe", json!(["-NoProfile", "Write-Host {{trigger.title}}"])),
+        // Flags with their code joined on.
+        ("node", json!(["--eval={{trigger.title}}"])),
+        ("node", json!(["--print=process.exit('{{trigger.title}}')"])),
+        ("bash", json!(["--command={{trigger.title}}"])),
+        ("perl", json!(["-eprint \"{{trigger.title}}\""])),
+        ("python", json!(["-c\"print('{{trigger.title}}')\""])),
+        ("cmd", json!(["/Cecho {{trigger.title}}"])),
     ] {
         let got = problem(json!({"program": program, "args": args})).await;
         assert!(got.contains("args can't use") && got.contains("env"), "{program} {args}: {got}");
@@ -224,6 +234,7 @@ async fn program_cwd_and_shell_args_refuse_data_references() {
     for fine in [
         json!({"program": "echo", "args": ["--", "{{trigger.title}}"]}),
         json!({"program": "python3", "args": ["notify.py", "{{trigger.title}}"]}),
+        json!({"program": "pwsh", "args": ["-NoProfile", "-File", "notify.ps1", "{{trigger.title}}"]}),
         json!({"program": "sh", "args": ["-c", "notify \"$TITLE\""], "env": {"TITLE": "{{trigger.title}}"}}),
         json!({"program": "sh", "args": ["-c", "notify {{params.channel}}"]}),
         json!({"program": "{{params.tool}}", "cwd": "{{params.dir}}"}),

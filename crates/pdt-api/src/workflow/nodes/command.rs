@@ -212,13 +212,8 @@ fn refs_ok(c: &CommandConfig) -> Result<(), String> {
             "program can't use {{{{{r}}}}}: outside text would choose what runs. Name the program itself"
         ));
     }
-    if let Some(flag) = runs_code_from_args(c)
-        && let Some(r) = c.args.iter().flat_map(|a| data_refs(a)).next()
-    {
-        return Err(format!(
-            "args can't use {{{{{r}}}}}: with {flag} they are run as code, so it would be pasted in unquoted. {}",
-            use_env(&r)
-        ));
+    if let Some((r, why)) = code_arg_ref(c) {
+        return Err(format!("args can't use {{{{{r}}}}}: {why}, so it would be pasted in unquoted. {}", use_env(&r)));
     }
     if let Some(r) = data_refs(&c.cwd).into_iter().next() {
         return Err(format!(
@@ -276,14 +271,28 @@ const INTERPRETERS: &[&str] = &[
     "osascript",
 ];
 
-/// The flag that makes a shell or interpreter run code from the args (`sh -c`, `bash -lc`, `cmd /C`, `pwsh -Command`),
-/// when the program, or a program it starts (`env sh -c`), is one.
-fn runs_code_from_args(c: &CommandConfig) -> Option<String> {
-    let interpreter = std::iter::once(&c.program).chain(&c.args).any(|a| INTERPRETERS.contains(&base_name(a).as_str()));
-    if !interpreter {
+/// A reference in the args that a shell or interpreter (the program, or one it starts: `env sh -c`) could run as code,
+/// and why. With a code flag (`sh -c`, `cmd /C`, `pwsh -Command`) every arg counts; PowerShell runs its args as code
+/// unless `-File` names a script; otherwise any flag, since one can carry its code joined on (`--eval=…`, `-c"…"`).
+fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
+    let names: Vec<String> = std::iter::once(&c.program).chain(&c.args).map(|a| base_name(a)).collect();
+    if !names.iter().any(|n| INTERPRETERS.contains(&n.as_str())) {
         return None;
     }
-    c.args.iter().find(|a| code_flag(a)).cloned()
+    let all = |why: String| c.args.iter().flat_map(|a| data_refs(a)).next().map(|r| (r, why));
+    if let Some(flag) = c.args.iter().find(|a| code_flag(a)) {
+        return all(format!("with {flag} they are run as code"));
+    }
+    let powershell = names.iter().any(|n| matches!(n.as_str(), "powershell" | "pwsh"));
+    if powershell && !c.args.iter().any(|a| file_flag(a)) {
+        return all("PowerShell runs them as code unless -File names a script".into());
+    }
+    c.args
+        .iter()
+        .filter(|a| a.trim_start().starts_with(['-', '/']))
+        .flat_map(|a| data_refs(a))
+        .next()
+        .map(|r| (r, "a flag of a shell or interpreter can carry code".into()))
 }
 
 /// `/usr/bin/python3.12` → `python`; `C:\\Windows\\cmd.exe` → `cmd`.
@@ -303,10 +312,20 @@ fn code_flag(arg: &str) -> bool {
     ) {
         return true;
     }
+    // PowerShell takes any prefix of a parameter's name (`-Comm`).
+    if a.len() > 2 && ("-command".starts_with(&a) || "-encodedcommand".starts_with(&a)) {
+        return true;
+    }
     let Some(cluster) = a.strip_prefix('-') else { return false };
     (1..=3).contains(&cluster.len())
         && cluster.chars().all(|c| c.is_ascii_alphabetic())
         && cluster.chars().any(|c| matches!(c, 'c' | 'e' | 'r' | 'p'))
+}
+
+/// PowerShell's `-File` (or a prefix of it, `-f`): the args after it go to a script, not run as code.
+fn file_flag(arg: &str) -> bool {
+    let a = arg.trim().to_ascii_lowercase();
+    a.len() > 1 && "-file".starts_with(&a)
 }
 
 async fn working_dir(cx: &StepCx<'_>, cwd: &str) -> Result<PathBuf, String> {
@@ -468,7 +487,7 @@ mod tests {
         {
             assert_eq!(base_name(p), want);
         }
-        for f in ["-c", "-lc", "-e", "-ne", "/C", "-Command", "--eval", "-p", "eval"] {
+        for f in ["-c", "-lc", "-e", "-ne", "/C", "-Command", "-Comm", "-Comma", "-Enc", "--eval", "-p", "eval"] {
             assert!(code_flag(f), "{f}");
         }
         for f in ["--", "-", "--verbose", "-NoProfile", "script.sh", "-x", "{{trigger.title}}"] {
