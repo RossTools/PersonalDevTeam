@@ -170,8 +170,9 @@ impl Store {
     pub async fn list_notifications(&self, f: &NotificationFilter) -> Result<Vec<Notification>, StoreError> {
         let mut qb =
             QueryBuilder::<Sqlite>::new(format!("SELECT {COLUMNS} FROM notifications WHERE dismissed_at IS NULL"));
+        // A literal, so the live needs-you rows search their partial index.
         if let Some(s) = f.section {
-            qb.push(" AND needs_you = ").push_bind(s == Section::NeedsYou);
+            qb.push(if s == Section::NeedsYou { " AND needs_you = 1" } else { " AND needs_you = 0" });
         }
         if let Some(p) = &f.project_id {
             qb.push(" AND (project_id = ").push_bind(p.clone()).push(" OR project_id IS NULL)");
