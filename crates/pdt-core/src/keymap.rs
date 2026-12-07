@@ -26,7 +26,8 @@ pub struct KeymapOverrides {
 }
 
 impl KeymapOverrides {
-    /// Why these can't be saved: a malformed id or key, too many, or a prefix without a modifier.
+    /// Why these can't be saved: a malformed id, a key the web app can never match, too many, or a key that would
+    /// catch typing (a one-step key or the prefix without Ctrl, Alt or Meta).
     pub fn validate(&self) -> Result<(), String> {
         if self.keys.len() > MAX_KEYS {
             return Err(format!("at most {MAX_KEYS} shortcuts can be changed"));
@@ -40,33 +41,111 @@ impl KeymapOverrides {
                 return Err(format!("“{id}” is not a shortcut id"));
             }
             if let Some(k) = key {
-                key_ok(k).map_err(|e| format!("{id}: {e}"))?;
+                key_ok(Kind::of(id), k).map_err(|e| format!("{id}: {e}"))?;
             }
         }
         if let Some(p) = &self.prefix {
-            key_ok(p).map_err(|e| format!("prefix: {e}"))?;
-            if !has_modifier(p) {
-                return Err("the prefix needs Ctrl, Alt or ⌘ with its key".into());
-            }
+            key_ok(Kind::Prefix, p).map_err(|e| format!("prefix: {e}"))?;
         }
         Ok(())
     }
 }
 
-fn key_ok(k: &str) -> Result<(), String> {
+/// How a key is pressed, which says what it may be. The web app's ids say it: a chord's ends `.chord`, an Inbox
+/// key's starts `inbox.`, the rest are one-step keys (web/src/keymap/shortcuts.ts keeps to this).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Prefix,
+    Chord,
+    Inbox,
+    Direct,
+}
+
+impl Kind {
+    fn of(id: &str) -> Self {
+        if id.ends_with(".chord") {
+            Kind::Chord
+        } else if id.starts_with("inbox.") {
+            Kind::Inbox
+        } else {
+            Kind::Direct
+        }
+    }
+}
+
+/// The modifiers, in the order a combination writes them.
+const MODIFIERS: [&str; 4] = ["Ctrl", "Alt", "Shift", "Meta"];
+/// The punctuation keys a combination may end in (each unshifted, on a US layout).
+const PUNCTUATION: &str = "][.,/;'`-=\\";
+/// The named keys (web/src/keymap/combo.ts `NAMED`, and Space).
+const NAMED: [&str; 15] = [
+    "Tab",
+    "Enter",
+    "Space",
+    "Backspace",
+    "Delete",
+    "Insert",
+    "Home",
+    "End",
+    "PageUp",
+    "PageDown",
+    "ArrowUp",
+    "ArrowDown",
+    "ArrowLeft",
+    "ArrowRight",
+    "Escape",
+];
+
+fn named(k: &str) -> bool {
+    NAMED.contains(&k) || function_key(k)
+}
+
+fn function_key(k: &str) -> bool {
+    k.strip_prefix('F').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n))
+        && !k.starts_with("F0")
+}
+
+/// Whether `k` is a key as the web app reads a press, so one it can match: modifiers in order (Ctrl, Alt, Shift,
+/// Meta), then a capital letter, a digit, an unshifted punctuation mark or a named key.
+/// Returns whether it holds Ctrl, Alt or Meta, and its key.
+fn parse_combo(k: &str) -> Option<(bool, &str)> {
+    let mut parts: Vec<&str> = k.split('+').collect();
+    let key = parts.pop()?;
+    let mut last = None;
+    for m in &parts {
+        let i = MODIFIERS.iter().position(|x| x == m)?;
+        if last.is_some_and(|l| i <= l) {
+            return None;
+        }
+        last = Some(i);
+    }
+    let key_ok = matches!(key.as_bytes(), [b'A'..=b'Z' | b'0'..=b'9'])
+        || (key.len() == 1 && PUNCTUATION.contains(key))
+        || named(key);
+    key_ok.then(|| (parts.iter().any(|m| matches!(*m, "Ctrl" | "Alt" | "Meta")), key))
+}
+
+fn key_ok(kind: Kind, k: &str) -> Result<(), String> {
     if k.is_empty() || k.chars().count() > MAX_KEY || k.chars().any(char::is_control) {
         return Err(format!("“{k}” is not a key"));
     }
-    Ok(())
-}
-
-/// "Ctrl+]", "Alt+X", "Meta+K": a modifier other than Shift before the key ("Ctrl++" is Ctrl and +).
-fn has_modifier(k: &str) -> bool {
-    let mods = match k.strip_suffix("++") {
-        Some(m) => m,
-        None => k.rsplit_once('+').map_or("", |(m, _)| m),
+    if kind == Kind::Chord {
+        // As typed after the prefix: one character ("c", "?"), or a named key.
+        let mut chars = k.chars();
+        let one = chars.next().is_some_and(|c| !c.is_whitespace()) && chars.next().is_none();
+        return if one || named(k) { Ok(()) } else { Err(format!("“{k}” is not a key")) };
+    }
+    let Some((command, key)) = parse_combo(k) else {
+        return Err(format!("“{k}” is not a key (write it as “Ctrl+Shift+P”)"));
     };
-    !mods.is_empty() && mods.split('+').any(|m| matches!(m, "Ctrl" | "Alt" | "Meta"))
+    match kind {
+        Kind::Prefix if !command => Err("the prefix needs Ctrl, Alt or ⌘ with its key".into()),
+        Kind::Direct if !command && !function_key(key) => {
+            Err(format!("“{k}” needs Ctrl, Alt or ⌘, or it catches typing"))
+        }
+        Kind::Inbox if command => Err(format!("“{k}”: an Inbox key is a key on its own, or with Shift")),
+        _ => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -106,10 +185,69 @@ mod tests {
     fn the_prefix_needs_a_modifier() {
         assert_eq!(with(&[], Some("Ctrl+]")).validate(), Ok(()));
         assert_eq!(with(&[], Some("Alt+Shift+A")).validate(), Ok(()));
-        assert_eq!(with(&[], Some("Ctrl++")).validate(), Ok(()));
         assert!(with(&[], Some("]")).validate().is_err());
         assert!(with(&[], Some("Shift+A")).validate().is_err());
-        assert!(with(&[], Some("+")).validate().is_err());
+        assert!(with(&[], Some("F7")).validate().is_err());
+    }
+
+    #[test]
+    fn keys_the_web_app_can_never_match_are_refused() {
+        let key = |id: &str, k: &str| with(&[(id, Some(k))], None).validate();
+        for k in [
+            "Ctrl+Shift+P",
+            "Meta+K",
+            "Ctrl+`",
+            "Ctrl+Shift+]",
+            "Ctrl+Tab",
+            "Alt+Space",
+            "Ctrl+Alt+Shift+Meta+9",
+            "F7",
+            "Shift+F12",
+            "Ctrl+\\",
+        ] {
+            assert_eq!(key("tab.close", k), Ok(()), "{k}");
+        }
+        // Lower-case letters, "+" (read as "="), unknown modifiers or keys, modifiers out of order or twice, junk.
+        for k in [
+            "Ctrl+k",
+            "Ctrl++",
+            "+",
+            "Ctrl+",
+            "Cmd+K",
+            "Ctrl+F13",
+            "Ctrl+F0",
+            "Ctrl+Up",
+            "Shift+Ctrl+P",
+            "Ctrl+Ctrl+P",
+            "garbage!!",
+            "Ctrl+}",
+        ] {
+            assert!(key("tab.close", k).is_err(), "{k}");
+        }
+        assert!(with(&[], Some("Ctrl++")).validate().is_err());
+        assert!(with(&[], Some("Ctrl+k")).validate().is_err());
+    }
+
+    #[test]
+    fn a_one_step_key_needs_a_modifier_and_an_inbox_key_none() {
+        let key = |id: &str, k: &str| with(&[(id, Some(k))], None).validate();
+        assert!(key("tab.close", "X").is_err());
+        assert!(key("tab.close", "Shift+X").is_err());
+        assert_eq!(key("inbox.next", "J"), Ok(()));
+        assert_eq!(key("inbox.next", "Shift+J"), Ok(()));
+        assert!(key("inbox.next", "Ctrl+J").is_err());
+        assert!(key("inbox.next", "j").is_err());
+    }
+
+    #[test]
+    fn a_chord_key_is_one_character_as_typed_or_a_named_key() {
+        let key = |k: &str| with(&[("tab.rename.chord", Some(k))], None).validate();
+        for k in ["e", "?", "E", "1", "é", "Space", "Enter", "ArrowUp", "F5"] {
+            assert_eq!(key(k), Ok(()), "{k}");
+        }
+        for k in ["ee", " ", "Ctrl+e", "Unidentified", "garbage!!"] {
+            assert!(key(k).is_err(), "{k}");
+        }
     }
 
     #[test]

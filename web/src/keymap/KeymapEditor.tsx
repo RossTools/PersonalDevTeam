@@ -2,15 +2,17 @@
 // keys in columns (anywhere, after the prefix, in the Inbox), and a search. Clicking a key takes the next key pressed
 // (Esc cancels); a + adds a key a shortcut has off. A key another shortcut has asks to swap or cancel; one the
 // terminal, an agent CLI or the browser needs asks to use it anyway. A row's keys can be turned off or reset, and the
-// whole list reset. The keys are plain chips, not Kbd hints, so they show on touch screens too (an iPad with a
-// keyboard). Given the changes and told of new ones, so the gallery shows it without a host.
+// whole list reset. A reset whose default another shortcut has asks to swap or cancel too, and a key two shortcuts
+// share (a new default, or a change from another platform) is flagged on both rows. The keys are plain chips, not Kbd
+// hints, so they show on touch screens too (an iPad with a keyboard). Given the changes and told of new ones, so the
+// gallery shows it without a host.
 import { useEffect, useRef, useState } from 'react';
 import { Plus, Search } from 'lucide-react';
 import { Alert, Badge, Button, Dialog, DialogActions, EmptyState, Input, MenuButton, Section, SectionList, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { KeymapOverrides } from '../api/gen/KeymapOverrides';
 import { chordKeyOf, comboOf, formatChordKey, MODIFIER_KEYS } from './combo';
-import { canSwap, checkKey, defaultKey, isChanged, keyText, resolve, setRecording, swapped, withDefault, withKey, type Keymap, type KeyIssue } from './keymap';
+import { canSwap, checkKey, cleaned, defaultKey, isChanged, keyText, resolve, setRecording, swapped, withDefault, withKey, type Keymap, type KeyIssue } from './keymap';
 import { isMac } from './platform';
 import { DEFAULT_PREFIX, SHORTCUTS, SHORTCUT_GROUPS, type Shortcut, type ShortcutGroup } from './shortcuts';
 
@@ -69,8 +71,15 @@ export interface KeymapEditorProps {
   mac?: boolean;
 }
 
-export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEditorProps) {
+type Conflict = Extract<KeyIssue, { kind: 'conflict' }>;
+const conflicts = (issues: KeyIssue[]) => issues.filter((i): i is Conflict => i.kind === 'conflict');
+
+export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: KeymapEditorProps) {
+  // What can apply: a save drops ids no shortcut has and keys no press can be.
+  const overrides = cleaned(saved);
   const km = resolve(overrides, mac);
+  // The changes apply on the other platform too, over its defaults.
+  const otherKm = resolve(overrides, !mac);
   const [query, setQuery] = useState('');
   const [recording, setRecordingId] = useState<string | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
@@ -82,7 +91,7 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
     setRecordingId(null);
     const now = t === 'prefix' ? km.prefix : km.keys.get(t.id);
     if (key === now) return;
-    const issues = checkKey(km, t, key);
+    const issues = checkKey(km, t, key, otherKm);
     if (issues.length === 0) {
       setProposal(null);
       onChange(withKey(overrides, t, key, mac));
@@ -119,6 +128,25 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
     };
   }, [recording]);
 
+  // Back to its default, unless another shortcut has that key now: then swap or cancel, as when recording.
+  const reset = (t: Target) => {
+    setProposal(null);
+    const key = t === 'prefix' ? DEFAULT_PREFIX : defaultKey(t, mac);
+    const issues = key === null ? [] : conflicts(checkKey(km, t, key));
+    if (key !== null && issues.length > 0) setProposal({ target: t, key, issues });
+    else onChange(withDefault(overrides, t));
+  };
+
+  // A row back to its defaults, unless one of them would then share its key with another shortcut: that one asks first.
+  const resetRow = (r: ActionRow) => {
+    setProposal(null);
+    const changed = r.shortcuts.filter((s) => isChanged(overrides, s));
+    const after = changed.reduce<KeymapOverrides>((o, s) => withDefault(o, s), overrides);
+    const clash = changed.find((s) => othersWithKey(resolve(after, mac), s).length > 0);
+    if (clash) reset(clash);
+    else onChange(after);
+  };
+
   const record = (t: Target) => {
     setProposal(null);
     setRecordingId((r) => (r === idOf(t) ? null : idOf(t)));
@@ -139,21 +167,35 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
   const prefixShown = !q || ['prefix', prefixText.toLowerCase()].some((x) => x.includes(q));
   const anyChanged = overrides.prefix != null || Object.keys(overrides.keys).length > 0;
 
-  const proposalFor = (targets: Target[]) =>
-    proposal && targets.some((t) => idOf(t) === idOf(proposal.target)) ? (
-      <ProposalNotice
-        km={km}
-        p={proposal}
-        onUse={(key) => { setProposal(null); onChange(withKey(overrides, proposal.target, key, mac)); }}
-        onSwap={(key, other) => {
-          const next = swapped(overrides, km, proposal.target, key, other);
-          setProposal(null);
-          if (next) onChange(next);
-        }}
-        onRetry={() => record(proposal.target)}
-        onCancel={() => setProposal(null)}
-      />
-    ) : null;
+  /** Under a row: the proposal for one of its keys, else a warning for each key it shares with another shortcut. */
+  const noticeFor = (targets: Target[]) => {
+    if (proposal && targets.some((t) => idOf(t) === idOf(proposal.target))) {
+      return (
+        <ProposalNotice
+          km={km}
+          p={proposal}
+          onUse={(key) => { setProposal(null); onChange(withKey(overrides, proposal.target, key, mac)); }}
+          onSwap={(key, other) => {
+            const next = swapped(overrides, km, proposal.target, key, other);
+            setProposal(null);
+            if (next) onChange(next);
+          }}
+          onRetry={() => record(proposal.target)}
+          onCancel={() => setProposal(null)}
+        />
+      );
+    }
+    const shared = targets.flatMap((t) => {
+      const with_ = othersWithKey(km, t);
+      const text = keyText(km, t);
+      return with_.length > 0 && text !== null ? [{ t, text, with_ }] : [];
+    });
+    return shared.map(({ t, text, with_ }) => (
+      <Alert key={idOf(t)} tone="warning" title={`${text} is also ${with_.map((c) => (c.with === 'prefix' ? 'the prefix' : `“${c.label}”`)).join(' and ')}`}>
+        Only one of them runs. Give one of them another key.
+      </Alert>
+    ));
+  };
 
   const chip = (t: Target, label: string, how: string, text: string | null) => (
     <KeyChip key={idOf(t)} name={`${label} (${how.toLowerCase()})`} text={text} recording={recording === idOf(t)} onClick={() => record(t)} />
@@ -184,7 +226,7 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
       {
         label: 'Reset to default',
         detail: defaults.length === 0 ? 'off' : defaults.length <= 3 ? defaults.join(', ') : undefined,
-        onSelect: () => { setProposal(null); onChange(changed.reduce<KeymapOverrides>((o, s) => withDefault(o, s), overrides)); },
+        onSelect: () => resetRow(r),
         disabled: changed.length === 0,
       },
     ];
@@ -220,10 +262,10 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
               menu={() => [{
                 label: 'Reset to default',
                 detail: DEFAULT_PREFIX,
-                onSelect: () => { setProposal(null); onChange(withDefault(overrides, 'prefix')); },
+                onSelect: () => reset('prefix'),
                 disabled: !isChanged(overrides, 'prefix'),
               }]}
-              notice={proposalFor(['prefix'])}
+              notice={noticeFor(['prefix'])}
             />
           </SectionList>
         </Section>
@@ -244,7 +286,7 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
                 changed={r.shortcuts.some((s) => isChanged(overrides, s))}
                 cells={kinds.map((k) => ({ name: column(k), keys: cell(r, k) }))}
                 menu={menu(r)}
-                notice={proposalFor(r.shortcuts)}
+                notice={noticeFor(r.shortcuts)}
               />
             ))}
           </SectionList>
@@ -270,6 +312,12 @@ function cellText(km: Keymap, s: Shortcut): string | null {
   const key = km.keys.get(s.id) ?? null;
   if (key === null) return null;
   return s.kind === 'chord' ? formatChordKey(key) : keyText(km, s);
+}
+
+/** Who else has `t`'s key in force (a new default, or a change made on another platform): only one of them runs. */
+function othersWithKey(km: Keymap, t: Target): Conflict[] {
+  const key = t === 'prefix' ? km.prefix : km.keys.get(t.id) ?? null;
+  return key === null ? [] : conflicts(checkKey(km, t, key));
 }
 
 /** An action's row: its name, a cell of keys per column, and ⋯ (turn a key off, reset). */
@@ -340,7 +388,7 @@ function ProposalNotice({ km, p, onUse, onSwap, onRetry, onCancel }: {
 }) {
   const shown = keyText(km, p.target, p.key) ?? p.key;
   const error = p.issues.find((i) => i.kind === 'error');
-  const conflict = p.issues.find((i): i is Extract<KeyIssue, { kind: 'conflict' }> => i.kind === 'conflict');
+  const conflict = conflicts(p.issues)[0];
   const warnings = p.issues.filter((i): i is Extract<KeyIssue, { kind: 'warning' }> => i.kind === 'warning');
   if (error) {
     return (

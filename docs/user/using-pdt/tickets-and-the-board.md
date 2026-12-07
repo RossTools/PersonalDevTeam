@@ -193,6 +193,10 @@ Click **Start**. PDT makes the branch and a [worktree](workspaces-and-sessions.m
 ticket to **In progress** (one attempt at a time per ticket), starts the agent there with the ticket and its comments
 as the first message, and opens the ticket's tab with the session beside it.
 
+Making the worktree runs your repository's `post-checkout` hook and downloads its Git LFS files. Other tickets in the
+project start meanwhile. If it takes longer than three minutes, PDT stops it, removes the half-made worktree and
+branch, and **Start** fails saying so: check the hook (an install it runs, a prompt it waits on) or the LFS server.
+
 If an open blocker, an overlap or the project's limit on running tickets stands in the way, the dialog says so:
 **Start anyway**, or **Wait** (the ticket shows **Waiting until clear** and starts when it is).
 

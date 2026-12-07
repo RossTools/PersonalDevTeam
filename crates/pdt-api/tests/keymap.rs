@@ -37,7 +37,15 @@ async fn changes_are_kept_over_a_restart_and_reset() {
 async fn malformed_changes_are_refused() {
     let tmp = tempfile::tempdir().unwrap();
     let app = router(common::app_state(Store::open(&tmp.path().join("pdt.db")).await.unwrap(), tmp.path()), None);
-    for bad in [json!({"prefix": "]"}), json!({"keys": {"Bad id": "c"}}), json!({"keys": {"tab.close": ""}})] {
+    for bad in [
+        json!({"prefix": "]"}),
+        json!({"keys": {"Bad id": "c"}}),
+        json!({"keys": {"tab.close": ""}}),
+        // Keys a press never matches (PDT-856), and a one-step key that would catch typing.
+        json!({"prefix": "Ctrl+k"}),
+        json!({"keys": {"nonexistent.action": "garbage!!"}}),
+        json!({"keys": {"tab.close": "X"}}),
+    ] {
         let (s, v) = call(&app, "PUT", "/api/keymap", Some(bad.clone())).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{bad} → {v}");
     }

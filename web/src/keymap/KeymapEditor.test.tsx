@@ -131,6 +131,36 @@ describe('KeymapEditor', () => {
     expect(screen.getByRole('button', { name: 'Reset all…' })).toBeDisabled();
   });
 
+  it('asks to swap or cancel when a reset would give a shortcut a key another has', async () => {
+    // New tab took Close's Ctrl+Shift+X in a swap; Close got Ctrl+Shift+O.
+    render(<Harness start={{ prefix: null, keys: { 'tab.new': 'Ctrl+Shift+X', 'tab.close': 'Ctrl+Shift+O' } }} />);
+    const close = () => row('Close the tab (stops its session or run)');
+    await userEvent.click(within(close()).getByRole('button', { name: /^More for Close the tab/ }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: /Reset to default/ }));
+    expect(within(close()).getByRole('status')).toHaveTextContent('Ctrl+Shift+X is already “New tab”');
+    expect(saved).toEqual([]);
+    await userEvent.click(within(close()).getByRole('button', { name: 'Swap' }));
+    expect(saved).toEqual([{ prefix: null, keys: {} }]);
+  });
+
+  it('flags two shortcuts that share a key', () => {
+    // A key set before a new default took it.
+    render(<Harness start={{ prefix: null, keys: { 'tab.new': 'Ctrl+Shift+X' } }} />);
+    expect(within(row('New tab')).getByRole('status')).toHaveTextContent('Ctrl+Shift+X is also “Close the tab (stops its session or run)”');
+    expect(within(row('Close the tab (stops its session or run)')).getByRole('status')).toHaveTextContent('Ctrl+Shift+X is also “New tab”');
+    expect(within(row('Rename the tab')).queryByRole('status')).toBeNull();
+  });
+
+  it('ignores ids no shortcut has and keys no press can be, and drops them on the next save', async () => {
+    render(<Harness start={{ prefix: 'Ctrl+k', keys: { 'gone.action': 'Ctrl+Shift+L', 'tab.close': 'garbage!!' } }} />);
+    expect(screen.getByRole('button', { name: 'Reset all…' })).toBeDisabled();
+    expect(chip('Ctrl+Shift+X', 'Close the tab (stops its session or run)', 'anywhere')).toBeInTheDocument();
+    expect(within(row('Close the tab (stops its session or run)')).queryByText('Changed')).toBeNull();
+    await record('r', 'Rename the tab');
+    press('e');
+    expect(saved).toEqual([{ prefix: null, keys: { 'tab.rename.chord': 'e' } }]);
+  });
+
   it('filters by name, group or key', async () => {
     render(<Harness />);
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search shortcuts' }), 'ctrl+shift+e');

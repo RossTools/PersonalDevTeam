@@ -168,9 +168,13 @@ keys in columns: **Anywhere**, **After** the prefix, or **In the Inbox**. An act
 - Click a key to change it: the next key you press takes its place; **Esc** cancels. A **+** adds a key where the
   action has none on. The new key works at once, in every browser that opens PDT, and is kept over a restart.
 - A key another shortcut already has asks first: **Swap** gives that one your old key, **Cancel** keeps both as they
-  were.
+  were. Resetting a shortcut to a default another one has now asks the same.
 - A key the terminal or an agent needs (**Ctrl+C**, **Ctrl+D**, **Ctrl+K**, **Ctrl+R** and the like), or one the
   browser keeps, warns first: **Use anyway** or **Cancel**. A one-step key needs **Ctrl**, **Alt** or **⌘** with it.
+- Your keys apply on every computer you open PDT on, Mac or not, so a key that would clash on the other kind (a Mac's
+  **⌘K**) warns too.
+- Two shortcuts that share a key (a new default that matches one of yours) are both flagged; only one of them runs
+  until you give one another key.
 - **⋯** turns one of the row's keys off or resets the row to its defaults; **Reset all…** puts every key back.
 - **Prefix** changes **Ctrl+]**, the key the chords start with.
 
