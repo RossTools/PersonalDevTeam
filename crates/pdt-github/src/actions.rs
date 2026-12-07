@@ -66,10 +66,14 @@ pub fn parse_job(j: &Value) -> Option<CiJob> {
     })
 }
 
-/// Whether run `r` is of a branch of `repo` itself, not of a fork's (its `head_repository`; a run that doesn't name
-/// one is taken as the repository's).
+/// Whether run `r` is of a branch of `repo` itself, not of a fork's (its `head_repository`). A pull request's run
+/// without one is a deleted fork's (one from the repository always names it); another run without one is taken as
+/// the repository's.
 fn own_head(r: &Value, repo: &str) -> bool {
-    r["head_repository"]["full_name"].as_str().is_none_or(|n| n.eq_ignore_ascii_case(repo))
+    match r["head_repository"]["full_name"].as_str() {
+        Some(n) => n.eq_ignore_ascii_case(repo),
+        None => !r["event"].as_str().is_some_and(|e| e.starts_with("pull_request")),
+    }
 }
 
 /// A run's id in an API path: a number (PDT-756).

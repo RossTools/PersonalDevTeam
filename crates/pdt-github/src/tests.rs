@@ -448,10 +448,14 @@ fn a_fork_pull_requests_runs_on_a_same_named_branch_are_not_the_branchs() {
           {"id":1,"name":"ci","status":"completed","conclusion":"failure","head_branch":"main",
            "event":"pull_request","head_repository":{"full_name":"fork/r"}},
           {"id":2,"name":"ci","status":"completed","conclusion":"success","head_branch":"main",
-           "event":"push","head_repository":{"full_name":"O/R"}}]}"#,
+           "event":"push","head_repository":{"full_name":"O/R"}},
+          {"id":3,"name":"ci","status":"completed","conclusion":"failure","head_branch":"main",
+           "event":"pull_request_target","head_repository":null},
+          {"id":4,"name":"ci","status":"completed","conclusion":"success","head_branch":"main","event":"push"}]}"#,
     );
     let runs = g.branch_runs("o/r", "main").unwrap();
-    assert_eq!(runs.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["2"]);
+    // A deleted fork's pull request's run names no head repository: still not the branch's.
+    assert_eq!(runs.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["2", "4"]);
 }
 
 #[test]
