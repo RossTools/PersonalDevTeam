@@ -295,13 +295,18 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   condition kind that does slow work (git, like `attempt.has_changes`) opts out with `NodeKind::in_engine_lock`. A
   result is written only if the step is still `running` with the same attempt.
 - **Never hold a global lock across git or the network.** Ticket Start fetches the base before it takes its
-  project's start lock (`AppState::ticket_start_locks`), which covers only the checks, the worktree and the rows.
-  A run start on a branch without a worktree makes it under that same project lock, before `run_start_lock`, which
+  project's start lock (`AppState::ticket_start_locks`), which covers only the checks and the rows: it lets the lock
+  go to make the worktree, under the branch's own lock (`AppState::worktree_locks`, taken before the start lock goes,
+  so another Start's branch naming sees the name as taken), and runs the checks again once it has the lock back.
+  A run start on a branch without a worktree makes it under that same branch lock, before `run_start_lock`, which
   covers only the limit check, the port and the row.
   The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
   lock every local-forge project shares, and lets `step` go before a merge's push to `[push] remote` and a refused
   push's catching up (the fetch, and merging the base in on a remote instance), which run under the branch's lock
   and its project's push lock.
+- **`git worktree add` has a deadline.** It runs the repository's `post-checkout` hook and LFS filters, so pdt-git
+  runs it with no prompts, kills it with its process group (process tree on Windows) after
+  `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api

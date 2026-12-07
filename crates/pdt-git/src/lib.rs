@@ -4,6 +4,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod bounded;
 mod bundle;
 mod changes;
 mod cloning;
@@ -14,6 +15,7 @@ mod pull;
 mod remote;
 mod review;
 mod update;
+pub use bounded::WORKTREE_ADD_TIMEOUT;
 pub use bundle::*;
 pub use changes::*;
 pub use cloning::*;
@@ -41,6 +43,9 @@ pub enum GitError {
     GitMissing,
     #[error("git command failed: {0}")]
     Command(String),
+    /// It ran past its deadline and was stopped (a `post-checkout` hook that hangs); the text says what and why.
+    #[error("{0}")]
+    TimedOut(String),
     /// The user stopped it (a clone's Cancel).
     #[error("cancelled")]
     Cancelled,
@@ -288,7 +293,20 @@ fn make_worktree_parent(repo: &Path, path: &Path) -> Result<(), GitError> {
 }
 
 /// Creates `path` as a new worktree on new branch `branch`, starting at `base`. Returns the base commit SHA.
+/// Stopped after [`WORKTREE_ADD_TIMEOUT`] (see [`add_worktree_within`]).
 pub fn add_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> Result<String, GitError> {
+    add_worktree_within(repo, path, branch, base, WORKTREE_ADD_TIMEOUT)
+}
+
+/// [`add_worktree`], stopped after `timeout` ([`GitError::TimedOut`]) with the worktree and branch it was making
+/// removed again: git runs the repository's `post-checkout` hook and LFS filters, which may hang.
+pub fn add_worktree_within(
+    repo: &Path,
+    path: &Path,
+    branch: &str,
+    base: &str,
+    timeout: std::time::Duration,
+) -> Result<String, GitError> {
     check_branch_name(repo, branch)?;
     let spec = format!("{base}^{{commit}}");
     // `--end-of-options`: a base starting with `-` is a ref to look up, never an option. Exit 1 is "no such commit";
@@ -307,7 +325,14 @@ pub fn add_worktree(repo: &Path, path: &Path, branch: &str, base: &str) -> Resul
     }
     make_worktree_parent(repo, path)?;
     let path_str = path.to_string_lossy();
-    match git_with_env(repo, &["worktree", "add", "-b", branch, &path_str, &sha], &[])? {
+    let added = match bounded::git_bounded(repo, &["worktree", "add", "-b", branch, &path_str, &sha], timeout) {
+        Err(e @ GitError::TimedOut(_)) => {
+            bounded::undo_worktree_add(repo, path, Some(branch));
+            return Err(e);
+        }
+        r => r?,
+    };
+    match added {
         Ok(_) => {
             // PDT-328: a conflict resolved once in a worktree is resolved the same way next time.
             let _ = enable_rerere(repo);
@@ -398,15 +423,28 @@ pub fn branch_file(repo: &Path, branch: &str, path: &str) -> Result<Option<Strin
 }
 
 /// Checks out an existing branch in a new worktree at `path`. A branch that exists only on `origin` becomes a local
-/// branch tracking it. Returns the branch's head commit.
+/// branch tracking it. Returns the branch's head commit. Stopped after [`WORKTREE_ADD_TIMEOUT`] (see
+/// [`add_worktree_for_branch_within`]).
 pub fn add_worktree_for_branch(repo: &Path, path: &Path, branch: &str) -> Result<String, GitError> {
+    add_worktree_for_branch_within(repo, path, branch, WORKTREE_ADD_TIMEOUT)
+}
+
+/// [`add_worktree_for_branch`], stopped after `timeout` ([`GitError::TimedOut`]) with the worktree removed again,
+/// and the local branch when it was making one.
+pub fn add_worktree_for_branch_within(
+    repo: &Path,
+    path: &Path,
+    branch: &str,
+    timeout: std::time::Duration,
+) -> Result<String, GitError> {
     check_branch_name(repo, branch)?;
     if path.exists() {
         return Err(GitError::Command(format!("worktree path already exists: {}", path.display())));
     }
     let path_str = path.to_string_lossy();
     let remote = format!("origin/{branch}");
-    let args: Vec<&str> = if branch_exists(repo, branch) {
+    let had_branch = branch_exists(repo, branch);
+    let args: Vec<&str> = if had_branch {
         vec!["worktree", "add", &path_str, branch]
     } else {
         let r = format!("refs/remotes/{remote}");
@@ -416,8 +454,14 @@ pub fn add_worktree_for_branch(repo: &Path, path: &Path, branch: &str) -> Result
         vec!["worktree", "add", "--track", "-b", branch, &path_str, &remote]
     };
     make_worktree_parent(repo, path)?;
-    if let Err(f) = git_with_env(repo, &args, &[])? {
-        return Err(command_failed(f.stderr));
+    match bounded::git_bounded(repo, &args, timeout) {
+        Err(e @ GitError::TimedOut(_)) => {
+            bounded::undo_worktree_add(repo, path, (!had_branch).then_some(branch));
+            return Err(e);
+        }
+        Err(e) => return Err(e),
+        Ok(Err(f)) => return Err(command_failed(f.stderr)),
+        Ok(Ok(_)) => {}
     }
     let _ = enable_rerere(repo);
     match git_with_env(path, &["rev-parse", "HEAD"], &[])? {
@@ -743,6 +787,56 @@ mod tests {
         check_worktree_path(&repo, &repo.join(".worktrees").join("a")).unwrap();
         check_worktree_path(&repo, &tmp.path().join("elsewhere")).unwrap();
         assert!(check_worktree_path(&repo, &repo.join(".worktrees").join("..").join("..").join("x")).is_err());
+    }
+
+    /// Gives `repo` a `post-checkout` hook that runs `script`.
+    #[cfg(unix)]
+    fn post_checkout_hook(repo: &Path, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        let hook = repo.join(".git").join("hooks").join("post-checkout");
+        std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+        std::fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    // PDT-861: a hook that hangs stops `worktree add` at its deadline, with what it was making removed again.
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_post_checkout_hook_times_out_and_leaves_nothing_behind() {
+        use std::time::{Duration, Instant};
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        repo_with_commit(&repo);
+        let marker = tmp.path().join("hook-child-ran");
+        // git waits on the hook's shell, which touches the marker once its `sleep` is done, unless it is stopped too.
+        post_checkout_hook(&repo, &format!("sleep 2; touch '{}'", marker.display()));
+        let wt = repo.join(".worktrees").join("slow");
+        let started = Instant::now();
+        let r = add_worktree_within(&repo, &wt, "slow", "main", Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(10), "stopped at the deadline, not waited out");
+        let Err(GitError::TimedOut(why)) = r else { panic!("{r:?}") };
+        assert!(why.contains("git worktree add took longer than a second") && why.contains("post-checkout"), "{why}");
+        assert!(!wt.exists(), "the half-made worktree is removed");
+        assert!(!branch_exists(&repo, "slow"), "and the branch it was making");
+        assert_eq!(list_worktrees(&repo).unwrap().len(), 1, "git forgets it too");
+
+        // An existing branch keeps its branch.
+        git_ok(&repo, &["branch", "kept"]);
+        let wt = repo.join(".worktrees").join("kept");
+        let r = add_worktree_for_branch_within(&repo, &wt, "kept", Duration::from_secs(1));
+        assert!(matches!(r, Err(GitError::TimedOut(_))), "{r:?}");
+        assert!(!wt.exists());
+        assert!(branch_exists(&repo, "kept"));
+
+        // The hook's own children are stopped with git.
+        std::thread::sleep(Duration::from_secs(2));
+        assert!(!marker.exists(), "the hook was stopped with git");
+
+        // A hook that finishes in time is waited for.
+        post_checkout_hook(&repo, "sleep 0.2");
+        let wt = repo.join(".worktrees").join("quick");
+        add_worktree_within(&repo, &wt, "quick", "main", Duration::from_secs(20)).unwrap();
+        assert!(wt.is_dir());
     }
 
     #[test]

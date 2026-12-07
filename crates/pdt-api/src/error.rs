@@ -79,6 +79,7 @@ pub mod codes {
     pub const GIT_ERROR: &str = "git_error";
     pub const GIT_IDENTITY_MISSING: &str = "git_identity_missing";
     pub const GIT_MISSING: &str = "git_missing";
+    pub const GIT_TIMEOUT: &str = "git_timeout";
     pub const HOST_BUSY: &str = "host_busy";
     pub const IMAGE_TOO_LARGE: &str = "image_too_large";
     pub const INTEGRATION_DISABLED: &str = "integration_disabled";
@@ -545,6 +546,7 @@ impl From<GitError> for ApiError {
             GitError::BranchExists(_) => Self::conflict(codes::BRANCH_EXISTS, e.to_string()),
             GitError::UnknownRef(_) => Self::bad_request(codes::UNKNOWN_REF, e.to_string()),
             GitError::BadPattern(_) => Self::bad_request(codes::BAD_PATTERN, e.to_string()),
+            GitError::TimedOut(_) => Self::new(StatusCode::GATEWAY_TIMEOUT, codes::GIT_TIMEOUT, e.to_string()),
             GitError::Cancelled => Self::conflict(codes::CLONE_CANCELLED, "the clone was cancelled"),
             GitError::NoIdentity => Self::conflict(codes::GIT_IDENTITY_MISSING, e.to_string()),
             GitError::UnsafeWorktreePath(_) => Self::bad_request(codes::WORKTREE_PATH_UNSAFE, e.to_string()),
