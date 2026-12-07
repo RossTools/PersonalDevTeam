@@ -382,6 +382,24 @@ async fn worktrees_made_outside_pdt_are_adopted() {
     assert_ne!(s, StatusCode::CREATED);
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn worktrees_asked_for_at_once_are_all_made() {
+    let env = setup().await;
+    let branches = ["one", "two", "three", "four", "five", "six"];
+    let made = futures_util::future::join_all(branches.map(|b| worktree(&env, b))).await;
+    for (b, w) in branches.iter().zip(&made) {
+        assert!(pdt_git::rev_parse(Path::new(w["path"].as_str().unwrap()), "HEAD").is_some(), "{b}");
+    }
+    let ids: Vec<String> = made.iter().map(|w| w["id"].as_str().unwrap().to_string()).collect();
+    let removed = futures_util::future::join_all(
+        ids.iter()
+            .map(async |id| call(&env.app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await.0),
+    )
+    .await;
+    assert!(removed.iter().all(|s| *s == StatusCode::NO_CONTENT), "{removed:?}");
+    assert!(branches.iter().all(|b| !pdt_git::branch_exists(&env.repo, b)));
+}
+
 #[tokio::test]
 async fn removing_worktrees() {
     let env = setup().await;
