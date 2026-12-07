@@ -245,6 +245,15 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_workflow_runs_fork_written_fields_are_fenced() {
+        let t = event_type(GITHUB_WORKFLOW_FAILED).unwrap();
+        let schema = serde_json::to_value((t.schema)()).unwrap();
+        for f in ["title", "workflow", "branch", "failedJobs"] {
+            assert!(t.outside.contains(&f) && schema["properties"].get(f).is_some(), "{f}");
+        }
+    }
+
+    #[test]
     fn own_runs_are_told_by_the_payloads_workflow() {
         let p = serde_json::json!({"workflowId": "w1"});
         assert!(from_own_run(RUN_FAILED, &p, "w1"));

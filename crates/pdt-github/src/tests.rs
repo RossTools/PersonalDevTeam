@@ -439,6 +439,22 @@ fn failed_logs_are_the_tails_of_the_failed_jobs() {
 }
 
 #[test]
+fn a_fork_pull_requests_runs_on_a_same_named_branch_are_not_the_branchs() {
+    let (g, t) = forge();
+    t.ok(
+        "GET",
+        &format!("{API}/repos/o/r/actions/runs?branch=main&per_page=30"),
+        r#"{"workflow_runs":[
+          {"id":1,"name":"ci","status":"completed","conclusion":"failure","head_branch":"main",
+           "event":"pull_request","head_repository":{"full_name":"fork/r"}},
+          {"id":2,"name":"ci","status":"completed","conclusion":"success","head_branch":"main",
+           "event":"push","head_repository":{"full_name":"O/R"}}]}"#,
+    );
+    let runs = g.branch_runs("o/r", "main").unwrap();
+    assert_eq!(runs.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["2"]);
+}
+
+#[test]
 fn unchanged_answers_come_from_the_etag_cache() {
     let (g, t) = forge();
     let url = format!("{API}/repos/o/r/actions/runs?branch=b&per_page=30");

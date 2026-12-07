@@ -71,7 +71,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
   its own fence); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
-  its job names fenced too), a ticket comment a workflow step wrote in a run that `untrusted_run` says outside input
+  its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
+  keeps only runs whose head is the repository's own, never a fork's same-named branch), a ticket comment a workflow step wrote in a run that `untrusted_run` says outside input
   started, or whose run is gone (`get_ticket`), the messages of a session `untrusted::triaging` says reads outside
   input (`get_session`), documents' titles, content and comments (the document tools, `get_ticket`'s `documents`), webhook
   payloads and other outside fields (`EventType.outside`), what an integration's read tools return from its service

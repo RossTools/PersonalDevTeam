@@ -437,8 +437,9 @@ pub const GITHUB_EVENT_TYPES: &[EventType] = &[
                       push): each failed attempt once. Checked every `every` (default 30 minutes); the first look \
                       only records where the runs are.",
         schema: schema_of::<GithubWorkflowFailed>,
-        // A run's title is its commit's or pull request's, which a contributor may have written.
-        outside: &["title"],
+        // A run's title is its commit's or pull request's, which a contributor may have written; a fork's pull
+        // request's run also has the fork's branch name and its own workflow and job names (PDT-827).
+        outside: &["title", "workflow", "branch", "failedJobs"],
     },
 ];
 
