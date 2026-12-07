@@ -81,7 +81,7 @@ To do a stage yourself, set its **Who …** setting to `user` in the [Pipeline's
 
 Work can go round: the Reviewer sends it back, the Coder fixes it, the Reviewer sends it back again. Each agent step
 has a **loop limit** (the Pipeline's **Passes before asking**, 3 by default). When a step would go round once more,
-the Inbox shows it under **Loop limit** with each pass's outcome and summary: **Once more** allows one more pass,
+the Inbox shows it under **Stuck** (a **Loop limit**) with each pass's outcome and summary: **Once more** allows one more pass,
 **Take over** picks the outcome, **Stop** ends the run.
 
 ### When an agent is stuck
@@ -94,7 +94,7 @@ or runs out of time. By default:
 2. If it stops again, it is nudged again, with the step's goal and the end of its last message.
 3. Then the step starts again in a fresh session, with its task, the earlier session's last message and the state of
    the branch. The earlier session is stopped.
-4. If that stalls too, the step shows under **Stalled** in the Inbox: **Nudge** reminds it again (in your words if
+4. If that stalls too, the step shows under **Stuck** in the Inbox (a **Stalled** step): **Nudge** reminds it again (in your words if
    you like), **Take over** picks the outcome for it.
 
 At a loop limit the Inbox asks you. A step that runs out of time is restarted once in a fresh session, then the Inbox

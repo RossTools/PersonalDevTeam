@@ -15,7 +15,7 @@ A new ticket is a **Draft**, in the backlog. When it's ready to be worked on, mo
 **In progress** and **Done** side by side, so a ticket you make there starts in **To do** (pick another **Stage** in the
 form if you like). When a new ticket lands where you aren't looking, PDT says where it went.
 
-To add a ticket fast, type a title in the box at the top of the backlog and press **Enter**; **Shift+Enter** opens the
+To add a ticket fast, pick the project in the sidebar, then type a title in the box at the top of the backlog and press **Enter**; **Shift+Enter** opens the
 full form.
 
 ## 2. Start it

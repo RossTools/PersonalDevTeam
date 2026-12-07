@@ -26,14 +26,15 @@ Open todos are grouped by when they're due: **Overdue**, **Today**, **Tomorrow**
 **No date**. **Move to today** moves every overdue todo to today.
 
 - **Tick the box** to finish a todo. It moves to **Completed** a moment later; **Clear** there deletes the finished
-  ones. A repeating todo comes back with its next due date. Completed keeps the 200 most recently finished todos.
+  ones it shows. A repeating todo comes back with its next due date. Completed shows the 200 most recently finished
+  todos; older ones are kept but not listed.
 - **Click the title** to open the todo large, with its notes (Markdown, saved as you type) and the same controls.
   **Back** or **Escape** returns to the list.
 - **Drag** a todo, or press **Alt+↑** / **Alt+↓**, to reorder it.
 - Each row's **⋯** has **Edit**, **Due date…**, **Repeat…**, **Stop repeating**, **Link to a ticket…**, **Project** and
   **Delete**. Deleting a repeating todo asks whether to delete only this one or the whole series.
-- A delete, or a **Clear**, waits a few seconds with **Undo** in a toast before it happens. Clear deletes all the
-  finished todos together, or none if it fails.
+- A delete, or a **Clear**, waits a few seconds with **Undo** in a toast before it happens. Clear deletes the
+  finished todos Completed shows, together, or none if it fails.
 
 A todo linked to a ticket shows its key; click it to open the ticket.
 

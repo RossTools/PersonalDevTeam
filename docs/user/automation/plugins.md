@@ -15,6 +15,7 @@ Open **Settings › Plugins**. Each plugin shows its status:
 - **On** or **Off**: an optional plugin; its switch shows which.
 - **Needs setup**: on, but with no connection yet.
 - **Error**: one of its connections stopped working (a revoked token, the service down).
+- **Not in this build**: this copy of PDT was built without it, so its switch is off and can't be turned on.
 
 The plugins are grouped by category. Search by name, or filter with **All**, **On** and **Needs attention**. **Cards**
 and **List** change the layout.

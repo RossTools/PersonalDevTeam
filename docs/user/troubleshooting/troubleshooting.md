@@ -14,7 +14,7 @@ The logs are in the `logs` folder of PDT's data folder:
 `pdtd-launch.log` holds what PDT printed before its log opened, which is where a failed start shows. See
 [Your data](../your-machine/your-data.md#logs).
 
-To tell us about a problem, use **Report a bug…** (in the command palette, or **Settings › This host › Bug
+To tell us about a problem, use **Report a bug** (in the command palette, or **Settings › This host › Bug
 reports**). It can attach the end of the log, with tokens and your machine's names taken out.
 
 ## PDT doesn't open
