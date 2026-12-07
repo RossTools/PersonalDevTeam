@@ -124,6 +124,29 @@ pub fn is_commit_id(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Runs `once` again, a few times with a short pause, while git fails reading its configuration (PDT-871): on Windows a
+/// git process that opens `.git/config` while another replaces it (`git config`, `--track`, a branch deleted) fails
+/// before it does anything, with this message. Worktrees of one repository are made at once, hooks and all, so that
+/// can happen to any of them.
+fn retry_config_race<T>(
+    mut once: impl FnMut() -> Result<Result<T, Failed>, GitError>,
+) -> Result<Result<T, Failed>, GitError> {
+    const PAUSES_MS: [u64; 4] = [50, 100, 200, 400];
+    let mut pauses = PAUSES_MS.iter();
+    loop {
+        match once() {
+            Ok(Err(f)) if f.stderr.contains(CONFIG_RACE) => match pauses.next() {
+                Some(ms) => std::thread::sleep(std::time::Duration::from_millis(*ms)),
+                None => return Ok(Err(f)),
+            },
+            r => return r,
+        }
+    }
+}
+
+/// What git says when it could not read a configuration file another git process was replacing.
+const CONFIG_RACE: &str = "unknown error occurred while reading the configuration files";
+
 /// A git invocation that ran but exited non-zero.
 struct Failed {
     code: Option<i32>,
@@ -135,6 +158,10 @@ struct Failed {
 /// `inherited_env` is set on the command first, standing in for variables inherited from the parent process;
 /// the sanitising below must neutralise them. Production callers pass none.
 fn git_with_env(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result<Result<String, Failed>, GitError> {
+    retry_config_race(|| git_once(dir, args, inherited_env))
+}
+
+fn git_once(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result<Result<String, Failed>, GitError> {
     let mut cmd = Command::new("git");
     cmd.envs(inherited_env.iter().copied());
     // Deterministic messages, and no repository redirection from the caller's environment.
@@ -479,6 +506,9 @@ pub fn ensure_excluded(repo: &Path, pattern: &str) -> Result<(), GitError> {
     };
     let common = if common.is_absolute() { common } else { repo.join(common) };
     let file = common.join("info").join("exclude");
+    // One at a time in this process: two worktrees made at once would each read the file and write it back (PDT-871).
+    static EXCLUDE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one = EXCLUDE.lock().unwrap_or_else(|e| e.into_inner());
     let io = |e: std::io::Error| GitError::Command(format!("updating {}: {e}", file.display()));
     let mut text = match std::fs::read_to_string(&file) {
         Ok(t) => t,
@@ -882,6 +912,51 @@ mod tests {
         std::fs::write(&file, "*.log").unwrap(); // no trailing newline
         ensure_excluded(&repo, "/.worktrees/").unwrap();
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "*.log\n/.worktrees/\n");
+    }
+
+    #[test]
+    fn ensure_excluded_from_many_threads_keeps_every_line() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        repo_with_commit(&repo);
+        let patterns: Vec<String> = (0..8).map(|i| format!("/p{i}/")).collect();
+        std::thread::scope(|s| {
+            for p in &patterns {
+                let repo = &repo;
+                s.spawn(move || ensure_excluded(repo, p).unwrap());
+            }
+        });
+        let text = std::fs::read_to_string(repo.join(".git").join("info").join("exclude")).unwrap();
+        for p in &patterns {
+            assert_eq!(text.lines().filter(|l| l.trim() == p).count(), 1, "{p}: {text}");
+        }
+    }
+
+    #[test]
+    fn a_config_race_is_tried_again_and_other_failures_are_not() {
+        let fail =
+            |stderr: &str| Ok::<Result<(), Failed>, GitError>(Err(Failed { code: Some(128), stderr: stderr.into() }));
+        let race = format!("fatal: {CONFIG_RACE}");
+        let mut tries = 0;
+        let r = retry_config_race(|| {
+            tries += 1;
+            if tries < 3 { fail(&race) } else { Ok(Ok(())) }
+        });
+        assert!(matches!(r, Ok(Ok(()))));
+        assert_eq!(tries, 3);
+        tries = 0;
+        let r = retry_config_race(|| {
+            tries += 1;
+            fail(&race)
+        });
+        assert!(matches!(r, Ok(Err(f)) if f.stderr == race));
+        assert_eq!(tries, 5, "gives up after a few");
+        tries = 0;
+        let _ = retry_config_race(|| {
+            tries += 1;
+            fail("fatal: not a git repository")
+        });
+        assert_eq!(tries, 1);
     }
 
     #[test]

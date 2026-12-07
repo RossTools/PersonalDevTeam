@@ -14,6 +14,10 @@ pub const WORKTREE_ADD_TIMEOUT: Duration = Duration::from_secs(180);
 /// Runs `git -C dir args…` like [`crate::git_with_env`], with no prompts (`GIT_TERMINAL_PROMPT=0`) and no input,
 /// killed with everything it started after `timeout`: then [`GitError::TimedOut`].
 pub(crate) fn git_bounded(dir: &Path, args: &[&str], timeout: Duration) -> Result<Result<String, Failed>, GitError> {
+    crate::retry_config_race(|| bounded_once(dir, args, timeout))
+}
+
+fn bounded_once(dir: &Path, args: &[&str], timeout: Duration) -> Result<Result<String, Failed>, GitError> {
     let mut cmd = Command::new("git");
     cmd.env("LC_ALL", "C").env("LANGUAGE", "C").env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0");
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
