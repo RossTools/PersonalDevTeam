@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { GitBranch } from 'lucide-react';
@@ -32,5 +33,38 @@ describe('Chip', () => {
     expect(screen.getByText('Stage: Review').className).toContain('truncate');
     await userEvent.click(screen.getByRole('button', { name: 'Clear the filter Stage: Review' }));
     expect(onRemove).toHaveBeenCalledOnce();
+  });
+
+  describe('once removed, hands focus on', () => {
+    function Chips({ initial }: { initial: string[] }) {
+      const [chips, setChips] = useState(initial);
+      return (
+        <div>
+          <button type="button">Filter</button>
+          {chips.map((c) => (
+            <Chip key={c} onRemove={() => setChips((was) => was.filter((x) => x !== c))} removeLabel={`Clear ${c}`}>{c}</Chip>
+          ))}
+          <button type="button">Add</button>
+        </div>
+      );
+    }
+
+    it("to the next chip's ×", async () => {
+      render(<Chips initial={['a', 'b', 'c']} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Clear b' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Clear c' })).toHaveFocus());
+    });
+
+    it("to the one before's, when it was the last", async () => {
+      render(<Chips initial={['a', 'b']} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Clear b' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Clear a' })).toHaveFocus());
+    });
+
+    it('to the control beside it, when it was the only one', async () => {
+      render(<Chips initial={['a']} />);
+      await userEvent.click(screen.getByRole('button', { name: 'Clear a' }));
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus());
+    });
   });
 });

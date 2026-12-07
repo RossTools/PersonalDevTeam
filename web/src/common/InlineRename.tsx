@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Input } from '@ui/Input';
-import { useKeepFocus } from './focusLost';
+import { useKeepFocus } from '@ui/lib/focusLost';
 
 export interface InlineRenameProps {
   /** Accessible name ("Tab name", "Workspace name", "New workspace name"). */

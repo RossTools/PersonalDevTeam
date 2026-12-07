@@ -14,7 +14,7 @@ use crate::workflow::catalog::{
     BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, in_scope, parse, parses, ports, schema_of,
 };
 use pdt_core::forge::ForgeKind;
-use pdt_core::outside_pr::{AuthorKind, dependabot_grouped, dependabot_update};
+use pdt_core::outside_pr::{AuthorKind, dependabot_grouped, dependabot_semver_update, dependabot_update};
 use pdt_core::pr::PrState;
 use pdt_core::workflow::api::{LogEvent, NewLogEvent, Scope, Workflow};
 use pdt_core::workflow::cond::Condition;
@@ -227,6 +227,7 @@ fn payload(project: &str, repo: &str, pr: &RepoChangeRequest, stats: ChangeStats
         additions: stats.additions,
         deletions: stats.deletions,
         update_type: dependabot_update(&pr.author, &pr.title, &pr.body),
+        semver_update: dependabot_semver_update(&pr.author, &pr.title),
         grouped: dependabot_grouped(&pr.author, &pr.title),
         created_at: pr.created_at.clone(),
         previous_head: None,

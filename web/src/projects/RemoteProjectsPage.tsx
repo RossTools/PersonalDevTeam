@@ -5,7 +5,7 @@ import { Alert, Badge, Button, EmptyState, Input, Page, RelativeTime, Section, S
 import { api } from '../api/client';
 import type { RemoteProjectView } from '../api/gen/RemoteProjectView';
 import type { Secret } from '../api/gen/Secret';
-import { itemInPlaceOf, useKeepFocus } from '../common/focusLost';
+import { itemInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { openExternal } from '../common/open';
 import { LoadError } from '../common/QueryStatus';
 import { useAction } from '../common/useAction';

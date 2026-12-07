@@ -624,6 +624,79 @@ async fn a_local_sheets_unasked_change_restores_as_it_was_before() {
     call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
 }
 
+/// A local document's file, from its reference.
+async fn file_of(env: &Env, doc: &str) -> std::path::PathBuf {
+    let (s, d) = call(&env.app, "GET", &format!("/api/documents/{doc}"), None).await;
+    assert_eq!(s, StatusCode::OK, "{d}");
+    std::path::PathBuf::from(d["providerRef"].as_str().unwrap_or_else(|| panic!("{d}")))
+}
+
+/// A local doc an agent changed unasked (so the change kept a copy), and that change.
+async fn changed_doc(env: &Env) -> (String, String) {
+    let id = start_ticket_agent(env).await;
+    agent_documents(env, "own_ticket").await;
+    let made = tool(env, &id, "document_create", json!({"title": "Notes", "kind": "doc", "markdown": "Old.\n"})).await;
+    let doc = made["id"].as_str().unwrap_or_else(|| panic!("{made}")).to_string();
+    let edits = json!({"document": doc, "edits": [{"op": "replace_string", "find": "Old.", "replace": "New."}]});
+    tool(env, &id, "doc_edit", edits).await;
+    let c = changes(env, &doc).await;
+    assert_eq!(c[0]["restorable"], true, "{c:?}");
+    call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
+    (doc, c[0]["id"].as_str().unwrap().to_string())
+}
+
+/// PDT-854: a document grown too large to keep a copy of isn't restored over unless the user says so, knowing it
+/// can't be undone.
+#[tokio::test]
+async fn a_restore_that_cant_keep_the_document_as_it_is_asks_first() {
+    let env = setup().await;
+    let (doc, change) = changed_doc(&env).await;
+    let file = file_of(&env, &doc).await;
+    let big = format!("New.\n{}", "x".repeat(11 * 1024 * 1024));
+    std::fs::write(&file, &big).unwrap();
+
+    let url = format!("/api/documents/{doc}/changes/{change}/restore");
+    let (s, v) = call(&env.app, "POST", &url, None).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert_eq!(v["code"], "restore_not_kept", "{v}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), big, "nothing written");
+    assert_eq!(changes(&env, &doc).await.len(), 2, "nothing recorded");
+
+    let (s, v) = call(&env.app, "POST", &format!("{url}?force=true"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "Old.\n");
+    let after = changes(&env, &doc).await;
+    assert_eq!(after[0]["tool"], "restore");
+    assert_eq!(after[0]["restorable"], false, "nothing kept to restore: {after:?}");
+    assert_eq!(after[0]["version"], v["version"], "{after:?}");
+}
+
+/// PDT-854: when the restore can't be recorded, with the copy of the document as it is now, nothing is written.
+#[tokio::test]
+async fn a_restore_that_cant_be_recorded_writes_nothing() {
+    let env = setup().await;
+    let (doc, change) = changed_doc(&env).await;
+    let file = file_of(&env, &doc).await;
+    let before = std::fs::read_to_string(&file).unwrap();
+    {
+        use sqlx::Connection;
+        let opts = sqlx::sqlite::SqliteConnectOptions::new().filename(env._tmp.path().join("pdt.db"));
+        let mut c = sqlx::SqliteConnection::connect_with(&opts).await.unwrap();
+        let full = "CREATE TRIGGER test_full BEFORE INSERT ON document_changes \
+                    BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END";
+        sqlx::query(full).execute(&mut c).await.unwrap();
+        c.close().await.unwrap();
+    }
+
+    let url = format!("/api/documents/{doc}/changes/{change}/restore");
+    let (s, v) = call(&env.app, "POST", &url, None).await;
+    assert!(s.is_server_error(), "{s} {v}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), before, "nothing written");
+    let c = changes(&env, &doc).await;
+    assert_eq!(c.len(), 2, "{c:?}");
+    assert_eq!(c[0]["restoredAt"], Value::Null, "{c:?}");
+}
+
 /// PDT-709: a provider with its own history (the fake here) keeps no copy, so its changes have no Restore.
 #[tokio::test]
 async fn another_providers_unasked_change_keeps_no_copy() {

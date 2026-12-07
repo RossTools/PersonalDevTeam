@@ -194,21 +194,47 @@ pub(crate) async fn changes(
     Ok(axum::Json(st.store.document_changes(&d.id, before, limit).await?))
 }
 
+/// `POST /api/documents/{id}/changes/{change}/restore?force=`.
+#[derive(Debug, Default, serde::Deserialize)]
+pub(crate) struct RestoreQuery {
+    /// Restore even when the document as it is now can't be kept (it is too large): the user was told it can't be
+    /// undone.
+    #[serde(default)]
+    force: bool,
+}
+
+/// The 409 a restore answers when the document as it is now can't be kept to restore in turn (PDT-854); the UI asks
+/// again, saying it can't be undone, and sends `force`.
+pub(crate) const RESTORE_NOT_KEPT: &str = "restore_not_kept";
+
 /// `POST /api/documents/{id}/changes/{change}/restore`: puts a local document back as it was before an agent's
 /// unasked change (PDT-709). Every change since goes too, the user's as well, so the document as it was is first kept
 /// as a change of its own, by the user, that can be restored in turn; the restored change is marked, and the ticket
-/// its agent worked on says so too (PDT-783).
+/// its agent worked on says so too (PDT-783). That copy is recorded before anything is written, and when it can't be
+/// (PDT-854) nothing is: a document too large to keep is restored only with `force`, a failed read or record fails
+/// the request.
 pub(crate) async fn restore(
     axum::extract::State(st): axum::extract::State<AppState>,
     axum::extract::Path((id, change)): axum::extract::Path<(String, String)>,
+    crate::extract::ApiQuery(q): crate::extract::ApiQuery<RestoreQuery>,
 ) -> Result<axum::Json<super::routes::EditResult>, crate::error::ApiError> {
+    use crate::error::ApiError;
     let d = super::routes::document(&st, &id).await?;
     let (Some(target), Some(backup)) =
         (st.store.document_change(&d.id, &change).await?, st.store.document_change_backup(&d.id, &change).await?)
     else {
-        return Err(crate::error::ApiError::not_found("a kept copy of the document before that change"));
+        return Err(ApiError::not_found("a kept copy of the document before that change"));
     };
-    let current = super::access::backup(&st, &d).await;
+    let not_kept = |e: &dyn std::fmt::Display| {
+        ApiError::internal_as("Couldn't keep a copy of the document as it is now, so nothing was restored", e)
+    };
+    let current = st.local.backup(&d.id, &d.provider_ref).await.map_err(|e| not_kept(&e))?;
+    if current.is_none() && !q.force {
+        return Err(ApiError::conflict(
+            RESTORE_NOT_KEPT,
+            "The document is too large to keep a copy of as it is now, so this restore can't be undone",
+        ));
+    }
     let diff = match (&current, d.kind) {
         (Some(now), DocumentKind::Doc) => {
             let diff = pdt_core::document_ops::diff(
@@ -219,22 +245,36 @@ pub(crate) async fn restore(
         }
         _ => None,
     };
-    let version = st.local.restore(&d.id, &d.provider_ref, backup).await?;
     let at = now_ms();
-    let restored = DocumentChange {
+    let mut restored = DocumentChange {
         id: uuid::Uuid::now_v7().to_string(),
         document_id: d.id.clone(),
         at,
         tool: RESTORE_TOOL.into(),
         summary: format!("Restored to before “{}”", target.summary),
-        version: Some(version.clone()),
+        version: None,
         diff,
         agent: None,
         restorable: current.is_some(),
         restored_at: None,
     };
-    if let Err(e) = st.store.add_document_change(&restored, current.as_ref()).await {
-        tracing::warn!(document = %d.id, error = %e, "could not record a document's restore");
+    match st.store.add_document_change(&restored, current.as_ref()).await {
+        Ok(true) => {}
+        Ok(false) => return Err(ApiError::not_found("document")),
+        Err(e) => return Err(not_kept(&e)),
+    }
+    let version = match st.local.restore(&d.id, &d.provider_ref, backup).await {
+        Ok(v) => v,
+        Err(e) => {
+            if let Err(e) = st.store.delete_document_change(&d.id, &restored.id).await {
+                tracing::warn!(document = %d.id, error = %e, "could not drop the record of a restore that failed");
+            }
+            return Err(e.into());
+        }
+    };
+    restored.version = Some(version.clone());
+    if let Err(e) = st.store.set_document_change_version(&d.id, &restored.id, &version).await {
+        tracing::warn!(document = %d.id, error = %e, "could not record the version a document's restore wrote");
     }
     if let Err(e) = st.store.mark_document_change_restored(&d.id, &target.id, at).await {
         tracing::warn!(document = %d.id, error = %e, "could not mark the change a document was restored to before");

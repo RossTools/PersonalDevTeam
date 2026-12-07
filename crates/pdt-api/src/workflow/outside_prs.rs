@@ -107,14 +107,22 @@ more CI ({{params.ciLabels}}) that this change needs, else none; `checks`, what 
 it merges (icons whose shapes changed, a page to look at), as a Markdown list, else empty; `fix`, for `fix`, what to \
 change and why, for the Coder.";
 
+/// What Ignore this version posts. Dependabot reads the version by plain semver, so it takes `semverUpdate`, not the
+/// Cargo-style `updateType`: a 0.3 to 0.4 bump ignores its minor line, not every 0.x release (PDT-853).
+const IGNORE_COMMAND: &str = "@dependabot ignore this {{trigger.semverUpdate}} version";
+
+/// Ignore this version's button, naming the command it posts (`Ignore this minor version`).
+const IGNORE_TITLE: &str = "Ignore this {{trigger.semverUpdate}} version";
+
 /// The Inbox item after a review: the pull request's number and title.
 const DECIDE_TITLE: &str = "#{{trigger.number}}: {{trigger.title}}";
 
 /// What each choice does, after either question.
 const CHOICES_SAY: &str = "Approve & merge sets it to merge once CI passes. Run full CI, then merge adds the labels \
 that run more CI first. Hand to a Coder makes a ticket to fix it. Request changes posts your note (or the review's \
-feedback) on it as a review; it is reviewed again when its author pushes. Ignore this version and Recreate ask \
-Dependabot to skip this version or make the update again. Close closes it, with your note as a comment.";
+feedback) on it as a review; it is reviewed again when its author pushes. For Dependabot's \
+updates, Ignore this major, minor or patch version comments `@dependabot` and the button's words (`@dependabot ignore \
+this minor version`), so Dependabot skips that line of versions, and Recreate asks it to make the update again. Close closes it, with your note as a comment.";
 
 /// The Inbox question after a review: its CI is shown as it is when the user looks (the gate's `ci`; the read before
 /// asking only says why it failed, PDT-737), the reviewer's checks by hand under the review.
@@ -211,14 +219,14 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
     let gate = |id: &str, x: i32, y: i32, title: &str, question: &str| {
         let mut n = gate_of(id, x, y, title, &format!("{question}{CHOICES_SAY}"), json!(CHOICES));
         n["config"]["titles"] = json!({"full_ci_merge": "Run full CI, then merge", "hand_to_coder": "Hand to a Coder",
-                                       "ignore_version": "Ignore this version"});
+                                       "ignore_version": IGNORE_TITLE});
         n["config"]["when"] = json!({
             "full_ci_merge": [{"left": "{{params.ciLabels}}", "op": "truthy"}],
             // Dependabot never answers a review: it is asked to skip the version or make it again instead.
             "request_changes": [{"left": "{{trigger.author}}", "op": "ne", "right": DEPENDABOT}],
             // A grouped update takes only per-dependency commands, so this version is one dependency's bump.
             "ignore_version": [dependabot.clone(), {"left": "{{trigger.grouped}}", "op": "falsy"},
-                               {"left": "{{trigger.updateType}}", "op": "in", "right": ["major", "minor", "patch"]}],
+                               {"left": "{{trigger.semverUpdate}}", "op": "in", "right": ["major", "minor", "patch"]}],
             "recreate": [dependabot.clone()]});
         n
     };
@@ -782,7 +790,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 2100,
                 1000,
                 "Ignore this version",
-                with_pr(json!({"body": "@dependabot ignore this {{trigger.updateType}} version"})),
+                with_pr(json!({"body": IGNORE_COMMAND})),
             );
             n["maxVisits"] = json!(10);
             n

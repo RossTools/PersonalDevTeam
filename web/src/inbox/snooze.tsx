@@ -7,11 +7,11 @@ import { api } from '../api/client';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { InboxSnooze } from '../api/gen/InboxSnooze';
 import type { SnoozeRequest } from '../api/gen/SnoozeRequest';
-import { listRows, useKeepFocus } from '../common/focusLost';
+import { listRows, rowInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { TicketKey } from '../common/TicketKey';
 import { actionError } from '../common/useAction';
 import { KindIcon } from './kinds';
-import { CollapsibleListSection, rowInPlaceOf } from './ListSection';
+import { CollapsibleListSection } from './ListSection';
 import { RowTitle } from './rows';
 import { useInbox, useRefreshInbox } from './useInbox';
 

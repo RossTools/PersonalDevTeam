@@ -1901,7 +1901,8 @@ fn offered(gate: &Value) -> (Vec<String>, String) {
 }
 
 /// A Dependabot update is never asked for changes it won't answer: Ignore this version and Recreate instead, the
-/// reviewer's suggestion leading. Ignore posts Dependabot's command for the update's kind.
+/// reviewer's suggestion leading. Ignore posts Dependabot's command for the part of the version that changed by plain
+/// semver: 0.7 to 0.8 is its minor line, though it is reviewed as a major update (PDT-853).
 #[tokio::test]
 async fn a_dependabot_update_is_asked_with_its_own_choices() {
     let env = setup_with(Some(None)).await;
@@ -1915,7 +1916,7 @@ async fn a_dependabot_update_is_asked_with_its_own_choices() {
     assert_eq!(ids, ["approve_merge", "hand_to_coder", "ignore_version", "recreate", "close"], "{gate}");
     assert_eq!(primary, "recreate", "the reviewer's suggestion leads: {gate}");
     let titles: Vec<&str> = gate["choices"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
-    assert!(titles.contains(&"Ignore this version") && titles.contains(&"Hand to a Coder"), "{titles:?}");
+    assert!(titles.contains(&"Ignore this minor version") && titles.contains(&"Hand to a Coder"), "{titles:?}");
     // Its CI is read when the user looks.
     assert_eq!(gate["body"]["ci"]["branch"], "dependabot/cargo/axum", "{gate}");
     untouched(&env.gh);
@@ -1933,7 +1934,7 @@ async fn a_dependabot_update_is_asked_with_its_own_choices() {
     answer(&env, &run_id, &step, "ignore_version", None).await;
     assert_eq!(run(&env, &run_id).await["status"], "succeeded");
     let said = env.gh.issue_comments.lock().unwrap().clone();
-    assert_eq!(said, [(RELEASE_REPO.to_string(), 701, "@dependabot ignore this major version".to_string())]);
+    assert_eq!(said, [(RELEASE_REPO.to_string(), 701, "@dependabot ignore this minor version".to_string())]);
 
     // A grouped update can't skip "this version": Recreate stays.
     let group = RepoChangeRequest {

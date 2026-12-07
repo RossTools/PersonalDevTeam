@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { buttonNamed } from '../common/focusLost';
+import { buttonNamed } from '@ui/lib/focusLost';
 import { BriefcaseBusiness, FileStack } from 'lucide-react';
 import { Button, EmptyState, List, ListRow, MenuButton, PromptBox, RelativeTime, Skeleton, ViewHeader, absoluteTime } from '@ui';
 import { api, ApiError } from '../api/client';

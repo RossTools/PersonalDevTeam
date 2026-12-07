@@ -2,8 +2,9 @@
 // issue's address or key, which each tracker plugin recognizes for itself; an address none knows can be added as a
 // plain labelled link. A linked issue shows its tracker's icon, title and state (read again when the ticket is opened),
 // and one linked by hand has "Close it when this ticket is done", off until the user turns it on.
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { itemInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { cn } from '@ui/lib/utils';
 import { Alert, Badge, Button, Checkbox, Chip, Dialog, Field, Input, MenuButton, toast } from '@ui';
 import { api } from '../api/client';
@@ -33,25 +34,37 @@ export function useRefreshIssues(ticket: Ticket) {
   }, [ticket.id, has, qc]);
 }
 
+/**
+ * For `useKeepFocus`: a removed row's place, else the Links section's "Link issue…" (the list went with the row; the
+ * row's menu would give focus back to its own button, which went too).
+ */
+function rowInPlaceOf(row: Element | null) {
+  const section = row?.closest('section');
+  return itemInPlaceOf(row, () => section?.querySelector<HTMLElement>('[data-link-issue]'));
+}
+
 /** The ticket's issues, each with its tracker, title, state and menu. */
 export function IssueRows({ ticket }: { ticket: Ticket }) {
   const plugins = usePluginList();
+  const keep = useKeepFocus();
   if (ticket.external.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
       <h4 className="text-meta text-muted-foreground">Issues</h4>
       <ul aria-label="Issues" className="flex flex-col gap-1.5">
         {ticket.external.map((l) => (
-          <IssueRow key={`${l.system}:${l.key}`} ticket={ticket} link={l} plugin={plugins?.find((p) => p.id === l.system)} />
+          <IssueRow key={`${l.system}:${l.key}`} ticket={ticket} link={l} plugin={plugins?.find((p) => p.id === l.system)} onGone={(row) => keep(row, rowInPlaceOf(row))} />
         ))}
       </ul>
     </div>
   );
 }
 
-function IssueRow({ ticket, link, plugin }: { ticket: Ticket; link: ExternalLink; plugin: Plugin | undefined }) {
+function IssueRow({ ticket, link, plugin, onGone }: { ticket: Ticket; link: ExternalLink; plugin: Plugin | undefined; onGone: (row: Element | null) => void }) {
   const qc = useQueryClient();
+  const row = useRef<HTMLLIElement>(null);
   const [unlink] = useAction(async () => {
+    onGone(row.current);
     await api.unlinkIssue(ticket.id, { system: link.system, key: link.key });
     invalidateTickets(qc, [ticket.id]);
   });
@@ -63,7 +76,7 @@ function IssueRow({ ticket, link, plugin }: { ticket: Ticket; link: ExternalLink
   // Issues PDT filed or imported always close; one linked by hand asks, where its tracker can close it.
   const offersClose = link.origin === 'manual' && !!plugin?.issues?.closesOnDone;
   return (
-    <li className="flex min-w-0 flex-col gap-1 text-xs">
+    <li ref={row} className="flex min-w-0 flex-col gap-1 text-xs">
       <div className="flex min-w-0 items-center gap-2">
         {plugin && <PluginIcon p={plugin} size="xs" />}
         <Chip href={link.url} title={issueTitle(link, plugin)}>{shortKey(link)}</Chip>
@@ -88,21 +101,24 @@ function IssueRow({ ticket, link, plugin }: { ticket: Ticket; link: ExternalLink
 
 /** The ticket's plain links (docs, designs). */
 export function WebLinkRows({ ticket }: { ticket: Ticket }) {
+  const keep = useKeepFocus();
   if (ticket.webLinks.length === 0) return null;
   return (
     <div className="flex flex-col gap-1">
       <h4 className="text-meta text-muted-foreground">Other links</h4>
       <ul aria-label="Other links" className="flex flex-col gap-1">
-        {ticket.webLinks.map((l) => <WebLinkRow key={l.id} ticket={ticket} link={l} />)}
+        {ticket.webLinks.map((l) => <WebLinkRow key={l.id} ticket={ticket} link={l} onGone={(row) => keep(row, rowInPlaceOf(row))} />)}
       </ul>
     </div>
   );
 }
 
-function WebLinkRow({ ticket, link }: { ticket: Ticket; link: WebLink }) {
+function WebLinkRow({ ticket, link, onGone }: { ticket: Ticket; link: WebLink; onGone: (row: Element | null) => void }) {
   const qc = useQueryClient();
+  const row = useRef<HTMLLIElement>(null);
   // Removed at once, with Undo on its toast: it adds the same link back.
   const [remove] = useAction(async () => {
+    onGone(row.current);
     await api.removeWebLink(ticket.id, link.id);
     invalidateTickets(qc, [ticket.id]);
     const undo = () => void runAction(async () => {
@@ -112,7 +128,7 @@ function WebLinkRow({ ticket, link }: { ticket: Ticket; link: WebLink }) {
     toast.success(`Removed link ${link.label}`, { action: { label: 'Undo', onClick: undo } });
   });
   return (
-    <li className="flex min-w-0 items-center gap-2 text-xs">
+    <li ref={row} className="flex min-w-0 items-center gap-2 text-xs">
       <a href={link.url} target="_blank" rel="noreferrer" title={link.url} className="min-w-0 flex-1 truncate text-link hover:underline">
         {link.label}
       </a>

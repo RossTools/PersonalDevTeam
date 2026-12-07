@@ -1,5 +1,6 @@
 import type { HTMLAttributes, ReactNode, Ref } from 'react';
 import { X } from 'lucide-react';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import { cn } from '@ui/lib/utils';
 import { IconButton } from './IconButton';
 
@@ -12,7 +13,8 @@ const removable =
 /**
  * A neutral mono label for keys, branches and labels. With `onRemove` it is a removable chip instead (a link to a
  * project or ticket, an active filter): plain text on the soft fill, with an × button named `removeLabel`; its
- * children may hold a `Link`, and a string truncates. With `href` it is a link (http(s) links open in a new tab
+ * children may hold a `Link`, and a string truncates; once it is gone, focus goes to the next removable chip's ×, else
+ * the one before, else the control beside it (the Filter or Add button). With `href` it is a link (http(s) links open in a new tab
  * with `rel=noreferrer` unless `external={false}`). It forwards its ref and other props (`data-slot`, a hover card's
  * handlers) to the element.
  */
@@ -43,12 +45,24 @@ export function Chip({
   /** The × button's name: "Unlink PDT-42", "Clear the filter Stage: Review". */
   removeLabel: string;
 })) {
+  const keep = useKeepFocus();
   if (onRemove) {
     return (
-      <span {...rest} ref={ref as Ref<HTMLSpanElement>} title={title} aria-label={ariaLabel} className={cn(removable, className)}>
+      <span {...rest} ref={ref as Ref<HTMLSpanElement>} title={title} aria-label={ariaLabel} data-removable-chip className={cn(removable, className)}>
         {icon}
         {typeof children === 'string' ? <span className="min-w-0 truncate">{children}</span> : children}
-        <IconButton label={removeLabel} size="xs" variant="ghost" onClick={onRemove}><X aria-hidden /></IconButton>
+        <IconButton
+          label={removeLabel}
+          size="xs"
+          variant="ghost"
+          onClick={(e) => {
+            const chip = e.target.closest('[data-removable-chip]');
+            keep(chip, chipInPlaceOf(chip));
+            onRemove();
+          }}
+        >
+          <X aria-hidden />
+        </IconButton>
       </span>
     );
   }
@@ -84,4 +98,24 @@ export function Chip({
       {content}
     </span>
   );
+}
+
+/**
+ * Where focus goes once a removable chip is gone: the × of the next removable chip beside it, else of the one before,
+ * else the next control that takes focus (an Add button), else the one before (a Filter button).
+ */
+function chipInPlaceOf(chip: Element | null): () => HTMLElement | null | undefined {
+  const row = chip?.parentElement;
+  const at = row && chip ? [...row.children].indexOf(chip) : 0;
+  return () => {
+    const items = row?.isConnected ? [...row.children] : [];
+    const near = [...items.slice(at), ...items.slice(0, at).reverse()];
+    const x = near.find((el) => el.matches('[data-removable-chip]'));
+    if (x) return [...x.querySelectorAll<HTMLElement>('button')].at(-1);
+    for (const el of near) {
+      const f = el.matches('button, a[href]') ? el as HTMLElement : el.querySelector<HTMLElement>('button, a[href]');
+      if (f) return f;
+    }
+    return null;
+  };
 }

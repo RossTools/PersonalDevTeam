@@ -695,6 +695,32 @@ impl Store {
         Ok(r.rows_affected() > 0)
     }
 
+    /// Sets the version a change wrote, once it is known (a restore is recorded before it writes, PDT-854).
+    pub async fn set_document_change_version(
+        &self,
+        document_id: &str,
+        change_id: &str,
+        version: &str,
+    ) -> Result<bool, StoreError> {
+        let r = sqlx::query("UPDATE document_changes SET version = ? WHERE document_id = ? AND id = ?")
+            .bind(version)
+            .bind(document_id)
+            .bind(change_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Drops a change that didn't happen after all (a restore whose write failed, PDT-854).
+    pub async fn delete_document_change(&self, document_id: &str, change_id: &str) -> Result<bool, StoreError> {
+        let r = sqlx::query("DELETE FROM document_changes WHERE document_id = ? AND id = ?")
+            .bind(document_id)
+            .bind(change_id)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
     /// Up to `limit` of a document's unasked changes and restores, newest first: those before the change `before`
     /// when given (none when that is not one of the document's).
     pub async fn document_changes(

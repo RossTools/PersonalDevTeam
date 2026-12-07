@@ -88,6 +88,24 @@ describe('issue links', () => {
     );
   });
 
+  it("unlinking hands focus to the next issue's menu, then to Link issue… once none are left", async () => {
+    let t = ticket(1, { external: [manual, imported] });
+    stub(t, {
+      'GET /api/tickets/t1': () => t,
+      'DELETE /api/tickets/t1/issues': (c: Call) => {
+        t = ticket(1, { external: t.external.filter((l) => !c.path.includes(encodeURIComponent(l.key))) });
+        return t;
+      },
+    });
+    view();
+    await userEvent.click(await screen.findByRole('button', { name: 'Issue o/r#12' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unlink' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Issue ABC-3' })).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Unlink' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Link issue…' })).toHaveFocus());
+  });
+
   it('links an issue by its key', async () => {
     const calls = stub(ticket(1), { 'POST /api/tickets/t1/issues': ticket(1, { external: [manual] }) });
     view();
@@ -131,6 +149,18 @@ describe('issue links', () => {
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path === '/api/tickets/t1/web-links')?.body).toEqual({ url: 'https://docs.example.com/x', label: 'Docs' }),
     );
+  });
+
+  it("removing a plain link hands focus to the next one's menu", async () => {
+    let t = ticket(1, { webLinks: [{ id: 'w1', url: 'https://docs.example.com/x', label: 'Docs' }, { id: 'w2', url: 'https://figma.com/f', label: 'Figma' }] });
+    stub(t, {
+      'GET /api/tickets/t1': () => t,
+      'DELETE /api/tickets/t1/web-links/w1': () => (t = ticket(1, { webLinks: t.webLinks.filter((l) => l.id !== 'w1') })),
+    });
+    view();
+    await userEvent.click(await screen.findByRole('button', { name: 'Link Docs' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove link' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Link Figma' })).toHaveFocus());
   });
 
   it("names a chip's tracker, title and state", async () => {
