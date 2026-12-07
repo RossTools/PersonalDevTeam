@@ -375,9 +375,18 @@ impl Store {
 
     /// Every snooze, but those of stored items no longer open (deleted as they are read: their item is gone).
     pub async fn inbox_snoozes(&self) -> Result<Vec<InboxSnooze>, StoreError> {
-        sqlx::query("DELETE FROM inbox_snoozes WHERE item_id IN (SELECT id FROM inbox_items WHERE status != 'open')")
-            .execute(&self.pool)
-            .await?;
+        // Only when there are snoozes to check (a write on every Inbox poll otherwise), and by looking up each
+        // snooze's item rather than walking every closed one.
+        let any: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM inbox_snoozes)").fetch_one(&self.pool).await?;
+        if !any {
+            return Ok(vec![]);
+        }
+        sqlx::query(
+            "DELETE FROM inbox_snoozes WHERE EXISTS \
+             (SELECT 1 FROM inbox_items i WHERE i.id = inbox_snoozes.item_id AND i.status != 'open')",
+        )
+        .execute(&self.pool)
+        .await?;
         let rows = sqlx::query(
             "SELECT item_id, until_ms, ticket_id, created_at, occurrence FROM inbox_snoozes ORDER BY item_id",
         )
