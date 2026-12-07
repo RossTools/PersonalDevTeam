@@ -350,7 +350,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   went, or whose stored item is no longer open is deleted as the list is read; so, on an unfiltered list, is one whose
   item is no longer listed (a listed item's id is fixed, so a kept snooze would hide its next occurrence), and on any
   list one whose item is listed as another occurrence (`InboxItem::occurrence`, stored with the snooze: a waiting
-  session's notification id), which catches a new wait no unfiltered list saw the gap before. A snooze
+  session's notification id), which catches a new wait no unfiltered list saw the gap before. A snooze on an id
+  neither stored nor listed (answered elsewhere a moment before) is refused with 404: it would know no occurrence, so
+  nothing would end it before the item's next wait. A snooze
   until a ticket is done is refused on the item's own ticket when that ticket waits on it
   (`InboxItem::ticket_waits_on`: a holding question or an open gate), which would hide it for good.
 - **A login failure is never nudged, and never waits without an item for long.** A step goes to `waiting_login`

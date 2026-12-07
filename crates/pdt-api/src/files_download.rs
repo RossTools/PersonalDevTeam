@@ -12,7 +12,7 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use cap_std::fs::Dir;
 use serde::Deserialize;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -313,9 +313,15 @@ fn take_checked(key: &Listed) -> Option<ZipFiles> {
     Some(kept.remove(i).2)
 }
 
+/// Drops the listings no download took in time, so they don't wait in memory for the next check.
+fn sweep_checked() {
+    CHECKED.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, at, _)| at.elapsed() < KEEP_CHECKED);
+}
+
 /// A folder as a `.zip`, zipped on the blocking pool while the response streams it. Refused up front when its files
 /// add up to more than [`MAX_ZIP_BYTES`] or number more than [`MAX_ZIP_FILES`]. A check keeps its listing for the
-/// download that follows it, which zips what the check listed (files changed since are read as they are now).
+/// download that follows it, which zips what the check listed (files changed since are read as they are now, and the
+/// download fails if they have grown past the cap).
 async fn folder(
     checkout: std::path::PathBuf,
     rel: String,
@@ -361,13 +367,17 @@ async fn folder(
     drop(stop);
     if check {
         keep_checked(key, files);
+        tokio::spawn(async {
+            tokio::time::sleep(KEEP_CHECKED).await;
+            sweep_checked();
+        });
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     let (tx, rx) = tokio::sync::mpsc::channel::<std::io::Result<Bytes>>(4);
     let root = name.clone();
     tokio::task::spawn_blocking(move || {
         let mut out = Sender { tx: tx.clone(), buf: Vec::with_capacity(CHUNK) };
-        let zipped = write_zip(&mut out, &dir, &root, &prefix, &files).and_then(|()| out.flush());
+        let zipped = write_zip(&mut out, &dir, &root, &prefix, &files, MAX_ZIP_BYTES).and_then(|()| out.flush());
         if let Err(e) = zipped {
             // A download the user stopped is not worth a line in the log.
             if e.kind() != std::io::ErrorKind::BrokenPipe {
@@ -381,16 +391,19 @@ async fn folder(
 }
 
 /// Writes the `.zip` of `files` (paths under `prefix`, named `root/<the rest>` in it) to `out`. A file that went away
-/// since it was listed is left out. Blocking.
+/// since it was listed is left out. Fails once the files read add up to more than `cap` bytes: they may have grown
+/// since they were listed (a log, build output). Blocking.
 fn write_zip(
     out: &mut impl Write,
     dir: &Dir,
     root: &str,
     prefix: &str,
     files: &[(String, u64)],
+    cap: u64,
 ) -> std::io::Result<()> {
     use zip::write::SimpleFileOptions;
     let mut zip = zip::ZipWriter::new_stream(out);
+    let mut left = cap;
     for (path, _) in files {
         let Ok(mut file) = dir.open(path) else { continue };
         let entry = format!("{root}/{}", path.strip_prefix(prefix).unwrap_or(path));
@@ -406,7 +419,11 @@ fn write_zip(
             }
         }
         zip.start_file(entry, options).map_err(std::io::Error::other)?;
-        std::io::copy(&mut file, &mut zip)?;
+        // One byte past what is left tells a file that reaches the cap from one that passes it.
+        let read = std::io::copy(&mut (&mut file).take(left + 1), &mut zip)?;
+        left = left.checked_sub(read).ok_or_else(|| {
+            std::io::Error::other("the folder grew past the most a download holds while it was zipped")
+        })?;
     }
     zip.finish().map_err(std::io::Error::other)?;
     Ok(())
@@ -508,5 +525,21 @@ mod tests {
         assert_eq!(take_checked(&at("lib", false)), None);
         assert_eq!(take_checked(&at("src", false)), Some(vec![("src/a".to_string(), 1)]));
         assert_eq!(take_checked(&at("src", false)), None, "taken once");
+    }
+
+    /// A file that grew since it was listed can't take the `.zip` past its cap (PDT-860).
+    #[test]
+    fn zipping_stops_once_the_files_pass_the_cap() {
+        let (root, dir) = folder_of(3);
+        let files = zip_files(&root, &dir, "", true, CAPS, &AtomicBool::new(false)).unwrap().unwrap();
+        let mut out = vec![];
+        write_zip(&mut out, &dir, "r", "", &files, 15).unwrap();
+        let zipped = zip::ZipArchive::new(std::io::Cursor::new(out)).unwrap();
+        assert_eq!(zipped.len(), 3, "at the cap");
+        std::fs::write(root.join("a").join("b").join("2.txt"), "123456").unwrap();
+        let e = write_zip(&mut vec![], &dir, "r", "", &files, 15).unwrap_err();
+        assert!(e.to_string().contains("grew past"), "{e}");
+        drop(dir);
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

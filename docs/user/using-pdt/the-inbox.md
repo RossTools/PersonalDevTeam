@@ -74,7 +74,8 @@ Something you can't act on yet (a pull request waiting for another fix to land, 
 A snoozed item isn't counted on the rail. It is listed under **Snoozed**, below **Needs you**, with when it comes
 back, and whether its ticket is waiting on it. Pick one to read it (you can't answer it while it's snoozed);
 **Unsnooze**, in its row or at the top of the item, brings it back now. It comes back by itself when its time comes or
-its ticket closes. One that is answered or goes away meanwhile (its workflow moved on) stays gone.
+its ticket closes. One that is answered or goes away meanwhile (its workflow moved on) stays gone, and one answered
+elsewhere just before you snooze it isn't snoozed at all.
 
 ## What lands in Needs you
 
