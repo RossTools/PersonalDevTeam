@@ -35,10 +35,11 @@ export function useWatches(of: WatchOf) {
 
 /**
  * Every watch that hasn't ended (the user's and the PM conversations'): one query however many cards or rows ask, so
- * a board makes one request per poll. `enabled: false` reads it without asking for it.
+ * a board makes one request per poll. `enabled: false` reads it without asking for it. Fresh for a poll, so a row that
+ * mounts while a virtualized list scrolls reads the cache rather than asking again.
  */
 export function useAllWatches(enabled = true) {
-  return useQuery({ queryKey: watchKeys.every, queryFn: () => api.watches.list({}), refetchInterval: POLL.live, enabled });
+  return useQuery({ queryKey: watchKeys.every, queryFn: () => api.watches.list({}), refetchInterval: POLL.live, staleTime: POLL.live, enabled });
 }
 
 /**
