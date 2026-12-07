@@ -579,8 +579,9 @@ impl NodeKind for PrLabel {
             "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). \
              With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s \
              are added. Those it has already (GitHub's, and `has`) aren't added again (`already`). Output: `added`, \
-             `dropped`, `already`, and `at` (ms, a minute early for clocks apart) when one was new, to tell CI runs \
-             since.",
+             `dropped`, `already`, `names` (those added, as text), and `at` (ms, a minute early for clocks apart) \
+             when one was new, to tell CI runs since. Run again after it saved what it adds (a retry, a restart), it \
+             keeps that `at`, and puts back any of them taken off since.",
             &[("out", "Then")],
             false,
         )
@@ -608,22 +609,58 @@ impl NodeKind for PrLabel {
                 let would = format!("label {repo}#{number}: {}", add.join(", "));
                 return Ok(Outcome::next("out", json!({"would": would, "added": add, "dropped": dropped})));
             }
-            // Those it has already: adding one again starts no CI, so nothing would come after `at`.
+            // A step run again (a retry, or a restart) after its first attempt saved what it adds: GitHub may have
+            // applied them already, so that attempt's `at` and `already` stand, or the head's CI from before the labels
+            // would count for them (PDT-852).
+            let first: Option<LabelProgress> = serde_json::from_value(cx.step.output.clone()).ok();
+            // GitHub's labels now: those it has already, as adding one again starts no CI, so nothing would come
+            // after `at`. Only when GitHub can't be read, those the run started with (`has`).
             let r = repo.clone();
-            let now =
-                gh(cx, move |f| f.issue(&r, u64::from(number))).await?.map(|i| i.issue.labels).unwrap_or_default();
-            let has: Vec<String> = label_list(&c.has).into_iter().chain(now).collect();
-            let (already, add): (Vec<String>, Vec<String>) =
-                add.into_iter().partition(|l| has.iter().any(|h| h.eq_ignore_ascii_case(l)));
-            if add.is_empty() {
-                return Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already})));
+            let now = match gh(cx, move |f| f.issue(&r, u64::from(number))).await {
+                Ok(Some(i)) => Some(i.issue.labels),
+                Ok(None) | Err(_) => None,
+            };
+            let on = |labels: &[String], l: &String| labels.iter().any(|h| h.eq_ignore_ascii_case(l));
+            let mut p = match first {
+                Some(p) => p,
+                None => {
+                    let has = now.clone().unwrap_or_else(|| label_list(&c.has));
+                    let (already, add): (Vec<String>, Vec<String>) = add.into_iter().partition(|l| on(&has, l));
+                    if add.is_empty() {
+                        return Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already})));
+                    }
+                    LabelProgress { added: add, already, at: 0 }
+                }
+            };
+            // Each one not on it now goes on: one the first attempt didn't get to, or one removed since.
+            let missing: Vec<String> = match &now {
+                Some(now) => p.added.iter().chain(&p.already).filter(|l| !on(now, l)).cloned().collect(),
+                None => p.added.clone(),
+            };
+            // A fresh `at` unless one of its labels may have gone on already: then the first attempt's.
+            let none_on = now.is_some() && p.added.iter().all(|l| missing.iter().any(|m| m.eq_ignore_ascii_case(l)));
+            if p.at == 0 || none_on {
+                p.at = now_ms() - CLOCK_SLACK_MS;
             }
-            let (r, labels) = (repo.clone(), add.clone());
-            gh(cx, move |f| f.add_labels(&r, u64::from(number), &labels)).await?;
-            let at = now_ms() - CLOCK_SLACK_MS;
-            Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already, "at": at})))
+            let out = json!({"added": p.added, "dropped": dropped, "already": p.already, "at": p.at,
+                             "names": p.added.join(", ")});
+            if !missing.is_empty() {
+                // Saved before GitHub is asked: a timeout or a restart after it applied them keeps this `at`.
+                cx.save_progress(&out).await?;
+                let (r, labels) = (repo.clone(), missing);
+                gh(cx, move |f| f.add_labels(&r, u64::from(number), &labels)).await?;
+            }
+            Ok(Outcome::next("out", out))
         })
     }
+}
+
+/// What a label step saved before adding its labels ([`StepCx::save_progress`]), for its next attempt.
+#[derive(Deserialize)]
+struct LabelProgress {
+    added: Vec<String>,
+    already: Vec<String>,
+    at: i64,
 }
 
 #[cfg(test)]

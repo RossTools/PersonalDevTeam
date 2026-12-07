@@ -2006,7 +2006,7 @@ async fn run_full_ci_then_merge_adds_the_labels_and_waits_for_ci() {
     assert_eq!(labels, [(RELEASE_REPO.to_string(), 703, vec!["windows".to_string()])], "only a CI label");
     assert_eq!(waiting(&env, &run_id).await.0, "wait_ci");
     time_passes(&env, &run_id).await;
-    assert_eq!(waiting(&env, &run_id).await.0, "wait_ci", "not on the run from before the labels");
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_labels", "not on the run from before the labels");
     assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "not merged yet");
     // The labelled run passes.
     let labelled = CiRun {
@@ -2042,6 +2042,116 @@ async fn run_full_ci_with_the_label_on_already_merges_on_its_ci() {
     assert_eq!(waiting(&env, &run_id).await.0, "watch_wait", "set to merge on the CI it had");
     let calls = env.gh.calls.lock().unwrap().clone();
     assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 709 squash")), "{calls:?}");
+}
+
+// ---- PDT-852: the label step run again, a label taken off, a label that starts no CI ----
+
+/// Pull request #`n` reviewed to "Run full CI, then merge" with `windows`, GitHub's labels on it `github` (the run's
+/// trigger saw `trigger`), and its head's CI passed before the labels; returns the run and the question's step.
+async fn full_ci(env: &Env, n: u32, trigger: &[&str], github: &[&str]) -> (String, String) {
+    let mut seen = HashSet::new();
+    let branch = format!("patch-{n}");
+    let pr = RepoChangeRequest {
+        labels: trigger.iter().map(|l| l.to_string()).collect(),
+        ..outside(n, "al", "Use windows-sys 0.61", &branch, 1)
+    };
+    env.gh.issues.lock().unwrap().entry(RELEASE_REPO.to_string()).or_default().push(pdt_forge::Issue {
+        number: u64::from(n),
+        title: pr.title.clone(),
+        body: String::new(),
+        url: pr.url.clone(),
+        author: "al".into(),
+        labels: github.iter().map(|l| l.to_string()).collect(),
+        created_at: at(1),
+    });
+    look(env, vec![pr]).await;
+    let session = reviewer(env, &mut seen).await;
+    let r = review_with(env, &session, "full_ci", json!({"labels": ["windows"]})).await;
+    env.gh.set_runs(&branch, vec![ci(&branch, &format!("sha-{n}"), CiState::Passed)]);
+    r
+}
+
+/// The output of the run's latest `node` step.
+async fn step_output(env: &Env, id: &str, node: &str) -> Value {
+    let r = run(env, id).await;
+    r["steps"].as_array().unwrap().iter().rfind(|s| s["nodeId"] == node).unwrap()["output"].clone()
+}
+
+fn merged(env: &Env, n: u32) -> bool {
+    env.gh.calls.lock().unwrap().iter().any(|c| c == &format!("merge {RELEASE_REPO} {n} squash"))
+}
+
+/// GitHub applies the label but the call fails (a timeout): the step's retry finds it on, and still waits for a CI
+/// run that started after it, not the head's earlier green one.
+#[tokio::test]
+async fn a_label_step_failing_after_github_applied_the_label_waits_for_new_ci() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let (id, step) = full_ci(&env, 712, &[], &[]).await;
+    *env.gh.label_error.lock().unwrap() = Some("timed out".into());
+    answer(&env, &id, &step, "full_ci_merge", None).await;
+    assert_eq!(waiting(&env, &id).await.0, "labels", "retried");
+    let saved = step_output(&env, &id, "labels").await;
+    let at = saved["at"].as_i64().expect("saved before GitHub was asked");
+    *env.gh.label_error.lock().unwrap() = None;
+    time_passes(&env, &id).await;
+    let out = step_output(&env, &id, "labels").await;
+    assert_eq!((out["at"].as_i64(), out["already"].clone()), (Some(at), json!([])), "the first attempt's: {out}");
+    assert_eq!(env.gh.added_labels.lock().unwrap().len(), 1, "on already: not added again");
+    assert_eq!(waiting(&env, &id).await.0, "wait_ci");
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_labels", "not on the run from before the label");
+    assert!(!merged(&env, 712));
+    let labelled = CiRun {
+        id: "2".into(),
+        created_at: "2999-01-01T00:00:00Z".into(),
+        ..ci("patch-712", "sha-712", CiState::Passed)
+    };
+    env.gh.set_runs("patch-712", vec![labelled]);
+    time_passes(&env, &id).await;
+    assert!(merged(&env, 712), "on the labelled run");
+}
+
+/// A label the run started with but taken off since is GitHub's to say: it goes on again, and CI from before counts
+/// for nothing.
+#[tokio::test]
+async fn a_label_taken_off_since_the_run_started_is_added_again() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let (id, step) = full_ci(&env, 713, &["windows"], &[]).await;
+    answer(&env, &id, &step, "full_ci_merge", None).await;
+    let labels = env.gh.added_labels.lock().unwrap().clone();
+    assert_eq!(labels, [(RELEASE_REPO.to_string(), 713, vec!["windows".to_string()])]);
+    let out = step_output(&env, &id, "labels").await;
+    assert!(out["at"].is_i64(), "{out}");
+    assert_eq!(waiting(&env, &id).await.0, "wait_ci");
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_labels");
+    assert!(!merged(&env, 713));
+}
+
+/// A label that starts no CI: once its own wait runs out (cut to two polls here), the user is asked, told so, not
+/// that CI hadn't finished.
+#[tokio::test]
+async fn a_label_that_starts_no_ci_asks_saying_so() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let (_, w) = call(&env.app, "GET", &format!("/api/workflows/{}", env.wf), None).await;
+    let mut doc = w["doc"].clone();
+    for n in doc["nodes"].as_array_mut().unwrap().iter_mut().filter(|n| n["id"] == "wait_labels") {
+        n["maxVisits"] = json!(2);
+    }
+    let (s, v) = call(&env.app, "PUT", &format!("/api/workflows/{}", env.wf), Some(json!({"doc": doc}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let (id, step) = full_ci(&env, 714, &[], &[]).await;
+    answer(&env, &id, &step, "full_ci_merge", None).await;
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_labels");
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_labels", "its second poll");
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "blocked");
+    let q = gates(&env).await[0]["body"]["question"].as_str().unwrap().to_string();
+    assert!(q.contains("No CI run started within an hour of adding windows"), "{q}");
+    assert!(!q.contains("hadn't finished"), "{q}");
+    assert!(!merged(&env, 714));
 }
 
 /// Without labels that run more CI, the choice isn't offered, and Enter doesn't take a merge the review held back.

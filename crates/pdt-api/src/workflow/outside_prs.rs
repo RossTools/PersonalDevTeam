@@ -37,6 +37,9 @@ const CHOICES: &[&str] =
 /// How often a pull request waiting to merge reads its CI, and for how long (12 hours).
 const CI_POLL_MS: u64 = 2 * 60_000;
 const CI_POLLS: u32 = 360;
+/// How long CI that passed before the labels went on is read again for a run started since, before the user is told
+/// none started (an hour, PDT-852: a label that turns on no CI).
+const LABEL_POLLS: u32 = 30;
 /// How often one set to merge is read until it merges, and for how long before the user is asked (12 hours).
 const WATCH_POLLS: u32 = 360;
 /// How often one failing only what its base fails reads the base again (and on a merge into it), and for how long
@@ -127,7 +130,7 @@ const DECIDE: &str = "**[{{trigger.repo}}#{{trigger.number}}]({{trigger.url}})**
 const BLOCKED: &str = "**[{{trigger.repo}}#{{trigger.number}}]({{trigger.url}})** by {{trigger.author}} didn't \
 merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}}{{steps.why.error}} {{steps.why.ciUrl}}\n\
 {{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{pass.merge.reason}} {{pass.update.reason}} \
-{{pass.ci_limit.value}}{{pass.watch_limit.value}}{{pass.base_limit.value}}\n\n\
+{{pass.ci_limit.value}}{{pass.labels_limit.value}}{{pass.watch_limit.value}}{{pass.base_limit.value}}\n\n\
 {{pass.check_ci.error}} {{pass.base.error}} {{pass.base_now.error}} {{pass.update.error}} \
 {{pass.still_approved.error}} {{pass.merge.error}} {{pass.watch.error}} {{pass.labels.error}}\n\n\
 {{steps.review.summary}}\n\n";
@@ -358,6 +361,26 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
             n["maxVisits"] = json!(CI_POLLS);
             n
         },
+        // Its CI passed, but none started since the labels: CI is read again for an hour, with a limit of its own.
+        {
+            let mut n = node(
+                "wait_labels",
+                "wait",
+                1450,
+                -490,
+                "Wait for CI since the labels",
+                json!({"ms": CI_POLL_MS, "note": "Waiting for CI to start after adding {{steps.labels.names}}"}),
+            );
+            n["maxVisits"] = json!(LABEL_POLLS);
+            n
+        },
+        limit(
+            "labels_limit",
+            1580,
+            -490,
+            "No CI since the labels",
+            "No CI run started within an hour of adding {{steps.labels.names}}: the label may start no CI.",
+        ),
         // The approval read again just before the merge: one retargeted since it was given (an edit, no push) is
         // reviewed and asked about again, and the merge goes only into the base it was approved into (PDT-775).
         {
@@ -898,7 +921,11 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         json!({"from": "check_ci", "port": "none", "to": "gone"}),
         json!({"from": "passed", "port": "true", "to": "since_labels"}),
         json!({"from": "since_labels", "port": "true", "to": "still_approved"}),
-        json!({"from": "since_labels", "port": "false", "to": "wait_ci"}),
+        json!({"from": "since_labels", "port": "false", "to": "wait_labels"}),
+        json!({"from": "wait_labels", "port": "timeout", "to": "check_ci"}),
+        json!({"from": "wait_labels", "port": "done", "to": "check_ci"}),
+        json!({"from": "wait_labels", "port": "error", "to": "labels_limit"}),
+        json!({"from": "labels_limit", "port": "default", "to": "why"}),
         json!({"from": "still_approved", "port": "kept", "to": "merge"}),
         // None recorded: Dependabot's rule, or an Approve the forge was down to record (as before).
         json!({"from": "still_approved", "port": "none", "to": "merge"}),
@@ -1051,7 +1078,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         "nodes": nodes,
         "edges": edges,
         // Room for three approvals' whole CI waits and merge watches (each starts the loop limits over).
-        "settings": {"maxSteps": 3 * (4 * CI_POLLS + 3 * WATCH_POLLS) + 3 * BASE_VISITS + 200, "maxRuntimeMs": 30_i64 * 24 * 60 * 60 * 1000},
+        "settings": {"maxSteps": 3 * (4 * CI_POLLS + 3 * WATCH_POLLS + 2 * LABEL_POLLS) + 3 * BASE_VISITS + 200, "maxRuntimeMs": 30_i64 * 24 * 60 * 60 * 1000},
     }))
 }
 
@@ -1275,7 +1302,8 @@ mod tests {
             // retargeted since is reviewed and asked about again.
             assert_eq!(next("passed", "true"), ["since_labels"]);
             assert_eq!(next("since_labels", "true"), ["still_approved"]);
-            assert_eq!(next("since_labels", "false"), ["wait_ci"], "CI from before the labels doesn't count");
+            assert_eq!(next("since_labels", "false"), ["wait_labels"], "CI from before the labels doesn't count");
+            assert_eq!(next("wait_labels", "done"), ["check_ci"]);
             assert_eq!(next("still_approved", "kept"), ["merge"]);
             assert_eq!(next("still_approved", "changed"), ["review"]);
             assert_eq!(next("still_approved", "error"), ["why"]);
@@ -1319,6 +1347,7 @@ mod tests {
             }
             for (wait, port, limit) in [
                 ("wait_ci", "error", "ci_limit"),
+                ("wait_labels", "error", "labels_limit"),
                 ("watch_wait", "error", "watch_limit"),
                 ("wait_base", "done", "base_limit"),
                 ("wait_base", "error", "base_limit"),

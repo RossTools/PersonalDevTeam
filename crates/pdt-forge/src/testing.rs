@@ -49,8 +49,10 @@ pub struct FakeForge {
     pub issue_comments: Mutex<Vec<(String, u64, String)>>,
     /// Issues opened: repo and what was asked (each is also added to [`FakeForge::issues`], numbered from 500).
     pub created_issues: Mutex<Vec<(String, NewIssue)>>,
-    /// Labels added to issues: repo, number, labels.
+    /// Labels added to issues: repo, number, labels (also put on the issue, when [`FakeForge::issues`] has it).
     pub added_labels: Mutex<Vec<(String, u64, Vec<String>)>>,
+    /// `add_labels` adds them, then fails with this (a timeout after GitHub applied them).
+    pub label_error: Mutex<Option<String>>,
     /// Change requests opened, in order (each is also set as its head branch's, numbered from 100).
     pub opened: Mutex<Vec<NewChangeRequest>>,
     /// Releases by repo, newest first (the first is the latest).
@@ -104,6 +106,7 @@ impl Default for FakeForge {
             issue_comments: Default::default(),
             created_issues: Default::default(),
             added_labels: Default::default(),
+            label_error: Default::default(),
             opened: Default::default(),
             releases: Default::default(),
             ahead: Default::default(),
@@ -472,7 +475,19 @@ impl Forge for FakeForge {
         self.can(|c| c.issues, "issues")?;
         self.failing()?;
         self.added_labels.lock().unwrap().push((repo.into(), number, labels.to_vec()));
-        Ok(())
+        if let Some(i) =
+            self.issues.lock().unwrap().get_mut(repo).and_then(|l| l.iter_mut().find(|i| i.number == number))
+        {
+            for l in labels {
+                if !i.labels.contains(l) {
+                    i.labels.push(l.clone());
+                }
+            }
+        }
+        match self.label_error.lock().unwrap().clone() {
+            Some(e) => Err(ForgeError::Failed(e)),
+            None => Ok(()),
+        }
     }
     fn close_issue(
         &self,
