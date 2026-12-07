@@ -10,8 +10,8 @@
 //!   branch's change request.
 
 use super::owner::{branch_head, send};
-use super::remote::checked;
 use crate::error::ApiError;
+use crate::link::Signed;
 use crate::link::{self, PeerError};
 use crate::routes::AppState;
 use axum::body::{Body, Bytes};
@@ -76,7 +76,7 @@ impl Drop for TempBundle {
 
 /// Answers with the bundle of `req.branch` in `repo` (204 when the other end has its head already).
 async fn serve(st: &AppState, repo: PathBuf, mut req: BundleReq) -> Result<Response, ApiError> {
-    req.branch = super::remote::valid_branch(&req.branch)?;
+    req.branch = super::checkout::valid_branch(&req.branch)?;
     if req.have.len() > MAX_HAVE {
         return Err(ApiError::invalid(format!("a bundle request names at most {MAX_HAVE} commits")));
     }
@@ -197,12 +197,8 @@ pub(crate) async fn pull_branch(
 /// `/link/exec/git/branch`: the owner asks for a branch of this instance's checkout of the project.
 pub(crate) async fn branch_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    body: Bytes,
+    Signed(link, req): Signed<BundleReq>,
 ) -> Result<Response, ApiError> {
-    let (link, req): (OwnerLink, BundleReq) = checked(&st, &method, &uri, &headers, &body).await?;
     serve(&st, super::checkout_dir(&st, &link), req).await
 }
 

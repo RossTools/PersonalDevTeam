@@ -818,7 +818,7 @@ pub(crate) async fn events(
     let reference = d.provider_ref.clone();
     let rx = local.subscribe(&reference);
     local.check_external(&reference).await;
-    let wake = st.resume_changed.subscribe();
+    let wake = st.sessions.resume_changed.subscribe();
     let mut tick = tokio::time::interval(WATCH_EVERY);
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     let init = (st, local, reference, rx, wake, tick, q.view);

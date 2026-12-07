@@ -27,6 +27,54 @@ pub(crate) use commands::{
 pub(crate) use dry_run::dry_run;
 pub use dry_run::{DryEvent, DryRun};
 
+/// The workflow engine's state in this daemon run (`AppState::engine`). A new piece of engine state goes here, not in
+/// `AppState`.
+#[derive(Clone)]
+pub(crate) struct EngineState {
+    /// Serializes the workflow engine's state changes (claiming a step, writing its result, matching events) and
+    /// the commands that change runs. Never held while a node runs.
+    pub(crate) engine_lock: Arc<tokio::sync::Mutex<()>>,
+    /// One lock per run, held while the engine advances it (node bodies included) and by the commands that act on
+    /// one of its steps, so they never see a step half-run. Taken before `engine_lock`.
+    pub(crate) run_locks: Arc<crate::keyed_locks::KeyedLocks>,
+    /// One per agent: its sessions' login failures open one item (PDT-604).
+    pub(crate) agent_login_locks: Arc<crate::keyed_locks::KeyedLocks>,
+    /// Steps' results the engine could not write (PDT-323), written once writes work.
+    pub(crate) unsaved_results: Arc<UnsavedResults>,
+    /// Agent steps start one at a time (the host's running cap), though runs advance side by side.
+    pub(crate) agent_step_start: Arc<tokio::sync::Mutex<()>>,
+    /// How many runs advance at once.
+    pub(crate) engine_runs: Arc<tokio::sync::Semaphore>,
+    /// Parsed workflow documents of enabled workflows, for the schedule and matching passes.
+    pub(crate) workflow_docs: Arc<DocCache>,
+    /// The built-in workflows were installed or updated in this daemon run.
+    pub(crate) builtins_installed: Arc<std::sync::atomic::AtomicBool>,
+    /// The built-in personas were installed or updated in this daemon run.
+    pub(crate) personas_installed: Arc<std::sync::atomic::AtomicBool>,
+    /// Asking-tool calls waiting on their Inbox item for the user's answer (PDT-492).
+    pub(crate) confirm_waits: Arc<crate::workflow::agent::ConfirmWaits>,
+    /// What the Inbox and session sensors remember (PDT-364).
+    pub(crate) sensors: Arc<crate::workflow::sensors::Sensors>,
+}
+
+impl Default for EngineState {
+    fn default() -> Self {
+        Self {
+            engine_lock: Default::default(),
+            run_locks: Default::default(),
+            agent_login_locks: Default::default(),
+            unsaved_results: Default::default(),
+            agent_step_start: Default::default(),
+            engine_runs: Arc::new(tokio::sync::Semaphore::new(CONCURRENT_RUNS)),
+            workflow_docs: Default::default(),
+            builtins_installed: Default::default(),
+            personas_installed: Default::default(),
+            confirm_waits: Default::default(),
+            sensors: Default::default(),
+        }
+    }
+}
+
 /// How many runs advance at once.
 pub(crate) const CONCURRENT_RUNS: usize = 16;
 
@@ -79,11 +127,11 @@ pub(crate) async fn lock_run<'a>(st: &'a AppState, run_id: Option<&str>) -> Lock
                 Ok(Some(r)) => lock_key(&r),
                 _ => format!("run:{id}"),
             };
-            Some(st.run_locks.lock(&key).await)
+            Some(st.engine.run_locks.lock(&key).await)
         }
         None => None,
     };
-    Locked { _run: run, _engine: st.engine_lock.lock().await }
+    Locked { _run: run, _engine: st.engine.engine_lock.lock().await }
 }
 
 /// [`lock_run`] for a step of run `current` acting on run `other` ("When an agent is stuck", PDT-367): `current`'s lock
@@ -94,7 +142,7 @@ pub(crate) async fn lock_other_run<'a>(st: &'a AppState, current: &Run, other: &
         _ => false,
     };
     if same {
-        return Locked { _run: None, _engine: st.engine_lock.lock().await };
+        return Locked { _run: None, _engine: st.engine.engine_lock.lock().await };
     }
     lock_run(st, Some(other)).await
 }
@@ -117,7 +165,7 @@ pub(crate) async fn enabled_with_docs(st: &AppState) -> Result<Vec<(Workflow, Ar
             continue;
         }
         let key = (wf.id.clone(), wf.version, wf.updated_at);
-        let cached = st.workflow_docs.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+        let cached = st.engine.workflow_docs.0.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
         let doc = match cached {
             Some(d) => d,
             None => {
@@ -131,7 +179,7 @@ pub(crate) async fn enabled_with_docs(st: &AppState) -> Result<Vec<(Workflow, Ar
                     Err(e) => return Err(e),
                 };
                 let doc = Arc::new(doc);
-                let mut m = st.workflow_docs.0.lock().unwrap_or_else(|e| e.into_inner());
+                let mut m = st.engine.workflow_docs.0.lock().unwrap_or_else(|e| e.into_inner());
                 if m.len() >= DOC_CACHE_MAX {
                     m.clear();
                 }
@@ -635,7 +683,7 @@ fn is_quiet(st: &AppState, steps: &[Step]) -> bool {
 async fn advance(st: &AppState, run_id: &str) -> R<()> {
     let mut loaded: Option<(Workflow, WorkflowDoc)> = None;
     for _ in 0..10_000 {
-        let engine = st.engine_lock.lock().await;
+        let engine = st.engine.engine_lock.lock().await;
         // Read again each time: a command may have ended the run while a step ran.
         let Some(mut run) = st.store.get_workflow_run(run_id).await.map_err(err)? else { return Ok(()) };
         if run.status.is_finished() {
@@ -712,7 +760,7 @@ async fn advance(st: &AppState, run_id: &str) -> R<()> {
             return finish_run(st, &mut run, RunStatus::Failed, Value::Null, Some(e)).await;
         }
         // Its result is known but could not be written (PDT-323): written now, the body is not run again.
-        if let Some((result, cut_short)) = st.unsaved_results.take(&step) {
+        if let Some((result, cut_short)) = st.engine.unsaved_results.take(&step) {
             tracing::info!(run = %run_id, node = %step.node_id, "writing a step's result that could not be written before");
             if save(st, doc, &mut run, step, result, cut_short).await? {
                 return Ok(());
@@ -760,7 +808,7 @@ async fn advance(st: &AppState, run_id: &str) -> R<()> {
         };
         let _engine = match engine {
             Some(g) => g,
-            None => st.engine_lock.lock().await,
+            None => st.engine.engine_lock.lock().await,
         };
         // The step may have ended while it ran (its run was cancelled): then its result goes nowhere.
         let current = st.store.get_step(&job.step.id).await.map_err(err)?;
@@ -795,7 +843,7 @@ async fn save(
         && pdt_store::is_write_failure(e)
     {
         st.store.note_write_failure(e);
-        st.unsaved_results.keep(&kept, result, cut_short);
+        st.engine.unsaved_results.keep(&kept, result, cut_short);
     }
     r
 }
@@ -1102,8 +1150,8 @@ async fn advance_all(st: &AppState) {
             break;
         }
         // Being advanced already (a slow step), or a command is acting on it: a later tick picks it up.
-        let Some(guard) = st.run_locks.try_lock(&key) else { continue };
-        let Ok(permit) = st.engine_runs.clone().try_acquire_owned() else { break };
+        let Some(guard) = st.engine.run_locks.try_lock(&key) else { continue };
+        let Ok(permit) = st.engine.engine_runs.clone().try_acquire_owned() else { break };
         let st = st.clone();
         tasks.spawn(async move {
             let _held = (guard, permit);
@@ -1138,7 +1186,7 @@ pub async fn run_workflows(st: &AppState) {
         return tracing::warn!(error = %e, "could not log the events that waited to be logged");
     }
     {
-        let _engine = st.engine_lock.lock().await;
+        let _engine = st.engine.engine_lock.lock().await;
         super::builtins::ensure_installed(st).await;
         crate::personas::ensure_builtins(st).await;
         super::nodes::schedule::fire_schedules(st).await;
@@ -1152,7 +1200,7 @@ pub async fn run_workflows(st: &AppState) {
     // Watches (PDT-319) queue their news before the outbox delivers.
     crate::watches::tick(st).await;
     {
-        let _engine = st.engine_lock.lock().await;
+        let _engine = st.engine.engine_lock.lock().await;
         super::outbox::deliver(st).await;
         super::agent::sweep(st).await;
     }
@@ -1162,7 +1210,7 @@ pub async fn run_workflows(st: &AppState) {
 /// Installs the built-in workflows and personas for what is enabled, and nothing else of [`run_workflows`]: no event
 /// starts a run and no run goes on (an upgrade rehearsal's instance, `PDT_REHEARSAL`).
 pub async fn install_builtins(st: &AppState) {
-    let _engine = st.engine_lock.lock().await;
+    let _engine = st.engine.engine_lock.lock().await;
     super::builtins::ensure_installed(st).await;
     crate::personas::ensure_builtins(st).await;
 }

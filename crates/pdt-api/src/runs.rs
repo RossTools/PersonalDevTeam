@@ -329,11 +329,11 @@ pub(crate) async fn create(
                 check_run_limit(&st, None).await?;
             }
             // The branch's worktree lock, as ticket Start takes to make one: one worktree per branch (PDT-861).
-            let _branch = st.worktree_locks.lock(&crate::start::worktree_lock_key(&project.id, branch)).await;
+            let _branch = st.starts.worktree_locks.lock(&crate::start::worktree_lock_key(&project.id, branch)).await;
             Some(worktree_for(&st, &project, branch).await?)
         }
     };
-    let _start = st.run_start_lock.lock().await;
+    let _start = st.runs.run_start_lock.lock().await;
     if input.kind == RunKind::Run {
         check_run_limit(&st, input.stop_run_id.as_deref()).await?;
     }
@@ -424,7 +424,7 @@ async fn create_remote(
     let commands = vec![pdt_core::command_trust::of_run(&def, test)];
     crate::command_trust::check_telling(st, &project.id, &project.repo_path, commands, what.as_deref()).await?;
     let (run, again) = {
-        let _start = st.run_start_lock.lock().await;
+        let _start = st.runs.run_start_lock.lock().await;
         let tab = match input.tab {
             Some(t) => Some(t),
             None => attempt_placement(st, &project.id, Some(&wt.id), &wt.branch).await?,
@@ -508,7 +508,7 @@ pub(crate) async fn restart(
     if was_active && def.web {
         run_manager::await_port_release(run.port).await;
     }
-    let start = st.run_start_lock.lock().await;
+    let start = st.runs.run_start_lock.lock().await;
     let run = load(&st, &id).await?;
     if run.state.is_active() {
         return Err(ApiError::conflict(codes::RUN_ACTIVE, "the run was started again meanwhile"));

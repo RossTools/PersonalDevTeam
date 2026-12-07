@@ -89,7 +89,7 @@ pub(crate) async fn wait(st: &AppState, item: &InboxItem, mut reg: Registered) -
         // An item that ends without an answer (its step went away, a newer call replaced it) ends the wait. One being
         // answered keeps it: [`take`] removes the waiter before the item ends, and the answer follows.
         let open = matches!(st.store.get_inbox_item(&item.id).await, Ok(Some(i)) if i.status == InboxStatus::Open);
-        if !open && st.confirm_waits.map().contains_key(&item.id) {
+        if !open && st.engine.confirm_waits.map().contains_key(&item.id) {
             return Answered::Ended;
         }
     }
@@ -101,7 +101,7 @@ pub(crate) struct Waiter(oneshot::Sender<Answered>);
 
 /// Takes the waiter of `item_id`, if a call waits on it.
 pub(crate) fn take(st: &AppState, item_id: &str) -> Option<Waiter> {
-    st.confirm_waits.take(item_id)
+    st.engine.confirm_waits.take(item_id)
 }
 
 impl Waiter {
@@ -113,7 +113,7 @@ impl Waiter {
     /// The item wasn't answered after all (someone else answered it first): the call waits on.
     pub(crate) fn put_back(self, st: &AppState, item_id: &str) {
         if !self.0.is_closed() {
-            st.confirm_waits.map().insert(item_id.to_string(), self.0);
+            st.engine.confirm_waits.map().insert(item_id.to_string(), self.0);
         }
     }
 }

@@ -70,7 +70,7 @@ pub(crate) async fn failed(st: &AppState, session_id: &str, error: &str) -> bool
     {
         // Sessions of one agent fail together: one check, one item. The step is held under the same lock, so a resume
         // can't close the item between the two and leave it waiting on nothing.
-        let _one = st.agent_login_locks.lock(agent.as_str()).await;
+        let _one = st.engine.agent_login_locks.lock(agent.as_str()).await;
         if open_item(st, agent).await.is_none() {
             let logged_in = crate::checks::agent_logged_in(st, agent).await;
             if !core::confirmed(strength, logged_in) {
@@ -142,7 +142,7 @@ pub(crate) async fn answer(st: &AppState, item: &InboxItem, choice: Option<&str>
 
 /// The agent is logged in again: the steps waiting for it go on, and its item closes saying how many did.
 async fn resume(st: &AppState, agent: AgentKind, item: &InboxItem, by: &str) -> usize {
-    let _one = st.agent_login_locks.lock(agent.as_str()).await;
+    let _one = st.engine.agent_login_locks.lock(agent.as_str()).await;
     // Closed first: a step that goes on must not find the agent logged out and wait again.
     let label = label(st, agent).await;
     let waiting = login::waiting(st, agent).await;
@@ -183,7 +183,7 @@ fn resumed_note(n: usize) -> String {
 pub async fn watch_logins(st: &AppState) {
     let Ok(items) = st.store.open_inbox_items_of(InboxKind::AgentLogin).await else { return };
     for agent in login::waiting_agents(st).await {
-        let _one = st.agent_login_locks.lock(agent.as_str()).await;
+        let _one = st.engine.agent_login_locks.lock(agent.as_str()).await;
         if open_item(st, agent).await.is_some() {
             continue;
         }

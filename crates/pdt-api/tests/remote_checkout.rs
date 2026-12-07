@@ -170,3 +170,37 @@ async fn what_the_owner_sends_is_checked_before_it_names_a_folder_or_a_command()
     let (s, v) = signed("/api/link/exec/git/branch", json!({"branch": "main", "have": have})).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
 }
+
+/// Each route the owner calls on a remote instance checks the signature before it reads the body: an unsigned
+/// request whose body fits no route is refused as unsigned, never as bad input.
+#[tokio::test]
+async fn link_exec_routes_refuse_an_unsigned_request_before_reading_it() {
+    let remote = instance("win-box", None).await;
+    for path in [
+        "open",
+        "send",
+        "answer",
+        "interrupt",
+        "set",
+        "close",
+        "events",
+        "worktree",
+        "remove-worktree",
+        "git",
+        "run/start",
+        "run/stop",
+        "run/config",
+        "files",
+        "download",
+        "pty/open",
+        "pty/attach",
+        "pty/write",
+        "secrets",
+        "git/branch",
+    ] {
+        let uri = format!("/api/link/exec/{path}");
+        let (s, v) = call(&remote.app, "POST", &uri, Some(json!({"unexpected": true}))).await;
+        assert_eq!(s, StatusCode::FORBIDDEN, "{path}: {v}");
+        assert_eq!(v["code"], "link_refused", "{path}: {v}");
+    }
+}

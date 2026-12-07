@@ -86,7 +86,7 @@ pub(crate) async fn deliver(st: &AppState) {
         }
     }
     // Sessions the previous pdtd left that are about to resume: their messages wait for them (PDT-129).
-    let resuming: Vec<Session> = if st.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
+    let resuming: Vec<Session> = if st.sessions.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).is_empty() {
         vec![]
     } else {
         let interrupted = st.store.list_sessions_by_status(SessionStatus::Interrupted).await.unwrap_or_default();

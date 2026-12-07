@@ -91,7 +91,7 @@ pub const MISSING_RELEASE: &str = "missing-scheduled-release";
 /// Installs or updates the built-ins (once per pdtd; callers hold the engine lock).
 pub(crate) async fn ensure_installed(st: &AppState) {
     use std::sync::atomic::Ordering;
-    if st.builtins_installed.load(Ordering::SeqCst) {
+    if st.engine.builtins_installed.load(Ordering::SeqCst) {
         return;
     }
     let mut ok = true;
@@ -110,7 +110,7 @@ pub(crate) async fn ensure_installed(st: &AppState) {
         tracing::warn!(error = %e, "could not move workflows to their templates' newer versions");
     }
     // Tried again on the next tick when something failed.
-    st.builtins_installed.store(ok, Ordering::SeqCst);
+    st.engine.builtins_installed.store(ok, Ordering::SeqCst);
 }
 
 /// Built-ins PDT no longer ships (PDT-295): they automated PDT's own development (bug triage, outside pull request

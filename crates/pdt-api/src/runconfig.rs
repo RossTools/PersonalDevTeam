@@ -133,7 +133,7 @@ pub(crate) async fn load_effective(st: &AppState, project_id: &str, checkout: &F
     // Stamped before reading: a file changed in between is stored under the old stamp and read again next time.
     let stamp = stamp(checkout).await?;
     let overrides = st.store.get_project_settings(project_id).await?.run_overrides;
-    let cache = &st.run_configs;
+    let cache = &st.runs.run_configs;
     if let Ok(m) = cache.by_checkout.lock()
         && let Some(c) = m.get(checkout)
         && c.stamp == stamp

@@ -20,13 +20,22 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 
+/// pdt-mcp's state in this daemon run (`AppState::mcp_server`). A new piece of it goes here, not in `AppState`.
+#[derive(Clone, Default)]
+pub(crate) struct McpServerState {
+    /// pdt-mcp's host key (`<data dir>/mcp.key`), once read.
+    pub(crate) mcp_key: std::sync::Arc<std::sync::Mutex<Option<Vec<u8>>>>,
+    /// pdt-mcp's `notifications/tools/list_changed`: the sessions' streams' wake-up, and what each was told.
+    pub(crate) mcp_tools: std::sync::Arc<ToolWatch>,
+}
+
 const KEY_FILE: &str = "mcp.key";
 /// The largest tool call an agent here may send (axum's default, named so a relayed call can be sized from it).
 pub(crate) const MAX_BODY: usize = 2 * 1024 * 1024;
 
 /// The host key tokens are made with: 32 random bytes in `<data dir>/mcp.key`, made on first use (owner-only).
 fn host_key(st: &AppState) -> std::io::Result<Vec<u8>> {
-    let mut slot = st.mcp_key.lock().unwrap_or_else(|e| e.into_inner());
+    let mut slot = st.mcp_server.mcp_key.lock().unwrap_or_else(|e| e.into_inner());
     if let Some(k) = slot.as_ref() {
         return Ok(k.clone());
     }
@@ -256,7 +265,7 @@ pub(crate) async fn server_for(st: &AppState, s: &Session) -> Option<pdt_agents:
         }
         // What this launch's process asks for; a conversation's mode changes without a relaunch, so `confirmable`
         // goes by this, not by the mode it is in now.
-        st.claude_ask_rules.lock().unwrap_or_else(|e| e.into_inner()).insert(s.id.clone(), m.asks.clone());
+        st.sessions.claude_ask_rules.lock().unwrap_or_else(|e| e.into_inner()).insert(s.id.clone(), m.asks.clone());
         if s.mode == SessionMode::Conversation {
             // A terminal's hook settings file takes the rules instead (Claude reads one `--settings` file).
             match pdt_agents::mcp::write_claude_settings(&dir, &m) {
@@ -273,7 +282,7 @@ pub(crate) async fn server_for(st: &AppState, s: &Session) -> Option<pdt_agents:
 
 /// Forgets what pdt-mcp keeps in memory for a removed session: its launch's ask rules and its tools' fingerprints.
 pub(crate) fn forget(st: &AppState, id: &str) {
-    st.claude_ask_rules.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+    st.sessions.claude_ask_rules.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     listen::forget(st, id);
 }
 

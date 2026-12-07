@@ -16,6 +16,37 @@ use pdt_store::Store;
 use std::collections::HashSet;
 use std::path::{Path as FsPath, PathBuf};
 
+/// The sessions' state in this daemon run (`AppState::sessions`): their locks, exit recorders, resume bookkeeping and
+/// activity trackers. A new piece of session state goes here, not in `AppState`.
+#[derive(Clone, Default)]
+pub(crate) struct SessionState {
+    /// Exit-recorder task per session, so a restart can wait for the previous run's exit write to land first.
+    pub(crate) exit_tasks:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, tokio::task::JoinHandle<()>>>>,
+    /// Per-session lock serializing kill, restart and remove, so concurrent requests cannot interleave.
+    pub(crate) session_locks:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>>,
+    /// When the last fresh Codex launch in each folder (see `folder_key`) happened, in ms.
+    pub(crate) codex_spawns: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
+    /// Sessions the startup auto-resume has yet to finish with (restarted, skipped or failed). A terminal that
+    /// connects to one of them waits for the outcome instead of being told it is not running.
+    pub(crate) pending_resume: std::sync::Arc<std::sync::Mutex<HashSet<String>>>,
+    /// Sessions the startup auto-resume left interrupted because their agent wasn't logged in, with the agent: resumed
+    /// once its login item closes (`resume_after_login`).
+    pub(crate) resume_after_login:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, pdt_core::session::AgentKind>>>,
+    /// Bumped whenever `pending_resume` shrinks or shutdown starts, to wake those terminals.
+    pub(crate) resume_changed: std::sync::Arc<tokio::sync::watch::Sender<u64>>,
+    /// The asking tools each Claude session's process was launched with an ask rule for, by session (PDT-535,
+    /// `mcp::server_for`): `mcp::tools::confirmable` trusts Claude's prompt only for those.
+    pub(crate) claude_ask_rules: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>>,
+    /// The activity tracker of each agent session running in this daemon run.
+    pub(crate) activity: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::activity::Tracker>>>,
+    /// Per-session ordering point for activity transitions and their store writes.
+    pub(crate) activity_order:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>>,
+}
+
 /// `?ended=N` on a project's sessions or runs: the running (or active) ones, those a tab holds, and only the `N` most
 /// recently ended others. Without it, every one.
 #[derive(Debug, Default, serde::Deserialize)]
@@ -398,7 +429,7 @@ pub(crate) async fn wait_for_fresh_codex_slot(st: &AppState, cwd: &str) -> i64 {
     let gap = i64::try_from(st.codex_spawn_spacing.as_millis()).unwrap_or(i64::MAX);
     loop {
         let wait = {
-            let mut last = st.codex_spawns.lock().unwrap_or_else(|e| e.into_inner());
+            let mut last = st.sessions.codex_spawns.lock().unwrap_or_else(|e| e.into_inner());
             let now = now_ms();
             match last.get(&key) {
                 Some(&l) if now < l.saturating_add(gap) => l.saturating_add(gap) - now,
@@ -538,7 +569,7 @@ async fn start_pty(
             }
         }
     });
-    st.exit_tasks.lock().unwrap_or_else(|e| e.into_inner()).insert(s.id.clone(), handle);
+    st.sessions.exit_tasks.lock().unwrap_or_else(|e| e.into_inner()).insert(s.id.clone(), handle);
     Ok(())
 }
 
@@ -726,7 +757,7 @@ fn session_data_dir(st: &AppState, id: &str) -> PathBuf {
 
 /// Waits for the previous run's exit write (the process has already exited, so this is prompt).
 pub(crate) async fn settle_exit(st: &AppState, id: &str) {
-    let handle = st.exit_tasks.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+    let handle = st.sessions.exit_tasks.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     if let Some(h) = handle {
         let _ = h.await;
     }
@@ -965,7 +996,11 @@ impl ResumePlan {
                 Err(e) if e.code() == codes::AGENT_LOGGED_OUT => {
                     tracing::warn!(session = %s.id, error = %e, "not resuming a session until its agent is logged in");
                     if let Some(agent) = s.agent {
-                        st.resume_after_login.lock().unwrap_or_else(|e| e.into_inner()).insert(s.id.clone(), agent);
+                        st.sessions
+                            .resume_after_login
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(s.id.clone(), agent);
                     }
                     false
                 }
@@ -994,7 +1029,7 @@ pub async fn plan_resume_interrupted(st: &AppState) -> ResumePlan {
         }
     };
     // Marked before pdtd serves, so a terminal reconnecting right after a restart waits for the outcome.
-    st.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).extend(sessions.iter().map(|s| s.id.clone()));
+    st.sessions.pending_resume.lock().unwrap_or_else(|e| e.into_inner()).extend(sessions.iter().map(|s| s.id.clone()));
     let mut plan = Vec::new();
     for s in sessions {
         let resume = plan_resume(st, &s).await;
@@ -1005,7 +1040,7 @@ pub async fn plan_resume_interrupted(st: &AppState) -> ResumePlan {
 
 /// The agents whose login some interrupted session waits for (`resume_after_login`).
 pub(crate) fn waiting_for_login(st: &AppState) -> Vec<AgentKind> {
-    let waiting = st.resume_after_login.lock().unwrap_or_else(|e| e.into_inner());
+    let waiting = st.sessions.resume_after_login.lock().unwrap_or_else(|e| e.into_inner());
     let mut agents: Vec<AgentKind> = waiting.values().copied().collect();
     agents.sort_by_key(|a| a.as_str().to_string());
     agents.dedup();
@@ -1016,7 +1051,7 @@ pub(crate) fn waiting_for_login(st: &AppState) -> Vec<AgentKind> {
 /// many started.
 pub(crate) async fn resume_after_login(st: &AppState, agent: AgentKind) -> usize {
     let ids: Vec<String> = {
-        let mut waiting = st.resume_after_login.lock().unwrap_or_else(|e| e.into_inner());
+        let mut waiting = st.sessions.resume_after_login.lock().unwrap_or_else(|e| e.into_inner());
         let ids = waiting.iter().filter(|(_, a)| **a == agent).map(|(id, _)| id.clone()).collect::<Vec<_>>();
         waiting.retain(|_, a| *a != agent);
         ids
