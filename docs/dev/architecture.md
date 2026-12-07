@@ -285,7 +285,9 @@ outlive pdtd and are reattached after a restart. A detached run's log, a remote 
 are written by the process itself (or appended to as output arrives), so pdt-agents `log_file` caps them in place
 while they run: the Output terminal's follower (`PtyManager::follow_log`) for run logs, a timer in the local forge's
 `CiProcess` and each append in `exec::ci` for CI; their readers read from the end (`tail_bytes`, `tail_lines`,
-`RevLines`). On Windows each PTY session's processes are in a kill-on-close job
+`RevLines`). Their number is bounded too: a detached run's log goes with its run, and
+`local_forge::prune_local_ci_logs` (housekeeping, and project removal) keeps each change request's newest five CI logs
+for 30 days after they end, deleting the rest and any whose run is gone. On Windows each PTY session's processes are in a kill-on-close job
 object only `PtyManager` holds (`pty/job.rs`), so the whole tree ends when pdtd does, however it ends, or when the
 session is removed; a process that asks to break away (a detached run) may. When remote access changes the host, the runs (never tests) that use
 `$PDT_RUN_HOST` or `$PDT_RUN_URL` restart (`run_manager::restart_host_dependent_runs`); any stop of the run meanwhile

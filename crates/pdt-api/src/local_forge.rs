@@ -1113,6 +1113,50 @@ pub(crate) async fn run_log(
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text))
 }
 
+/// How many CI logs each change request keeps (its newest runs').
+const LOGS_KEPT_PER_CHANGE: u32 = 5;
+
+/// Deletes the CI logs no longer kept (PDT-855): each change request keeps its newest runs' logs
+/// ([`LOGS_KEPT_PER_CHANGE`]) until 30 days after they ended; a run gone with its project takes its log with it.
+/// pdtd's housekeeping runs it every minute, and removing a project at once.
+pub async fn prune_local_ci_logs(st: &AppState) {
+    let dir = st.data_dir.join("local-ci");
+    let listed = dir.clone();
+    // Listed before the runs are read: a run's row is written before its log, so a new log's run is always seen.
+    let logs: Vec<(i64, PathBuf)> = tokio::task::spawn_blocking(move || {
+        std::fs::read_dir(&listed)
+            .map(|r| {
+                r.flatten()
+                    .filter_map(|e| {
+                        let name = e.file_name().to_string_lossy().into_owned();
+                        Some((name.strip_suffix(".log")?.parse().ok()?, e.path()))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+    .await
+    .unwrap_or_default();
+    if logs.is_empty() {
+        return;
+    }
+    let kept = match st.store.kept_local_ci_logs(LOGS_KEPT_PER_CHANGE, now_ms() - pdt_store::EVENT_RETENTION_MS).await {
+        Ok(k) => k,
+        Err(e) => return tracing::warn!(error = %e, "could not read which local CI logs to keep"),
+    };
+    let gone: Vec<PathBuf> = logs.into_iter().filter(|(id, _)| !kept.contains(id)).map(|(_, p)| p).collect();
+    let _ = tokio::task::spawn_blocking(move || {
+        for path in gone {
+            if let Err(e) = std::fs::remove_file(&path)
+                && e.kind() != std::io::ErrorKind::NotFound
+            {
+                tracing::warn!(log = %path.display(), error = %e, "could not remove an old local CI log");
+            }
+        }
+    })
+    .await;
+}
+
 /// This module's API routes; `routes::router` merges them under `/api`.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
     use axum::routing::get;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { comboOf, formatCombo } from './combo';
-import { checkKey, keyHelp, NO_CHANGES, resolve, shortcutById, swapped, withDefault, withKey } from './keymap';
+import { checkKey, cleaned, keyHelp, NO_CHANGES, resolve, shortcutById, swapped, withDefault, withKey } from './keymap';
+import { DEFAULT_PREFIX, SHORTCUTS } from './shortcuts';
 
 const ev = (key: string, init: KeyboardEventInit = {}) => new KeyboardEvent('keydown', { key, ...init });
 const km = resolve(NO_CHANGES, false);
@@ -53,6 +54,47 @@ describe('checking a new key', () => {
     expect(checkKey(km, 'prefix', 'F7').map((i) => i.kind)).toEqual(['error']);
     expect(checkKey(km, s('inbox.next'), 'Ctrl+J').map((i) => i.kind)).toEqual(['error']);
     expect(checkKey(km, s('inbox.next'), 'Y').map((i) => i.kind)).toEqual(['warning']);
+  });
+
+  it('refuses a key no press can be', () => {
+    for (const key of ['Ctrl+k', 'Ctrl++', 'Shift+Ctrl+P', 'Cmd+K', 'garbage!!']) {
+      expect(checkKey(km, s('tab.close'), key).map((i) => i.kind), key).toEqual(['error']);
+    }
+    expect(checkKey(km, s('notes.chord'), 'Unidentified').map((i) => i.kind)).toEqual(['error']);
+    expect(checkKey(km, s('notes.chord'), 'é')).toEqual([]);
+  });
+
+  it("warns of what a key would clash with on the other platform, since the changes apply on both", () => {
+    const mac = resolve(NO_CHANGES, true);
+    expect(checkKey(km, s('tab.new'), 'Meta+K', mac)).toEqual([
+      { kind: 'warning', message: 'On a Mac, ⌘K is “Command palette (second key)” too, and only one of them would run.' },
+    ]);
+    expect(checkKey(km, s('tab.new'), 'Meta+C', mac)).toEqual([
+      { kind: 'warning', message: 'On a Mac: ⌘C copies, pastes, cuts, selects all or undoes.' },
+    ]);
+    expect(checkKey(km, s('tab.new'), 'Ctrl+Shift+L', mac)).toEqual([]);
+  });
+});
+
+describe('keys saved that cannot apply', () => {
+  it("drops ids no shortcut has and keys no press can be, so those shortcuts keep their defaults", () => {
+    const o = { prefix: 'Ctrl+k', keys: { 'gone.action': 'Ctrl+Shift+L', 'tab.close': 'X', 'tab.new': 'Ctrl+Shift+L', notes: null } };
+    expect(cleaned(o)).toEqual({ prefix: null, keys: { 'tab.new': 'Ctrl+Shift+L' } });
+    const after = resolve(o, false);
+    expect(after.prefix).toBe('Ctrl+]');
+    expect(after.keys.get('tab.close')).toBe('Ctrl+Shift+X');
+    expect(after.keys.get('tab.new')).toBe('Ctrl+Shift+L');
+  });
+
+  it("keeps every default, and ids that say how each is pressed (the host checks keys by them)", () => {
+    for (const mac of [true, false]) {
+      const all = { prefix: DEFAULT_PREFIX, keys: Object.fromEntries(SHORTCUTS.map((x) => [x.id, mac ? x.mac : x.other])) };
+      expect(cleaned(all)).toEqual(all);
+    }
+    for (const x of SHORTCUTS) {
+      const kind = x.id.endsWith('.chord') ? 'chord' : x.id.startsWith('inbox.') ? 'inbox' : 'direct';
+      expect(kind, x.id).toBe(x.kind);
+    }
   });
 });
 

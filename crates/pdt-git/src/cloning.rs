@@ -190,7 +190,7 @@ fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch
 /// Windows' launcher starts the real one) and its transport helpers going, holding the staging folder's files open
 /// so it can't be removed until they end on their own. Elsewhere a child left running doesn't stop the removal.
 #[cfg(windows)]
-fn kill_tree(child: &std::process::Child) {
+pub(crate) fn kill_tree(child: &std::process::Child) {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     // The system copy, not whatever `taskkill` the PATH would find first.
@@ -217,7 +217,7 @@ fn is_progress(line: &str) -> bool {
 }
 
 /// `300s` as `5 minutes`, `2s` as `2 seconds`.
-fn in_words(d: Duration) -> String {
+pub(crate) fn in_words(d: Duration) -> String {
     let s = d.as_secs();
     match s {
         60 => "a minute".to_string(),

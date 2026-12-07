@@ -169,6 +169,31 @@ async fn a_ticket_goes_through_local_ci_to_a_local_merge() {
     assert!(merged[0]["payload"]["notice"]["text"].as_str().unwrap().contains("change request #1 (pdt-"));
 }
 
+/// PDT-855: old CI logs are pruned, and removing the project removes its runs' logs.
+#[tokio::test]
+async fn ci_logs_are_pruned_and_go_with_their_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path(), CI).await;
+    commit(&env.worktree, "work.txt", "work");
+    pdt_api::refresh_prs(&env.state).await;
+    let t = wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+    let logs = env.state.data_dir.join("local-ci");
+    let url = t["attempt"]["pr"]["ci"]["url"].as_str().unwrap();
+    let id: i64 = url.trim_end_matches("/log").rsplit('/').next().unwrap().parse().unwrap();
+    let log = logs.join(format!("{id}.log"));
+    assert!(log.is_file());
+    // A log whose run is gone goes; the run's own (its change request's newest) stays, as do other files.
+    std::fs::write(logs.join(format!("{}.log", id + 100)), "old").unwrap();
+    std::fs::write(logs.join("notes.txt"), "mine").unwrap();
+    pdt_api::prune_local_ci_logs(&env.state).await;
+    assert!(!logs.join(format!("{}.log", id + 100)).exists());
+    assert!(log.is_file() && logs.join("notes.txt").is_file());
+
+    let (s, _) = call(&env.app, "DELETE", &format!("/api/projects/{}", t["projectId"].as_str().unwrap()), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!log.exists(), "removed with its project");
+}
+
 /// PDT-405: a CI command the user hasn't approved doesn't run: CI waits, the Inbox says so, and once the user approves
 /// it CI runs on the next read.
 #[tokio::test]

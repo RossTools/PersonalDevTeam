@@ -153,10 +153,13 @@ pub struct AppState {
     /// Serializes run starts (limit check, port choice, row creation), so concurrent starts can neither exceed the
     /// run limit nor pick the same port. Never held across git: a run's new worktree is made before it (PDT-752).
     pub(crate) run_start_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
-    /// Serializes a project's ticket Starts up to the attempt row (checks, worktree, attempt), so two Starts of one
-    /// ticket can't both make a worktree and the project's cap holds. Keyed by project: one project's Start never
-    /// waits for another's (PDT-440). A run start on a branch without a worktree takes it to make one (PDT-752).
+    /// Serializes a project's ticket Starts' checks and attempt rows, so two Starts of one ticket can't both start it
+    /// and the project's cap holds. Keyed by project: one project's Start never waits for another's (PDT-440). Let go
+    /// while Start makes the worktree, and the checks run again after (PDT-861).
     pub(crate) ticket_start_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
+    /// One per branch of a project (`start::worktree_lock_key`), held while its worktree is made: `git worktree add`
+    /// may run hooks for minutes, so Start and run starts make it under this, not a project's start lock (PDT-861).
+    pub(crate) worktree_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
     /// The finishes going on, per ticket: they run one at a time and spare each other's workflow runs (PDT-182).
     pub(crate) finishes: std::sync::Arc<crate::finish::Finishes>,
     /// Each active attempt's changed files, refreshed by `refresh_overlaps` (actual overlap).
@@ -369,6 +372,7 @@ impl AppState {
             run_stops: Default::default(),
             run_start_lock: Default::default(),
             ticket_start_locks: Default::default(),
+            worktree_locks: Default::default(),
             finishes: Default::default(),
             changed_files: Default::default(),
             run_configs: Default::default(),
