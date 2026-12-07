@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, FileText, NotebookPen, PanelBottom } from 'lucide-react';
 import { api } from '../api/client';
 import { branchUrl } from '../projects/forgeLinks';
-import { Button, EmptyState, IconButton, Link, ListHeading, Sheet, Skeleton, toast, useConfirm, useThemePref, type MenuEntry } from '@ui';
+import { Button, EmptyState, IconButton, Link, Sheet, Skeleton, toast, useConfirm, useThemePref, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { Place } from '../common/PlacePicker';
 import { buttonNamed } from '@ui/lib/focusLost';
@@ -173,6 +173,7 @@ export function AppShell() {
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [renamingWorkspace, setRenamingWorkspace] = useState(false);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
+  const newWorkspaceButton = useRef<HTMLButtonElement>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [reportingBug, setReportingBug] = useState(false);
   const [rightOpen, setRightOpen] = useRightPanelOpen();
@@ -647,8 +648,10 @@ export function AppShell() {
     : [];
 
   const list: ReactNode = view === 'sessions' ? (
-    // The Sidebar has its own section headings (Workspaces, Agents).
+    // The Sidebar has its own section headings (Workspaces, Agents). A phone makes workspaces from the top bar's ⋯.
     <>
+      <ListColumnHeader title={label} newLabel="New workspace" newRef={newWorkspaceButton}
+        {...(phone ? {} : { onNew: () => setAddingWorkspace(true) })} />
       {ws.projectsLoaded && ws.projects.length === 0 && (
         <EmptyState action={<Button size="sm" onClick={() => { setSheetOpen(false); setAddingProject(true); }}>Add a project</Button>}>
           No projects yet.
@@ -662,6 +665,7 @@ export function AppShell() {
         touch={phone}
         adding={addingWorkspace}
         onAddingChange={setAddingWorkspace}
+        newButton={newWorkspaceButton}
         // The chooser opens under the tab strip's "+", which a phone's list screen doesn't show.
         {...(phone ? {} : { onNewTab: openChooser })}
       />
@@ -694,14 +698,16 @@ export function AppShell() {
       </>
     )
   ) : (
-    <SettingsNav
-      projects={ws.projects}
-      page={settingsPage}
-      phone={phone}
-      heading={<ListHeading>{label}</ListHeading>}
-      onGo={(page) => { go({ view: 'settings', page }); setSheetOpen(false); }}
-      onAddProject={() => { setSheetOpen(false); setAddingProject(true); }}
-    />
+    <>
+      <ListColumnHeader title={label} />
+      <SettingsNav
+        projects={ws.projects}
+        page={settingsPage}
+        phone={phone}
+        onGo={(page) => { go({ view: 'settings', page }); setSheetOpen(false); }}
+        onAddProject={() => { setSheetOpen(false); setAddingProject(true); }}
+      />
+    </>
   );
   // The phone's screens (PDT-112): a view's top-level screen (its list, for most views) or a detail screen with ←.
   const detail = isDetail(route);
@@ -995,7 +1001,7 @@ export function AppShell() {
               <ScreenSuspense><PhoneInboxItem items={inboxItems} snoozed={snoozedItems} updates={updateItems}
                 itemId={inboxId} loading={inbox.isLoading} onMove={moveInbox} onList={() => goBack(routePath(viewRoute('inbox')))} onOpenTarget={openTarget} /></ScreenSuspense>
             ) : view === 'inbox' ? (
-              <ScreenSuspense><InboxView items={inboxItems} snoozed={snoozedItems} updates={updateItems} selectedId={inboxId} onSelect={setInboxId} onOpenTarget={openTarget} loading={inbox.isPending} failed={inboxFailed} /></ScreenSuspense>
+              <ScreenSuspense><InboxView items={inboxItems} snoozed={snoozedItems} updates={updateItems} selectedId={inboxId} onSelect={setInboxId} onOpenTarget={openTarget} loading={inbox.isPending} failed={inboxFailed} onSettings={() => showProjectSettings(NOTIFICATIONS)} /></ScreenSuspense>
             ) : view === 'pm' ? (
               <ScreenSuspense><PmView selection={pmSelection} onSelect={setPmSelection} onNew={newPmSession} /></ScreenSuspense>
             ) : view === 'notes' ? (

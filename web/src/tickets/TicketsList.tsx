@@ -6,6 +6,7 @@ import { rowInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
 import { ProjectKey } from '../common/BranchChip';
+import { ListColumnHeader } from '../common/ListColumnHeader';
 import { OPEN_STAGES, type SavedFilter } from './model';
 import { ticketKeys } from './queries';
 import type { BacklogState } from './useBacklog';
@@ -60,8 +61,8 @@ export function TicketsList({ backlog, projects, onChoose }: { backlog: BacklogS
     toast.success(`Deleted filter ${f.name}`, { action: { label: 'Undo', onClick: () => backlog.restoreFilter(f, at) } });
   };
   return (
-    <nav ref={nav} aria-label="Ticket lists" className="flex flex-col gap-0.5 py-1">
-      <ListHeading>Tickets</ListHeading>
+    <nav ref={nav} aria-label="Ticket lists" className="flex flex-col gap-0.5 pb-1">
+      <ListColumnHeader title="Tickets" />
       <List aria-label="Projects" onAction={(id) => { backlog.setProjectId(id === 'all' ? null : id); onChoose?.(); }}>
         <ListRow id="all" title="All projects" current={backlog.projectId === null} />
         {projects.map((p) => {

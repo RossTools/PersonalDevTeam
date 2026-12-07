@@ -18,7 +18,6 @@ export interface SettingsNavProps {
   phone: boolean;
   onGo: (page: SettingsPage) => void;
   onAddProject: () => void;
-  heading: ReactNode;
 }
 
 /**
@@ -26,7 +25,7 @@ export interface SettingsNavProps {
  * sections, in groups that open and close. Search filters by section names and the settings on them, opening every
  * group with a match.
  */
-export function SettingsNav({ projects, page, phone, onGo, onAddProject, heading }: SettingsNavProps) {
+export function SettingsNav({ projects, page, phone, onGo, onAddProject }: SettingsNavProps) {
   const [query, setQuery] = useState('');
   const searching = query.trim() !== '';
   // Settings → Network saved but not applied yet: a "restart" badge until PDT restarts.
@@ -67,7 +66,6 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject, heading
   const nothing = searching && hostShown.length === 0 && pagesShown.length === 0 && projectsShown.length === 0;
   return (
     <nav aria-label="Settings sections" className="flex flex-col gap-0.5 px-2 py-1">
-      {heading}
       <div className="relative mb-1 px-1">
         <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
         <Input

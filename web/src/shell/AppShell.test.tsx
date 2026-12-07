@@ -300,6 +300,27 @@ describe('Get started (PDT-230)', () => {
     expect(screen.queryByText(/Nothing waits on you/)).toBeNull();
   });
 
+  it('heads every list column with its title (PDT-851)', async () => {
+    for (const [path, title] of [['/sessions', 'Sessions'], ['/inbox', 'Inbox'], ['/pm', 'Project manager'], ['/tickets', 'Tickets'], ['/settings', 'Settings']]) {
+      window.history.replaceState(null, '', path);
+      stubWorkspaces();
+      renderWithQuery(<AppShell />);
+      const column = await screen.findByRole('complementary', { name: `${title} list` });
+      expect(await within(column).findByRole('heading', { level: 2, name: title })).toBeInTheDocument();
+      cleanup();
+    }
+  });
+
+  it('says once that nothing waits in an empty Inbox, with a link to the notification settings (PDT-851)', async () => {
+    window.history.replaceState(null, '', '/inbox');
+    stubWorkspaces({ 'GET /api/inbox': { items: [], total: 0 }, 'GET /api/notifications': [] });
+    renderWithQuery(<AppShell />);
+    expect(await screen.findByText(/Nothing waits on you/)).toBeInTheDocument();
+    expect(screen.getAllByText(/Nothing waits on you/)).toHaveLength(1);
+    await userEvent.click(screen.getByRole('link', { name: 'Notification settings' }));
+    expect(window.location.pathname).toMatch(/^\/settings/);
+  });
+
   it("keeps saying the Inbox can't load while it refetches, when only the Inbox fails", async () => {
     window.history.replaceState(null, '', '/inbox');
     let inboxCalls = 0;
