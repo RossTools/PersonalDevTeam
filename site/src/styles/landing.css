@@ -80,8 +80,8 @@ h1 em { font-style: normal; color: var(--accent-hi); }
 .carousel-btn:hover:not(:disabled) { background: var(--surface-2); }
 .carousel-btn:disabled { opacity: .4; cursor: default; }
 .carousel-dots { display: flex; gap: 10px; }
-.carousel-dot { width: 10px; height: 10px; padding: 0; border-radius: 50%; border: 0; background: var(--border); cursor: pointer; }
-.carousel-dot[aria-current] { background: var(--accent-hi); }
+.carousel-dot { width: 10px; height: 10px; padding: 0; border-radius: 50%; border: 0; background-color: var(--border); cursor: pointer; }
+.carousel-dot[aria-current] { background-color: var(--accent-hi); }
 /* The phone's capture, whole in the wide frame. */
 .carousel-slide.phone .carousel-frame img { object-fit: contain; }
 /* Phones: taller frames, each shot filling its frame at a readable size (a desktop shot at its slide's detail), and
@@ -161,12 +161,13 @@ ul.checks b { color: var(--fg); font-weight: 500; }
 .install-note a:hover { text-decoration: underline; }
 /* Phones: Copy moves up beside the tabs and the command gets the panel's width, so it wraps onto two lines. */
 @media (max-width: 600px) {
-  .install-tabs { padding-right: 76px; }
   .install-tab { padding: 8px 12px; }
   .install-panel { padding: 12px; }
   .install-command { padding: 10px; }
   .install-command code { font-size: 12px; }
-  .install-copy { position: absolute; top: 6px; right: 8px; }
+  /* A cell at the end of the tab row, as tall as the tabs. */
+  .install-tabs { padding-right: 66px; }
+  .install-copy { position: absolute; top: 0; right: 0; border-width: 0 0 0 1px; border-radius: 0; }
 }
 
 /* Final CTA */
@@ -200,6 +201,23 @@ footer .links a, .docs-links a:not(.btn), .more a { display: inline-flex; align-
 .agent .badge.antigravity { background: rgba(245,158,11,.12); color: var(--waiting); }
 .final .icon { display: block; margin: 0 auto 32px; }
 .final .lead { margin: 16px auto 0; }
+
+/* Phones and small tablets: every control is at least 44 px to tap. The carousel's dots stay 10 px, drawn in the middle
+   of a 44 px button; links on their own get the height without changing how they look. */
+@media (max-width: 860px) {
+  .btn, .btn.sm { height: 44px; }
+  .logo { min-height: 44px; min-width: 44px; }
+  .install-tab { display: inline-flex; align-items: center; min-height: 44px; }
+  .install-copy { height: 44px; }
+  .carousel-nav { gap: 8px; }
+  .carousel-btn { width: 44px; height: 44px; }
+  .carousel-dots { gap: 0; }
+  .carousel-dot { width: 44px; height: 44px; padding: 17px; background-clip: content-box; }
+  .carousel-dot:focus-visible { outline-offset: -12px; }
+  footer .links { row-gap: 0; }
+  footer .links a, .more a, .docs-links a:not(.btn), .back { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; }
+  .toc a { display: flex; align-items: center; min-height: 44px; }
+}
 
 @media (max-width: 860px) {
   nav .wrap > ul, nav[data-menu] .nav-github { display: none; }
