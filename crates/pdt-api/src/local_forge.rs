@@ -410,7 +410,7 @@ impl LocalForge {
                     push.remote,
                     change.number,
                     change.branch,
-                    short_text(&cause)
+                    git_text(&e)
                 );
                 self.give_up(attempt, change, "push-failed", "Could not push to the remote", text, &cause).await;
                 return Ok(());
@@ -429,7 +429,7 @@ impl LocalForge {
                 change.number,
                 change.branch,
                 push.remote,
-                short_text(&cause),
+                git_text(&e),
                 push.remote
             );
             let title = "Merged on the remote, not here";
@@ -484,7 +484,7 @@ impl LocalForge {
                      {SHORT_NAME} could not catch up with it: {}\n\nBring the local `{base}` and `{remote}/{base}` \
                      together by hand (pull, then push), then Merge again.",
                     change.number,
-                    short_text(&cause)
+                    git_text(&e)
                 );
                 let title = "Could not catch up with the remote";
                 self.give_up(attempt, change, "catch-up-failed", title, text, &cause).await;
@@ -493,7 +493,7 @@ impl LocalForge {
         };
         let merged = match there {
             // There, where the branch is: the next read brings its new head here.
-            Some(i) => merge_base_there(&self.st, i, branch, base).await,
+            Some(i) => merge_base_there(&self.st, i, branch, base).await.map_err(pdt_git::GitError::Command),
             None => {
                 let message = format!("Merge {base} into {branch}");
                 let (repo, b, br) = (self.repo.clone(), base.clone(), branch.clone());
@@ -501,7 +501,6 @@ impl LocalForge {
                 tokio::task::spawn_blocking(move || pdt_git::merge_local(&repo, &b, &br, &message, false))
                     .await
                     .map_err(failed)?
-                    .map_err(|e| e.to_string())
             }
         };
         let note = match merged {
@@ -533,10 +532,10 @@ impl LocalForge {
             Err(e) => {
                 let text = format!(
                     "`{base}` on the remote `{remote}` moved on, and {SHORT_NAME} could not merge it into {branch}: {}",
-                    short_text(&e)
+                    git_text(&e)
                 );
                 let title = "Could not catch up with the remote";
-                self.give_up(attempt, change, "merge-failed", title, text, &e).await;
+                self.give_up(attempt, change, "merge-failed", title, text, &e.to_string()).await;
                 return Ok(());
             }
         };
@@ -682,23 +681,38 @@ fn push_to(repo: &std::path::Path, remote: &str, spec: &str) -> Result<pdt_git::
 
 /// Fetches `remote`'s `base` and fast-forwards the local `base` to it; the remote's tip. Err when they diverged (the
 /// local base has commits the remote lacks) or the local base can't move.
-fn catch_up(repo: &std::path::Path, remote: &str, base: &str) -> Result<String, String> {
-    known_remote(repo, remote).map_err(|e| e.to_string())?;
+fn catch_up(repo: &std::path::Path, remote: &str, base: &str) -> Result<String, pdt_git::GitError> {
+    use pdt_git::GitError::Command;
+    known_remote(repo, remote)?;
     let tracking = format!("refs/remotes/{remote}/{base}");
-    pdt_git::fetch_refspec(repo, remote, &format!("+refs/heads/{base}:{tracking}"), pdt_git::BACKGROUND_REMOTE_TIMEOUT)
-        .map_err(|e| e.to_string())?;
-    let tip = pdt_git::rev_parse(repo, &tracking).ok_or_else(|| format!("`{remote}` has no `{base}`"))?;
-    let old = pdt_git::rev_parse(repo, &format!("refs/heads/{base}")).ok_or_else(|| format!("no local `{base}`"))?;
+    pdt_git::fetch_refspec(
+        repo,
+        remote,
+        &format!("+refs/heads/{base}:{tracking}"),
+        pdt_git::BACKGROUND_REMOTE_TIMEOUT,
+    )?;
+    let tip = pdt_git::rev_parse(repo, &tracking).ok_or_else(|| Command(format!("`{remote}` has no `{base}`")))?;
+    let old =
+        pdt_git::rev_parse(repo, &format!("refs/heads/{base}")).ok_or_else(|| Command(format!("no local `{base}`")))?;
     if old == tip || pdt_git::is_ancestor(repo, &tip, &old) {
         return Ok(tip);
     }
     if !pdt_git::is_ancestor(repo, &old, &tip) {
-        return Err(format!(
+        return Err(Command(format!(
             "the local `{base}` and `{remote}/{base}` have diverged (each has commits the other lacks)"
-        ));
+        )));
     }
-    pdt_git::advance_branch(repo, base, &old, &tip).map_err(|e| e.to_string())?;
+    pdt_git::advance_branch(repo, base, &old, &tip)?;
     Ok(tip)
+}
+
+/// What a notice says of `e`: the failing line of git's output without its folders (the log keeps all of it), not
+/// the `git command failed:` wrapper.
+fn git_text(e: &pdt_git::GitError) -> String {
+    match e {
+        pdt_git::GitError::Command(said) => short_text(said),
+        _ => short_text(&e.to_string()),
+    }
 }
 
 /// Merges `base` into `branch` in the remote attempt's worktree on `i` (`attempt.update_base` there).
@@ -1190,4 +1204,20 @@ pub async fn prune_local_ci_logs(st: &AppState) {
 pub(crate) fn router() -> axum::Router<crate::AppState> {
     use axum::routing::get;
     axum::Router::new().route("/local-ci/runs/{id}/log", get(run_log))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::git_text;
+    use pdt_git::GitError;
+
+    #[test]
+    fn a_notice_has_gits_failing_line_without_the_wrapper_or_folders() {
+        let one =
+            GitError::Command("fatal: unable to access 'https://example.com/r.git/': Could not resolve host".into());
+        assert_eq!(git_text(&one), "unable to access 'https://example.com/r.git/': Could not resolve host");
+        let many = GitError::Command("hint: x\nerror: cannot lock ref in /home/me/p/.git/refs/heads/main\n".into());
+        assert_eq!(git_text(&many), "cannot lock ref in main");
+        assert_eq!(git_text(&GitError::GitMissing), "git is not installed or not on PATH");
+    }
 }
