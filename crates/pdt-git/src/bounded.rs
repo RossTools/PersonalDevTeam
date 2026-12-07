@@ -12,9 +12,15 @@ use std::time::{Duration, Instant};
 pub const WORKTREE_ADD_TIMEOUT: Duration = Duration::from_secs(180);
 
 /// Runs `git -C dir args…` like [`crate::git_with_env`], with no prompts (`GIT_TERMINAL_PROMPT=0`) and no input,
-/// killed with everything it started after `timeout`: then [`GitError::TimedOut`].
-pub(crate) fn git_bounded(dir: &Path, args: &[&str], timeout: Duration) -> Result<Result<String, Failed>, GitError> {
-    crate::retry_config_race(|| bounded_once(dir, args, timeout))
+/// killed with everything it started after `timeout`: then [`GitError::TimedOut`]. Run again on git's config race only
+/// while `untouched` says the failed run made nothing (`crate::retry_config_race`).
+pub(crate) fn git_bounded(
+    dir: &Path,
+    args: &[&str],
+    timeout: Duration,
+    untouched: &dyn Fn() -> bool,
+) -> Result<Result<String, Failed>, GitError> {
+    crate::retry_config_race(untouched, || bounded_once(dir, args, timeout))
 }
 
 fn bounded_once(dir: &Path, args: &[&str], timeout: Duration) -> Result<Result<String, Failed>, GitError> {

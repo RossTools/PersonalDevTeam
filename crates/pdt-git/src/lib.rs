@@ -124,18 +124,21 @@ pub fn is_commit_id(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Runs `once` again, a few times with a short pause, while git fails reading its configuration (PDT-871): on Windows a
-/// git process that opens `.git/config` while another replaces it (`git config`, `--track`, a branch deleted) fails
-/// before it does anything, with this message. Worktrees of one repository are made at once, hooks and all, so that
-/// can happen to any of them.
+/// Runs `once` again, a few times with a short pause, while git fails reading its configuration and `untouched` says
+/// the failed run changed nothing (PDT-871): on Windows a git process that opens `.git/config` while another replaces
+/// it (`git config`, `--track`, a branch deleted) fails with this message. Worktrees of one repository are made at
+/// once, hooks and all, so that can happen to any of them. The git PDT starts fails at startup, before it changes
+/// anything, but a hook's own git can fail this way after its command changed things (a `worktree add` whose
+/// post-checkout hook failed): `untouched` tells those apart.
 fn retry_config_race<T>(
+    untouched: impl Fn() -> bool,
     mut once: impl FnMut() -> Result<Result<T, Failed>, GitError>,
 ) -> Result<Result<T, Failed>, GitError> {
     const PAUSES_MS: [u64; 4] = [50, 100, 200, 400];
     let mut pauses = PAUSES_MS.iter();
     loop {
         match once() {
-            Ok(Err(f)) if f.stderr.contains(CONFIG_RACE) => match pauses.next() {
+            Ok(Err(f)) if f.stderr.contains(CONFIG_RACE) && untouched() => match pauses.next() {
                 Some(ms) => std::thread::sleep(std::time::Duration::from_millis(*ms)),
                 None => return Ok(Err(f)),
             },
@@ -158,7 +161,8 @@ struct Failed {
 /// `inherited_env` is set on the command first, standing in for variables inherited from the parent process;
 /// the sanitising below must neutralise them. Production callers pass none.
 fn git_with_env(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result<Result<String, Failed>, GitError> {
-    retry_config_race(|| git_once(dir, args, inherited_env))
+    // What runs here is safe to run again: reads, or writes whose hooks (a checkout, a fast-forward) end where they began.
+    retry_config_race(|| true, || git_once(dir, args, inherited_env))
 }
 
 fn git_once(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result<Result<String, Failed>, GitError> {
@@ -352,7 +356,9 @@ pub fn add_worktree_within(
     }
     make_worktree_parent(repo, path)?;
     let path_str = path.to_string_lossy();
-    let added = match bounded::git_bounded(repo, &["worktree", "add", "-b", branch, &path_str, &sha], timeout) {
+    let added = match bounded::git_bounded(repo, &["worktree", "add", "-b", branch, &path_str, &sha], timeout, &|| {
+        !path.exists()
+    }) {
         Err(e @ GitError::TimedOut(_)) => {
             bounded::undo_worktree_add(repo, path, Some(branch));
             return Err(e);
@@ -481,7 +487,7 @@ pub fn add_worktree_for_branch_within(
         vec!["worktree", "add", "--track", "-b", branch, &path_str, &remote]
     };
     make_worktree_parent(repo, path)?;
-    match bounded::git_bounded(repo, &args, timeout) {
+    match bounded::git_bounded(repo, &args, timeout, &|| !path.exists()) {
         Err(e @ GitError::TimedOut(_)) => {
             bounded::undo_worktree_add(repo, path, (!had_branch).then_some(branch));
             return Err(e);
@@ -938,24 +944,44 @@ mod tests {
             |stderr: &str| Ok::<Result<(), Failed>, GitError>(Err(Failed { code: Some(128), stderr: stderr.into() }));
         let race = format!("fatal: {CONFIG_RACE}");
         let mut tries = 0;
-        let r = retry_config_race(|| {
-            tries += 1;
-            if tries < 3 { fail(&race) } else { Ok(Ok(())) }
-        });
+        let r = retry_config_race(
+            || true,
+            || {
+                tries += 1;
+                if tries < 3 { fail(&race) } else { Ok(Ok(())) }
+            },
+        );
         assert!(matches!(r, Ok(Ok(()))));
         assert_eq!(tries, 3);
         tries = 0;
-        let r = retry_config_race(|| {
-            tries += 1;
-            fail(&race)
-        });
+        let r = retry_config_race(
+            || true,
+            || {
+                tries += 1;
+                fail(&race)
+            },
+        );
         assert!(matches!(r, Ok(Err(f)) if f.stderr == race));
         assert_eq!(tries, 5, "gives up after a few");
         tries = 0;
-        let _ = retry_config_race(|| {
-            tries += 1;
-            fail("fatal: not a git repository")
-        });
+        let _ = retry_config_race(
+            || true,
+            || {
+                tries += 1;
+                fail("fatal: not a git repository")
+            },
+        );
+        assert_eq!(tries, 1);
+        // A run that made something (a hook's git failed after `worktree add`) is not run again.
+        tries = 0;
+        let r = retry_config_race(
+            || false,
+            || {
+                tries += 1;
+                fail(&race)
+            },
+        );
+        assert!(matches!(r, Ok(Err(f)) if f.stderr == race));
         assert_eq!(tries, 1);
     }
 
