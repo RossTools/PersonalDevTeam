@@ -117,7 +117,7 @@ pub fn is_disposable(dir: &Path, rel: &str) -> Result<bool, GitError> {
     }
 }
 
-/// `git worktree remove [--force] <path>`.
+/// `git worktree remove [--force] <path>`. Run again on a race with another git only while the folder is still there.
 pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitError> {
     let p = path.to_string_lossy();
     let mut args = vec!["worktree", "remove"];
@@ -125,7 +125,9 @@ pub fn remove_worktree(repo: &Path, path: &Path, force: bool) -> Result<(), GitE
         args.push("--force");
     }
     args.push(&p);
-    run(repo, &args).map(|_| ())
+    crate::retry_race(|| path.is_dir(), || crate::git_once(repo, &args, &[]))?
+        .map(|_| ())
+        .map_err(|f| command_failed(f.stderr))
 }
 
 /// Forgets worktrees whose folders are gone.
