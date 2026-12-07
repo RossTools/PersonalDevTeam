@@ -165,6 +165,8 @@ who watches. A workflow run has the same eye, on its page under the workflow's *
   **Ready**; under the stages, **All open** adds **To do** and **In progress**, **Show closed** shows every stage, and
   **Backlog** goes back to Draft and Ready.
 - **Group** by stage, priority or label; **Sort** by rank, priority, updated or created.
+- When the row is narrow, or a ticket is open beside the list, everything after **Stage** folds into **Filters**,
+  which shows how many of its filters are on. Using the filters leaves the open ticket open.
 - The board has the same search and filters, without **Stage** (its columns are the stages); while a filter is set,
   only the parents' lanes with matching parts show. Filters stay as you switch between **Backlog** and **Board**.
 - Once the backlog's filters differ from the default, **Clear** and **Save…** show beside the ticket count: **Clear**
