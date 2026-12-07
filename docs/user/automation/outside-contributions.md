@@ -37,7 +37,8 @@ didn't open (from outside contributors and bots):
    recommends: Hand to a Coder**), and choosing anything else asks you to confirm:
    - **Approve & merge** merges it once CI passes;
    - **Run full CI, then merge** first adds the labels that make your CI run more checks (such as `windows`), then
-     merges once a CI run that started after them passes. It's offered when the workflow lists those labels (**Labels that run more CI**);
+     merges once a CI run that started after them passes (a pull request that has them all already merges on its
+     CI as it is). It's offered when the workflow lists those labels (**Labels that run more CI**);
    - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
      changed API, a lockfile to tidy), with the review and your note. It says to build on the pull request's branch
      when the fix needs its changes, and on its own otherwise;

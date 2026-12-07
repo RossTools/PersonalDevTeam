@@ -20,4 +20,9 @@ allowed: Array<string> | string | null,
 /**
  * The labels to add when `labels` comes to none (after `allowed`).
  */
-fallback: Array<string> | string | null, };
+fallback: Array<string> | string | null, 
+/**
+ * Labels it is known to have (`{{trigger.labels}}`), besides those GitHub says it has now: left out, as adding
+ * one again starts nothing.
+ */
+has: Array<string> | string | null, };

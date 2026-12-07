@@ -339,8 +339,9 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
             n["maxVisits"] = json!(CI_POLLS);
             n
         },
-        // Run full CI, then merge: CI counts only once a run started after the labels went on, so the head's earlier
-        // green run doesn't merge it before the checks they turn on have run.
+        // Run full CI, then merge: CI counts only once a run started after a label went on, so the head's earlier
+        // green run doesn't merge it before the checks it turns on have run. Labels it had already set no `at`: its
+        // CI ran with them.
         {
             let mut n = node(
                 "since_labels",
@@ -718,7 +719,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 760,
                 "Add the CI labels",
                 with_pr(json!({"labels": "{{steps.review.data.labels}}", "allowed": "{{params.ciLabels}}",
-                               "fallback": "{{params.ciLabels}}"})),
+                               "fallback": "{{params.ciLabels}}", "has": "{{trigger.labels}}"})),
             );
             n["maxVisits"] = json!(10);
             n["retry"] = json!({"max": 5, "backoffMs": 60_000});

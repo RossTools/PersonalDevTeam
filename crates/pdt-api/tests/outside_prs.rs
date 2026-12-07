@@ -2021,6 +2021,29 @@ async fn run_full_ci_then_merge_adds_the_labels_and_waits_for_ci() {
     assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 703 squash")), "{calls:?}");
 }
 
+/// A label the pull request has already (its CI ran with it) isn't added again, and its CI counts as it is: adding it
+/// again would start no run, and the merge would wait for one that never comes.
+#[tokio::test]
+async fn run_full_ci_with_the_label_on_already_merges_on_its_ci() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let mut seen = HashSet::new();
+    let pr = RepoChangeRequest { labels: vec!["Windows".into()], ..outside(709, "al", "Again", "patch-709", 1) };
+    look(&env, vec![pr]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review_with(&env, &session, "full_ci", json!({"labels": ["windows"]})).await;
+    env.gh.set_runs("patch-709", vec![ci("patch-709", "sha-709", CiState::Passed)]);
+    answer(&env, &run_id, &step, "full_ci_merge", None).await;
+    assert!(env.gh.added_labels.lock().unwrap().is_empty(), "not added again");
+    let r = run(&env, &run_id).await;
+    let labels = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "labels").unwrap()["output"].clone();
+    assert_eq!((labels["already"].clone(), labels.get("at")), (json!(["windows"]), None), "{labels}");
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_ci");
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "watch_wait", "set to merge on the CI it had");
+    let calls = env.gh.calls.lock().unwrap().clone();
+    assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 709 squash")), "{calls:?}");
+}
+
 /// Without labels that run more CI, the choice isn't offered, and Enter doesn't take a merge the review held back.
 #[tokio::test]
 async fn run_full_ci_needs_labels() {

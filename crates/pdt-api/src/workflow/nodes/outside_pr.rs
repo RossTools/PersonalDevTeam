@@ -530,7 +530,15 @@ pub struct PrLabelConfig {
     #[serde(default)]
     #[ts(type = "Array<string> | string | null")]
     pub fallback: Value,
+    /// Labels it is known to have (`{{trigger.labels}}`), besides those GitHub says it has now: left out, as adding
+    /// one again starts nothing.
+    #[serde(default)]
+    #[ts(type = "Array<string> | string | null")]
+    pub has: Value,
 }
+
+/// How far `at` is set back, for a clock a little ahead of the forge's.
+const CLOCK_SLACK_MS: i64 = 60_000;
 
 /// A label list as a config gives it: a list, or text with commas; blanks and repeats dropped.
 fn label_list(v: &Value) -> Vec<String> {
@@ -570,7 +578,9 @@ impl NodeKind for PrLabel {
             "Label a GitHub pull request",
             "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). \
              With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s \
-             are added. Output: `added`, `dropped`, and `at` (ms) when some were added, to tell CI runs since.",
+             are added. Those it has already (GitHub's, and `has`) aren't added again (`already`). Output: `added`, \
+             `dropped`, `already`, and `at` (ms, a minute early for clocks apart) when one was new, to tell CI runs \
+             since.",
             &[("out", "Then")],
             false,
         )
@@ -598,12 +608,20 @@ impl NodeKind for PrLabel {
                 let would = format!("label {repo}#{number}: {}", add.join(", "));
                 return Ok(Outcome::next("out", json!({"would": would, "added": add, "dropped": dropped})));
             }
+            // Those it has already: adding one again starts no CI, so nothing would come after `at`.
+            let r = repo.clone();
+            let now =
+                gh(cx, move |f| f.issue(&r, u64::from(number))).await?.map(|i| i.issue.labels).unwrap_or_default();
+            let has: Vec<String> = label_list(&c.has).into_iter().chain(now).collect();
+            let (already, add): (Vec<String>, Vec<String>) =
+                add.into_iter().partition(|l| has.iter().any(|h| h.eq_ignore_ascii_case(l)));
             if add.is_empty() {
-                return Ok(Outcome::next("out", json!({"added": add, "dropped": dropped})));
+                return Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already})));
             }
             let (r, labels) = (repo.clone(), add.clone());
             gh(cx, move |f| f.add_labels(&r, u64::from(number), &labels)).await?;
-            Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "at": now_ms()})))
+            let at = now_ms() - CLOCK_SLACK_MS;
+            Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already, "at": at})))
         })
     }
 }
@@ -621,6 +639,7 @@ mod tests {
             labels,
             allowed,
             fallback,
+            has: Value::Null,
         };
         let known = json!(["windows", "macos"]);
         assert_eq!(
