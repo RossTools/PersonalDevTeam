@@ -116,9 +116,10 @@ Errors from the API are JSON `{code, message}` (pdt-api `error.rs`); clients mat
 in `error::codes`, with one status each (the module's doc says which status means what), built with `ApiError`'s
 constructors (`invalid`, `conflict`, `upstream`, `keychain`, `io`, …); a test fails on a code spelled out in a route.
 A missing record is `.or_404("what")` (`error::OrNotFound`), and `st.project(id)`, `st.ticket(id)`, `st.session(id)`
-load one by id. Handlers take a body, query string or typed path segment through `ApiJson`, `ApiQuery` and `ApiPath`
-(`extract.rs`; `Result<Json<T>, JsonRejection>` when a missing body has a default), so a request axum can't parse
-is refused as `invalid_input` too; a test fails on axum's bare `Json`, `Query` or typed `Path` in a handler.
+load one by id. Handlers take a body, query string or typed path segment through `ApiJson`, `ApiQuery` and `ApiPath`, a raw
+body through `ApiBytes` (`extract.rs`; `Result<Json<T>, JsonRejection>` when a missing body has a default), so a
+request axum can't parse is refused as `invalid_input` too, and one past a route's `DefaultBodyLimit` as 413
+`too_large`; a test fails on axum's bare `Json`, `Query`, `Bytes` or typed `Path` in a handler.
 API types derive ts-rs and are generated into `web/src/api/gen`.
 
 ## The model
@@ -312,7 +313,9 @@ GitLab's through `issue_links::find_forge_issue` with their page parsers) and re
 /api/tickets/{id}/issues/refresh`). `ticket.stage_changed` carries every link in `external` (and
 `githubIssue`), and those with `close_on_done` in `closing`; the trackers' Done built-ins test `closing`, so a manual
 link, off by default, never closes someone else's issue unless the user turns it on (created and imported links always
-have it), while the user's own workflows see and act on every link. A step given a ticket acts on its first link
+have it), while the user's own workflows see and act on every link. Unlinking records the whole link in its `unlinked` event,
+and Undo (`POST /api/tickets/{id}/issues/relink`, `Store::relink_external`) links it again from there, keeping
+`origin` and `close_on_done` (not the title: the event is shown to agents unfenced; the route reads it again). A step given a ticket acts on its first link
 (`Store::external_links`: closing ones first). Plain links (an
 address and label) are `ticket_web_links`, kept apart.
 

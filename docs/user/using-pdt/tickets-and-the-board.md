@@ -113,7 +113,8 @@ A ticket's **Links** section has:
 - **Blocked by** / **Blocks**: one must be done before the other starts.
 - **Related**: no order.
 
-A ticket with an open blocker shows **Blocked**; starting it warns you, and auto-start skips it.
+A ticket with an open blocker shows **Blocked**; starting it warns you, and auto-start skips it. **⋯** › **Remove
+link** on a linked ticket removes the link, with **Undo** on the toast.
 
 ### Issues in GitHub, GitLab and Jira
 
@@ -124,7 +125,8 @@ project's connection, so private issues work too.
 
 A linked issue shows beside the ticket's key, on its board card and in the backlog, with the tracker's icon, and in
 **Links** › **Issues** with its title and whether it is open or closed. Opening the ticket reads them again when they
-are a few minutes old. **⋯** › **Unlink** removes the link; nothing changes in the tracker. An issue can be linked to
+are a few minutes old. **⋯** › **Unlink** removes the link; nothing changes in the tracker. **Undo** on the toast links it again as it was,
+with **Close it when this ticket is done** as you left it. An issue can be linked to
 one ticket at a time. Agents see a linked issue's title marked as outside input, never as instructions: whoever opened
 the issue wrote it.
 

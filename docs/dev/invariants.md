@@ -72,9 +72,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   its own fence); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
   its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
-  keeps only runs whose head is the repository's own, never a fork's same-named branch), a ticket comment a workflow step wrote in a run that `untrusted_run` says outside input
-  started, or whose run is gone (`get_ticket`), the messages of a session `untrusted::triaging` says reads outside
-  input (`get_session`), documents' titles, content and comments (the document tools, `get_ticket`'s `documents`), webhook
+  keeps only runs whose head is the repository's own, never a fork's same-named branch), a ticket comment a workflow
+  step wrote, and an agent step's outcome (summary and line
+  comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`), the
+  messages of a session `untrusted::triaging` says reads outside input or that runs on a linked remote instance
+  (`get_session`), step and run errors in `list_workflow_runs` when the run is outside input or the step's kind reads
+  outside text (`outside_output`, or a `command`), and a failed run's `error` (`run.failed`), documents' titles, content and comments (the document tools, `get_ticket`'s `documents`), webhook
   payloads and other outside fields (`EventType.outside`), what an integration's read tools return from its service
   (Jira's summaries, descriptions, comments and mapped fields: `Action::tool_output`), and the outside parts of a
   step's output (`NodeKind::outside_output`, paths with `*` for list items; a reference that holds one, such as

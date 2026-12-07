@@ -283,7 +283,8 @@ pub const EVENT_TYPES: &[EventType] = &[
         description: "A workflow run failed: its failing step (`failedNode`, `failedKind`) and `error`. Never this \
                       workflow's own runs unless the trigger sets `includeOwn`.",
         schema: schema_of::<RunEnded>,
-        outside: &[],
+        // A step's error quotes what it was answered (an HTTP body, a command's last lines): outside text (PDT-828).
+        outside: &["error"],
     },
     EventType {
         id: RUN_FINISHED,

@@ -148,27 +148,42 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                 skip_quiet: false,
                 limit: a.limit.unwrap_or(10).clamp(1, 50),
             };
+            // A step's error quotes what it was answered (an HTTP body, a command's last lines), and a run's is its
+            // failing step's: outside text when the run reads outside input or the step's kind reads it (PDT-828).
+            let outside = crate::untrusted::Outside::new();
+            let reg = st.registry();
             let mut runs = vec![];
             for r in st.store.list_workflow_runs(&f).await.map_err(store)? {
-                let steps: Vec<Value> = st
-                    .store
-                    .list_steps(&r.id)
-                    .await
-                    .map_err(store)?
-                    .into_iter()
-                    .map(|s| {
-                        json!({"node": s.node_id, "kind": s.kind, "status": s.status, "port": s.port,
-                                    "error": s.error})
-                    })
-                    .collect();
+                let untrusted = crate::untrusted::untrusted_run(st, &r).await;
+                let mut quoted = false;
+                let mut steps = vec![];
+                for s in st.store.list_steps(&r.id).await.map_err(store)? {
+                    let fence = s.error.is_some() && (untrusted || error_quotes_outside(&reg, &s.kind));
+                    quoted |= fence;
+                    let error = s.error.as_deref().map(|e| if fence { outside.wrap(e) } else { e.to_string() });
+                    steps.push(json!({"node": s.node_id, "kind": s.kind, "status": s.status, "port": s.port,
+                                      "error": error}));
+                }
+                let error =
+                    r.error.as_deref().map(|e| if untrusted || quoted { outside.wrap(e) } else { e.to_string() });
                 runs.push(json!({"id": r.id, "workflow": r.workflow_name, "workflowId": r.workflow_id,
-                                 "status": r.status, "error": r.error, "ticketId": r.ticket_id,
+                                 "status": r.status, "error": error, "ticketId": r.ticket_id,
                                  "startedAt": r.started_at, "endedAt": r.ended_at, "steps": steps}));
             }
-            Ok(json!({"runs": runs}))
+            Ok(outside.noted_with(
+                json!({"runs": runs}),
+                "Errors of steps that read outside PDT (an HTTP call, a command, an MCP tool) or of runs that outside \
+                 input started can quote it, so they are in such blocks. (The tags are not part of them.)",
+            ))
         }
         other => Err(format!("no tool is called {other}")),
     }
+}
+
+/// Whether a step of `kind` can fail with outside text in its error: it reads some (its output has outside parts), or
+/// it is a command, whose error is its process's last lines, and a script can fetch anything (PDT-828).
+fn error_quotes_outside(reg: &crate::integrations::Registry, kind: &str) -> bool {
+    kind == "command" || reg.catalog().get(kind).is_none_or(|k| !k.outside_output().is_empty())
 }
 
 /// The overview (`get_overview`): projects with their open tickets per stage, tickets in progress, the Inbox, and
@@ -282,8 +297,12 @@ async fn session_state(cx: &Cx<'_>, id: &str, messages: usize) -> Result<Value, 
     // A session that reads outside input (a triage persona's, a step of a run an issue or webhook started) says and
     // is told what an outsider wrote, paraphrased or quoted (PDT-647): its messages are fenced.
     let outside = crate::untrusted::Outside::new();
-    let triaging = crate::untrusted::triaging(st, &s).await;
-    let said = |t: &str| if triaging { outside.wrap(&clip(t)) } else { clip(t) };
+    // A session on a linked remote instance: its messages are what that instance reports, and a compromised one could
+    // write anything there (PDT-828), so they are fenced too.
+    let remote =
+        s.instance.is_some() || project.as_ref().is_some_and(|p| p.kind == pdt_core::project::ProjectKind::Remote);
+    let fenced = remote || crate::untrusted::triaging(st, &s).await;
+    let said = |t: &str| if fenced { outside.wrap(&clip(t)) } else { clip(t) };
     let mut open = vec![];
     let mut texts = vec![];
     for e in recent.iter().rev() {
@@ -306,7 +325,13 @@ async fn session_state(cx: &Cx<'_>, id: &str, messages: usize) -> Result<Value, 
     v["step"] = step.unwrap_or(Value::Null);
     v["openRequests"] = json!(open);
     v["lastMessages"] = json!(texts);
-    Ok(outside.noted(v))
+    let why = if remote {
+        "The session runs on a linked instance, which reports its messages, so they are in such blocks. (The tags are \
+         not part of them.)"
+    } else {
+        "The session reads outside input, so its messages are in such blocks. (The tags are not part of them.)"
+    };
+    Ok(outside.noted_with(v, why))
 }
 
 /// A message, shortened for a tool result.

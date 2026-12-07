@@ -4,6 +4,7 @@
 use super::local::{self, DiffsApplied, DocEvent, LocalProvider};
 use super::{CommentInput, DocumentProvider, NewFile, ProviderError, provider, providers};
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
@@ -686,7 +687,7 @@ pub(crate) async fn design(
     State(st): State<AppState>,
     Path(id): Path<String>,
     headers: axum::http::HeaderMap,
-    body: axum::body::Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<Document>), ApiError> {
     let input: NewDesignDoc = crate::host_guard::optional_json(&headers, &body)?;
     let d = create_design_doc(&st, &id, input.provider, &by_of(input.by)).await?;
@@ -777,7 +778,7 @@ pub(crate) async fn sheet_diffs(
     State(st): State<AppState>,
     Path(id): Path<String>,
     ApiQuery(q): ApiQuery<DiffsQuery>,
-    body: axum::body::Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<DiffsApplied>, ApiError> {
     let (d, local) = local_doc(&st, &id).await?;
     let view = q.view.trim();
@@ -957,7 +958,7 @@ pub struct UploadedDocument {
 pub(crate) async fn upload(
     State(st): State<AppState>,
     ApiQuery(q): ApiQuery<UploadQuery>,
-    body: axum::body::Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<UploadedDocument>), ApiError> {
     if body.is_empty() {
         return Err(ApiError::invalid("the file is empty"));
@@ -990,7 +991,7 @@ pub(crate) async fn image(
     State(st): State<AppState>,
     Path(id): Path<String>,
     ApiQuery(q): ApiQuery<ImageQuery>,
-    body: axum::body::Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<SavedImage>), ApiError> {
     let (d, local) = local_doc(&st, &id).await?;
     if body.is_empty() {

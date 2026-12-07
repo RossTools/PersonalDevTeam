@@ -2,6 +2,7 @@
 //! timeline and comments, and a project's labels.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
@@ -293,7 +294,7 @@ pub(crate) async fn refine(
     State(st): State<AppState>,
     Path(id): Path<String>,
     headers: axum::http::HeaderMap,
-    body: axum::body::Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Ticket>, ApiError> {
     let by = crate::host_guard::optional_json::<NewRefine>(&headers, &body)?.by;
     let actor = if by == Some(Actor::User) { Actor::User } else { Actor::Agent };

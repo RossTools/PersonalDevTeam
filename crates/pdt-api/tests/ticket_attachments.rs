@@ -113,6 +113,9 @@ async fn binaries_oversized_files_and_too_many_are_refused() {
     assert_eq!((s, &e["code"]), (StatusCode::BAD_REQUEST, &json!("unsupported_attachment")));
     let (s, e) = upload(&env, id, "big.txt", &vec![b'a'; 1024 * 1024 + 1]).await;
     assert_eq!((s, &e["code"]), (StatusCode::PAYLOAD_TOO_LARGE, &json!("attachment_too_large")));
+    // Past the route's body limit the extractor refuses it, still as JSON the UI can show.
+    let (s, e) = upload(&env, id, "huge.png", &vec![0; pdt_core::conversation::composer::MAX_IMAGE_BYTES + 2]).await;
+    assert_eq!((s, &e["code"]), (StatusCode::PAYLOAD_TOO_LARGE, &json!("too_large")), "{e}");
     let (s, _) = upload(&env, "no-such-ticket", "a.txt", b"hi").await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     for i in 0..pdt_core::ticket_attachment::MAX_PER_TICKET {
