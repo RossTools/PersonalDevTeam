@@ -70,8 +70,9 @@ export const documentsApi = {
     return request<DocumentChange[]>(`/api/documents/${enc(id)}/changes${qs ? `?${qs}` : ''}`);
   },
   /** Puts a local document back as it was before an agent's change (every change since goes too). */
-  restoreDocumentChange: (id: string, change: string) =>
-    request<EditResult>(`/api/documents/${enc(id)}/changes/${enc(change)}/restore`, { method: 'POST' }),
+  /** `force`: restore even when the document as it is now can't be kept (`restore_not_kept`), so it can't be undone. */
+  restoreDocumentChange: (id: string, change: string, force = false) =>
+    request<EditResult>(`/api/documents/${enc(id)}/changes/${enc(change)}/restore${force ? '?force=true' : ''}`, { method: 'POST' }),
   documentComments: (id: string) => request<DocumentComment[]>(`/api/documents/${enc(id)}/comments`),
   addDocumentComment: (id: string, c: DocumentCommentInput) =>
     request<DocumentComment>(`/api/documents/${enc(id)}/comments`, { method: 'POST', body: JSON.stringify({ ...c, by: 'user' } satisfies DocumentCommentInput) }),

@@ -265,6 +265,32 @@ describe('documents', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/documents/d6/changes/c9/restore')).toBe(true));
   });
 
+  it('asks again, saying it can’t be undone, when the document as it is now can’t be kept (PDT-854)', async () => {
+    const restore = '/api/documents/d6/changes/c9/restore';
+    const calls = stubApi({
+      'GET /api/documents/d6': doc('d6', 'Budget', { kind: 'sheet' }),
+      'GET /api/documents/d6/content': {
+        content: { kind: 'sheet', version: '4', sheets: [{ name: 'Sheet1', rows: [[{ value: 'Rent' }]], charts: [] }] },
+        embedUrl: null,
+      },
+      'GET /api/documents/d6/changes': [
+        { id: 'c9', documentId: 'd6', at: Date.now(), tool: 'sheet_edit', summary: 'Edited (1 edit): sort', version: '4', diff: null, agent: null, restorable: true },
+      ],
+      [`POST ${restore}`]: new Reply(409, { code: 'restore_not_kept', message: 'too large' }),
+      [`POST ${restore}?force=true`]: { version: '2', charts: [] },
+      'GET /api/documents/providers': providers,
+      'GET /api/projects': [project],
+    });
+    renderWithQuery(<DocumentPage id="d6" phone={false} onGone={() => {}} />);
+    const changes = await screen.findByRole('region', { name: 'Changes agents made without asking' });
+    await userEvent.click(within(changes).getByRole('button', { name: 'Restore' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Restore' }));
+    const again = await screen.findByRole('alertdialog', { name: 'This restore can’t be undone' });
+    expect(calls.some((c) => c.path === `${restore}?force=true`)).toBe(false);
+    await userEvent.click(within(again).getByRole('button', { name: 'Restore anyway' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === `${restore}?force=true`)).toBe(true));
+  });
+
   it('lists the user’s restore, restorable in turn, and marks the change it went back before (PDT-783)', async () => {
     const agent = { sessionId: 's1', projectId: 'p1', persona: 'Coder', fromTicket: 'PDT-7', fromTicketId: 't7' };
     stubApi({
