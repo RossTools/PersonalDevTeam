@@ -9,7 +9,7 @@ use crate::mcp::tools::Answered;
 use crate::routes::AppState;
 use pdt_core::inbox::{InboxItem, InboxStatus};
 use std::collections::HashMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
@@ -30,22 +30,60 @@ impl ConfirmWaits {
     }
 }
 
-/// Waits for the user's answer to `item`, which the calling session just opened (`Ended`: the item closed first).
-pub(crate) async fn wait(st: &AppState, item: &InboxItem) -> Answered {
-    let (tx, mut rx) = oneshot::channel();
-    st.confirm_waits.map().insert(item.id.clone(), tx);
+/// A call's place among the waiting ones, taken before its item is stored (PDT-870): an answer that lands as soon as
+/// the item is visible finds the waiter, and never runs the call a second time the old way. Dropped, it leaves.
+pub(crate) struct Registered {
+    waits: Arc<ConfirmWaits>,
+    id: String,
+    rx: oneshot::Receiver<Answered>,
+}
+
+impl ConfirmWaits {
+    /// Registers the call that will wait on the item `id`, which isn't stored yet.
+    pub(crate) fn register(self: &Arc<Self>, id: &str) -> Registered {
+        let (tx, rx) = oneshot::channel();
+        self.map().insert(id.to_string(), tx);
+        Registered { waits: self.clone(), id: id.to_string(), rx }
+    }
+
+    fn take(&self, item_id: &str) -> Option<Waiter> {
+        self.map().remove(item_id).map(Waiter)
+    }
+}
+
+impl Registered {
+    /// The item stored is `id` after all (an open one the step already had): the call waits on that one.
+    pub(crate) fn rekey(&mut self, id: &str) {
+        if id != self.id {
+            let mut map = self.waits.map();
+            if let Some(tx) = map.remove(&self.id) {
+                map.insert(id.to_string(), tx);
+            }
+            self.id = id.to_string();
+        }
+    }
+}
+
+impl Drop for Registered {
+    fn drop(&mut self) {
+        self.waits.map().remove(&self.id);
+    }
+}
+
+/// Waits for the user's answer to `item`, which the calling session just opened with `reg` registered for it
+/// (`Ended`: the item closed first).
+pub(crate) async fn wait(st: &AppState, item: &InboxItem, mut reg: Registered) -> Answered {
     // Dropped unanswered (the agent gave up on the call), the item stays for the old way.
     // Gone with it once the budget is up: the answer then takes the old way.
-    let _gone = Unwait { st, id: &item.id };
     let until = tokio::time::Instant::now() + st.ask_wait;
     loop {
         tokio::select! {
-            r = &mut rx => return r.unwrap_or(Answered::Ended),
+            r = &mut reg.rx => return r.unwrap_or(Answered::Ended),
             _ = tokio::time::sleep(CHECK) => {}
             _ = tokio::time::sleep_until(until) => {
                 // Closed first, so an answer is either here now or sent nowhere (and takes the old way).
-                rx.close();
-                return rx.try_recv().unwrap_or(Answered::Waiting);
+                reg.rx.close();
+                return reg.rx.try_recv().unwrap_or(Answered::Waiting);
             }
         }
         // An item that ends without an answer (its step went away, a newer call replaced it) ends the wait. One being
@@ -63,7 +101,7 @@ pub(crate) struct Waiter(oneshot::Sender<Answered>);
 
 /// Takes the waiter of `item_id`, if a call waits on it.
 pub(crate) fn take(st: &AppState, item_id: &str) -> Option<Waiter> {
-    st.confirm_waits.map().remove(item_id).map(Waiter)
+    st.confirm_waits.take(item_id)
 }
 
 impl Waiter {
@@ -80,13 +118,27 @@ impl Waiter {
     }
 }
 
-struct Unwait<'a> {
-    st: &'a AppState,
-    id: &'a str,
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-impl Drop for Unwait<'_> {
-    fn drop(&mut self) {
-        self.st.confirm_waits.map().remove(self.id);
+    #[test]
+    fn an_answer_before_the_call_waits_reaches_it() {
+        let waits = Arc::new(ConfirmWaits::default());
+        // The call registers, then stores its item; the user answers before the call starts waiting.
+        let mut reg = waits.register("item");
+        let waiter = waits.take("item").expect("the call is registered before its item is visible");
+        assert!(waiter.answer(Answered::Allowed(None)));
+        assert_eq!(reg.rx.try_recv().ok(), Some(Answered::Allowed(None)));
+    }
+
+    #[test]
+    fn a_rekeyed_call_waits_on_the_stored_item_and_leaves_when_dropped() {
+        let waits = Arc::new(ConfirmWaits::default());
+        let mut reg = waits.register("new");
+        reg.rekey("found");
+        assert!(waits.map().contains_key("found") && !waits.map().contains_key("new"));
+        drop(reg);
+        assert!(waits.map().is_empty());
     }
 }

@@ -186,7 +186,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   PM session and the project lets the PM act (`pm::acts_without_asking`, which `pm::request_opened` uses too), a conversation gets an approval card of PDT's own (`conversations::held`: a `Request` event
   whose id starts `pdt-ask-`, which the Inbox lists as its approval item) and the tool call waits on it; a terminal gets
   an Inbox `confirm` item and the call waits on that (`workflow::agent::confirm_wait`: `answer_confirm` hands the answer
-  to the waiting call, and only runs the call and messages the session itself when no call waits any more). Both
+  to the waiting call, and only runs the call and messages the session itself when no call waits any more; the call
+  registers its wait before its item is stored, so an answer can't land in between and run it twice). Both
   waiters give the same `Answered` (with a Deny's reason), and only `mcp::tools::asking::ask_for_call` turns it into
   the call's result: the notifications around the wait, the user's yes recorded for that very call (`Grants::allow`)
   and the words the agent reads. A new asking call uses it rather than a waiter directly. A test calls every core tool
@@ -278,7 +279,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `ticket_events`, `workflow_runs`, `workflow_steps`, `agent_steps`) grow for 30 days and `sessions` is never
   pruned, so a full scan in a loop costs seconds per pass on a long-used database. A condition on an expression
   (`COALESCE(a.ticket_id, s.ticket_id) = ?`) can't use an index; write it as indexed alternatives joined by `OR`. A partial index is only used when the query repeats its `WHERE` (`status != 'done'`), not
-  for a narrower one (`status = 'waiting'` against `status IN (…)`); a column a deleted row's foreign key points from
+  for a narrower one (`status = 'waiting'` against `status IN (…)`), nor for a bound `?` where it names a literal
+  (`needs_you = 1`, written as a literal in `list_notifications`); a column a deleted row's foreign key points from
   needs an index too, or each delete scans that table. pdt-store's `query_plans.rs` checks the loops' queries with
   `EXPLAIN QUERY PLAN`; add a query a loop or poll starts running there.
 - **Everything runs at least once, maybe more.** Events are deduplicated by their key, runs by their run key. A new

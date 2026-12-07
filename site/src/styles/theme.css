@@ -34,3 +34,16 @@
   --sl-color-accent: #3561b8;
   --sl-color-accent-high: #1f3f7f;
 }
+
+/* Phones: the header's buttons, the site title, the menu's and "On this page" links and code blocks' Copy are at least
+   44 px to tap. */
+@media (max-width: 49.99rem) {
+  /* The menu button keeps its 32 px circle; an invisible edge around it takes the taps. */
+  .sl-menu-button::after { content: ''; position: absolute; inset: -6px; }
+  .site-title { min-height: 44px; }
+  button[data-open-modal] { min-width: 44px; min-height: 44px; justify-content: center; }
+  .sidebar-content a, mobile-starlight-toc .dropdown a { display: flex; align-items: center; min-height: 44px; }
+  /* A code block's Copy: 2px more on each side, the icon the same size in the middle. */
+  .expressive-code .copy button { width: 44px; height: 44px; }
+  .expressive-code .copy button::after { margin: calc(0.475rem + 2px); }
+}

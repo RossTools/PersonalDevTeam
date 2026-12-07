@@ -26,7 +26,7 @@ mod create;
 mod events;
 mod links;
 mod order;
-mod overlap;
+pub(crate) mod overlap;
 mod query;
 #[cfg(test)]
 mod tests;

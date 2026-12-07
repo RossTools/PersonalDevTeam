@@ -30,8 +30,15 @@ pub(crate) async fn ask_user(st: &AppState, s: &Session, questions: Vec<Question
 /// An asking tool's call from an agent that can't ask in its own prompt (PDT-256): an Inbox item with Allow and Deny,
 /// which [`answer_confirm`] answers. For a batch call (the PM's `inbox_decide`, PDT-475) `rows` (an array, one per
 /// entry of the input's `items`; null otherwise) is the table the user unticks rows of; their Allow runs the call with
-/// the rows they kept.
-pub(crate) async fn ask_confirm(st: &AppState, s: &Session, tool: &str, input: &Value, rows: Value) -> R<InboxItem> {
+/// the rows they kept. The call is registered to wait on the item before the item is stored (PDT-870), so an answer
+/// that comes as soon as it shows reaches the call ([`super::wait_confirm`]).
+pub(crate) async fn ask_confirm(
+    st: &AppState,
+    s: &Session,
+    tool: &str,
+    input: &Value,
+    rows: Value,
+) -> R<(InboxItem, super::confirm_wait::Registered)> {
     let title = crate::mcp::tools::tool_title(st, tool);
     let agent = s.agent.map(|a| a.label());
     let shown = st.store.redactor().json(input);
@@ -44,7 +51,11 @@ pub(crate) async fn ask_confirm(st: &AppState, s: &Session, tool: &str, input: &
     if rows.is_array() {
         body["rows"] = rows;
     }
-    ask(st, s, InboxKind::Confirm, title, body).await
+    let id = uuid::Uuid::now_v7().to_string();
+    let mut reg = st.confirm_waits.register(&id);
+    let item = open_ask(st, s, id, InboxKind::Confirm, title, body).await?;
+    reg.rekey(&item.id);
+    Ok((item, reg))
 }
 
 /// A batch call's input narrowed to the rows the user kept (`kept`, 0-based; every row when None): its `items`, and
@@ -182,6 +193,11 @@ pub(crate) async fn answer_confirm(
 /// Opens an item a session waits on the user for (a question, a secret request, an asking tool's call), replacing its
 /// step's open one of that kind; the step is asking until it is answered.
 pub(crate) async fn ask(st: &AppState, s: &Session, kind: InboxKind, title: String, body: Value) -> R<InboxItem> {
+    open_ask(st, s, uuid::Uuid::now_v7().to_string(), kind, title, body).await
+}
+
+/// [`ask`] with the new item's id.
+async fn open_ask(st: &AppState, s: &Session, id: String, kind: InboxKind, title: String, body: Value) -> R<InboxItem> {
     let run = session_run(st, &s.id).await;
     let _locked = crate::workflow::engine::lock_run(st, run.as_deref()).await;
     let binding = st.store.active_agent_step(&s.id).await.map_err(err)?;
@@ -210,7 +226,9 @@ pub(crate) async fn ask(st: &AppState, s: &Session, kind: InboxKind, title: Stri
         }
         _ => vec![],
     };
-    let item = crate::inbox::new_item(kind, group, title, body)
+    let mut item = crate::inbox::new_item(kind, group, title, body);
+    item.id = id;
+    let item = item
         .project(s.project_id.clone())
         .ticket(ticket_id)
         .attempt(s.attempt_id.clone().or_else(|| binding.as_ref().and_then(|a| a.attempt_id.clone())))

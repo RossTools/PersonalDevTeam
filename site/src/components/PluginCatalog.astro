@@ -94,6 +94,7 @@ const groups = groupPlugins(plugins);
 	.chip span { opacity: .7; margin-left: 2px; }
 	.chip:hover { border-color: var(--accent); }
 	.chip[aria-pressed='true'] { background: var(--accent); border-color: var(--accent); color: #eef2fb; }
+	@media (max-width: 860px) { .search, .chip { height: 44px; } }
 	.group { padding: 0; border: 0; display: flex; flex-direction: column; gap: 8px; }
 	.group[hidden], .card[hidden] { display: none; }
 	h3 { margin-top: 12px; font-size: 12px; font-weight: 500; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
