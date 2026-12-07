@@ -134,6 +134,36 @@ async fn what_the_owner_sends_is_checked_before_it_names_a_folder_or_a_command()
         assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
     }
 
+    // A clone can commit `.worktrees -> ../..`: no agent starts, and no worktree is made or removed, where it points.
+    #[cfg(unix)]
+    {
+        let worktrees = p.checkout.join(".worktrees");
+        if worktrees.exists() {
+            std::fs::rename(&worktrees, p.remote.tmp.path().join("worktrees-before")).unwrap();
+        }
+        let out = p.remote.tmp.path().join("out");
+        std::fs::create_dir_all(out.join("evil")).unwrap();
+        std::os::unix::fs::symlink(&out, &worktrees).unwrap();
+        let open = json!({
+            "sessionId": uuid::Uuid::now_v7().to_string(), "agent": "claude", "title": "x", "ticketKey": null,
+            "branch": "evil", "base": "main", "externalId": null, "hasHistory": false, "model": null,
+            "permissionMode": "ask", "credentials": "subscription", "instructions": null, "mcp": null,
+        });
+        let unsafe_path = |s: StatusCode, v: &serde_json::Value| {
+            (s, v["code"].as_str()) == (StatusCode::BAD_REQUEST, Some("worktree_path_unsafe"))
+        };
+        let (s, v) = signed("/api/link/exec/open", open).await;
+        assert!(unsafe_path(s, &v), "open: {s} {v}");
+        let make = json!({"branch": "other", "base": "main", "existingBranch": false});
+        let (s, v) = signed("/api/link/exec/worktree", make).await;
+        assert!(unsafe_path(s, &v), "make: {s} {v}");
+        let remove = json!({"branch": "evil", "force": true, "deleteBranch": true});
+        let (s, v) = signed("/api/link/exec/remove-worktree", remove).await;
+        assert!(unsafe_path(s, &v), "remove: {s} {v}");
+        assert!(out.join("evil").is_dir() && !out.join("other").exists());
+        assert!(p.remote.state.store.list_open_exec_sessions(None).await.unwrap().is_empty());
+    }
+
     // A bundle request names a handful of commits, not one process each for thousands.
     let have: Vec<String> = (0..1000).map(|i| format!("{i:040x}")).collect();
     let (s, v) = signed("/api/link/exec/git/branch", json!({"branch": "main", "have": have})).await;
