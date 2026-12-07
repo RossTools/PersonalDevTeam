@@ -64,8 +64,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   (pdt-api `conversations/mod.rs` `tell_stopped_background`); a workflow step waiting on them gets that message at
   once, as an automatic nudge (`workflow/agent/recovery.rs` `restarted_while_waiting`). Terminals don't report
   background tasks, so their agents aren't told.
-- **Text from outside is fenced.** Issue and PR text (titles too, a linked issue's on any ticket: `get_ticket`,
-  `link_issue`; an external ticket's title wherever an agent reads it, through `untrusted::Outside`: searches, the
+- **Text from outside is fenced.** A tool's answer fences what it quotes through pdt-core `fence::Outside` (one fence
+  per answer, `outsideText` only when it was used, `wrap_paths` for values by path); don't hand-roll another. Issue and PR text (titles too, a linked issue's on any ticket: `get_ticket`,
+  `link_issue`; an external ticket's title wherever an agent reads it, through `fence::Outside`: searches, the
   overview, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
   Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
   its own fence); a PR's title and its
