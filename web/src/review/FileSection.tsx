@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode, t
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
-  Alert, Badge, Button, Checkbox, CommentComposer, CommentThread, DiffStat, EmptyState, IconButton, MenuButton, RelativeTime, SectionLabel, SegmentedControl, Sheet, Skeleton, toast, type MenuEntry,
+  Badge, Button, Checkbox, CommentComposer, CommentThread, DiffStat, EmptyState, IconButton, MenuButton, RelativeTime, SectionLabel, SegmentedControl, Sheet, Skeleton, toast, type MenuEntry,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
@@ -11,7 +11,8 @@ import type { CommentSide } from '../api/gen/CommentSide';
 import type { ReviewComment } from '../api/gen/ReviewComment';
 import { Markdown } from '../common/Markdown';
 import { isMarkdownPath } from '../common/markdownPath';
-import { actionError, runAction } from '../common/useAction';
+import { LoadError } from '../common/QueryStatus';
+import { runAction } from '../common/useAction';
 import { readViewState, useViewKey, useViewState, writeViewState } from '../common/viewState';
 
 import { anchorLabel, linesOf, relocate, type Thread } from './anchors';
@@ -274,7 +275,7 @@ function FileDiff({ worktreeId, file, threads, mode, phone, composer, onComposer
       ) : sides.isPending ? (
         <Skeleton lines={8} className="p-3" label="Loading the file" />
       ) : !s ? (
-        <Alert tone="error" className="m-3">{sides.error ? actionError(sides.error) : 'Could not read the file.'}</Alert>
+        <LoadError what="The file" error={sides.error ?? 'nothing came back'} onRetry={() => void sides.refetch()} className="m-3" />
       ) : s.tooLarge ? (
         <EmptyState>This file is over 1 MB; it isn't shown.</EmptyState>
       ) : markdown && rendered ? (

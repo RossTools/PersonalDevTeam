@@ -5,6 +5,7 @@ import { api } from '../api/client';
 import type { ForgeAccountView } from '../api/gen/ForgeAccountView';
 import type { ForgeLoginView } from '../api/gen/ForgeLoginView';
 import type { ForgeTokenCheck } from '../api/gen/ForgeTokenCheck';
+import { LoadError } from '../common/QueryStatus';
 import { forgeLoginKey, useForgeLogin } from './queries';
 
 /**
@@ -45,7 +46,7 @@ export function ForgeLogin({ kind, label }: { kind: string; label: string }) {
   if (!v) {
     return (
       <Section label={`${label} logins`} description={description}>
-        {view.error ? <Alert tone="error">The {label} logins could not be read: {view.error.message}</Alert> : <Skeleton label={`Loading the ${label} logins`} className="h-16" />}
+        {view.error ? <LoadError what={`The ${label} logins`} error={view.error} onRetry={() => void view.refetch()} /> : <Skeleton label={`Loading the ${label} logins`} className="h-16" />}
       </Section>
     );
   }

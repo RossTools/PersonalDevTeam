@@ -14,11 +14,11 @@ import { Snoozed } from './snooze';
 /** Rows a Needs-you section shows before its Show all. */
 const GROUP_ROWS = 50;
 
-/** An empty list's line: what it says when empty, or that `what` can't be loaded. */
+/** An empty list's line: what it says when empty, or that `what` (the start of a sentence) could not be loaded. */
 function EmptyLine({ failed, what, children }: { failed?: boolean; what: string; children: string }) {
   return (
     <EmptyState size="inline" tone={failed ? 'error' : 'muted'} className="px-3 py-2">
-      {failed ? `Can't load ${what}.` : children}
+      {failed ? `${what} could not be loaded.` : children}
     </EmptyState>
   );
 }
@@ -41,7 +41,7 @@ export function NeedsYouGroups({ items, selectedId, onSelect, loading, failed, s
   const rowContext = useRowContext();
   return (
     <>
-      {groups.length === 0 && (failed || (!loading && sayEmpty)) && <EmptyLine failed={failed} what="the Inbox">Nothing waits on you.</EmptyLine>}
+      {groups.length === 0 && (failed || (!loading && sayEmpty)) && <EmptyLine failed={failed} what="The Inbox">Nothing waits on you.</EmptyLine>}
       {groups.map((g) => (
         // A long section shows its first rows (and the selected one's, wherever it is) until Show all.
         <CollapsibleListSection
@@ -94,7 +94,7 @@ export function UpdatesList({ updates, selectedId, onSelect, onClear, loading, f
   const update = selectedUpdate(selectedId);
   return (
     <>
-      {updates.length === 0 && (failed || !loading) && <EmptyLine failed={failed} what="updates">No updates.</EmptyLine>}
+      {updates.length === 0 && (failed || !loading) && <EmptyLine failed={failed} what="Updates">No updates.</EmptyLine>}
       {updates.length > 0 && (
         <List aria-label="Updates" onAction={(id) => onSelect(updateSelection(id))}>
           {updates.map((u) => (

@@ -5,13 +5,13 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BarChart3 } from 'lucide-react';
-import { Alert, EmptyState, SegmentedControl, Skeleton } from '@ui';
+import { EmptyState, SegmentedControl, Skeleton } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { CommentAnchor } from '../api/gen/CommentAnchor';
 import type { DocumentContent } from '../api/gen/DocumentContent';
 import type { Sheet } from '../api/gen/Sheet';
 import { Markdown } from '../common/Markdown';
-import { actionError } from '../common/useAction';
+import { LoadError } from '../common/QueryStatus';
 import { DocEditor } from './DocEditor';
 import { documentKeys, useDocument, useDocumentContent, useDocumentProviders, useDocumentVersion } from './queries';
 
@@ -217,7 +217,7 @@ export function DocumentBody({ id, providerLabel, className, onSheet }: {
   };
 
   if (content.isPending) return <Skeleton lines={6} label="Reading the document" className={className} />;
-  if (content.isError) return <Alert tone="error" className={className}>{providerLabel} could not read it: {actionError(content.error)}</Alert>;
+  if (content.isError) return <LoadError what="The document" error={content.error} onRetry={() => void content.refetch()} className={className} />;
   const c = content.data.content;
   if (editsHere && c.kind === 'doc') {
     return <div className={className}><DocEditor id={id} markdown={c.markdown} version={c.version ?? null} editable={!!provider?.capabilities.edit} /></div>;

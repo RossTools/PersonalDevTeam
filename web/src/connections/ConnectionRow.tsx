@@ -6,6 +6,7 @@ import { api } from '../api/client';
 import type { Connection } from '../api/gen/Connection';
 import { hookUrl, summaryText, useConnectionKinds, type ConnectionKind } from './kinds';
 import { POLL } from '../common/poll';
+import { actionError } from '../common/useAction';
 import { connectionToolsKey, useConnectionStatus } from './queries';
 
 /** An MCP server's tools: how many (their names on hover), or why listing them failed; List again asks it now. */
@@ -31,7 +32,7 @@ function McpToolsLine({ c }: { c: Connection }) {
 function StatusLine({ c }: { c: Connection }) {
   const status = useConnectionStatus(c.id);
   const s = status.data;
-  if (status.isError) return <p role="status" className="w-full pl-2 text-xs text-muted-foreground">Status unknown: {status.error.message}</p>;
+  if (status.isError) return <p role="status" className="w-full pl-2 text-xs text-muted-foreground">Status could not be loaded: {actionError(status.error)}</p>;
   if (!s) return null;
   const tone = s.tone === 'failed' ? 'text-destructive' : s.tone === 'ok' ? 'text-foreground' : undefined;
   return (

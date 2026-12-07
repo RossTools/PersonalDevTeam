@@ -2,15 +2,16 @@
 // asks which workflows go in (all of them, to start with).
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Dialog, DialogActions, download, Skeleton, Textarea } from '@ui';
+import { Button, Checkbox, Dialog, DialogActions, download, Skeleton, Textarea } from '@ui';
 import type { Workflow } from '../api/gen/Workflow';
 import { copyToClipboard } from '../common/clipboard';
+import { LoadError } from '../common/QueryStatus';
 import { exportFileName, exportText, fetchExport } from './transfer';
 import { workflowKeys } from './queries';
 
 function ExportText({ ids }: { ids: string[] }) {
   const e = useQuery({ queryKey: workflowKeys.export(ids), queryFn: () => fetchExport(ids), staleTime: Infinity, gcTime: 0 });
-  if (e.error) return <Alert tone="error">The export could not be made: {e.error.message}</Alert>;
+  if (e.error) return <LoadError what="The export" error={e.error} onRetry={() => void e.refetch()} />;
   if (!e.data) return <Skeleton lines={6} />;
   const text = exportText(e.data);
   const data = e.data;

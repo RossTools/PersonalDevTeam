@@ -421,6 +421,7 @@ async fn auto_resume_waits_for_the_login() {
         call(&env.app, "POST", &format!("/api/inbox/{id}/answer"), Some(json!({"choice": "check_again"}))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     conversation::wait_session(&env.app, "int", "status", "running").await;
-    assert!(env.state.ptys.is_running("int"));
+    // A restart marks the session running before it spawns the terminal (slow on Windows).
+    wait_until("the resumed terminal", async || env.state.ptys.is_running("int")).await;
     env.state.ptys.shutdown().await;
 }
