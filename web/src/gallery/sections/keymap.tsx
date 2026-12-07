@@ -3,7 +3,7 @@ import { Page } from '@ui/Page';
 import type { KeymapOverrides } from '../../api/gen/KeymapOverrides';
 import { KeymapEditor } from '../../keymap/KeymapEditor';
 
-/** Settings › Keyboard shortcuts, with a few changes made: Record, a conflict (record x on Rename), a terminal key (Ctrl+C). */
+/** Settings › Keyboard shortcuts, with a few changes made: click a key to record, a conflict (x on Rename), a terminal key (Ctrl+C). */
 function KeymapDemo() {
   const [o, setO] = useState<KeymapOverrides>({ prefix: null, keys: { 'tab.close': 'Ctrl+Shift+Q', 'notes.chord': null } });
   return (

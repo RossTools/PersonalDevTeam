@@ -1,27 +1,61 @@
-// Settings › Keyboard shortcuts' body (PDT-805): the prefix and every shortcut by group, a search, and for each a
-// Record button that takes the next key pressed (Esc cancels). A key another shortcut has asks to swap or cancel; one
-// the terminal, an agent CLI or the browser needs asks to use it anyway. Each can be turned off or reset, and the
+// Settings › Keyboard shortcuts' body (PDT-805, PDT-847): the prefix and every action by group, one row each with its
+// keys in columns (anywhere, after the prefix, in the Inbox), and a search. Clicking a key takes the next key pressed
+// (Esc cancels); a + adds a key a shortcut has off. A key another shortcut has asks to swap or cancel; one the
+// terminal, an agent CLI or the browser needs asks to use it anyway. A row's keys can be turned off or reset, and the
 // whole list reset. A reset whose default another shortcut has asks to swap or cancel too, and a key two shortcuts
-// share (a new default, or a change from another platform) is flagged on both rows. Given the changes and told of new
-// ones, so the gallery shows it without a host.
+// share (a new default, or a change from another platform) is flagged on both rows. The keys are plain chips, not Kbd
+// hints, so they show on touch screens too (an iPad with a keyboard). Given the changes and told of new ones, so the
+// gallery shows it without a host.
 import { useEffect, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
-import { Alert, Badge, Button, Dialog, DialogActions, EmptyState, Input, Kbd, MenuButton, Section, SectionItem, SectionList } from '@ui';
+import { Plus, Search } from 'lucide-react';
+import { Alert, Badge, Button, Dialog, DialogActions, EmptyState, Input, MenuButton, Section, SectionList, type MenuEntry } from '@ui';
+import { cn } from '@ui/lib/utils';
 import type { KeymapOverrides } from '../api/gen/KeymapOverrides';
-import { chordKeyOf, comboOf, MODIFIER_KEYS } from './combo';
+import { chordKeyOf, comboOf, formatChordKey, MODIFIER_KEYS } from './combo';
 import { canSwap, checkKey, cleaned, defaultKey, isChanged, keyText, resolve, setRecording, swapped, withDefault, withKey, type Keymap, type KeyIssue } from './keymap';
 import { isMac } from './platform';
-import { DEFAULT_PREFIX, SHORTCUTS, SHORTCUT_GROUPS, type Shortcut } from './shortcuts';
+import { DEFAULT_PREFIX, SHORTCUTS, SHORTCUT_GROUPS, type Shortcut, type ShortcutGroup } from './shortcuts';
 
 type Target = Shortcut | 'prefix';
+type Kind = Shortcut['kind'];
 
 const idOf = (t: Target) => (t === 'prefix' ? 'prefix' : t.id);
 
-const HOW: Record<Shortcut['kind'], string> = {
+const HOW: Record<Kind, string> = {
   chord: 'After the prefix',
   direct: 'Anywhere',
   inbox: 'In the Inbox',
 };
+
+/** The columns, in this order; a group shows those its shortcuts use. */
+const KINDS: readonly Kind[] = ['direct', 'chord', 'inbox'];
+
+/** The row's grid on a wide screen: the action, one cell per column, the ⋯. On a phone the cells stack under the name. */
+const GRID: Record<number, string> = {
+  1: 'sm:grid-cols-[minmax(0,1fr)_minmax(0,18rem)_auto]',
+  2: 'sm:grid-cols-[minmax(0,1fr)_minmax(0,13rem)_minmax(0,15rem)_auto]',
+};
+
+const plainLabel = (s: Shortcut) => s.label.replace(/ \(second key\)$/, '');
+
+/** One action: every shortcut that runs it (one-step, chord, a Mac's second key); Go to tab 1–9 is one. */
+interface ActionRow {
+  id: string;
+  label: string;
+  group: ShortcutGroup;
+  shortcuts: Shortcut[];
+}
+
+const ROWS: ActionRow[] = (() => {
+  const rows: ActionRow[] = [];
+  for (const s of SHORTCUTS) {
+    const id = s.action.type === 'tab' ? 'tab' : s.action.type === 'inboxKey' ? `inbox.${s.action.key}` : s.action.type;
+    const row = rows.find((r) => r.id === id);
+    if (row) row.shortcuts.push(s);
+    else rows.push({ id, label: id === 'tab' ? 'Go to tab 1–9' : plainLabel(s), group: s.group, shortcuts: [s] });
+  }
+  return rows;
+})();
 
 /** A key proposed for a shortcut, waiting on the user because of what's wrong with it. */
 interface Proposal {
@@ -103,45 +137,104 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
     else onChange(withDefault(overrides, t));
   };
 
+  // A row back to its defaults, unless one of them would then share its key with another shortcut: that one asks first.
+  const resetRow = (r: ActionRow) => {
+    setProposal(null);
+    const changed = r.shortcuts.filter((s) => isChanged(overrides, s));
+    const after = changed.reduce<KeymapOverrides>((o, s) => withDefault(o, s), overrides);
+    const clash = changed.find((s) => othersWithKey(resolve(after, mac), s).length > 0);
+    if (clash) reset(clash);
+    else onChange(after);
+  };
+
   const record = (t: Target) => {
     setProposal(null);
     setRecordingId((r) => (r === idOf(t) ? null : idOf(t)));
   };
 
+  const prefixText = formatPrefix(km);
+  const column = (k: Kind) => (k === 'chord' ? `After ${prefixText}` : HOW[k]);
+
   const q = query.trim().toLowerCase();
-  const matches = (s: Shortcut) =>
-    !q || [s.label, s.group, HOW[s.kind], keyText(km, s) ?? 'off'].some((x) => x.toLowerCase().includes(q));
-  const groups = SHORTCUT_GROUPS.map((g) => ({ group: g, shortcuts: SHORTCUTS.filter((s) => s.group === g && matches(s)) }))
-    .filter((g) => g.shortcuts.length > 0);
-  const prefixShown = !q || ['prefix', formatPrefix(km).toLowerCase()].some((x) => x.includes(q));
+  const matches = (r: ActionRow) =>
+    !q || [r.label, r.group, ...r.shortcuts.flatMap((s) => [s.label, HOW[s.kind], column(s.kind), keyText(km, s) ?? 'off'])]
+      .some((x) => x.toLowerCase().includes(q));
+  const groups = SHORTCUT_GROUPS.map((g) => {
+    const all = ROWS.filter((r) => r.group === g);
+    const kinds = KINDS.filter((k) => all.some((r) => r.shortcuts.some((s) => s.kind === k)));
+    return { group: g, kinds, rows: all.filter(matches) };
+  }).filter((g) => g.rows.length > 0);
+  const prefixShown = !q || ['prefix', prefixText.toLowerCase()].some((x) => x.includes(q));
   const anyChanged = overrides.prefix != null || Object.keys(overrides.keys).length > 0;
 
-  const row = (t: Target, label: string, description: string) => (
-    <ShortcutRow
-      key={idOf(t)}
-      km={km}
-      target={t}
-      label={label}
-      description={description}
-      changed={isChanged(overrides, t)}
-      sharedWith={othersWithKey(km, t)}
-      recording={recording === idOf(t)}
-      proposal={proposal && idOf(proposal.target) === idOf(t) ? proposal : null}
-      onRecord={() => record(t)}
-      onOff={t === 'prefix' ? undefined : () => { setProposal(null); onChange(withKey(overrides, t, null, mac)); }}
-      onReset={() => reset(t)}
-      onUse={(key) => { setProposal(null); onChange(withKey(overrides, t, key, mac)); }}
-      onSwap={(key, other) => {
-        const next = swapped(overrides, km, t, key, other);
-        setProposal(null);
-        if (next) onChange(next);
-      }}
-      onCancel={() => setProposal(null)}
-    />
+  /** Under a row: the proposal for one of its keys, else a warning for each key it shares with another shortcut. */
+  const noticeFor = (targets: Target[]) => {
+    if (proposal && targets.some((t) => idOf(t) === idOf(proposal.target))) {
+      return (
+        <ProposalNotice
+          km={km}
+          p={proposal}
+          onUse={(key) => { setProposal(null); onChange(withKey(overrides, proposal.target, key, mac)); }}
+          onSwap={(key, other) => {
+            const next = swapped(overrides, km, proposal.target, key, other);
+            setProposal(null);
+            if (next) onChange(next);
+          }}
+          onRetry={() => record(proposal.target)}
+          onCancel={() => setProposal(null)}
+        />
+      );
+    }
+    const shared = targets.flatMap((t) => {
+      const with_ = othersWithKey(km, t);
+      const text = keyText(km, t);
+      return with_.length > 0 && text !== null ? [{ t, text, with_ }] : [];
+    });
+    return shared.map(({ t, text, with_ }) => (
+      <Alert key={idOf(t)} tone="warning" title={`${text} is also ${with_.map((c) => (c.with === 'prefix' ? 'the prefix' : `“${c.label}”`)).join(' and ')}`}>
+        Only one of them runs. Give one of them another key.
+      </Alert>
+    ));
+  };
+
+  const chip = (t: Target, label: string, how: string, text: string | null) => (
+    <KeyChip key={idOf(t)} name={`${label} (${how.toLowerCase()})`} text={text} recording={recording === idOf(t)} onClick={() => record(t)} />
   );
+
+  /** A column's keys: each one on as a chip, then a + for the first one off; a dash when the action has none here. */
+  const cell = (r: ActionRow, k: Kind) => {
+    const of = r.shortcuts.filter((s) => s.kind === k);
+    if (of.length === 0) return <span className="text-muted-foreground" aria-label={`No key ${HOW[k].toLowerCase()}`}>—</span>;
+    const on = of.filter((s) => km.keys.get(s.id) != null || recording === s.id);
+    const off = of.find((s) => !on.includes(s));
+    return (
+      <>
+        {on.map((s) => chip(s, plainLabel(s), HOW[k], cellText(km, s)))}
+        {off && chip(off, plainLabel(off), HOW[k], null)}
+      </>
+    );
+  };
+
+  const menu = (r: ActionRow) => {
+    const changed = r.shortcuts.filter((s) => isChanged(overrides, s));
+    const defaults = r.shortcuts.map((s) => keyText(km, s, defaultKey(s, mac))).filter((x) => x !== null);
+    return () => [
+      ...r.shortcuts.filter((s) => km.keys.get(s.id) != null).map((s) => ({
+        label: `Turn off ${keyText(km, s)}`,
+        onSelect: () => { setProposal(null); onChange(withKey(overrides, s, null, mac)); },
+      })),
+      {
+        label: 'Reset to default',
+        detail: defaults.length === 0 ? 'off' : defaults.length <= 3 ? defaults.join(', ') : undefined,
+        onSelect: () => resetRow(r),
+        disabled: changed.length === 0,
+      },
+    ];
+  };
 
   return (
     <>
+      <p className="hidden text-sm text-muted-foreground pointer-coarse:block">Shortcuts need a hardware keyboard.</p>
       <div className="flex flex-wrap items-center gap-2">
         <div className="relative min-w-48 flex-1">
           <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
@@ -160,14 +253,42 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
       {prefixShown && (
         <Section label="Prefix" description="A chord is the prefix, then one more key. Press the prefix twice to send it to the terminal.">
           <SectionList aria-label="Prefix">
-            {row('prefix', 'Prefix', 'Needs Ctrl, Alt or ⌘')}
+            <Row
+              label="Prefix"
+              note="Needs Ctrl, Alt or ⌘"
+              columns={1}
+              changed={isChanged(overrides, 'prefix')}
+              cells={[{ name: 'Prefix', keys: chip('prefix', 'Prefix', 'the prefix', prefixText) }]}
+              menu={() => [{
+                label: 'Reset to default',
+                detail: DEFAULT_PREFIX,
+                onSelect: () => reset('prefix'),
+                disabled: !isChanged(overrides, 'prefix'),
+              }]}
+              notice={noticeFor(['prefix'])}
+            />
           </SectionList>
         </Section>
       )}
-      {groups.map(({ group, shortcuts }) => (
+      {groups.map(({ group, kinds, rows }) => (
         <Section key={group} label={group}>
+          <div data-flush aria-hidden className={cn('hidden gap-x-4 px-4 py-1.5 text-meta text-muted-foreground sm:grid', GRID[kinds.length])}>
+            <span />
+            {kinds.map((k) => <span key={k}>{column(k)}</span>)}
+            <span className="w-6" />
+          </div>
           <SectionList aria-label={group}>
-            {shortcuts.map((s) => row(s, s.label, HOW[s.kind]))}
+            {rows.map((r) => (
+              <Row
+                key={r.id}
+                label={r.label}
+                columns={kinds.length}
+                changed={r.shortcuts.some((s) => isChanged(overrides, s))}
+                cells={kinds.map((k) => ({ name: column(k), keys: cell(r, k) }))}
+                menu={menu(r)}
+                notice={noticeFor(r.shortcuts)}
+              />
+            ))}
           </SectionList>
         </Section>
       ))}
@@ -186,64 +307,73 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
 
 const formatPrefix = (km: Keymap) => keyText(km, 'prefix') ?? DEFAULT_PREFIX;
 
+/** A key as its column shows it: a chord's key alone (the column says "After Ctrl+]"), else the whole key. */
+function cellText(km: Keymap, s: Shortcut): string | null {
+  const key = km.keys.get(s.id) ?? null;
+  if (key === null) return null;
+  return s.kind === 'chord' ? formatChordKey(key) : keyText(km, s);
+}
+
 /** Who else has `t`'s key in force (a new default, or a change made on another platform): only one of them runs. */
 function othersWithKey(km: Keymap, t: Target): Conflict[] {
   const key = t === 'prefix' ? km.prefix : km.keys.get(t.id) ?? null;
   return key === null ? [] : conflicts(checkKey(km, t, key));
 }
 
-function ShortcutRow({ km, target, label, description, changed, sharedWith, recording, proposal, onRecord, onOff, onReset, onUse, onSwap, onCancel }: {
-  km: Keymap;
-  target: Target;
+/** An action's row: its name, a cell of keys per column, and ⋯ (turn a key off, reset). */
+function Row({ label, note, columns, changed, cells, menu, notice }: {
   label: string;
-  description: string;
+  note?: string;
+  columns: number;
   changed: boolean;
-  /** The others with the same key. */
-  sharedWith: Conflict[];
-  recording: boolean;
-  proposal: Proposal | null;
-  onRecord: () => void;
-  /** Turns it off; the prefix has none. */
-  onOff?: () => void;
-  onReset: () => void;
-  onUse: (key: string) => void;
-  onSwap: (key: string, other: Target) => void;
-  onCancel: () => void;
+  cells: { name: string; keys: React.ReactNode }[];
+  menu: () => MenuEntry[];
+  notice: React.ReactNode;
 }) {
-  const text = keyText(km, target);
-  // Two rows may share a label (New tab after the prefix, and anywhere): their buttons say which.
-  const name = target === 'prefix' ? label : `${label} (${description.toLowerCase()})`;
-  const def = target === 'prefix' ? DEFAULT_PREFIX : defaultKey(target, km.mac);
-  const defText = keyText(km, target, def);
-  const entries = () => [
-    ...(onOff ? [{ label: 'Turn off', onSelect: onOff, disabled: text === null }] : []),
-    { label: 'Reset to default', detail: defText ?? 'off', onSelect: onReset, disabled: !changed },
-  ];
   return (
-    <SectionItem
-      title={label}
-      badges={changed ? <Badge>Changed</Badge> : null}
-      actions={
-        <>
-          {recording
-            ? <span aria-live="polite" className="text-xs text-muted-foreground">Press the new key… (Esc cancels)</span>
-            : text !== null ? <Kbd>{text}</Kbd> : <Badge>Off</Badge>}
-          <Button size="sm" variant="secondary" aria-label={recording ? `Stop recording ${name}` : `Record ${name}`} onClick={onRecord}>
-            {recording ? 'Cancel' : 'Record'}
-          </Button>
-          <MenuButton label={`More for ${name}`} size="sm" entries={entries} />
-        </>
-      }
-      meta={<span>{description}</span>}
-    >
-      {proposal
-        ? <ProposalNotice km={km} p={proposal} onUse={onUse} onSwap={onSwap} onRetry={onRecord} onCancel={onCancel} />
-        : sharedWith.length > 0 && text !== null && (
-          <Alert tone="warning" title={`${text} is also ${sharedWith.map((c) => (c.with === 'prefix' ? 'the prefix' : `“${c.label}”`)).join(' and ')}`}>
-            Only one of them runs. Record another key for one of them.
-          </Alert>
-        )}
-    </SectionItem>
+    <li aria-label={label} className="flex flex-col gap-1.5 px-4 py-2">
+      <div className={cn('grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 gap-y-1.5', GRID[columns])}>
+        <div className="flex min-w-0 flex-wrap items-center gap-x-2">
+          <span className="font-medium">{label}</span>
+          {changed && <Badge>Changed</Badge>}
+          {note && <span className="text-meta text-muted-foreground">{note}</span>}
+        </div>
+        {cells.map((c) => (
+          <div key={c.name} className="col-span-2 flex min-w-0 items-center gap-2 sm:col-span-1">
+            <span className="w-24 shrink-0 text-meta text-muted-foreground sm:hidden">{c.name}</span>
+            <span className="flex min-w-0 flex-wrap items-center gap-1.5">{c.keys}</span>
+          </div>
+        ))}
+        <span className="col-start-2 row-start-1 sm:col-start-auto sm:row-start-auto">
+          <MenuButton label={`More for ${label}`} size="sm" entries={menu} />
+        </span>
+      </div>
+      {notice}
+    </li>
+  );
+}
+
+/** A key: click it to record another in its place. With no key (off), a + that adds one. Compact on touch screens
+ * too, so a row of keys stays a row. */
+function KeyChip({ name, text, recording, onClick }: { name: string; text: string | null; recording: boolean; onClick: () => void }) {
+  if (recording) {
+    return (
+      <Button size="xs" compact variant="secondary" aria-label={`Stop recording ${name}`} onClick={onClick}>
+        <span aria-live="polite">Press a key… Esc cancels</span>
+      </Button>
+    );
+  }
+  if (text === null) {
+    return (
+      <Button size="xs" compact variant="ghost" aria-label={`Add a key: ${name}`} title="Add a key" onClick={onClick} className="border border-dashed border-border">
+        <Plus aria-hidden />
+      </Button>
+    );
+  }
+  return (
+    <Button size="xs" compact variant="secondary" aria-label={`${text}, change ${name}`} onClick={onClick} className="font-mono">
+      {text}
+    </Button>
   );
 }
 
