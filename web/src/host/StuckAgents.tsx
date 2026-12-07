@@ -1,10 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Link, Section, Select, SettingsRow, Skeleton, Switch } from '@ui';
+import { Link, Section, Select, SettingsRow, Skeleton, Switch } from '@ui';
 import { api } from '../api/client';
 import type { BuiltinSettingsView } from '../api/gen/BuiltinSettingsView';
 import { AutoSaveRow, AutoSaveText } from '../common/AutoSave';
 import { CustomizedNotice, type PutInputs } from '../common/BuiltinSettings';
 import { openWorkflow } from '../common/open';
+import { LoadError } from '../common/QueryStatus';
 import { invalidateWorkflow, workflowKeys } from '../workflows/queries';
 
 const KEY = ['stuck-agents'];
@@ -52,7 +53,7 @@ export function StuckAgents() {
       actions={v && <Link onClick={() => openWorkflow(v.workflowId)}>Customize as a workflow →</Link>}
     >
       {!v ? (
-        view.error ? <Alert tone="error">Could not load it: {view.error.message}</Alert> : <Skeleton label="Loading" className="h-24" />
+        view.error ? <LoadError what="These settings" error={view.error} onRetry={() => void view.refetch()} /> : <Skeleton label="Loading" className="h-24" />
       ) : (
         <>
           <AutoSaveRow

@@ -1024,10 +1024,13 @@ describe('inbox', () => {
     expect(screen.getByText(/Nothing waits on you/)).toBeInTheDocument();
   });
 
-  it("says it can't load, not that nothing waits, when the Inbox failed", () => {
-    renderWithQuery(<InboxView items={[]} selectedId={null} onSelect={() => {}} failed />);
-    expect(screen.getByText(/Can't load the Inbox/)).toBeInTheDocument();
+  it("says it can't load, with Retry, not that nothing waits, when the Inbox failed", async () => {
+    const onRetry = vi.fn();
+    renderWithQuery(<InboxView items={[]} selectedId={null} onSelect={() => {}} failed onRetry={onRetry} />);
+    expect(screen.getByRole('alert')).toHaveTextContent("The Inbox could not be loaded: the host isn't answering");
     expect(screen.queryByText(/Nothing waits on you/)).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(onRetry).toHaveBeenCalled();
   });
 });
 
@@ -1073,8 +1076,8 @@ describe('inbox rows (PDT-686)', () => {
 describe('inbox sections (PDT-108)', () => {
   it("says the lists can't load, not that they are empty, when they failed", () => {
     renderWithQuery(<InboxList items={[]} updates={[]} selectedId={null} onSelect={() => {}} failed updatesFailed />);
-    expect(screen.getByText("Can't load the Inbox.")).toBeInTheDocument();
-    expect(screen.getByText("Can't load updates.")).toBeInTheDocument();
+    expect(screen.getByText('The Inbox could not be loaded.')).toBeInTheDocument();
+    expect(screen.getByText('Updates could not be loaded.')).toBeInTheDocument();
     expect(screen.queryByText('Nothing waits on you.')).toBeNull();
     expect(screen.queryByText('No updates.')).toBeNull();
   });

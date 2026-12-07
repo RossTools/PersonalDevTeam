@@ -7,6 +7,7 @@ import type { NotificationChannel } from '../api/gen/NotificationChannel';
 import { useConnections } from '../connections/queries';
 import { AutoSaveRow } from './AutoSave';
 import { openWorkflow } from './open';
+import { LoadError } from './QueryStatus';
 import { invalidateWorkflow } from '../workflows/queries';
 
 // Settings is the home of a behaviour PDT runs as a built-in workflow (PDT-384): plain controls that read and write
@@ -74,7 +75,7 @@ export function BuiltinSettingsSection({ calls, queryKey, label, description, fo
       actions={v && <Link onClick={() => openWorkflow(v.workflowId)}>Customize as a workflow →</Link>}
     >
       {!v ? (
-        view.error ? <Alert tone="error">Could not load it: {view.error.message}</Alert> : <Skeleton label="Loading" className="h-24" />
+        view.error ? <LoadError what="These settings" error={view.error} onRetry={() => void view.refetch()} /> : <Skeleton label="Loading" className="h-24" />
       ) : !v.enabled || v.customized ? (
         <CustomizedNotice name={v.name} workflowId={v.workflowId} follows={follows} off={v.enabled ? undefined : off}
           onReset={() => reset.mutate()} resetting={reset.isPending} />
