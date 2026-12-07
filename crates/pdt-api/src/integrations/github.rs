@@ -13,7 +13,7 @@ use crate::workflow::nodes::github_change_request::GithubChangeRequest;
 use crate::workflow::nodes::github_nightly::GithubNightly;
 use crate::workflow::nodes::github_workflow_latest::GithubWorkflowLatest;
 use crate::workflow::nodes::github_workflow_run::GithubWorkflowRun;
-use crate::workflow::nodes::outside_pr::{PrClose, PrMerge, PrReview, PrTicket};
+use crate::workflow::nodes::outside_pr::{PrClose, PrLabel, PrMerge, PrReview, PrTicket};
 use crate::workflow::nodes::release::GithubRelease;
 use pdt_core::integration::{Icon, PluginCategory, ToolDecl};
 use pdt_core::pm::AskTarget;
@@ -132,6 +132,7 @@ impl Integration for Github {
             Box::new(PrMerge),
             Box::new(PrReview),
             Box::new(PrClose),
+            Box::new(PrLabel),
             Box::new(crate::workflow::nodes::pr_update::PrUpdate),
             Box::new(crate::workflow::nodes::pr_update::PrApproval),
             Box::new(crate::workflow::nodes::base_ci::BaseCi),

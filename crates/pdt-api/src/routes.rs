@@ -573,6 +573,7 @@ pub fn router(state: AppState, web_dir: Option<PathBuf>) -> Router {
         .merge(crate::host_service::router())
         .merge(crate::identity_guard::router())
         .merge(crate::inbox::router())
+        .merge(crate::inbox_ci::router())
         .merge(crate::install_updates::router())
         .merge(crate::issue_links::router())
         .merge(crate::issues::router())

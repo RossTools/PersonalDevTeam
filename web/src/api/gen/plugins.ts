@@ -121,6 +121,10 @@ export const plugins: IntegrationInfo[] = [
         "title": "Close a GitHub pull request"
       },
       {
+        "id": "github.pr.label",
+        "title": "Label a GitHub pull request"
+      },
+      {
         "id": "github.pr.update",
         "title": "Bring a pull request up to date"
       },

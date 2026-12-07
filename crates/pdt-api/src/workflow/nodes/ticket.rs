@@ -238,6 +238,22 @@ pub struct CreateConfig {
     #[serde(default)]
     #[ts(optional)]
     pub labels: Option<Vec<String>>,
+    /// Gates of this run (their step ids) whose answer led here: when the newest answer among them is the user's, the
+    /// ticket is made as the user's own, so one from outside input can go straight to To do or be labelled
+    /// `agentic`. Any other way here is refused.
+    #[serde(default)]
+    #[ts(optional)]
+    pub admit: Option<Vec<String>>,
+}
+
+/// Whether the newest answer of the gates `admit` names in this run is the user's (PDT-822: "Hand to a Coder").
+async fn answered_by_user(cx: &StepCx<'_>, admit: &[String]) -> Result<bool, String> {
+    let steps = cx.st.store.list_steps(&cx.run.id).await.map_err(crate::workflow::err)?;
+    let newest = steps
+        .iter()
+        .filter(|s| s.kind == "gate" && admit.contains(&s.node_id) && s.port.is_some())
+        .max_by_key(|s| s.seq);
+    Ok(newest.is_some_and(|s| s.output.get("answeredBy").and_then(Value::as_str) == Some("user")))
 }
 
 pub struct Create;
@@ -249,7 +265,9 @@ impl NodeKind for Create {
             1,
             Category::Action,
             "Create a ticket",
-            "Creates a ticket in a project (at the top of its stage), e.g. a follow-up. Output: its `id` and `key`.",
+            "Creates a ticket in a project (at the top of its stage), e.g. a follow-up. With `admit` (gates of the \
+             run), it is made as your own when your answer to one of them led here, so a ticket from outside input \
+             can go to To do or be labelled agentic. Output: its `id` and `key`.",
             &[("out", "Then")],
             false,
         )
@@ -274,7 +292,7 @@ impl NodeKind for Create {
                 description: c.description,
                 stage: c.stage,
                 priority: None,
-                labels: c.labels,
+                labels: c.labels.clone(),
                 areas: None,
                 before: None,
                 after: None,
@@ -288,11 +306,18 @@ impl NodeKind for Create {
                 false => TicketSource::Workflow,
             };
             let valid = ValidNewTicket { source, ..input.validate().map_err(crate::workflow::err)? };
+            let by = match c.admit.as_deref().filter(|a| !a.is_empty()) {
+                Some(gates) if answered_by_user(cx, gates).await? => Actor::User,
+                Some(gates) => {
+                    return Err(format!("no answer of yours to {} led here: not made", gates.join(" or ")));
+                }
+                None => Actor::System,
+            };
             let id = uuid::Uuid::now_v7().to_string();
             let t = cx
                 .st
                 .store
-                .create_ticket_by(&id, &c.project, &valid, Actor::System, now_ms())
+                .create_ticket_by(&id, &c.project, &valid, by, now_ms())
                 .await
                 .map_err(crate::workflow::err)?;
             if untrusted {

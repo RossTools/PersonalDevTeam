@@ -1,0 +1,102 @@
+//! A gate's pull request CI as it is now (PDT-822): a gate with `ci` keeps the pull request in its Inbox item's body,
+//! and the Inbox reads its CI when the user looks, not as it was when the question was asked. Reads are kept for a
+//! short while, since the Inbox polls.
+
+use crate::error::{ApiError, OrNotFound};
+use crate::routes::AppState;
+use crate::workflow::nodes::github_change_request::read_with_ci;
+use crate::workflow::nodes::repo_of::repo_for;
+use axum::Json;
+use axum::extract::{Path, State};
+use pdt_core::pr::CiState;
+use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+use ts_rs::TS;
+
+/// How long a read is shown before the pull request is read again.
+const KEEP: Duration = Duration::from_secs(30);
+
+/// A pull request's CI on its head, now.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct InboxCi {
+    /// `open`, `merged` or `closed`; None when it couldn't be read or is gone.
+    pub state: Option<String>,
+    /// Its CI on its head (`passed`, `running`, `failed`, …), when it has any.
+    pub ci: Option<CiState>,
+    /// The pull request's checks.
+    pub url: Option<String>,
+    /// When failed: the failed run, and its failed jobs as a Markdown list.
+    pub ci_url: Option<String>,
+    pub failed_jobs: Option<String>,
+    /// When open: how it stands to merge, in a sentence.
+    pub merge_note: Option<String>,
+    /// Why it couldn't be read.
+    pub error: Option<String>,
+    /// When it was read (ms).
+    #[ts(type = "number")]
+    pub read_at: i64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct GateCi {
+    repo: String,
+    number: u32,
+    branch: String,
+    project_id: Option<String>,
+}
+
+fn kept() -> &'static Mutex<HashMap<String, (Instant, InboxCi)>> {
+    static KEPT: std::sync::OnceLock<Mutex<HashMap<String, (Instant, InboxCi)>>> = std::sync::OnceLock::new();
+    KEPT.get_or_init(Default::default)
+}
+
+async fn read(st: &AppState, g: &GateCi) -> InboxCi {
+    let now = crate::routes::now_ms();
+    let read = async {
+        let of = repo_for(st, g.project_id.as_deref(), &Some(g.repo.clone())).await?;
+        read_with_ci(&of, &g.branch, Some(g.number)).await
+    };
+    match read.await {
+        Ok(Some((_, pr))) => InboxCi {
+            state: Some(pr.state),
+            ci: pr.ci,
+            url: Some(format!("{}/checks", pr.url)),
+            ci_url: pr.ci_url,
+            failed_jobs: pr.failed_jobs.filter(|j| !j.trim().is_empty()),
+            merge_note: pr.merge_note,
+            error: None,
+            read_at: now,
+        },
+        Ok(None) => InboxCi { read_at: now, ..Default::default() },
+        Err(e) => InboxCi { error: Some(e), read_at: now, ..Default::default() },
+    }
+}
+
+/// `GET /api/inbox/{id}/ci`: the CI of the pull request the item's gate asks about, read at most every 30 s.
+async fn ci(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<InboxCi>, ApiError> {
+    let item = st.store.get_inbox_item(&id).await?.or_404("inbox item")?;
+    let g: GateCi = item
+        .body
+        .get("ci")
+        .and_then(|c| serde_json::from_value(c.clone()).ok())
+        .ok_or_else(|| ApiError::invalid("this item shows no pull request's CI"))?;
+    let fresh = |(at, _): &(Instant, InboxCi)| at.elapsed() < KEEP;
+    if let Some((_, c)) = kept().lock().unwrap_or_else(|e| e.into_inner()).get(&id).filter(|k| fresh(k)) {
+        return Ok(Json(c.clone()));
+    }
+    let c = read(&st, &g).await;
+    let mut k = kept().lock().unwrap_or_else(|e| e.into_inner());
+    k.retain(|_, v| fresh(v));
+    k.insert(id, (Instant::now(), c.clone()));
+    Ok(Json(c))
+}
+
+/// This module's API routes; `routes::router` merges them under `/api`.
+pub(crate) fn router() -> axum::Router<crate::AppState> {
+    axum::Router::new().route("/inbox/{id}/ci", axum::routing::get(ci))
+}

@@ -22,7 +22,7 @@ import { STORAGE_PATH, useCleanFinished } from '../projects/worktreeStorage';
 import type { ItemLink } from './ItemLinks';
 import {
   CHECKS_PATH, commandNoticeOf, confirmOf, CONNECT_PATH, decideRowsOf, dismissable, gateQuestion, MCP_SERVERS_PATH, noticeText, outcomeTone, passesOf, proposalOf,
-  againstRecommendation, holdsTicket, inboxTargets, loginStepsOf, longTitle, needsConfirm, proposalPath, recommendationOf, recommendationTone, questionsOf, resends, ticketProposalOf, triageOf,
+  againstRecommendation, gateCiOf, holdsTicket, inboxTargets, loginStepsOf, longTitle, needsConfirm, proposalPath, recommendationOf, recommendationTone, questionsOf, resends, ticketProposalOf, triageOf,
 } from './model';
 import { useAnswersHeld } from '../common/answerGuard';
 import { answerApproval, approveCommand } from './approval';
@@ -35,6 +35,7 @@ import { capitalize, formatBytes } from '../common/text';
 import { commandText } from '../runs/ApproveCommands';
 import { invalidateCommands } from '../runs/queries';
 import { inboxKeys } from './queries';
+import { GateCi } from './GateCi';
 
 /** One of an item's actions. */
 export interface ItemAction {
@@ -644,6 +645,8 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
                   Any other choice asks you to confirm it.
                 </Callout>
               )}
+              {/* The pull request's CI as it is now (PDT-822), not as it was when asked. */}
+              {gateCiOf(item) && <GateCi itemId={item.id} />}
               {/* The whole question, when the title is only its step's name or first line (PDT-306: a pull request's review). */}
               {question && <AgentMessage aria-label="Question" name={from} label={from}><Markdown>{question}</Markdown></AgentMessage>}
               {/* What the gate is about, when its step says more than its question (PDT-288: a missing nightly). */}

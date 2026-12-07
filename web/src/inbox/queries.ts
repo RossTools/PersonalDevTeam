@@ -6,4 +6,6 @@ export const inboxKeys = {
   list: ['inbox', 'list'] as const,
   /** The last answers given (Recently answered), from the event log. */
   answered: ['inbox', 'answered'] as const,
+  /** A gate's pull request CI, as it is now. */
+  ci: (id: string) => ['inbox', 'ci', id] as const,
 };

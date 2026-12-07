@@ -98,7 +98,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `untrusted::untrusted_run` / `run_source`, never the run's own trigger alone.
 - **An outside pull request merges only on the user's approval of its own diff, or the Dependabot rule.** In "Review
   outside pull requests" (`workflow/outside_prs.rs`) every `github.pr.merge` and `github.pr.update` is reached only
-  through a gate's Approve & merge, the Dependabot condition, or `github.pr.approval` `kept`, which holds only when the
+  through a gate's Approve & merge or Run full CI, then merge (which adds only the labels the template's `ciLabels`
+  allows, then records the approval as Approve does), the Dependabot condition, or `github.pr.approval` `kept`, which holds only when the
   new head's own diff id (`base_ci::diff_id`: per-file patches without hunk positions; None for no files or a file
   without a patch, or for a file list the forge cut off: `Forge::change_request_files_whole`) equals the one recorded at the approval (the test `merges_and_posts_are_gated` checks the paths).
   `record` saves a diff only while the PR's head is the approved one (read before and after its files), and Request
@@ -123,6 +124,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   prompt or proposal), not a process that means to: `GET /api/ui/token` hands the token to any request that sends
   `Sec-Fetch-Site: same-origin`, which a local process can (see "Requests" for the trust model). A new route that acts
   as the user still checks the token, and nothing may treat it as proof a person clicked.
+- **A workflow lets an external ticket in only on the user's answer.** `ticket.create` in a run outside input started
+  makes an external ticket (`untrusted::untrusted_run`), which the store's Todo gate keeps out of To do and `agentic`
+  unless it is made as the user's: only with `admit`, when the newest answer of the gates it names in that run has
+  `answeredBy: user` (set only by `engine::commands::answer`, never by a choice made ahead). "Hand to a Coder" in the
+  outside-PR template is the one use.
 - **A PM call that may let an external ticket in is held for the user's yes before its request can be seen**
   (`pm::request_opening`, called as the `Request` event comes in, before it is stored): the user's Allow only counts
   for a held request (`Grants::answered`), so holding it later (in `pm::request_opened`, a spawned task) loses a yes

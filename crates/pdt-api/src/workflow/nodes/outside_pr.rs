@@ -81,7 +81,7 @@ macro_rules! names_a_pr {
         }
     )*};
 }
-names_a_pr!(PrTicketConfig, PrMergeConfig, PrReviewConfig, PrCloseConfig);
+names_a_pr!(PrTicketConfig, PrMergeConfig, PrReviewConfig, PrCloseConfig, PrLabelConfig);
 
 // ---- github.pr.ticket ----
 
@@ -507,9 +507,152 @@ impl NodeKind for PrClose {
     }
 }
 
+// ---- github.pr.label ----
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct PrLabelConfig {
+    /// The repository (`owner/name`, `{{trigger.repo}}`).
+    pub repo: String,
+    /// The pull request's number (`{{trigger.number}}`).
+    #[ts(type = "number | string")]
+    pub number: Value,
+    /// The labels to add: a list, or text with commas (`{{steps.review.data.labels}}`).
+    #[serde(default)]
+    #[ts(type = "Array<string> | string | null")]
+    pub labels: Value,
+    /// Only these may be added (others are left out, as `dropped`): a list, or text with commas. Empty: any.
+    #[serde(default)]
+    #[ts(type = "Array<string> | string | null")]
+    pub allowed: Value,
+    /// The labels to add when `labels` comes to none (after `allowed`).
+    #[serde(default)]
+    #[ts(type = "Array<string> | string | null")]
+    pub fallback: Value,
+    /// Labels it is known to have (`{{trigger.labels}}`), besides those GitHub says it has now: left out, as adding
+    /// one again starts nothing.
+    #[serde(default)]
+    #[ts(type = "Array<string> | string | null")]
+    pub has: Value,
+}
+
+/// How far `at` is set back, for a clock a little ahead of the forge's.
+const CLOCK_SLACK_MS: i64 = 60_000;
+
+/// A label list as a config gives it: a list, or text with commas; blanks and repeats dropped.
+fn label_list(v: &Value) -> Vec<String> {
+    let items: Vec<String> = match v {
+        Value::Array(a) => a.iter().filter_map(Value::as_str).map(String::from).collect(),
+        Value::String(s) => s.split([',', '\n']).map(String::from).collect(),
+        _ => vec![],
+    };
+    let mut out: Vec<String> = vec![];
+    for l in items.iter().map(|l| l.trim()).filter(|l| !l.is_empty() && !l.contains("{{")) {
+        if !out.iter().any(|o| o.eq_ignore_ascii_case(l)) {
+            out.push(l.to_string());
+        }
+    }
+    out
+}
+
+/// The labels to add, and those `allowed` leaves out.
+fn labels_to_add(c: &PrLabelConfig) -> (Vec<String>, Vec<String>) {
+    let allowed = label_list(&c.allowed);
+    let ok = |l: &String| allowed.is_empty() || allowed.iter().any(|a| a.eq_ignore_ascii_case(l));
+    let (mut add, dropped): (Vec<String>, Vec<String>) = label_list(&c.labels).into_iter().partition(ok);
+    if add.is_empty() {
+        add = label_list(&c.fallback).into_iter().filter(ok).collect();
+    }
+    (add, dropped)
+}
+
+pub struct PrLabel;
+
+impl NodeKind for PrLabel {
+    fn spec(&self) -> KindSpec {
+        spec::<PrLabelConfig, Value>(
+            "github.pr.label",
+            1,
+            Category::Action,
+            "Label a GitHub pull request",
+            "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). \
+             With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s \
+             are added. Those it has already (GitHub's, and `has`) aren't added again (`already`). Output: `added`, \
+             `dropped`, `already`, and `at` (ms, a minute early for clocks apart) when one was new, to tell CI runs \
+             since.",
+            &[("out", "Then")],
+            false,
+        )
+    }
+
+    fn outward(&self, _config: &Value) -> bool {
+        true
+    }
+
+    /// A label added twice is there once.
+    fn rerun_safe(&self, _input: &Value) -> bool {
+        true
+    }
+
+    fn check(&self, config: &Value) -> Result<(), String> {
+        parse::<PrLabelConfig>(config)?.pr().check()
+    }
+
+    fn run<'a>(&'a self, cx: &'a StepCx<'a>, input: Value) -> BoxFut<'a, Result<Outcome, String>> {
+        Box::pin(async move {
+            let c: PrLabelConfig = parse(&input)?;
+            let (repo, number) = c.pr().resolved()?;
+            let (add, dropped) = labels_to_add(&c);
+            if cx.dry_run {
+                let would = format!("label {repo}#{number}: {}", add.join(", "));
+                return Ok(Outcome::next("out", json!({"would": would, "added": add, "dropped": dropped})));
+            }
+            // Those it has already: adding one again starts no CI, so nothing would come after `at`.
+            let r = repo.clone();
+            let now =
+                gh(cx, move |f| f.issue(&r, u64::from(number))).await?.map(|i| i.issue.labels).unwrap_or_default();
+            let has: Vec<String> = label_list(&c.has).into_iter().chain(now).collect();
+            let (already, add): (Vec<String>, Vec<String>) =
+                add.into_iter().partition(|l| has.iter().any(|h| h.eq_ignore_ascii_case(l)));
+            if add.is_empty() {
+                return Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already})));
+            }
+            let (r, labels) = (repo.clone(), add.clone());
+            gh(cx, move |f| f.add_labels(&r, u64::from(number), &labels)).await?;
+            let at = now_ms() - CLOCK_SLACK_MS;
+            Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already, "at": at})))
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PDT-822: only the allowed labels go on, the fallback's when none of the given ones does.
+    #[test]
+    fn labels_are_kept_to_the_allowed_ones() {
+        let c = |labels: Value, allowed: Value, fallback: Value| PrLabelConfig {
+            repo: "o/r".into(),
+            number: json!(1),
+            labels,
+            allowed,
+            fallback,
+            has: Value::Null,
+        };
+        let known = json!(["windows", "macos"]);
+        assert_eq!(
+            labels_to_add(&c(json!(["Windows", "ship-it", "windows"]), known.clone(), Value::Null)),
+            (vec!["Windows".to_string()], vec!["ship-it".to_string()])
+        );
+        assert_eq!(labels_to_add(&c(json!("macos, windows"), known.clone(), Value::Null)).0, ["macos", "windows"]);
+        assert_eq!(labels_to_add(&c(Value::Null, known.clone(), known.clone())).0, ["windows", "macos"]);
+        assert_eq!(labels_to_add(&c(json!(["nope"]), known.clone(), known.clone())).0, ["windows", "macos"]);
+        assert_eq!(labels_to_add(&c(json!("{{steps.review.data.labels}}"), json!([]), Value::Null)).0, [] as [&str; 0]);
+        assert_eq!(labels_to_add(&c(json!(["any"]), Value::Null, Value::Null)).0, ["any"]);
+        assert!(PrLabel.check(&json!({"repo": "{{trigger.repo}}", "number": "{{trigger.number}}"})).is_ok());
+    }
 
     #[test]
     fn configs_are_checked() {

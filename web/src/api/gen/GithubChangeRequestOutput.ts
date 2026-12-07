@@ -24,6 +24,10 @@ ciUrl?: string,
  */
 failedJobs?: string, 
 /**
+ * With `ci`: when the newest CI run on its head was started (ms), to tell runs since something (labels added).
+ */
+ciSince?: number, 
+/**
  * With `ci`, when open: whether it is set to merge (in the merge queue, on auto-merge, or held for PDT to merge).
  */
 mergeSet?: boolean, 

@@ -41,6 +41,15 @@ async fn setup() -> Env {
 /// As [`setup`], with `template`: the Review outside pull requests template instantiated for the project (with
 /// `tickets` as given, or its default) in place of "PDT pull request review".
 async fn setup_with(template: Option<Option<bool>>) -> Env {
+    let params = template.map(|tickets| match tickets {
+        Some(t) => json!({"tickets": t}),
+        None => json!({}),
+    });
+    setup_params(params).await
+}
+
+/// As [`setup`], with the template instantiated with `params` (Some) in place of "PDT pull request review".
+async fn setup_params(template: Option<Value>) -> Env {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
@@ -91,11 +100,7 @@ async fn setup_with(template: Option<Option<bool>>) -> Env {
             assert_eq!(w["enabled"], true, "{w}");
             w["id"].as_str().unwrap().to_string()
         }
-        Some(tickets) => {
-            let params = match tickets {
-                Some(t) => json!({"tickets": t}),
-                None => json!({}),
-            };
+        Some(params) => {
             let body = json!({"params": params, "scope": "project", "projectId": project});
             let (s, w) =
                 call(&app, "POST", "/api/workflow-templates/builtin:review-outside-prs/instantiate", Some(body)).await;
@@ -292,8 +297,13 @@ async fn say(env: &Env, session: &str, text: &str) -> String {
 
 /// The reviewer submits `outcome`; the run then waits at the Inbox (`decide`).
 async fn review(env: &Env, session: &str, outcome: &str, feedback: &str) -> (String, String) {
+    review_with(env, session, outcome, json!({"feedback": feedback})).await
+}
+
+/// [`review`], with the review's `data` as given.
+async fn review_with(env: &Env, session: &str, outcome: &str, data: Value) -> (String, String) {
     first_prompt(env, session).await;
-    let args = json!({"outcome": outcome, "summary": format!("Suggests {outcome}."), "data": {"feedback": feedback}});
+    let args = json!({"outcome": outcome, "summary": format!("Suggests {outcome}."), "data": data});
     let said = say(env, session, &format!("mcp: submit_outcome {args}")).await;
     assert!(said.starts_with("mcp submit_outcome:"), "{said}");
     let id = newest_run(env).await;
@@ -1749,7 +1759,7 @@ async fn the_forge_down_while_a_merge_is_watched_asks_the_user() {
     asks_didnt_merge(&env, &id, "watch").await;
 }
 
-/// GitHub down just before the question after a review: it is asked all the same, its CI line saying why.
+/// GitHub down just before the question after a review: it is asked all the same, saying why CI wasn't read.
 #[tokio::test]
 async fn the_forge_down_after_a_review_still_asks() {
     let env = setup_with(Some(None)).await;
@@ -1765,7 +1775,7 @@ async fn the_forge_down_after_a_review_still_asks() {
     assert_eq!(retries_run_out(&env, &id, "ci_now").await, "decide");
     let gate = gates(&env).await.into_iter().next().expect("asked");
     let q = gate["body"]["question"].as_str().unwrap();
-    assert!(q.contains("CI on its head: ") && q.contains("GitHub is down"), "{q}");
+    assert!(q.contains("GitHub is down"), "{q}");
     assert!(q.contains("Suggests merge."), "{q}");
     untouched(&env.gh);
 }
@@ -1878,4 +1888,261 @@ async fn another_prs_push_doesnt_wake_the_base_wait() {
     );
     assert_eq!(waiting(&env, &run_id).await.0, "wait_base");
     assert_eq!(waits().await, 1, "not woken");
+}
+
+// ---- PDT-822: acting on the reviewer's suggestion ----
+
+/// The choices the gate offers, and the one Enter takes (empty for none).
+fn offered(gate: &Value) -> (Vec<String>, String) {
+    let choices = gate["choices"].as_array().unwrap();
+    let ids = choices.iter().map(|c| c["id"].as_str().unwrap().to_string()).collect();
+    let primary = choices.iter().find(|c| c["primary"] == true).map(|c| c["id"].as_str().unwrap().to_string());
+    (ids, primary.unwrap_or_default())
+}
+
+/// A Dependabot update is never asked for changes it won't answer: Ignore this version and Recreate instead, the
+/// reviewer's suggestion leading. Ignore posts Dependabot's command for the update's kind.
+#[tokio::test]
+async fn a_dependabot_update_is_asked_with_its_own_choices() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let pr = outside(701, "dependabot[bot]", "Bump axum from 0.7.0 to 0.8.0", "dependabot/cargo/axum", 1);
+    look(&env, vec![pr]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review(&env, &session, "recreate", "").await;
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    let (ids, primary) = offered(&gate);
+    assert_eq!(ids, ["approve_merge", "hand_to_coder", "ignore_version", "recreate", "close"], "{gate}");
+    assert_eq!(primary, "recreate", "the reviewer's suggestion leads: {gate}");
+    let titles: Vec<&str> = gate["choices"].as_array().unwrap().iter().map(|c| c["title"].as_str().unwrap()).collect();
+    assert!(titles.contains(&"Ignore this version") && titles.contains(&"Hand to a Coder"), "{titles:?}");
+    // Its CI is read when the user looks.
+    assert_eq!(gate["body"]["ci"]["branch"], "dependabot/cargo/axum", "{gate}");
+    untouched(&env.gh);
+
+    // Request changes isn't one of the choices for it.
+    let (s, v) = call(
+        &env.app,
+        "POST",
+        &format!("/api/workflow-runs/{run_id}/steps/{step}/answer"),
+        Some(json!({"choice": "request_changes"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+
+    answer(&env, &run_id, &step, "ignore_version", None).await;
+    assert_eq!(run(&env, &run_id).await["status"], "succeeded");
+    let said = env.gh.issue_comments.lock().unwrap().clone();
+    assert_eq!(said, [(RELEASE_REPO.to_string(), 701, "@dependabot ignore this major version".to_string())]);
+
+    // A grouped update can't skip "this version": Recreate stays.
+    let group = RepoChangeRequest {
+        body: "Updates `a` from 1.0.0 to 2.0.0\nUpdates `b` from 1.0.0 to 1.1.0".into(),
+        ..outside(702, "dependabot[bot]", "Bump the cargo group with 2 updates", "dependabot/cargo/group", 2)
+    };
+    look(&env, vec![group]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review(&env, &session, "merge", "").await;
+    let gate = gates(&env).await.into_iter().find(|g| g["title"].as_str().unwrap().starts_with("#702")).unwrap();
+    let (ids, primary) = offered(&gate);
+    assert_eq!(ids, ["approve_merge", "hand_to_coder", "recreate", "close"], "{gate}");
+    assert_eq!(primary, "approve_merge");
+    answer(&env, &run_id, &step, "recreate", None).await;
+    assert_eq!(run(&env, &run_id).await["status"], "succeeded");
+    let said = env.gh.issue_comments.lock().unwrap().clone();
+    assert_eq!(said.last().unwrap().2, "@dependabot recreate");
+}
+
+/// A suggestion the pull request isn't offered leads to the nearest choice that is, never to a merge: `ignore` on a
+/// grouped update to Close, `changes` on Dependabot's to Hand to a Coder.
+#[tokio::test]
+async fn a_suggestion_not_offered_never_makes_merge_the_default() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let group = RepoChangeRequest {
+        body: "Updates `a` from 1.0.0 to 2.0.0\nUpdates `b` from 1.0.0 to 1.1.0".into(),
+        ..outside(707, "dependabot[bot]", "Bump the cargo group with 2 updates", "dependabot/cargo/g707", 1)
+    };
+    look(&env, vec![group]).await;
+    let session = reviewer(&env, &mut seen).await;
+    review(&env, &session, "ignore", "").await;
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    let (ids, primary) = offered(&gate);
+    assert_eq!(ids, ["approve_merge", "hand_to_coder", "recreate", "close"], "{gate}");
+    assert_eq!(primary, "close", "{gate}");
+    assert_eq!(gate["body"]["recommendation"]["choice"], "close", "the Inbox asks again before a merge: {gate}");
+
+    let bump = outside(708, "dependabot[bot]", "Bump axum from 0.7.0 to 0.8.0", "dependabot/cargo/a708", 2);
+    look(&env, vec![bump]).await;
+    let session = reviewer(&env, &mut seen).await;
+    review(&env, &session, "changes", "Port it.").await;
+    let gate = gates(&env).await.into_iter().find(|g| g["title"].as_str().unwrap().starts_with("#708")).unwrap();
+    assert_eq!(offered(&gate).1, "hand_to_coder", "{gate}");
+}
+
+/// Run full CI, then merge: the labels the reviewer named (of those that run more CI) go on, and it merges once CI
+/// on its head passes, as Approve & merge does.
+#[tokio::test]
+async fn run_full_ci_then_merge_adds_the_labels_and_waits_for_ci() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows", "macos"]}))).await;
+    let mut seen = HashSet::new();
+    let pr = outside(703, "al", "Use windows-sys 0.61", "patch-703", 1);
+    look(&env, vec![pr]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) =
+        review_with(&env, &session, "full_ci", json!({"labels": ["windows", "deploy"], "checks": "- Look at it"}))
+            .await;
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    let (ids, primary) = offered(&gate);
+    assert_eq!(ids, ["approve_merge", "full_ci_merge", "hand_to_coder", "request_changes", "close"], "{gate}");
+    assert_eq!(primary, "full_ci_merge", "{gate}");
+    assert!(gate["body"]["question"].as_str().unwrap().contains("- Look at it"), "the checks by hand: {gate}");
+    untouched(&env.gh);
+
+    // Its head's CI passed before the labels: that run doesn't count for them.
+    env.gh.set_runs("patch-703", vec![ci("patch-703", "sha-703", CiState::Passed)]);
+    answer(&env, &run_id, &step, "full_ci_merge", None).await;
+    let labels = env.gh.added_labels.lock().unwrap().clone();
+    assert_eq!(labels, [(RELEASE_REPO.to_string(), 703, vec!["windows".to_string()])], "only a CI label");
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_ci");
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_ci", "not on the run from before the labels");
+    assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "not merged yet");
+    // The labelled run passes.
+    let labelled = CiRun {
+        id: "2".into(),
+        created_at: "2999-01-01T00:00:00Z".into(),
+        ..ci("patch-703", "sha-703", CiState::Passed)
+    };
+    env.gh.set_runs("patch-703", vec![labelled]);
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "watch_wait", "set to merge, and watched");
+    let calls = env.gh.calls.lock().unwrap().clone();
+    assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 703 squash")), "{calls:?}");
+}
+
+/// A label the pull request has already (its CI ran with it) isn't added again, and its CI counts as it is: adding it
+/// again would start no run, and the merge would wait for one that never comes.
+#[tokio::test]
+async fn run_full_ci_with_the_label_on_already_merges_on_its_ci() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let mut seen = HashSet::new();
+    let pr = RepoChangeRequest { labels: vec!["Windows".into()], ..outside(709, "al", "Again", "patch-709", 1) };
+    look(&env, vec![pr]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review_with(&env, &session, "full_ci", json!({"labels": ["windows"]})).await;
+    env.gh.set_runs("patch-709", vec![ci("patch-709", "sha-709", CiState::Passed)]);
+    answer(&env, &run_id, &step, "full_ci_merge", None).await;
+    assert!(env.gh.added_labels.lock().unwrap().is_empty(), "not added again");
+    let r = run(&env, &run_id).await;
+    let labels = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "labels").unwrap()["output"].clone();
+    assert_eq!((labels["already"].clone(), labels.get("at")), (json!(["windows"]), None), "{labels}");
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_ci");
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "watch_wait", "set to merge on the CI it had");
+    let calls = env.gh.calls.lock().unwrap().clone();
+    assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 709 squash")), "{calls:?}");
+}
+
+/// Without labels that run more CI, the choice isn't offered, and Enter doesn't take a merge the review held back.
+#[tokio::test]
+async fn run_full_ci_needs_labels() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    look(&env, vec![outside(704, "al", "A thing", "patch-704", 1)]).await;
+    let session = reviewer(&env, &mut seen).await;
+    review(&env, &session, "full_ci", "").await;
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    let (ids, primary) = offered(&gate);
+    assert!(!ids.contains(&"full_ci_merge".to_string()), "{gate}");
+    assert_eq!(primary, "", "no choice leads: {gate}");
+}
+
+/// Hand to a Coder: a ticket for the fix, in To do for an agent, let in by the user's answer, with what the review
+/// asked for and where to make it; nothing is posted on the pull request.
+#[tokio::test]
+async fn hand_to_a_coder_makes_a_ticket_in_to_do() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let pr = outside(705, "dependabot[bot]", "Bump windows-sys from 0.61.0 to 0.101.0", "dependabot/cargo/ws", 1);
+    look(&env, vec![pr]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review_with(&env, &session, "fix", json!({"fix": "Port the calls to the new API."})).await;
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    assert_eq!(offered(&gate).1, "hand_to_coder", "{gate}");
+    answer(&env, &run_id, &step, "hand_to_coder", Some("Keep it small.")).await;
+    let r = run(&env, &run_id).await;
+    assert_eq!(r["status"], "succeeded", "{r}");
+    let t = the_ticket(&env).await;
+    assert_eq!((t["stage"].as_str(), t["source"].as_str()), (Some("todo"), Some("external")), "{t}");
+    assert_eq!(t["admitted"], true, "let in by the user's answer: {t}");
+    assert_eq!(t["labels"], json!(["agentic"]), "{t}");
+    let d = t["description"].as_str().unwrap();
+    for part in ["Port the calls to the new API.", "Keep it small.", "dependabot/cargo/ws", "/pull/705"] {
+        assert!(d.contains(part), "{part}: {d}");
+    }
+    assert_eq!(r["output"]["ticket"], t["key"], "{r}");
+    untouched(&env.gh);
+    assert!(env.gh.issue_comments.lock().unwrap().is_empty());
+}
+
+/// The gate's CI is read when the user looks: the Inbox asks for it by the item.
+#[tokio::test]
+async fn the_inbox_reads_the_gates_ci_now() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    look(&env, vec![outside(706, "al", "A thing", "patch-706", 1)]).await;
+    let session = reviewer(&env, &mut seen).await;
+    review(&env, &session, "merge", "").await;
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    let q = gate["body"]["question"].as_str().unwrap();
+    assert!(!q.contains("CI on its head"), "no CI from when it was asked: {q}");
+    env.gh.set_runs("patch-706", vec![ci("patch-706", "sha-706", CiState::Running)]);
+    let id = gate["id"].as_str().unwrap();
+    let (s, v) = call(&env.app, "GET", &format!("/api/inbox/{id}/ci"), None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!((v["state"].as_str(), v["ci"].as_str()), (Some("open"), Some("running")), "{v}");
+    assert!(v["url"].as_str().unwrap().ends_with("/pull/706/checks"), "{v}");
+}
+
+/// Dry runs follow each answer to the questions (`answers`), with the labels that run more CI.
+#[tokio::test]
+async fn dry_runs_follow_each_choice() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let payload = json!({"projectId": env.project, "repo": RELEASE_REPO, "number": 20, "title": "T", "body": "B",
+        "url": format!("https://github.com/{RELEASE_REPO}/pull/20"), "author": "dependabot[bot]", "kind": "bot",
+        "headRepo": RELEASE_REPO, "headBranch": "b", "headSha": "s", "fork": false, "base": "main", "labels": [],
+        "draft": false, "changedFiles": 1, "additions": 1, "deletions": 0, "updateType": "major",
+        "createdAt": at(1), "previousHead": null, "merged": false});
+    let dry = |answers: Value| {
+        let body = json!({"workflowId": env.wf, "answers": answers,
+                          "event": {"type": "github.pull_request.opened", "payload": payload}});
+        let app = env.app.clone();
+        async move {
+            let (s, v) = call(&app, "POST", "/api/workflows/dry-run", Some(body)).await;
+            assert_eq!(s, StatusCode::OK, "{v}");
+            let steps: Vec<String> =
+                v["run"]["steps"].as_array().unwrap().iter().map(|s| s["nodeId"].as_str().unwrap().into()).collect();
+            (steps, v)
+        }
+    };
+    let (unanswered, v) = dry(json!({})).await;
+    assert_eq!(unanswered.last().map(String::as_str), Some("unanswered"), "{v}");
+    for (choice, through, end) in [
+        ("full_ci_merge", "labels", "merged"),
+        ("approve_merge", "approved", "merged"),
+        ("hand_to_coder", "fix_ticket", "handed"),
+        ("ignore_version", "ignore", "closed_pr"),
+        ("recreate", "recreate", "recreating"),
+        ("close", "decide_close", "closed_pr"),
+    ] {
+        let (steps, v) = dry(json!({"review": "merge", "decide": choice})).await;
+        assert!(steps.contains(&through.to_string()), "{choice}: {v}");
+        assert_eq!(steps.last().map(String::as_str), Some(end), "{choice}: {v}");
+        assert_eq!(v["run"]["status"], "succeeded", "{choice}: {v}");
+    }
+    let (steps, v) = dry(json!({"review": "fix", "decide": "hand_to_coder"})).await;
+    let review = v["run"]["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "review").unwrap();
+    assert_eq!(review["port"], "fix", "{v}");
+    assert!(steps.contains(&"fix_ticket".to_string()), "{v}");
 }

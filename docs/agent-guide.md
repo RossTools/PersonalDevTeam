@@ -194,7 +194,7 @@ person's consent. Check a document with `/validate` and try it with `/dry-run` b
 | `GET /api/workflows?project=<id>` | the workflows that apply to the project, with `enabled` |
 | `GET /api/workflows/catalog` | every trigger, condition and action, with its config schema and ports |
 | `GET /api/workflow-runs?ticket=<id>` | the runs about a ticket; `GET /api/workflow-runs/<id>` has each step's input, output and port |
-| `POST /api/workflows/validate` · `/dry-run` | `{doc}` checks a document; `{doc or workflowId, event: {type, payload}}` shows what each step would do, changing nothing |
+| `POST /api/workflows/validate` · `/dry-run` | `{doc}` checks a document; `{doc or workflowId, event: {type, payload}, answers?}` shows what each step would do, changing nothing; `answers` (`{"<step id>": "<port>"}`) picks a gate's choice or an agent step's outcome |
 | `GET /api/workflows/<id>/versions` · `/diff?from=&to=` | the versions (`status`: `saved`, `proposed`, `discarded`) and what changed between two |
 | `GET /api/workflows/<id>/export` · `POST /api/workflows/export {ids}` | workflows as one export text (`format: "pdt-workflow"`; project ids become `{"$project": "<KEY>"}`; `requires` lists the connections, personas and projects they need), to import into another PDT |
 | `POST /api/workflows/import` | `{text, check: true}` reports what each needed name is here (`found`, `missing`, `kind_mismatch`) and same-named workflows; `{text, mapping, targets}` imports, with `mapping: {connections, personas, projects}` (missing names to local ones, or `null`) and one `target` per workflow (`scope`/`projectId`, and on a name clash `copy: true` or `versionOf: <id>`). Imported workflows start off |

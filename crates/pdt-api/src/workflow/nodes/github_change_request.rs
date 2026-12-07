@@ -65,6 +65,10 @@ pub struct GithubChangeRequestOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub failed_jobs: Option<String>,
+    /// With `ci`: when the newest CI run on its head was started (ms), to tell runs since something (labels added).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional, type = "number")]
+    pub ci_since: Option<i64>,
     /// With `ci`, when open: whether it is set to merge (in the merge queue, on auto-merge, or held for PDT to merge).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
@@ -140,9 +144,15 @@ fn change_output(pr: ChangeRequest) -> GithubChangeRequestOutput {
         failure: None,
         ci_url: None,
         failed_jobs: None,
+        ci_since: None,
         merge_set: None,
         merge_note: None,
     }
+}
+
+/// When the newest of a CI status's runs was started (ms).
+fn newest_run(ci: Option<&CiStatus>) -> Option<i64> {
+    ci?.runs.iter().filter_map(|r| pdt_core::conversation::devin::iso_ms(&r.created_at)).max()
 }
 
 /// A pull request read with its CI, and the port it leaves by: `failed` when it is open and a check on its head
@@ -189,6 +199,7 @@ fn ci_output(pr: PullRequestStatus) -> (&'static str, GithubChangeRequestOutput)
         state: state_name(pr.state).into(),
         merged: pr.state == PrState::Merged,
         head_sha: pr.head_sha,
+        ci_since: newest_run(pr.ci.as_ref()),
         ci: pr.ci.map(|c| c.state),
         failure,
         ci_url,
@@ -197,6 +208,79 @@ fn ci_output(pr: PullRequestStatus) -> (&'static str, GithubChangeRequestOutput)
         merge_note,
     };
     (port, out)
+}
+
+/// A pull request read by its head `branch` (and `number`, when another has the same branch name) with its CI on its
+/// head, and the port that says how it stands (`open`, `failed`, `merged`, `closed`); None when there is none.
+pub(crate) async fn read_with_ci(
+    of: &RepoOf,
+    branch: &str,
+    number: Option<u32>,
+) -> Result<Option<(&'static str, GithubChangeRequestOutput)>, String> {
+    let RepoOf { repo, forge, ci } = of;
+    let args = crate::github::ReadArgs {
+        forge: Some(forge.clone()),
+        ci: ci.clone(),
+        repo: repo.clone(),
+        branch: branch.to_string(),
+        since: 0,
+        was_queued: false,
+        queue_cache: None,
+        known: Default::default(),
+        branch_head: None,
+        last_pr_head: None,
+    };
+    let read = forge_call(forge, move |_| {
+        let r = crate::github::read_attempt(&args)?;
+        match r.forge_error.clone() {
+            Some(e) => Err(ForgeError::Failed(e)),
+            None => Ok(r.pr_with_ci()),
+        }
+    })
+    .await?;
+    if let Some(pr) = read.filter(|pr| number.is_none_or(|n| n == pr.number)) {
+        return Ok(Some(ci_output(pr)));
+    }
+    // The branch's newest is another pull request (a later release's, or PDT-269 another fork's branch of the same
+    // name): this one by number, with the CI on its own head when it is open.
+    let found = match number {
+        Some(n) => {
+            let r = repo.clone();
+            forge_call(forge, move |f| f.change_request_number(&r, n)).await?
+        }
+        None => None,
+    };
+    let Some(pr) = found else { return Ok(None) };
+    if pr.state != PrState::Open {
+        return Ok(Some((state_name(pr.state), change_output(pr))));
+    }
+    let mut all = vec![];
+    for p in ci {
+        let (r, b, sha) = (repo.clone(), branch.to_string(), pr.head_sha.clone());
+        all.extend(CiStatus::of(&ci_call(p, move |p| p.runs(&r, &b, Some(&sha))).await?, &pr.head_sha));
+    }
+    let status = CiStatus::combine(all);
+    let stand = MergeStand {
+        auto_merge: pr.auto_merge,
+        in_queue: pr.in_merge_queue,
+        position: pr.queue_position,
+        held: false,
+        removal: pr.queue_removal.as_ref(),
+    };
+    let (set, note) = stand.of();
+    let mut out = change_output(pr);
+    (out.merge_set, out.merge_note) = (Some(set), Some(note));
+    out.ci = status.as_ref().map(|c| c.state);
+    out.ci_since = newest_run(status.as_ref());
+    let port = match status.filter(|c| c.state == CiState::Failed) {
+        Some(c) => {
+            (out.failure, out.ci_url, out.failed_jobs) =
+                (Some("ci".into()), Some(c.url.clone()), Some(c.failed_jobs_markdown()));
+            "failed"
+        }
+        None => "open",
+    };
+    Ok(Some((port, out)))
 }
 
 pub struct GithubChangeRequest;
@@ -278,72 +362,11 @@ impl NodeKind for GithubChangeRequest {
             if c.ci {
                 let branch = nonblank(&c.branch).ok_or("ci needs branch")?.to_string();
                 let number = number_of(&c.number).transpose()?;
-                let (r, b) = (repo.clone(), branch.clone());
-                let args = crate::github::ReadArgs {
-                    forge: Some(forge.clone()),
-                    ci: ci.clone(),
-                    repo: r,
-                    branch: b,
-                    since: 0,
-                    was_queued: false,
-                    queue_cache: None,
-                    known: Default::default(),
-                    branch_head: None,
-                    last_pr_head: None,
-                };
-                let read = forge_call(&forge, move |_| {
-                    let r = crate::github::read_attempt(&args)?;
-                    match r.forge_error.clone() {
-                        Some(e) => Err(ForgeError::Failed(e)),
-                        None => Ok(r.pr_with_ci()),
-                    }
-                })
-                .await?;
-                if let Some(pr) = read.filter(|pr| number.is_none_or(|n| n == pr.number)) {
-                    let (port, out) = ci_output(pr);
-                    return Ok(Outcome::next(port, out));
-                }
-                // The branch's newest is another pull request (a later release's, or PDT-269 another fork's branch of
-                // the same name): this one by number, with the CI on its own head when it is open.
-                let found = match number {
-                    Some(n) => {
-                        let r = repo.clone();
-                        forge_call(&forge, move |f| f.change_request_number(&r, n)).await?
-                    }
-                    None => None,
-                };
-                let Some(pr) = found else {
-                    return Ok(Outcome::Next { port: "none".into(), output: json!({"repo": repo, "quiet": true}) });
-                };
-                if pr.state != PrState::Open {
-                    return Ok(Outcome::next(state_name(pr.state), change_output(pr)));
-                }
-                let mut all = vec![];
-                for p in &ci {
-                    let (r, b, sha) = (repo.clone(), branch.clone(), pr.head_sha.clone());
-                    all.extend(CiStatus::of(&ci_call(p, move |p| p.runs(&r, &b, Some(&sha))).await?, &pr.head_sha));
-                }
-                let status = CiStatus::combine(all);
-                let stand = MergeStand {
-                    auto_merge: pr.auto_merge,
-                    in_queue: pr.in_merge_queue,
-                    position: pr.queue_position,
-                    held: false,
-                    removal: pr.queue_removal.as_ref(),
-                };
-                let (set, note) = stand.of();
-                let mut out = change_output(pr);
-                (out.merge_set, out.merge_note) = (Some(set), Some(note));
-                out.ci = status.as_ref().map(|c| c.state);
-                let port = match status.filter(|c| c.state == CiState::Failed) {
-                    Some(c) => {
-                        (out.failure, out.ci_url, out.failed_jobs) =
-                            (Some("ci".into()), Some(c.url.clone()), Some(c.failed_jobs_markdown()));
-                        "failed"
-                    }
-                    None => "open",
-                };
-                return Ok(Outcome::next(port, out));
+                let of = RepoOf { repo: repo.clone(), forge, ci };
+                return Ok(match read_with_ci(&of, &branch, number).await? {
+                    Some((port, out)) => Outcome::next(port, out),
+                    None => Outcome::Next { port: "none".into(), output: json!({"repo": repo, "quiet": true}) },
+                });
             }
             let by = match (nonblank(&c.branch), number_of(&c.number)) {
                 (Some(b), None) => Err(b.to_string()),

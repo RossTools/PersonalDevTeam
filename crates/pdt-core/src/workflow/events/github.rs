@@ -54,6 +54,10 @@ pub struct GithubPullRequest {
     /// For a Dependabot update, what it bumps (`major`, `minor`, `patch`), when its title says (a grouped update: the
     /// largest bump its body lists).
     pub update_type: Option<crate::outside_pr::UpdateType>,
+    /// A Dependabot update of a group of dependencies (`Bump the cargo group with 3 updates`), which takes only
+    /// per-dependency commands (`@dependabot ignore <name>`).
+    #[serde(default)]
+    pub grouped: bool,
     pub created_at: String,
     /// `pushed`: the head before the push.
     pub previous_head: Option<String>,
