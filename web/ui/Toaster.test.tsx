@@ -83,6 +83,41 @@ describe('toast', () => {
       gone('Removed link Design');
     });
 
+    it('runs again once the focused toast closes, with no blur (WebKit fires none when a focused button leaves the page)', () => {
+      vi.useFakeTimers();
+      render(<Toaster />);
+      act(() => { toast.success('Removed link Design', { action: { label: 'Undo', onClick: () => {} } }); });
+      after(1000);
+      const undo = screen.getByRole('button', { name: 'Undo' });
+      act(() => { undo.focus(); });
+      // Undo pressed from the keyboard: its toast goes, and with it the focused button, without a blur.
+      act(() => { toast.dismiss(); });
+      gone('Removed link Design');
+      act(() => { toast.success('Removed link Figma', { action: { label: 'Undo', onClick: () => {} } }); });
+      after(9000);
+      expect(screen.getByText('Removed link Figma')).toBeInTheDocument();
+      after(1500);
+      gone('Removed link Figma');
+    });
+
+    it('lets the other toasts run again once the focused one closes', async () => {
+      vi.useFakeTimers();
+      render(<Toaster />);
+      let first: string | number = 0;
+      act(() => {
+        first = toast.success('Removed link Design', { action: { label: 'Undo', onClick: () => {} } });
+        toast.success('Removed link Figma', { action: { label: 'Redo', onClick: () => {} } });
+      });
+      after(1000);
+      act(() => { screen.getByRole('button', { name: 'Undo' }).focus(); });
+      after(20_000);
+      act(() => { toast.dismiss(first); });
+      gone('Removed link Design');
+      await act(async () => {});
+      after(9000);
+      gone('Removed link Figma');
+    });
+
     it('waits while the pointer is over it', () => {
       vi.useFakeTimers();
       render(<Toaster />);

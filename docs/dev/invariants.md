@@ -673,7 +673,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the ids of what it shows. The shell scopes them by workspace tab (or by view); a closed tab's are dropped.
 - **A toast with an action stays at least 10 s** (web `ui/Toaster.tsx`), on its own timer that pauses while the
   pointer is over the toasts, focus is in them or the page is hidden (Sonner's own pauses only on hover): an Undo that
-  replaced a confirm has to be reachable from the keyboard.
+  replaced a confirm has to be reachable from the keyboard. Whether focus is in them is read from
+  `document.activeElement` whenever focus moves or a toast comes or goes, never from blur alone: WebKit fires no blur
+  when the focused Undo closes its own toast.
 - **A failed mutation is reported once.** The app's QueryClient (web `common/queryClient.ts`) toasts a mutation's error
   unless it has its own `onError` or `meta: { errorShown: true }`. Give a `useMutation` that renders its error inline
   (or awaits `mutateAsync` in a save status) that meta, and a hook that returns its mutation's error the same, so the

@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { toast as sonner } from 'sonner';
 import { Toaster as ToasterPrimitive } from './primitives/sonner';
 
@@ -8,11 +8,25 @@ import { Toaster as ToasterPrimitive } from './primitives/sonner';
  * composer), so a toast never covers Deny or Send; phones keep Sonner's own offset.
  */
 export function Toaster() {
+  const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
+    const el = box.current!;
+    // Whether focus is in the toasts, from where it is: a focused Undo or × that closes its toast leaves the page,
+    // and WebKit fires no blur for that, so it is looked at again whenever focus moves or a toast comes or goes.
+    focusedIn = () => el.contains(document.activeElement);
+    const refocus = () => hold('focus', focusedIn());
     const seen = () => hold('hidden', document.hidden);
+    const toasts = new MutationObserver(refocus);
+    toasts.observe(el, { childList: true, subtree: true });
+    document.addEventListener('focusin', refocus);
+    document.addEventListener('focusout', refocus);
     document.addEventListener('visibilitychange', seen);
     return () => {
+      toasts.disconnect();
+      document.removeEventListener('focusin', refocus);
+      document.removeEventListener('focusout', refocus);
       document.removeEventListener('visibilitychange', seen);
+      focusedIn = () => false;
       // Gone with what was over it or in it.
       hold('hover', false);
       hold('focus', false);
@@ -20,11 +34,10 @@ export function Toaster() {
   }, []);
   return (
     <div
+      ref={box}
       className="contents"
       onPointerEnter={() => hold('hover', true)}
       onPointerLeave={() => hold('hover', false)}
-      onFocus={() => hold('focus', true)}
-      onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) hold('focus', false); }}
     >
       <ToasterPrimitive position="bottom-right" closeButton offset={{ bottom: '8rem', right: '1.5rem' }} />
     </div>
@@ -42,6 +55,7 @@ const ACTION_MIN = 10_000;
 type Timer = { left: number; since: number | null; handle?: ReturnType<typeof setTimeout> };
 const timers = new Map<string | number, Timer>();
 const holds = new Set<'hover' | 'focus' | 'hidden'>();
+let focusedIn = () => false;
 
 function run(id: string | number, t: Timer) {
   if (t.since !== null) return;
@@ -97,6 +111,7 @@ function show(kind: 'success' | 'error' | 'info', message: ReactNode, o: ToastOp
   forget(id);
   const t: Timer = { left: Math.max(base.duration ?? 0, ACTION_MIN), since: null };
   timers.set(id, t);
+  hold('focus', focusedIn());
   if (holds.size === 0) run(id, t);
   return id;
 }
