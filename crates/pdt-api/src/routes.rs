@@ -50,6 +50,10 @@ pub struct AppState {
     /// Sessions the startup auto-resume has yet to finish with (restarted, skipped or failed). A terminal that
     /// connects to one of them waits for the outcome instead of being told it is not running.
     pub(crate) pending_resume: std::sync::Arc<std::sync::Mutex<std::collections::HashSet<String>>>,
+    /// Sessions the startup auto-resume left interrupted because their agent wasn't logged in, with the agent: resumed
+    /// once its login item closes (`sessions::resume_after_login`).
+    pub(crate) resume_after_login:
+        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, pdt_core::session::AgentKind>>>,
     /// Bumped whenever `pending_resume` shrinks or shutdown starts, to wake those terminals.
     pub(crate) resume_changed: std::sync::Arc<tokio::sync::watch::Sender<u64>>,
     /// Notified by POST /api/shutdown; pdtd's serve loop waits on it.
@@ -321,6 +325,7 @@ impl AppState {
             hook_failures: Default::default(),
             shutting_down: Default::default(),
             pending_resume: Default::default(),
+            resume_after_login: Default::default(),
             resume_changed: std::sync::Arc::new(tokio::sync::watch::channel(0).0),
             access_changed: std::sync::Arc::new(tokio::sync::watch::channel(0).0),
             shutdown: std::sync::Arc::new(tokio::sync::Notify::new()),

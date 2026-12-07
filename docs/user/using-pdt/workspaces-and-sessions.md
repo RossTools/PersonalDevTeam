@@ -109,7 +109,7 @@ Click **+** at the end of the tab bar, or beside the **Agents** heading (or pres
 The picker at the top sets where it starts (project, and main checkout or worktree); it defaults to the current tab's.
 
 A new session of an agent that isn't installed, or whose login the Inbox says has failed (**Not logged in**), is
-refused with how to fix it: install the agent (see
+refused with how to fix it, and so is **Restart** on one of its sessions: install the agent (see
 [An agent isn't found](../troubleshooting/troubleshooting.md#an-agent-isnt-found)), or log in and start it again,
 pressing **Check again** on the Inbox item if it is still refused.
 
@@ -220,7 +220,8 @@ When PDT restarts (after an update, say):
 
 - **Workspaces and tabs** stay as they were, on every device.
 - **Terminal sessions** start again on the same agent conversation. A shell starts again below what it showed before,
-  under a **restarted · earlier output above** line.
+  under a **restarted · earlier output above** line. A session whose agent isn't installed stays **Interrupted**; one
+  whose agent isn't logged in waits, and starts again once its **Not logged in** item in the Inbox clears.
 - **Conversations** keep their history. A turn that was running is marked interrupted: click **Continue**. Nothing is
   sent to an agent without you (or a workflow you turned on).
 - **Background tasks** an agent started (a long test run, a background sub-agent) stop and never report back. PDT
