@@ -1,0 +1,153 @@
+// The Tickets filters as a form: the phone's filter sheet, and the desktop toolbar's Filters popover when its chips
+// don't fit beside the ticket panel (PDT-848).
+import type { ReactNode } from 'react';
+import { ChevronDown } from 'lucide-react';
+import { Button, Checkbox, EmptyState, Popover, SectionLabel, Select } from '@ui';
+import type { Priority } from '../api/gen/Priority';
+import type { TicketSort } from '../api/gen/TicketSort';
+import type { TicketStage } from '../api/gen/TicketStage';
+import { PRIORITIES, PRIORITY_LABEL } from '../common/PriorityIcon';
+import { STAGE_LABEL } from '../common/StageStepper';
+import { filterCount, STAGES, type GroupBy } from './model';
+import { StagePresets } from './StagePresets';
+import type { BacklogState } from './useBacklog';
+
+type Tri = 'any' | 'yes' | 'no';
+const toTri = (v: boolean | null): Tri => (v === null ? 'any' : v ? 'yes' : 'no');
+const fromTri = (v: Tri): boolean | null => (v === 'any' ? null : v === 'yes');
+
+const GROUPS: { value: GroupBy; label: string }[] = [
+  { value: 'none', label: 'No grouping' },
+  { value: 'stage', label: 'Stage' },
+  { value: 'priority', label: 'Priority' },
+  { value: 'label', label: 'Label' },
+];
+const SORTS: { value: TicketSort; label: string }[] = [
+  { value: 'rank', label: 'Rank' },
+  { value: 'priority', label: 'Priority' },
+  { value: 'updated', label: 'Updated' },
+  { value: 'created', label: 'Created' },
+];
+
+function Checks<V extends string>({ title, options, selected, onChange }: {
+  title: string;
+  options: { value: V; label: string }[];
+  selected: V[];
+  onChange: (v: V[]) => void;
+}) {
+  return (
+    <fieldset className="flex flex-col gap-1">
+      <SectionLabel as="legend" className="pb-1">{title}</SectionLabel>
+      {options.length === 0 && <EmptyState size="inline">None yet.</EmptyState>}
+      <div className="grid grid-cols-2 gap-x-3">
+        {options.map((o) => (
+          <Checkbox
+            key={o.value}
+            checked={selected.includes(o.value)}
+            onChange={(on) => onChange(on ? [...selected, o.value] : selected.filter((v) => v !== o.value))}
+          >
+            {o.label}
+          </Checkbox>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
+function Row({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="flex items-center justify-between gap-3">
+      <span className="text-sm">{label}</span>
+      {children}
+    </div>
+  );
+}
+
+/**
+ * Stage (unless `stages` is false), priority, label, blocked, overlap, grouping and sorting. The Board's columns are
+ * the stages, so it has only priority, label, blocked and overlap.
+ */
+export function FilterFields({ backlog, labels, stages = true }: {
+  backlog: BacklogState;
+  /** Every label in the scope. */
+  labels: string[];
+  /** Show the stage checkboxes (off where a Stage chip sits beside them). */
+  stages?: boolean;
+}) {
+  const { filters: f, setFilters, mode } = backlog;
+  const board = mode === 'board';
+  return (
+    <div className="flex flex-col gap-4 pb-2">
+      {!board && stages && (
+        <div className="flex flex-col gap-1">
+          <Checks<TicketStage>
+            title="Stage"
+            options={STAGES.map((s) => ({ value: s, label: STAGE_LABEL[s] }))}
+            selected={f.stages}
+            onChange={(stages) => setFilters({ stages })}
+          />
+          <StagePresets stages={f.stages} onChange={(stages) => setFilters({ stages })} />
+        </div>
+      )}
+      <Checks<Priority>
+        title="Priority"
+        options={PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABEL[p] }))}
+        selected={f.priorities}
+        onChange={(priorities) => setFilters({ priorities })}
+      />
+      <Checks<string> title="Label" options={labels.map((l) => ({ value: l, label: l }))} selected={f.labels} onChange={(l) => setFilters({ labels: l })} />
+      <div className="flex flex-col gap-2">
+        <Row label="Blocked">
+          <Select<Tri>
+            aria-label="Blocked"
+            className="w-40"
+            options={[{ value: 'any', label: 'Any' }, { value: 'yes', label: 'Blocked' }, { value: 'no', label: 'Unblocked' }]}
+            value={toTri(f.blocked)}
+            onChange={(v) => setFilters({ blocked: fromTri(v) })}
+          />
+        </Row>
+        <Row label="Overlap">
+          <Select<Tri>
+            aria-label="Overlap"
+            className="w-40"
+            options={[{ value: 'any', label: 'Any' }, { value: 'yes', label: 'With overlap' }, { value: 'no', label: 'No overlap' }]}
+            value={toTri(f.conflicts)}
+            onChange={(v) => setFilters({ conflicts: fromTri(v) })}
+          />
+        </Row>
+        {!board && (
+          <>
+            <Row label="Group by">
+              <Select<GroupBy> aria-label="Group by" className="w-40" options={GROUPS} value={f.group} onChange={(group) => setFilters({ group })} />
+            </Row>
+            <Row label="Sort by">
+              <Select<TicketSort> aria-label="Sort by" className="w-40" options={SORTS} value={f.sort} onChange={(sort) => setFilters({ sort })} />
+            </Row>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The desktop toolbar's chips other than Stage, folded into one button with a popover, for when they don't fit
+ * (a narrow window, or the ticket panel open beside the list). Its count is the filters on among them.
+ */
+export function FiltersPopover({ backlog, labels }: { backlog: BacklogState; labels: string[] }) {
+  const n = filterCount(backlog.filters, true);
+  return (
+    <Popover
+      label="Filters"
+      placement="bottom start"
+      className="w-80"
+      trigger={
+        <Button variant={n > 0 ? 'secondary' : 'ghost'} size="sm" compact aria-label={n > 0 ? `Filters (${n})` : 'Filters'}>
+          Filters{n > 0 && <span className="tabular-nums"> · {n}</span>} <ChevronDown aria-hidden />
+        </Button>
+      }
+    >
+      <FilterFields backlog={backlog} labels={labels} stages={false} />
+    </Popover>
+  );
+}
