@@ -453,6 +453,22 @@ describe('ProjectSettingsPanel', () => {
     }
   });
 
+  it('groups the pipeline policies under Merging, Starting work and Without asking (PDT-850)', async () => {
+    const policy = { mergeBy: 'agents', requireApproval: false, approvalExemptLabels: [], maxRunningAttempts: null, autoStart: 'off', autoStartOrder: 'priority', pmActs: false, startDelaySeconds: 120, requireGreenCi: true, resolveConflicts: 'merge_time' };
+    stubApi({
+      'GET /api/projects/p/settings': { agentCredentials: null, effectiveCredentials: 'subscription', runOverrides: null, agentInstructions: null, policy },
+      'GET /api/projects/p/run-config': config,
+    });
+    renderWithQuery(<ProjectSettingsPanel project={project} />);
+    const merging = await screen.findByRole('region', { name: 'Merging' });
+    expect(within(merging).getByRole('button', { name: /Who may merge/ })).toBeInTheDocument();
+    expect(within(merging).getByRole('button', { name: /When to resolve conflicts/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Starting work' })).getByRole('button', { name: /Auto-start/ })).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Without asking' })).getByRole('switch', { name: 'The PM acts without asking' })).toBeInTheDocument();
+    await userEvent.click(within(merging).getByRole('button', { name: /When to resolve conflicts/ }));
+    expect(screen.getByRole('option', { name: 'Immediately' })).toHaveAccessibleDescription('The agent is told as soon as its pull request conflicts.');
+  });
+
   it('turns off waiting in the Inbox for triaged tickets (on by default, PDT-225)', async () => {
     const policy = { mergeBy: 'agents', requireApproval: false, approvalExemptLabels: [], maxRunningAttempts: null, autoStart: 'off', autoStartOrder: 'priority', pmActs: false, startDelaySeconds: 120, requireGreenCi: true, triageApproval: 'inbox' };
     const calls = stubApi({
