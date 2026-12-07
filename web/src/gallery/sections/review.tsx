@@ -3,6 +3,9 @@ import { Comment, CommentComposer, CommentThread, type ThreadComment } from '@ui
 import { DiffStat } from '@ui/DiffViewer';
 import { SectionLabel } from '@ui/SectionLabel';
 import { SplitPane } from '@ui/SplitPane';
+import { SidePanel } from '@ui/SidePanel';
+import { IconButton } from '@ui/IconButton';
+import { ListChecks, PanelRightClose } from 'lucide-react';
 import { toast } from '@ui/Toaster';
 import { Markdown } from '../../common/Markdown';
 import type { LineRange } from '../../review/CodeDiff';
@@ -73,6 +76,33 @@ function DiffDemo({ mode }: { mode: 'split' | 'unified' }) {
   );
 }
 
+function SidePanelDemo() {
+  const [width, setWidth] = useState(240);
+  const [collapsed, setCollapsed] = useState(false);
+  return (
+    <Demo label="SidePanel · resizable from its left edge; collapsed, a rail with a count">
+      <div className="flex h-60 rounded-md border border-border">
+        <div className="flex-1 p-3 text-xs text-muted-foreground">The work.</div>
+        <SidePanel
+          label="Gallery side panel"
+          width={width}
+          onWidthChange={setWidth}
+          min={180}
+          max={400}
+          resizeLabel="Resize the side panel"
+          collapsed={collapsed}
+          rail={{ icon: <ListChecks aria-hidden />, label: 'Open the side panel (3)', count: 3, onExpand: () => setCollapsed(false) }}
+        >
+          <div className="flex items-center justify-end border-b border-border p-1">
+            <IconButton label="Collapse the side panel" size="sm" aria-expanded onClick={() => setCollapsed(true)}><PanelRightClose aria-hidden /></IconButton>
+          </div>
+          <div className="p-3 text-xs text-muted-foreground">The panel's content.</div>
+        </SidePanel>
+      </div>
+    </Demo>
+  );
+}
+
 function render() {
   return (
     <div className="flex flex-col gap-6">
@@ -91,6 +121,7 @@ function render() {
           />
         </div>
       </Demo>
+      <SidePanelDemo />
       <div className="grid gap-6 xl:grid-cols-2">
         <Demo label="CodeDiff · split"><DiffDemo mode="split" /></Demo>
         <Demo label="CodeDiff · unified"><DiffDemo mode="unified" /></Demo>
