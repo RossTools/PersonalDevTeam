@@ -10,19 +10,21 @@ const fileSidesKey = (worktreeId: string, path: string | undefined, version: str
   ['file-sides', worktreeId, path, version] as const;
 export const mergePreviewKey = (attemptId: string) => ['merge-preview', attemptId] as const;
 
-export function useChanges(worktreeId: string | null) {
+/** `poll: false` reads the changes once (and again only once they are stale), for a view showing many worktrees at once. */
+export function useChanges(worktreeId: string | null, { poll = true }: { poll?: boolean } = {}) {
   return useQuery({
     queryKey: changesKey(worktreeId ?? ''),
     queryFn: () => api.getChanges(worktreeId!),
     enabled: !!worktreeId,
     // Each read runs git, so not every 2 s.
-    refetchInterval: POLL.steady,
+    refetchInterval: poll ? POLL.steady : false,
+    staleTime: poll ? 0 : POLL.steady,
   });
 }
 
 /** Lines added and removed across a worktree's changes (null until known, or without a worktree). */
-export function useDiffSize(worktreeId: string | null): { added: number; removed: number; files: number } | null {
-  const q = useChanges(worktreeId);
+export function useDiffSize(worktreeId: string | null, opts?: { poll?: boolean }): { added: number; removed: number; files: number } | null {
+  const q = useChanges(worktreeId, opts);
   if (!q.data) return null;
   const files = q.data.files;
   return { added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0), files: files.length };

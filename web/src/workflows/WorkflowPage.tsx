@@ -4,7 +4,7 @@
 // can still be accepted or discarded there (PDT-320).
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Redo2, Undo2 } from 'lucide-react';
+import { Redo2, Undo2, X } from 'lucide-react';
 import {
   Alert, Badge, Banner, Button, Dialog, DialogActions, Field, IconButton, Input, MenuButton, SegmentedControl, Sheet, Skeleton, StatusDot, Textarea,
   ViewHeader, toast, useConfirm, type MenuEntry,
@@ -43,11 +43,14 @@ export type WorkflowTab = 'graph' | 'outline' | 'text' | 'runs' | 'versions';
 /** Issue codes for what the workflow names that is not on this host (an imported workflow's, PDT-155). */
 const SETUP_CODES = ['missing_connection', 'connection_kind', 'hook_secret', 'missing_persona', 'missing_project'];
 
-/** The workflow's own settings, shown beside the builder when no node is selected. */
-function DetailsPanel({ doc, onChange, readOnly }: { doc: WorkflowDoc; onChange: (d: WorkflowDoc) => void; readOnly: boolean }) {
+/** The workflow's own settings, opened beside the builder with Details (they are rarely changed, PDT-849). */
+function DetailsPanel({ doc, onChange, onClose, readOnly }: { doc: WorkflowDoc; onChange: (d: WorkflowDoc) => void; onClose?: () => void; readOnly: boolean }) {
   return (
     <section aria-label="Workflow details" className="flex flex-col gap-3 p-3">
-      <h3 className="text-sm font-medium">Workflow</h3>
+      <div className="flex items-center gap-2">
+        <h3 className="flex-1 text-sm font-medium">Workflow</h3>
+        {onClose && <IconButton label="Close the panel" size="sm" onClick={onClose}><X aria-hidden /></IconButton>}
+      </div>
       <Field label="Name">
         <Input value={doc.name} readOnly={readOnly} onChange={(e) => onChange({ ...doc, name: e.target.value })} />
       </Field>
@@ -210,12 +213,14 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
   ];
 
   const builder = tab === 'graph' || tab === 'outline';
+  // The side panel (and the phone's sheet) is open for a selected node, or for the workflow's details (selected '').
+  const open = selected !== null;
   const node = selected ? draft.doc.nodes.find((n) => n.id === selected) : undefined;
   const edit = readOnly ? undefined : draft.set;
   const panel = node ? (
     <NodePanel doc={draft.doc} node={node} catalog={catalog} check={check} onChange={draft.set} onSelect={setSelected} onClose={() => setSelected(null)} readOnly={readOnly} />
   ) : (
-    <DetailsPanel doc={draft.doc} onChange={draft.set} readOnly={readOnly} />
+    <DetailsPanel doc={draft.doc} onChange={draft.set} onClose={phone ? undefined : () => setSelected(null)} readOnly={readOnly} />
   );
   const issueCount = (check?.issues ?? []).filter((i) => i.severity === 'error').length;
   const setup = w.issues.filter((i) => SETUP_CODES.includes(i.code));
@@ -290,7 +295,10 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
           { value: 'graph', label: 'Graph' }, { value: 'outline', label: 'Outline' }, { value: 'text', label: 'Text' },
           { value: 'runs', label: 'Runs' }, { value: 'versions', label: 'Versions' },
         ]} />
-        {builder && phone && <Button size="sm" variant="ghost" className="ml-auto" onClick={() => setSelected(selected ?? '')}>Details</Button>}
+        {builder && (
+          <Button size="sm" variant="ghost" className="ml-auto" aria-pressed={phone ? undefined : selected === ''}
+            onClick={() => setSelected(!phone && selected === '' ? null : '')}>Details</Button>
+        )}
       </div>
       <div className="flex min-h-0 flex-1">
         {tab === 'graph' && <GraphView doc={draft.doc} onChange={edit} catalog={catalog} check={check} selected={selected || null} onSelect={setSelected} readOnly={readOnly} remember={`workflow:${w.id}:graph`} />}
@@ -298,10 +306,16 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
         {tab === 'text' && <TextView doc={draft.doc} onChange={edit} readOnly={readOnly} />}
         {tab === 'runs' && <RunsView workflowId={w.id} catalog={catalog} runId={runId} onRunChange={setRunId} viewOnly={phone} enabled={w.enabled} onDryRun={() => setDryRun(true)} />}
         {tab === 'versions' && <VersionsView w={w} dirty={draft.dirty} readOnly={readOnly} onChanged={() => draft.discard()} />}
-        {builder && !phone && <aside aria-label="Panel" className="w-80 shrink-0 overflow-auto border-l border-border">{panel}</aside>}
+        {builder && !phone && open && (
+          // Esc closes it, unless it came from a menu or popover the panel opened (those close themselves).
+          <aside aria-label="Panel" className="w-80 shrink-0 overflow-auto border-l border-border"
+            onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) setSelected(null); }}>
+            {panel}
+          </aside>
+        )}
       </div>
       {builder && phone && (
-        <Sheet side="bottom" title={node ? node.id : 'Workflow'} open={selected !== null} onOpenChange={(o) => { if (!o) setSelected(null); }} className="max-h-[85vh]">
+        <Sheet side="bottom" title={node ? node.id : 'Workflow'} open={open} onOpenChange={(o) => { if (!o) setSelected(null); }} className="max-h-[85vh]">
           <div className="-mx-4 overflow-auto">{panel}</div>
         </Sheet>
       )}

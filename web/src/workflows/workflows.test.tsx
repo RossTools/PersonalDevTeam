@@ -102,6 +102,7 @@ describe('workflow page', () => {
     expect(await screen.findByText('CI failed')).toBeInTheDocument();
     expect(screen.getByText('Tell the agent')).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Details' }));
     const name = within(screen.getByRole('region', { name: 'Workflow details' })).getByRole('textbox', { name: 'Name' });
     await userEvent.clear(name);
     await userEvent.type(name, 'Renamed');
@@ -111,6 +112,26 @@ describe('workflow page', () => {
     await userEvent.click(within(bar).getByRole('button', { name: 'Save' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT')?.body).toMatchObject({ note: 'new name', propose: false, doc: { name: 'Renamed' } }));
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Unsaved changes' })).not.toBeInTheDocument());
+  });
+
+  it('keeps the side panel closed until a node or Details opens it; Esc or ✕ closes it', async () => {
+    page();
+    expect(await screen.findByText('CI failed')).toBeInTheDocument();
+    expect(screen.queryByRole('complementary', { name: 'Panel' })).not.toBeInTheDocument();
+    const details = screen.getByRole('button', { name: 'Details' });
+    await userEvent.click(details);
+    expect(details).toHaveAttribute('aria-pressed', 'true');
+    const name = within(screen.getByRole('region', { name: 'Workflow details' })).getByRole('textbox', { name: 'Name' });
+    await userEvent.click(name);
+    await userEvent.keyboard('{Escape}');
+    expect(screen.queryByRole('complementary', { name: 'Panel' })).not.toBeInTheDocument();
+    await userEvent.click(details);
+    await userEvent.click(within(screen.getByRole('region', { name: 'Workflow details' })).getByRole('button', { name: 'Close the panel' }));
+    expect(screen.queryByRole('complementary', { name: 'Panel' })).not.toBeInTheDocument();
+    // Details again closes it too.
+    await userEvent.click(details);
+    await userEvent.click(details);
+    expect(screen.queryByRole('complementary', { name: 'Panel' })).not.toBeInTheDocument();
   });
 
   it('removes a step from the outline, focus going to the row in its place, and undo brings it back', async () => {
@@ -176,6 +197,7 @@ describe('workflow page', () => {
       'POST /api/workflows/w1/versions/2/accept': detail({ version: 2 }),
     });
     renderWithQuery(<WorkflowPage id="w1" catalog={CATALOG} projects={[]} onOpen={() => {}} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Details' }));
     const name = within(await screen.findByRole('region', { name: 'Workflow details' })).getByRole('textbox', { name: 'Name' });
     await userEvent.type(name, ' edited');
     expect(screen.getByRole('region', { name: 'Unsaved changes' })).toBeInTheDocument();

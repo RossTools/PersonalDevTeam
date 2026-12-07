@@ -59,7 +59,8 @@ function SessionSnippet({ info, inbox, events }: { info: ItemInfo; inbox: InboxI
 }
 
 function Size({ worktreeId }: { worktreeId: string }) {
-  const size = useDiffSize(worktreeId);
+  // Read when the overview opens, not polled: a card each would run a git diff per worktree every few seconds.
+  const size = useDiffSize(worktreeId, { poll: false });
   return size && size.files > 0 ? <DiffStat added={size.added} removed={size.removed} className="text-meta" /> : null;
 }
 
