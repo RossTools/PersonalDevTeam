@@ -19,23 +19,24 @@ pub struct OverlapRow {
     pub areas: Vec<String>,
 }
 
+/// The open tickets `overlap_rows` reads (before its project filter); the overlaps loop runs it every 30 s.
+pub(crate) const OVERLAP_ROWS: &str = "SELECT t.id, t.project_id, COALESCE(p.key, '') AS pkey, t.number, t.title, t.stage, \
+     (SELECT a.id FROM attempts a WHERE a.ticket_id = t.id AND a.state = 'active') AS attempt_id, \
+     (SELECT a.worktree_id FROM attempts a WHERE a.ticket_id = t.id AND a.state = 'active') AS worktree_id \
+     FROM tickets t JOIN projects p ON p.id = t.project_id \
+     WHERE t.stage NOT IN ('done', 'wont_do') \
+     AND NOT EXISTS (SELECT 1 FROM tickets c WHERE c.parent_id = t.id) \
+     AND EXISTS (SELECT 1 FROM attempts a JOIN tickets o ON o.id = a.ticket_id \
+                 WHERE a.state = 'active' AND o.project_id = t.project_id) \
+     AND (EXISTS (SELECT 1 FROM ticket_areas ta WHERE ta.ticket_id = t.id) \
+          OR EXISTS (SELECT 1 FROM attempts a WHERE a.ticket_id = t.id AND a.state = 'active'))";
+
 impl Store {
     /// The open tickets that take part in overlap detection, in projects that have an active attempt (all projects,
     /// or just `project`): those with an active attempt and those that list areas.
     pub async fn overlap_rows(&self, project: Option<&str>) -> Result<Vec<OverlapRow>, StoreError> {
         let mut conn = self.pool.acquire().await?;
-        let mut qb = QueryBuilder::<Sqlite>::new(
-            "SELECT t.id, t.project_id, COALESCE(p.key, '') AS pkey, t.number, t.title, t.stage, \
-             (SELECT a.id FROM attempts a WHERE a.ticket_id = t.id AND a.state = 'active') AS attempt_id, \
-             (SELECT a.worktree_id FROM attempts a WHERE a.ticket_id = t.id AND a.state = 'active') AS worktree_id \
-             FROM tickets t JOIN projects p ON p.id = t.project_id \
-             WHERE t.stage NOT IN ('done', 'wont_do') \
-             AND NOT EXISTS (SELECT 1 FROM tickets c WHERE c.parent_id = t.id) \
-             AND EXISTS (SELECT 1 FROM attempts a JOIN tickets o ON o.id = a.ticket_id \
-                         WHERE a.state = 'active' AND o.project_id = t.project_id) \
-             AND (EXISTS (SELECT 1 FROM ticket_areas ta WHERE ta.ticket_id = t.id) \
-                  OR EXISTS (SELECT 1 FROM attempts a WHERE a.ticket_id = t.id AND a.state = 'active'))",
-        );
+        let mut qb = QueryBuilder::<Sqlite>::new(OVERLAP_ROWS);
         if let Some(p) = project {
             qb.push(" AND t.project_id = ").push_bind(p.to_string());
         }

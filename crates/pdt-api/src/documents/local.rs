@@ -9,6 +9,7 @@
 //! changed outside PDT is noticed when a view's stream next checks ([`LocalProvider::check_external`]).
 
 use super::{CommentInput, DocumentProvider, NewFile, ProviderError, ProviderResult};
+use crate::error::ApiError;
 use crate::workflow::catalog::BoxFut;
 use pdt_core::document::{
     Chart, ChartSeriesView, ChartView, CommentReply, DocumentBackup, DocumentComment, DocumentContent, DocumentEdit,
@@ -141,8 +142,22 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-fn failed(e: impl std::fmt::Display) -> ProviderError {
-    ProviderError::Failed(e.to_string())
+// The local provider's failures are PDT's own, never `ProviderError::Failed` (a 502 that blames a service, PDT-831):
+// a store error says what the API says for it, a full disk is a failed write the Inbox hears of.
+
+/// A file write's failure: a full disk or read-only volume is `write_failed`, which the Inbox hears of.
+fn saving(e: std::io::Error) -> ProviderError {
+    ProviderError::local(ApiError::io("saving the document", e))
+}
+
+/// A file removal's failure.
+fn deleting(e: std::io::Error) -> ProviderError {
+    ProviderError::local(ApiError::io("deleting the document", e))
+}
+
+/// A failure that isn't the disk's or the database's (IronCalc's, a blocking task's): logged, said as a 500.
+fn internal(e: impl std::fmt::Display) -> ProviderError {
+    ProviderError::local(ApiError::internal(e))
 }
 
 /// A file read's failure: [`ProviderError::NotFound`] only when the file is missing (PDT-524).
@@ -150,8 +165,7 @@ fn io_failed(e: std::io::Error) -> ProviderError {
     if e.kind() == std::io::ErrorKind::NotFound {
         return ProviderError::NotFound;
     }
-    tracing::warn!(error = %e, "could not read a local document's file");
-    ProviderError::Failed("could not read the file (PDT's log says why)".into())
+    ProviderError::local(ApiError::io("reading the document", e))
 }
 
 /// The file a reference names, checked to be a doc or sheet that exists.
@@ -337,7 +351,7 @@ impl Files {
             Some(l) => l,
             empty => {
                 let stamp = stamp_of(&path);
-                let bytes = std::fs::read(&path).map_err(failed)?;
+                let bytes = std::fs::read(&path).map_err(io_failed)?;
                 let mut wb = Workbook::from_xlsx(&bytes, &sheet_name(&path)).map_err(ProviderError::Invalid)?;
                 wb.flush();
                 self.remember(reference, &version_of(&bytes), stamp);
@@ -365,8 +379,8 @@ impl Files {
 
     /// Saves a live sheet to its file, and remembers the version written.
     fn save(&self, reference: &str, l: &Live) -> ProviderResult<String> {
-        let bytes = l.wb.to_xlsx().map_err(failed)?;
-        write_atomic(Path::new(reference), &bytes).map_err(failed)?;
+        let bytes = l.wb.to_xlsx().map_err(internal)?;
+        write_atomic(Path::new(reference), &bytes).map_err(saving)?;
         Ok(self.wrote(reference, &bytes))
     }
 
@@ -384,7 +398,7 @@ impl Files {
                 let _held = lock(&doc);
                 std::fs::read(&path).map_err(io_failed)?
             }
-            DocumentKind::Sheet => self.with_live(reference, |l| l.wb.to_xlsx().map_err(failed))??,
+            DocumentKind::Sheet => self.with_live(reference, |l| l.wb.to_xlsx().map_err(internal))??,
         };
         Ok((bytes.len() <= MAX_BACKUP).then_some(bytes))
     }
@@ -396,7 +410,7 @@ impl Files {
             DocumentKind::Doc => {
                 let doc = self.doc_lock(reference);
                 let _held = lock(&doc);
-                write_atomic(&path, bytes).map_err(failed)?;
+                write_atomic(&path, bytes).map_err(saving)?;
                 let v = self.wrote(reference, bytes);
                 self.send(reference, DocEvent::Changed { version: v.clone() });
                 Ok(v)
@@ -404,7 +418,7 @@ impl Files {
             DocumentKind::Sheet => {
                 Workbook::from_xlsx(bytes, &sheet_name(&path)).map_err(ProviderError::Invalid)?;
                 self.with_live(reference, |l| {
-                    write_atomic(&path, bytes).map_err(failed)?;
+                    write_atomic(&path, bytes).map_err(saving)?;
                     self.reread(reference, l);
                     Ok(version_of(bytes))
                 })?
@@ -500,12 +514,12 @@ impl Files {
         let stem = file_stem(title);
         match (kind, format) {
             (DocumentKind::Doc, "md") => Ok(Export {
-                bytes: std::fs::read(&path).map_err(failed)?,
+                bytes: std::fs::read(&path).map_err(io_failed)?,
                 file_name: format!("{stem}.md"),
                 mime: "text/markdown; charset=utf-8",
             }),
             (DocumentKind::Sheet, "xlsx") => {
-                let bytes = self.with_live(reference, |l| l.wb.to_xlsx().map_err(failed))??;
+                let bytes = self.with_live(reference, |l| l.wb.to_xlsx().map_err(internal))??;
                 Ok(Export {
                     bytes,
                     file_name: format!("{stem}.xlsx"),
@@ -530,7 +544,7 @@ impl Files {
         let ext = given.extension().map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
         let title = given.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Imported".into());
         let title = pdt_core::document::clean_title(&title).unwrap_or_else(|_| "Imported".into());
-        std::fs::create_dir_all(folder).map_err(failed)?;
+        std::fs::create_dir_all(folder).map_err(saving)?;
         let (path, data, kind, dropped) = match ext.as_str() {
             "md" | "markdown" | "txt" => {
                 let text = std::str::from_utf8(bytes)
@@ -542,7 +556,7 @@ impl Files {
                 let wb = Workbook::from_xlsx(bytes, &title).map_err(ProviderError::Invalid)?;
                 (
                     free_path(folder, &file_stem(&title), "xlsx"),
-                    wb.to_xlsx().map_err(failed)?,
+                    wb.to_xlsx().map_err(internal)?,
                     DocumentKind::Sheet,
                     dropped,
                 )
@@ -552,7 +566,7 @@ impl Files {
                 let wb = Workbook::from_csv(&text, &title, "Sheet1").map_err(ProviderError::Invalid)?;
                 (
                     free_path(folder, &file_stem(&title), "xlsx"),
-                    wb.to_xlsx().map_err(failed)?,
+                    wb.to_xlsx().map_err(internal)?,
                     DocumentKind::Sheet,
                     vec![],
                 )
@@ -563,7 +577,7 @@ impl Files {
                 ));
             }
         };
-        write_atomic(&path, &data).map_err(failed)?;
+        write_atomic(&path, &data).map_err(saving)?;
         let reference = path.to_string_lossy().into_owned();
         let version = self.wrote(&reference, &data);
         let modified = modified_ms(&path);
@@ -586,7 +600,7 @@ impl Files {
         let stem = file_stem(&given.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
             .replace(' ', "-");
         let dir = assets_dir(&path);
-        std::fs::create_dir_all(&dir).map_err(failed)?;
+        std::fs::create_dir_all(&dir).map_err(saving)?;
         let mut n = 1;
         let file = loop {
             let f = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") };
@@ -595,7 +609,7 @@ impl Files {
             }
             n += 1;
         };
-        std::fs::write(dir.join(&file), bytes).map_err(failed)?;
+        std::fs::write(dir.join(&file), bytes).map_err(saving)?;
         let folder = dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         Ok(format!("{}/{file}", folder.replace(' ', "%20")))
     }
@@ -630,13 +644,13 @@ impl Files {
                 let doc = self.doc_lock(reference);
                 let _held = lock(&doc);
                 let stamp = stamp_of(&path);
-                let bytes = std::fs::read(&path).map_err(failed)?;
+                let bytes = std::fs::read(&path).map_err(io_failed)?;
                 let v = version_of(&bytes);
                 self.remember(reference, &v, stamp);
                 Ok(DocumentContent::Doc { markdown: String::from_utf8_lossy(&bytes).into_owned(), version: Some(v) })
             }
             DocumentKind::Sheet => {
-                let sheets = self.with_live(reference, |l| l.wb.sheets().map_err(failed))??;
+                let sheets = self.with_live(reference, |l| l.wb.sheets().map_err(internal))??;
                 Ok(DocumentContent::Sheet { sheets, version: self.version_now(reference) })
             }
         }
@@ -655,11 +669,11 @@ impl Files {
         let (path, _) = path_of(reference)?;
         let doc = self.doc_lock(reference);
         let _held = lock(&doc);
-        let mut text = String::from_utf8_lossy(&std::fs::read(&path).map_err(failed)?).into_owned();
+        let mut text = String::from_utf8_lossy(&std::fs::read(&path).map_err(io_failed)?).into_owned();
         for e in edits {
             text = apply_doc_edit(&text, e).map_err(edit_error)?;
         }
-        write_atomic(&path, text.as_bytes()).map_err(failed)?;
+        write_atomic(&path, text.as_bytes()).map_err(saving)?;
         let v = self.wrote(reference, text.as_bytes());
         self.send(reference, DocEvent::Changed { version: v.clone() });
         Ok(v)
@@ -717,18 +731,18 @@ impl Files {
     }
 
     fn create(&self, new: &NewFile) -> ProviderResult<ProviderFile> {
-        std::fs::create_dir_all(&new.folder).map_err(failed)?;
+        std::fs::create_dir_all(&new.folder).map_err(saving)?;
         let stem = file_stem(&new.title);
         let (path, bytes) = match new.kind {
             DocumentKind::Doc => {
                 (free_path(&new.folder, &stem, "md"), new.markdown.clone().unwrap_or_default().into_bytes())
             }
             DocumentKind::Sheet => {
-                let wb = Workbook::new(&new.title).map_err(failed)?;
-                (free_path(&new.folder, &stem, "xlsx"), wb.to_xlsx().map_err(failed)?)
+                let wb = Workbook::new(&new.title).map_err(internal)?;
+                (free_path(&new.folder, &stem, "xlsx"), wb.to_xlsx().map_err(internal)?)
             }
         };
-        write_atomic(&path, &bytes).map_err(failed)?;
+        write_atomic(&path, &bytes).map_err(saving)?;
         let reference = path.to_string_lossy().into_owned();
         let version = self.wrote(&reference, &bytes);
         let modified = modified_ms(&path);
@@ -746,10 +760,10 @@ impl Files {
     fn delete(&self, reference: &str) -> ProviderResult<()> {
         let (path, _) = path_of(reference)?;
         lock(&self.live).remove(reference);
-        std::fs::remove_file(&path).map_err(failed)?;
+        std::fs::remove_file(&path).map_err(deleting)?;
         let assets = assets_dir(&path);
         if assets.is_dir() {
-            std::fs::remove_dir_all(&assets).map_err(failed)?;
+            std::fs::remove_dir_all(&assets).map_err(deleting)?;
         }
         lock(&self.known).remove(reference);
         Ok(())
@@ -825,7 +839,7 @@ impl LocalProvider {
         f: impl FnOnce(&Files) -> ProviderResult<R> + Send + 'static,
     ) -> ProviderResult<R> {
         let files = self.files.clone();
-        tokio::task::spawn_blocking(move || f(&files)).await.map_err(failed)?
+        tokio::task::spawn_blocking(move || f(&files)).await.map_err(internal)?
     }
 
     /// A document's changes as they happen.
@@ -875,7 +889,7 @@ impl LocalProvider {
     pub async fn backup(&self, document_id: &str, reference: &str) -> ProviderResult<Option<DocumentBackup>> {
         let r = reference.to_string();
         let Some(bytes) = self.blocking(move |f| f.backup(&r)).await? else { return Ok(None) };
-        let charts = self.store.document_charts(document_id).await.map_err(failed)?;
+        let charts = self.store.document_charts(document_id).await.map_err(ProviderError::local)?;
         Ok(Some(DocumentBackup { bytes, charts }))
     }
 
@@ -885,7 +899,7 @@ impl LocalProvider {
         let (r, bytes) = (reference.to_string(), backup.bytes);
         let v = self.blocking(move |f| f.restore(&r, &bytes)).await?;
         if kind == DocumentKind::Sheet {
-            self.store.set_document_charts(document_id, &backup.charts).await.map_err(failed)?;
+            self.store.set_document_charts(document_id, &backup.charts).await.map_err(ProviderError::local)?;
             self.files.send(reference, DocEvent::Charts);
         }
         Ok(v)
@@ -893,7 +907,7 @@ impl LocalProvider {
 
     /// A sheet's charts with the numbers they draw, read from the live model.
     pub async fn charts(&self, document_id: &str, reference: &str) -> ProviderResult<Vec<ChartView>> {
-        let charts = self.store.document_charts(document_id).await.map_err(failed)?;
+        let charts = self.store.document_charts(document_id).await.map_err(ProviderError::local)?;
         if charts.is_empty() {
             return Ok(vec![]);
         }
@@ -940,11 +954,11 @@ impl LocalProvider {
 
     /// The folders local documents can be in: the host's and each project's.
     async fn folders(&self) -> ProviderResult<Vec<PathBuf>> {
-        let host = self.store.get_host_settings().await.map_err(failed)?.documents_dir;
+        let host = self.store.get_host_settings().await.map_err(ProviderError::local)?.documents_dir;
         let home = self.home.get();
         let mut out = vec![documents_folder(None, host.as_deref(), &self.data_dir, home.as_deref())];
-        for p in self.store.list_projects().await.map_err(failed)? {
-            let own = self.store.project_document_settings(&p.id).await.map_err(failed)?.folder;
+        for p in self.store.list_projects().await.map_err(ProviderError::local)? {
+            let own = self.store.project_document_settings(&p.id).await.map_err(ProviderError::local)?.folder;
             if own.is_some() {
                 let f = documents_folder(own.as_deref(), None, &self.data_dir, home.as_deref());
                 if !out.contains(&f) {
@@ -956,12 +970,18 @@ impl LocalProvider {
     }
 
     async fn document_id(&self, reference: &str) -> ProviderResult<String> {
-        Ok(self.store.document_by_ref(ID, reference).await.map_err(failed)?.ok_or(ProviderError::NotFound)?.id)
+        Ok(self
+            .store
+            .document_by_ref(ID, reference)
+            .await
+            .map_err(ProviderError::local)?
+            .ok_or(ProviderError::NotFound)?
+            .id)
     }
 
     async fn set_resolved(&self, reference: &str, comment: &str, resolved: bool) -> ProviderResult<()> {
         let id = self.document_id(reference).await?;
-        if !self.store.resolve_document_comment(&id, comment, resolved).await.map_err(failed)? {
+        if !self.store.resolve_document_comment(&id, comment, resolved).await.map_err(ProviderError::local)? {
             return Err(ProviderError::NotFound);
         }
         self.comments_changed(reference);
@@ -1000,7 +1020,7 @@ impl DocumentProvider for LocalProvider {
     fn file<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<ProviderFile>> {
         Box::pin(async move {
             let (path, kind) = path_of(reference)?;
-            let title = match self.store.document_by_ref(ID, reference).await.map_err(failed)? {
+            let title = match self.store.document_by_ref(ID, reference).await.map_err(ProviderError::local)? {
                 Some(d) => d.title,
                 None => {
                     // A file PDT doesn't know yet is only taken from a local documents folder.
@@ -1032,9 +1052,9 @@ impl DocumentProvider for LocalProvider {
             let r = reference.to_string();
             let mut content = self.blocking(move |f| f.read_now(&r)).await?;
             if let DocumentContent::Sheet { sheets, .. } = &mut content
-                && let Some(d) = self.store.document_by_ref(ID, reference).await.map_err(failed)?
+                && let Some(d) = self.store.document_by_ref(ID, reference).await.map_err(ProviderError::local)?
             {
-                for (sheet, chart) in self.store.document_charts(&d.id).await.map_err(failed)? {
+                for (sheet, chart) in self.store.document_charts(&d.id).await.map_err(ProviderError::local)? {
                     if let Some(s) = sheets.iter_mut().find(|s| s.name.eq_ignore_ascii_case(&sheet)) {
                         s.charts.push(chart);
                     }
@@ -1076,8 +1096,14 @@ impl DocumentProvider for LocalProvider {
             let doc = if charting { Some(self.document_id(reference).await?) } else { None };
             // Charts are PDT's: check the list against them before anything changes.
             if let Some(doc) = &doc {
-                let mut ids: Vec<String> =
-                    self.store.document_charts(doc).await.map_err(failed)?.into_iter().map(|(_, c)| c.id).collect();
+                let mut ids: Vec<String> = self
+                    .store
+                    .document_charts(doc)
+                    .await
+                    .map_err(ProviderError::local)?
+                    .into_iter()
+                    .map(|(_, c)| c.id)
+                    .collect();
                 for e in &edits {
                     match e {
                         DocumentEdit::AddChart { id, .. } => {
@@ -1106,13 +1132,13 @@ impl DocumentProvider for LocalProvider {
                 .await?;
             let v = v?;
             if let Some(doc) = doc {
-                let mut charts = self.store.document_charts(&doc).await.map_err(failed)?;
+                let mut charts = self.store.document_charts(&doc).await.map_err(ProviderError::local)?;
                 let mut changed = false;
                 for e in edits {
                     match e {
                         DocumentEdit::AddChart { sheet, id: Some(id), chart } => {
                             let c = Chart { id, spec: chart };
-                            self.store.put_document_chart(&doc, &sheet, &c).await.map_err(failed)?;
+                            self.store.put_document_chart(&doc, &sheet, &c).await.map_err(ProviderError::local)?;
                             // Later edits in the list (a delete of its sheet) see it.
                             charts.push((sheet, c));
                             changed = true;
@@ -1123,26 +1149,29 @@ impl DocumentProvider for LocalProvider {
                             self.store
                                 .put_document_chart(&doc, &sheet, &Chart { id, spec: chart })
                                 .await
-                                .map_err(failed)?;
+                                .map_err(ProviderError::local)?;
                             changed = true;
                         }
                         DocumentEdit::DeleteChart { id } => {
-                            self.store.delete_document_chart(&doc, &id).await.map_err(failed)?;
+                            self.store.delete_document_chart(&doc, &id).await.map_err(ProviderError::local)?;
                             changed = true;
                         }
                         DocumentEdit::RenameSheet { sheet, name } => {
                             let from =
                                 charts.iter().find(|(s, _)| s.eq_ignore_ascii_case(&sheet)).map(|(s, _)| s.clone());
                             if let Some(from) = from {
-                                self.store.rename_chart_sheet(&doc, &from, name.trim()).await.map_err(failed)?;
-                                charts = self.store.document_charts(&doc).await.map_err(failed)?;
+                                self.store
+                                    .rename_chart_sheet(&doc, &from, name.trim())
+                                    .await
+                                    .map_err(ProviderError::local)?;
+                                charts = self.store.document_charts(&doc).await.map_err(ProviderError::local)?;
                                 changed = true;
                             }
                         }
                         // A deleted sheet's charts go with it.
                         DocumentEdit::DeleteSheet { sheet } => {
                             for (_, c) in charts.iter().filter(|(s, _)| s.eq_ignore_ascii_case(&sheet)) {
-                                self.store.delete_document_chart(&doc, &c.id).await.map_err(failed)?;
+                                self.store.delete_document_chart(&doc, &c.id).await.map_err(ProviderError::local)?;
                                 changed = true;
                             }
                             charts.retain(|(s, _)| !s.eq_ignore_ascii_case(&sheet));
@@ -1166,7 +1195,7 @@ impl DocumentProvider for LocalProvider {
     fn comments<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<Vec<DocumentComment>>> {
         Box::pin(async move {
             let id = self.document_id(reference).await?;
-            self.store.document_comments(&id).await.map_err(failed)
+            self.store.document_comments(&id).await.map_err(ProviderError::local)
         })
     }
 
@@ -1185,11 +1214,11 @@ impl DocumentProvider for LocalProvider {
                 body: new.body,
                 created_at: crate::routes::now_ms(),
             };
-            if !self.store.add_document_comment(&c).await.map_err(failed)? {
+            if !self.store.add_document_comment(&c).await.map_err(ProviderError::local)? {
                 return Err(ProviderError::NotFound);
             }
             self.comments_changed(reference);
-            let all = self.store.document_comments(&document_id).await.map_err(failed)?;
+            let all = self.store.document_comments(&document_id).await.map_err(ProviderError::local)?;
             all.into_iter().find(|c| c.id == id).ok_or(ProviderError::NotFound)
         })
     }
@@ -1214,7 +1243,7 @@ impl DocumentProvider for LocalProvider {
                 body: body.to_string(),
                 created_at: now,
             };
-            if !self.store.add_document_comment(&c).await.map_err(failed)? {
+            if !self.store.add_document_comment(&c).await.map_err(ProviderError::local)? {
                 return Err(ProviderError::NotFound);
             }
             self.comments_changed(reference);
@@ -1270,6 +1299,29 @@ mod tests {
         ] {
             assert!(!plain_file_name(bad), "{bad:?}");
         }
+    }
+
+    #[test]
+    fn local_failures_are_pdts_own_never_the_providers() {
+        use std::io::{Error, ErrorKind};
+        let said = |e: ProviderError| match e {
+            ProviderError::Local { status, code, .. } => (status, code),
+            other => panic!("not a local failure: {other:?}"),
+        };
+        assert_eq!(said(saving(Error::from(ErrorKind::StorageFull))), (503, crate::error::codes::WRITE_FAILED));
+        assert_eq!(
+            said(saving(Error::from(ErrorKind::PermissionDenied))),
+            (403, crate::error::codes::PERMISSION_DENIED)
+        );
+        assert_eq!(
+            said(deleting(Error::from(ErrorKind::ReadOnlyFilesystem))),
+            (503, crate::error::codes::WRITE_FAILED)
+        );
+        assert_eq!(said(io_failed(Error::from(ErrorKind::PermissionDenied))).0, 403);
+        assert!(matches!(io_failed(Error::from(ErrorKind::NotFound)), ProviderError::NotFound));
+        let ProviderError::Local { status, message, .. } = internal("raw /Users/me/x text") else { panic!() };
+        assert_eq!(status, 500);
+        assert!(!message.contains("/Users/me"), "{message}");
     }
 
     #[test]
