@@ -10,6 +10,8 @@ export const hostKeys = {
   checks: ['host-checks'] as const,
   update: ['host-update'] as const,
   instanceUpdates: ['host-update', 'instances'] as const,
+  /** Set (never fetched) once this page installs an update. */
+  updateStartedHere: ['update-started-here'] as const,
   whoami: ['host-whoami'] as const,
   health: ['health'] as const,
   bugReportPreview: ['bug-report-preview'] as const,

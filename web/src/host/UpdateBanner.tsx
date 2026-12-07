@@ -1,4 +1,3 @@
-import { useEffect, useRef } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Banner, Button, EmptyState, Link, Popover, useConfirm } from '@ui';
 import { api, ApiError } from '../api/client';
@@ -8,6 +7,7 @@ import { Markdown } from '../common/LazyMarkdown';
 import { useOpenTicket } from '../common/open';
 import { hostKeys } from './queries';
 import { POLL } from '../common/poll';
+import { markUpdateStartedHere } from './useReloadOnNewBuild';
 
 // Banner buttons stay 24px on touch screens too: the strip is a fixed h-8 (a 44px button would be clipped, and growing
 // the strip would resize the terminal under it).
@@ -18,10 +18,10 @@ export function UpdateBanner() {
   const status = useQuery({
     queryKey: hostKeys.update,
     queryFn: api.updateStatus,
-    // While an update is underway, poll fast so the page reloads soon after the new version answers.
+    // While an update is underway, poll fast so the page reloads soon after the new version answers
+    // (`useReloadOnNewBuild` watches `current`).
     refetchInterval: (q) => (q.state.data && BUSY.includes(q.state.data.state) ? POLL.live : POLL.idle),
   });
-  useReloadOnNewVersion(status.data?.current);
   const refresh = () => qc.invalidateQueries({ queryKey: hostKeys.update });
   const install = useMutation({
     meta: { errorShown: true },
@@ -38,7 +38,9 @@ export function UpdateBanner() {
       }
     },
     onSuccess: (next) => {
-      if (next) qc.setQueryData(hostKeys.update, next);
+      if (!next) return;
+      markUpdateStartedHere(qc);
+      qc.setQueryData(hostKeys.update, next);
     },
     onSettled: refresh,
   });
@@ -161,17 +163,3 @@ function ChangeList({ changes, onOpened }: { changes: ReleaseChanges; onOpened: 
     </div>
   );
 }
-
-/** Reloads the page once pdtd reports a different version than the one this page loaded against (an update installed
- * from here, the tray or another device), so the browser never runs an old UI against a new daemon. Its baseline is
- * the first answer; a tab restored after an update already answers the new version, and `useReloadOnNewBuild` catches
- * that one (a release always changes the web build, which the page knows from its own index.html). */
-function useReloadOnNewVersion(current: string | undefined) {
-  const loaded = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (!current) return;
-    if (loaded.current === undefined) loaded.current = current;
-    else if (current !== loaded.current) location.reload();
-  }, [current]);
-}
-

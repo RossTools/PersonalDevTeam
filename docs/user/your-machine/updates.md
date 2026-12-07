@@ -77,7 +77,8 @@ If you install an update while agents are busy, PDT says what's busy and asks fi
 
 Once PDT runs the new version, every open page reloads itself, including one on your phone as soon as you come back
 to it. A page where you're typing a message or have a dialog open waits: a banner says **PDT was updated**, with
-**Reload**, and the page reloads by itself once you send or clear the message.
+**Reload**, and the page reloads by itself once you send or clear the message. The page where you clicked **Update**
+reloads straight away.
 
 ### Installing updates by themselves
 
