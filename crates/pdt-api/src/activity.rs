@@ -96,12 +96,12 @@ impl Screen {
 /// The session's activity ordering point: transitions and their store writes happen one at a time, in order, so the
 /// row always ends with the latest state.
 fn order_lock(st: &AppState, id: &str) -> Arc<tokio::sync::Mutex<()>> {
-    st.activity_order.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default().clone()
+    st.sessions.activity_order.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default().clone()
 }
 
 /// Forgets a removed session's ordering point.
 pub(crate) fn forget(st: &AppState, id: &str) {
-    st.activity_order.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+    st.sessions.activity_order.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
 }
 
 /// Applies a signal to a session: to its tracker when it has one (running in this daemon), else to the stored row
@@ -114,7 +114,7 @@ pub(crate) async fn apply(st: &AppState, id: &str, sig: Signal) -> Result<(), Ap
 
 async fn apply_ordered(st: &AppState, id: &str, sig: Signal) -> Result<(), ApiError> {
     let tracked = {
-        let mut map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
         map.get_mut(id).map(|t| transition(t, sig))
     };
     let (prev, now) = match tracked {
@@ -184,7 +184,7 @@ pub(crate) async fn track(st: &AppState, s: &Session) {
     {
         let order = order_lock(st, &s.id);
         let _in_order = order.lock().await;
-        st.activity.lock().unwrap_or_else(|e| e.into_inner()).insert(
+        st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner()).insert(
             s.id.clone(),
             Tracker {
                 agent,
@@ -219,7 +219,7 @@ pub(crate) async fn track(st: &AppState, s: &Session) {
         let order = order_lock(&st, &id);
         let _in_order = order.lock().await;
         let mine = {
-            let mut map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+            let mut map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
             let mine = map.get(&id).is_some_and(|t| t.generation == generation);
             if mine {
                 map.remove(&id);
@@ -250,7 +250,7 @@ pub(crate) async fn track_remote(st: &AppState, s: &Session) {
         last_input_ms: now_ms(),
     };
     let fresh = {
-        let mut map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
         let fresh = !map.contains_key(&s.id);
         map.entry(s.id.clone()).or_insert(tracker);
         fresh
@@ -267,14 +267,14 @@ pub(crate) async fn track_remote(st: &AppState, s: &Session) {
 pub(crate) async fn untrack(st: &AppState, id: &str) {
     let order = order_lock(st, id);
     let _in_order = order.lock().await;
-    if st.activity.lock().unwrap_or_else(|e| e.into_inner()).remove(id).is_some() {
+    if st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner()).remove(id).is_some() {
         let _ = st.store.update_activity(id, None, None).await;
     }
 }
 
 async fn on_output(st: &AppState, id: &str, bytes: &[u8], screen: &mut Screen) {
     let (agent, activity, clear, interrupt_pending, program_status_seen) = {
-        let mut map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
         let Some(t) = map.get_mut(id) else { return };
         t.watch.last_output_ms = now_ms();
         if t.watch.enter_at_ms.is_some() {
@@ -367,18 +367,18 @@ fn is_enter(bytes: &[u8]) -> bool {
 /// Whether pdtd may type a message into the agent session now: it runs in this daemon, is idle (not working, not
 /// asking the user anything) and nobody has typed into it for `quiet_ms`.
 pub(crate) fn ready_for_message(st: &AppState, id: &str, quiet_ms: i64) -> bool {
-    let map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+    let map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
     map.get(id).is_some_and(|t| t.activity == Activity::Idle && now_ms() - t.last_input_ms >= quiet_ms)
 }
 
 /// A tracked agent terminal's activity (None: this daemon does not track it).
 pub(crate) fn activity_of(st: &AppState, id: &str) -> Option<Activity> {
-    st.activity.lock().unwrap_or_else(|e| e.into_inner()).get(id).map(|t| t.activity)
+    st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner()).get(id).map(|t| t.activity)
 }
 
 /// The agent terminals this daemon tracks whose activity is `working` (the host's cap counts them).
 pub(crate) fn working_ids(st: &AppState) -> Vec<String> {
-    let map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+    let map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
     map.iter().filter(|(_, t)| t.activity == Activity::Working).map(|(id, _)| id.clone()).collect()
 }
 
@@ -404,7 +404,7 @@ pub(crate) async fn type_message(st: &AppState, id: &str, text: &str) -> Result<
 pub(crate) fn on_input(st: &AppState, id: &str, bytes: &[u8]) {
     let enter = is_enter(bytes);
     let (prev, now) = {
-        let mut map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
         let Some(t) = map.get_mut(id) else { return };
         // What the terminal answers by itself (a focus change, a query's reply) is not someone typing (PDT-129).
         if is_terminal_reply(bytes) {
@@ -466,7 +466,7 @@ pub async fn run_activity_ticker(st: AppState) {
 
 async fn activity_pass(st: &AppState) {
     let due: Vec<(String, Signal)> = {
-        let mut map = st.activity.lock().unwrap_or_else(|e| e.into_inner());
+        let mut map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
         let now = now_ms();
         map.iter_mut()
             .filter_map(|(id, t)| {
@@ -515,7 +515,7 @@ pub(crate) async fn report(st: &AppState, id: &str, report: HookReport) -> Resul
     }
     let order = order_lock(&st, &id);
     let _in_order = order.lock().await;
-    if let Some(t) = st.activity.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
+    if let Some(t) = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
         if matches!(&report, HookReport::Claude { event, .. }
             if event == "UserPromptSubmit" || (event == "PreToolUse" && t.interrupted))
         {
@@ -638,7 +638,7 @@ mod tests {
             })
             .await
             .unwrap();
-        st.activity.lock().unwrap().insert(
+        st.sessions.activity.lock().unwrap().insert(
             "c".into(),
             Tracker {
                 agent: AgentKind::Codex,

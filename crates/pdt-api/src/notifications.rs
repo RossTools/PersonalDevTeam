@@ -740,7 +740,7 @@ pub(crate) async fn stream(
         Some(seq) => (seq, st.store.notifications_after(seq, 500).await?.into()),
         None => (st.store.last_notification_seq().await?, VecDeque::new()),
     };
-    let wake = st.resume_changed.subscribe();
+    let wake = st.sessions.resume_changed.subscribe();
     let init = StreamState { st, rx, wake, backlog, last };
     let s = futures_util::stream::unfold(init, |mut s| async move {
         loop {

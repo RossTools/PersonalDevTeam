@@ -27,6 +27,21 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tokio::sync::oneshot;
 
+/// The runs' state in this daemon run (`AppState::runs`). A new piece of run state goes here, not in `AppState`.
+#[derive(Clone, Default)]
+pub(crate) struct RunsState {
+    /// The driver of each active run in this daemon run (stop requests, completion).
+    pub(crate) run_controls: Arc<std::sync::Mutex<std::collections::HashMap<String, Arc<RunControl>>>>,
+    /// The runs a restart PDT makes on its own is waiting on, with how many times each was asked to stop meanwhile;
+    /// the restart is cancelled when the count moves (the user's Stop wins). Kept only while a restart waits.
+    pub(crate) run_stops: Arc<std::sync::Mutex<std::collections::HashMap<String, StopCount>>>,
+    /// Serializes run starts (limit check, port choice, row creation), so concurrent starts can neither exceed the
+    /// run limit nor pick the same port. Never held across git: a run's new worktree is made before it (PDT-752).
+    pub(crate) run_start_lock: Arc<tokio::sync::Mutex<()>>,
+    /// Parsed run configurations, by checkout (`crate::runconfig::ConfigCache`).
+    pub(crate) run_configs: Arc<crate::runconfig::ConfigCache>,
+}
+
 const PROBE_EVERY: Duration = Duration::from_millis(300);
 /// The longest one readiness probe may take (a refused connection on Windows loopback can take seconds).
 const PROBE_TIMEOUT: Duration = Duration::from_millis(500);
@@ -138,7 +153,7 @@ pub(crate) fn run_url(st: &AppState, port: u16) -> String {
 
 /// (run id, port) of every web run this process is driving.
 pub(crate) fn driven_web_runs(st: &AppState) -> Vec<(String, u16)> {
-    let controls = st.run_controls.lock().unwrap_or_else(|e| e.into_inner());
+    let controls = st.runs.run_controls.lock().unwrap_or_else(|e| e.into_inner());
     controls.iter().filter_map(|(id, c)| c.web_port.map(|p| (id.clone(), p))).collect()
 }
 
@@ -158,7 +173,7 @@ pub(crate) async fn relink_runs(st: &AppState, tailnet_host: Option<&str>) {
 /// new link). Called after remote access changed the host; each run keeps its port when it can.
 pub(crate) fn restart_host_dependent_runs(st: &AppState) {
     let ids: Vec<String> = {
-        let controls = st.run_controls.lock().unwrap_or_else(|e| e.into_inner());
+        let controls = st.runs.run_controls.lock().unwrap_or_else(|e| e.into_inner());
         controls.iter().filter(|(_, c)| c.uses_host && !c.stopping()).map(|(id, _)| id.clone()).collect()
     };
     for id in ids {
@@ -196,8 +211,9 @@ impl<'a> StopWatch<'a> {
     /// Watches the run's stops when it is still being driven and not stopping (else None). Taken under `run_stops`,
     /// which `stop` holds while it counts and flags a stop, so a stop is either counted after this or already flagged.
     fn start(st: &'a AppState, id: &'a str) -> Option<Self> {
-        let mut stops = st.run_stops.lock().unwrap_or_else(|e| e.into_inner());
-        let running = st.run_controls.lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|c| !c.stopping());
+        let mut stops = st.runs.run_stops.lock().unwrap_or_else(|e| e.into_inner());
+        let running =
+            st.runs.run_controls.lock().unwrap_or_else(|e| e.into_inner()).get(id).is_some_and(|c| !c.stopping());
         if !running {
             return None;
         }
@@ -208,14 +224,14 @@ impl<'a> StopWatch<'a> {
 
     /// Whether the run was asked to stop since the watch began.
     fn stopped_since(&self) -> bool {
-        let stops = self.st.run_stops.lock().unwrap_or_else(|e| e.into_inner());
+        let stops = self.st.runs.run_stops.lock().unwrap_or_else(|e| e.into_inner());
         stops.get(self.id).is_some_and(|c| c.stops != self.since)
     }
 }
 
 impl Drop for StopWatch<'_> {
     fn drop(&mut self) {
-        let mut stops = self.st.run_stops.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stops = self.st.runs.run_stops.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(c) = stops.get_mut(self.id) {
             c.watchers -= 1;
             if c.watchers == 0 {
@@ -244,7 +260,7 @@ async fn restart_in_place(st: &AppState, id: &str) -> Result<(), String> {
     {
         await_port_release(run.port).await;
     }
-    let _start = st.run_start_lock.lock().await;
+    let _start = st.runs.run_start_lock.lock().await;
     let Some(run) = st.store.get_run(id).await.map_err(|e| e.to_string())? else { return Ok(()) };
     if run.state.is_active() || st.shutting_down.load(Ordering::SeqCst) || watch.stopped_since() {
         return Ok(());
@@ -639,7 +655,7 @@ fn supervise(
     p: Arc<dyn Progress>,
     driver: impl Future<Output = Outcome> + Send + 'static,
 ) {
-    st.run_controls.lock().unwrap_or_else(|e| e.into_inner()).insert(run.id.clone(), ctl.clone());
+    st.runs.run_controls.lock().unwrap_or_else(|e| e.into_inner()).insert(run.id.clone(), ctl.clone());
     let st = st.clone();
     tokio::spawn(async move {
         let (state, code, error) = match tokio::spawn(driver).await {
@@ -655,7 +671,7 @@ fn supervise(
         }
         ctl.finished.store(true, Ordering::SeqCst);
         ctl.done.notify_waiters();
-        let mut controls = st.run_controls.lock().unwrap_or_else(|e| e.into_inner());
+        let mut controls = st.runs.run_controls.lock().unwrap_or_else(|e| e.into_inner());
         if controls.get(&run.id).is_some_and(|c| Arc::ptr_eq(c, &ctl)) {
             controls.remove(&run.id);
         }
@@ -672,11 +688,11 @@ pub(crate) async fn stop(st: &AppState, id: &str, reason: Option<String>) -> boo
 /// [`stop`]; `counted` is false only for a restart's own stop, which must not cancel itself.
 async fn stop_inner(st: &AppState, id: &str, reason: Option<String>, counted: bool) -> bool {
     let ctl = {
-        let mut stops = st.run_stops.lock().unwrap_or_else(|e| e.into_inner());
+        let mut stops = st.runs.run_stops.lock().unwrap_or_else(|e| e.into_inner());
         if counted && let Some(c) = stops.get_mut(id) {
             c.stops += 1;
         }
-        let ctl = st.run_controls.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
+        let ctl = st.runs.run_controls.lock().unwrap_or_else(|e| e.into_inner()).get(id).cloned();
         if let Some(ctl) = &ctl {
             *ctl.reason.lock().unwrap_or_else(|e| e.into_inner()) = reason.clone();
             ctl.stop.store(true, Ordering::SeqCst);
@@ -741,7 +757,7 @@ async fn stop_inner(st: &AppState, id: &str, reason: Option<String>, counted: bo
 /// A detached run whose processes are still alive is reattached, never started again; one whose processes all
 /// exited while no pdtd was running is marked stopped (its exit code is unknown), and its log stays readable.
 pub async fn resume_runs(st: &AppState) -> usize {
-    let _start = st.run_start_lock.lock().await;
+    let _start = st.runs.run_start_lock.lock().await;
     let Ok(active) = st.store.list_active_runs().await else { return 0 };
     let mut started = 0;
     for mut run in active {

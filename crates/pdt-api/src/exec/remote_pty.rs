@@ -4,16 +4,16 @@
 //! the WebSocket it opens (`/link/exec/pty/ws/{ticket}`) speaks the local terminal protocol (`pty_ws`). Its exit goes
 //! to the owner with the events, and its agent's hook reports are passed on (`relay_activity`).
 
-use super::remote::{checked, ensure_checkout, mcp_server, write_instructions};
+use super::checkout::ensure_checkout;
+use super::remote::{mcp_server, write_instructions};
 use super::*;
 use crate::error::{ApiError, codes};
-use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
+use crate::link::Signed;
 use crate::link::{self, PeerError};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{OriginalUri, Path, State};
-use axum::http::{HeaderMap, Method};
+use axum::extract::{Path, State};
 use axum::response::Response;
 use base64::Engine;
 use pdt_core::link::OwnerLink;
@@ -69,7 +69,7 @@ pub(super) async fn kill(st: &AppState, link_id: &str, session: &str) {
 /// must be there.
 async fn folder(st: &AppState, link: &OwnerLink, branch: Option<&str>, base: &str) -> Result<PathBuf, ApiError> {
     match branch {
-        Some(b) => super::remote::open_worktree(st, link, b).await,
+        Some(b) => super::checkout::open_worktree(st, link, b).await,
         None => ensure_checkout(st, link, base).await,
     }
 }
@@ -77,12 +77,8 @@ async fn folder(st: &AppState, link: &OwnerLink, branch: Option<&str>, base: &st
 /// `/link/exec/pty/open`: starts the owner's terminal session here (or, running already, says which process it is).
 pub(crate) async fn open_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<PtyOpenReq>,
 ) -> Result<Json<Opened>, ApiError> {
-    let (link, req): (OwnerLink, PtyOpenReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let mut s = req.session;
     if s.mode == pdt_core::conversation::SessionMode::Conversation {
         return Err(ApiError::invalid("a conversation isn't a terminal"));
@@ -268,12 +264,8 @@ async fn codex_conversation(st: &AppState, session: &str, proc: &str) -> Option<
 /// `/link/exec/pty/attach`: a one-time ticket for the session's terminal WebSocket.
 pub(crate) async fn attach_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<SessionReq>,
 ) -> Result<Json<PtyTicket>, ApiError> {
-    let (link, req): (OwnerLink, SessionReq) = checked(&st, &method, &uri, &headers, &body).await?;
     if !ours(&st, &link.link_id, &req.session_id) || st.ptys.attach(&req.session_id).is_err() {
         return Err(ApiError::conflict(codes::AGENT_NOT_RUNNING, "the terminal is not running"));
     }
@@ -309,12 +301,8 @@ pub(crate) async fn ws_route(
 /// `/link/exec/pty/write`: bytes the owner types into a terminal here.
 pub(crate) async fn write_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<PtyWriteReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, PtyWriteReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let data = base64::engine::general_purpose::STANDARD
         .decode(req.data.as_bytes())
         .map_err(|e| ApiError::invalid(format!("input that can't be read: {e}")))?;

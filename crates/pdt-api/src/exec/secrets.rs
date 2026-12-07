@@ -8,12 +8,11 @@
 
 use super::*;
 use crate::error::{ApiError, codes};
-use crate::extract::ApiBytes;
+use crate::link::Signed;
 use crate::routes::{AppState, now_ms};
 use crate::vault::{RunWithSecrets, WriteSecretFile};
 use axum::Json;
-use axum::extract::{OriginalUri, State};
-use axum::http::{HeaderMap, Method};
+use axum::extract::State;
 use pdt_core::link::OwnerLink;
 use pdt_core::secret::{self, Redactor, RemoteSecretName, RemoteSecretSet, SecretUse};
 use pdt_core::session::Session;
@@ -193,12 +192,8 @@ async fn own_values(
 /// `/link/exec/secrets`: runs the call in the session's folder here.
 pub(crate) async fn secrets_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<SecretsReq>,
 ) -> Result<Json<SecretsReply>, ApiError> {
-    let (link, req): (OwnerLink, SecretsReq) = remote::checked(&st, &method, &uri, &headers, &body).await?;
     let e = st
         .store
         .get_exec_session(&req.session_id)

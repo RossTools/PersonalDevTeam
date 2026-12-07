@@ -195,7 +195,7 @@ pub(crate) async fn template(
 /// per daemon run (again after a failure).
 pub(crate) async fn ensure_builtins(st: &AppState) {
     use std::sync::atomic::Ordering;
-    if st.personas_installed.load(Ordering::SeqCst) {
+    if st.engine.personas_installed.load(Ordering::SeqCst) {
         return;
     }
     let mut ok = true;
@@ -205,7 +205,7 @@ pub(crate) async fn ensure_builtins(st: &AppState) {
             tracing::warn!(persona = b.id, error = %e, "could not install a built-in persona");
         }
     }
-    st.personas_installed.store(ok, Ordering::SeqCst);
+    st.engine.personas_installed.store(ok, Ordering::SeqCst);
 }
 
 async fn install(st: &AppState, b: &pdt_core::persona::BuiltinPersona) -> Result<(), pdt_store::StoreError> {

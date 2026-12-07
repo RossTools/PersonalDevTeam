@@ -108,7 +108,7 @@ pub async fn check(st: &AppState) {
 /// idle spell), and forgets the spells that ended.
 pub async fn check_at(st: &AppState, now: i64) {
     let Some(minutes) = idle_minutes(st).await else {
-        st.sensors.idle.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        st.engine.sensors.idle.lock().unwrap_or_else(|e| e.into_inner()).clear();
         return;
     };
     let attempts = match st.store.list_active_attempts().await {
@@ -126,7 +126,7 @@ pub async fn check_at(st: &AppState, now: i64) {
         }
     }
     let due: Vec<(&AttemptInfo, i64)> = {
-        let mut spells = st.sensors.idle.lock().unwrap_or_else(|e| e.into_inner());
+        let mut spells = st.engine.sensors.idle.lock().unwrap_or_else(|e| e.into_inner());
         spells.retain(|t, _| idle_now.contains_key(t));
         let after = i64::try_from(minutes).unwrap_or(i64::MAX / 60_000) * 60_000;
         idle_now

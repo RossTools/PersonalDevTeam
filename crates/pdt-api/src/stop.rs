@@ -160,7 +160,7 @@ async fn cancel_runs(st: &AppState, info: &AttemptInfo, since: i64) -> u32 {
     let mut cancelled = 0;
     for run in runs.iter().filter(ours) {
         let done = {
-            let _engine = st.engine_lock.lock().await;
+            let _engine = st.engine.engine_lock.lock().await;
             crate::workflow::engine::cancel_because(st, &run.id, "cancelled: the ticket's work was stopped").await
         };
         match done {
@@ -302,7 +302,7 @@ async fn cancel_runs_but(
             && !keep.contains(&r.id)
             && (r.attempt_id.as_deref() == Some(info.attempt.id.as_str()) || r.started_at <= since)
     }) {
-        let _engine = st.engine_lock.lock().await;
+        let _engine = st.engine.engine_lock.lock().await;
         if crate::workflow::engine::cancel_because(st, &run.id, "cancelled: the ticket's work was stopped")
             .await
             .is_ok()

@@ -2,15 +2,15 @@
 //! a buffer the owner reads), keeps the project's checkout and worktrees, and passes its agents' pdt-mcp calls on to
 //! the owner. Every command is checked with `link::from_owner`; nothing here acts on its own.
 
+use super::checkout::{checkout_dir, ensure_checkout, open_worktree};
 use super::*;
 use crate::error::{ApiError, codes};
-use crate::extract::ApiBytes;
-use crate::link::{self, PeerError};
+use crate::link::{self, PeerError, Signed};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{OriginalUri, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::extract::State;
+use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use pdt_agents::adapter::{
@@ -19,7 +19,6 @@ use pdt_agents::adapter::{
 };
 use pdt_core::link::OwnerLink;
 use pdt_core::secret::Redactor;
-use pdt_core::worktree::{WORKTREES_DIR, worktree_path};
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -181,8 +180,6 @@ pub(super) struct RemoteSide {
     boot: String,
     /// Opens one at a time, so two opens of one session never start two agents.
     pub(super) opening: tokio::sync::Mutex<()>,
-    /// By link: held while its checkout is made or fetched, so two first tickets never clone at once (PDT-777).
-    checkouts: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
 }
 
 impl Default for RemoteSide {
@@ -196,7 +193,6 @@ impl Default for RemoteSide {
             added: Default::default(),
             boot: uuid::Uuid::new_v4().to_string(),
             opening: Default::default(),
-            checkouts: Default::default(),
         }
     }
 }
@@ -204,6 +200,11 @@ impl Default for RemoteSide {
 impl RemoteSide {
     fn running(&self) -> std::sync::MutexGuard<'_, HashMap<String, Running>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Whether the agent of a session the owner runs here is alive.
+    pub(super) fn is_running(&self, session: &str) -> bool {
+        self.running().get(session).is_some_and(|r| r.live.is_alive())
     }
 
     /// Numbers a session's output for the owner on `link_id`, redacted of this instance's secrets (`r`).
@@ -244,82 +245,11 @@ fn redacted_output(r: &Redactor, data: String) -> String {
     if changed { b64.encode(out) } else { data }
 }
 
-/// A remote project's request from its owner, checked, with its body.
-pub(super) async fn checked<T: serde::de::DeserializeOwned>(
-    st: &AppState,
-    method: &Method,
-    uri: &OriginalUri,
-    headers: &HeaderMap,
-    body: &[u8],
-) -> Result<(OwnerLink, T), ApiError> {
-    let link = link::from_owner(st, method, uri, headers, body).await?;
-    let req = serde_json::from_slice(body).map_err(|e| ApiError::invalid(e.to_string()))?;
-    Ok((link, req))
-}
-
-/// Checks a branch the owner names before it becomes a worktree's folder (`worktree_path` only replaces `/`, so on
-/// Windows a `\\..\\` or `C:\\` would leave `.worktrees`), and gives it back as checked (trimmed).
-pub(super) fn valid_branch(branch: &str) -> Result<String, ApiError> {
-    pdt_core::worktree::NewWorktree { branch: branch.to_string(), base: None }
-        .validate()
-        .map(|v| v.branch)
-        .map_err(|e| ApiError::invalid(e.to_string()))
-}
-
-/// `branch`'s worktree folder in `repo` (a remote project's checkout), which may not be there yet: the branch must be
-/// a plain branch name, and no symlink on the way may send the folder outside the checkout (PDT-643: the checkout is
-/// a clone of the owner's repository, which can commit `.worktrees -> ../..`). Blocking (it looks at the folders).
-pub(super) fn worktree_in(repo: &Path, branch: &str) -> Result<PathBuf, ApiError> {
-    let path = worktree_path(repo, &valid_branch(branch)?);
-    pdt_git::check_worktree_path(repo, &path)?;
-    Ok(path)
-}
-
-/// `branch`'s worktree folder in the remote project's checkout for the owner on `link` ([`worktree_in`]), which must
-/// be there (`worktree_missing` when it isn't). Blocking.
-pub(super) fn worktree_of(st: &AppState, link: &OwnerLink, branch: &str) -> Result<PathBuf, ApiError> {
-    let path = worktree_in(&checkout_dir(st, link), branch)?;
-    if !path.is_dir() {
-        return Err(crate::review::missing());
-    }
-    Ok(path)
-}
-
-/// [`worktree_of`] for an agent or terminal the owner opens here: a missing worktree is a `remote_project` refusal
-/// that names this instance, which the owner shows as it is.
-pub(super) async fn open_worktree(st: &AppState, link: &OwnerLink, branch: &str) -> Result<PathBuf, ApiError> {
-    match worktree_of(st, link, branch) {
-        Err(e) if e.code() == codes::WORKTREE_MISSING => Err(ApiError::conflict(
-            codes::REMOTE_PROJECT,
-            format!("{} has no worktree for {}", link::instance_name(st).await?, branch.trim()),
-        )),
-        r => r,
-    }
-}
-
 /// The folder for a session's files (instructions, attachments), `<data>/sessions/<id>`: the owner's session id must
 /// be a UUID, so it never names a folder elsewhere.
 pub(super) fn session_dir(st: &AppState, session_id: &str) -> Result<PathBuf, ApiError> {
     let id = uuid::Uuid::try_parse(session_id).map_err(|_| ApiError::invalid("a session id must be a UUID"))?;
     Ok(crate::sessions::session_data_dir(st, &id.to_string()))
-}
-
-/// Where this instance keeps a remote project's checkout: the link's folder, else `checkouts/<owner's project id>`, so
-/// pairing again with the same project finds the same checkout. A checkout made before PDT-777 is in
-/// `checkouts/<link id>`, and stays there.
-pub(crate) fn checkout_dir(st: &AppState, link: &OwnerLink) -> PathBuf {
-    match link.checkout_path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
-        Some(p) => PathBuf::from(crate::host::expand_home(p, st.home_dir.get().as_deref())),
-        None => {
-            let old = st.data_dir.join("checkouts").join(&link.link_id);
-            if old.join(".git").exists() { old } else { st.data_dir.join("checkouts").join(&link.owner_project_id) }
-        }
-    }
-}
-
-/// Whether `dir` holds a checkout already.
-pub(crate) fn has_checkout(dir: &Path) -> bool {
-    dir.join(".git").exists()
 }
 
 /// The live process of a session the owner on `link` runs here.
@@ -336,12 +266,8 @@ fn live_of(st: &AppState, link: &OwnerLink, session: &str) -> Result<Arc<dyn Liv
 /// `/link/exec/open`: starts the session's agent here (or, running already, tells the owner which process it is).
 pub(crate) async fn open_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<OpenReq>,
 ) -> Result<Json<Opened>, ApiError> {
-    let (link, req): (OwnerLink, OpenReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let dir = session_dir(&st, &req.session_id)?;
     let cwd = match (&req.branch, &req.base) {
         (Some(b), _) => open_worktree(&st, &link, b).await?,
@@ -530,12 +456,8 @@ async fn forward(st: AppState, session: String, proc: String, link_id: String, m
 
 pub(crate) async fn send_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<SendReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, SendReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let live = live_of(&st, &link, &req.session_id)?;
     let dir = session_dir(&st, &req.session_id)?.join("attachments");
     let mut images = vec![];
@@ -555,12 +477,8 @@ pub(crate) async fn send_route(
 
 pub(crate) async fn answer_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<AnswerReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, AnswerReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let live = live_of(&st, &link, &req.session_id)?;
     live.answer(&req.request_id, &req.answer).await.map_err(crate::conversations::adapter_error)?;
     Ok(Json(Value::Null))
@@ -568,24 +486,16 @@ pub(crate) async fn answer_route(
 
 pub(crate) async fn interrupt_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<SessionReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, SessionReq) = checked(&st, &method, &uri, &headers, &body).await?;
     live_of(&st, &link, &req.session_id)?.interrupt().await.map_err(crate::conversations::adapter_error)?;
     Ok(Json(Value::Null))
 }
 
 pub(crate) async fn set_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<SetReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, SetReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let change = SessionChange { model: req.set_model.then_some(req.model), permission_mode: req.permission_mode };
     live_of(&st, &link, &req.session_id)?.set(&change).await.map_err(crate::conversations::adapter_error)?;
     Ok(Json(Value::Null))
@@ -594,12 +504,8 @@ pub(crate) async fn set_route(
 /// `/link/exec/close`: stops the session's agent (its exit goes to the owner with its events). Not running: nothing.
 pub(crate) async fn close_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<SessionReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, SessionReq) = checked(&st, &method, &uri, &headers, &body).await?;
     if let Ok(live) = live_of(&st, &link, &req.session_id) {
         live.close().await;
     }
@@ -631,12 +537,8 @@ pub(crate) async fn close_link(st: &AppState, link_id: &str) {
 /// `/link/exec/events`: the owner's long poll.
 pub(crate) async fn events_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<PollReq>,
 ) -> Result<Json<Batch>, ApiError> {
-    let (link, req): (OwnerLink, PollReq) = checked(&st, &method, &uri, &headers, &body).await?;
     st.store.owner_contact(&link.link_id, now_ms(), Default::default()).await?;
     let side = &st.exec.remote;
     let same_boot = req.boot.as_deref() == Some(side.boot.as_str());
@@ -672,203 +574,6 @@ pub(crate) async fn events_route(
     alive.extend(super::remote_pty::alive(&st, &link.link_id));
     let runs_alive = super::runs::alive(&st, &link.link_id);
     Ok(Json(Batch { boot: side.boot.clone(), events, alive, runs, runs_alive }))
-}
-
-/// The remote project's checkout, cloned from the owner's `origin` on first use, else fetched (best effort). With no
-/// `origin` (the owner's repository has none) it is made from, and catches up with, the owner's `base` over the link
-/// (PDT-730).
-///
-/// One at a time per link: a second ticket waits for the first one's clone instead of finding it half made. git clones
-/// into a folder beside the checkout, which is renamed into place once it is complete.
-pub(super) async fn ensure_checkout(st: &AppState, link: &OwnerLink, base: &str) -> Result<PathBuf, ApiError> {
-    let lock = st
-        .exec
-        .remote
-        .checkouts
-        .lock()
-        .unwrap_or_else(|e| e.into_inner())
-        .entry(link.link_id.clone())
-        .or_default()
-        .clone();
-    let _one = lock.lock().await;
-    let dir = checkout_dir(st, link);
-    let (d, url, b) = (dir.clone(), link.repo_url.clone(), base.to_string());
-    let from_owner = crate::routes::blocking(move || -> Result<Option<bool>, ApiError> {
-        if has_checkout(&d) {
-            if pdt_git::remote_url(&d, "origin").is_none() {
-                return Ok(Some(true));
-            }
-            if let Err(e) = pdt_git::fetch(&d, "origin", &b, pdt_git::QUICK_FETCH_TIMEOUT) {
-                tracing::info!(error = %e, "could not fetch the base branch; using the checkout's refs");
-            }
-            return Ok(None);
-        }
-        if d.read_dir().is_ok_and(|mut r| r.next().is_some()) {
-            return Err(ApiError::conflict(
-                codes::REMOTE_PROJECT,
-                format!("{} isn't empty and isn't a checkout of the project: pick another folder", d.display()),
-            ));
-        }
-        let _ = std::fs::remove_dir(&d);
-        let Some(url) = url else { return Ok(Some(false)) };
-        let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "checkout".into());
-        let staging = d.with_file_name(format!(".{name}.cloning"));
-        let cancel = std::sync::atomic::AtomicBool::new(false);
-        let watch = pdt_git::CloneWatch { stall: pdt_git::CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} };
-        pdt_git::clone_watched(&url, &d, &staging, watch)?;
-        Ok(None)
-    })
-    .await??;
-    match from_owner {
-        Some(true) => {
-            if let Err(e) = super::git_sync::sync_base(st, link, &dir, base).await {
-                tracing::info!(error = %e.message(), "could not catch up with the owner's base branch; using the checkout's refs");
-            }
-        }
-        Some(false) => super::git_sync::sync_base(st, link, &dir, base).await?,
-        None => {}
-    }
-    Ok(dir)
-}
-
-pub(crate) async fn worktree_route(
-    State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
-) -> Result<Json<WorktreeMade>, ApiError> {
-    let (link, mut req): (OwnerLink, WorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
-    req.branch = valid_branch(&req.branch)?;
-    let repo = ensure_checkout(&st, &link, &req.base).await?;
-    let target = worktree_in(&repo, &req.branch)?;
-    let (r, t, b, base) = (repo.clone(), target.clone(), req.branch.clone(), req.base.clone());
-    let (base_commit, _) = crate::routes::blocking(move || {
-        pdt_git::ensure_excluded(&r, &format!("/{WORKTREES_DIR}/"))?;
-        let from = if pdt_git::remote_url(&r, "origin").is_some() { pdt_git::start_point(&r, &base) } else { base };
-        crate::worktrees::add_on_disk(&r, &t, &b, &from, req.existing_branch)
-    })
-    .await??;
-    Ok(Json(WorktreeMade { path: target.to_string_lossy().into_owned(), base_commit }))
-}
-
-pub(crate) async fn remove_worktree_route(
-    State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
-) -> Result<Json<Removed>, ApiError> {
-    let (link, mut req): (OwnerLink, RemoveWorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
-    req.branch = valid_branch(&req.branch)?;
-    let repo = checkout_dir(&st, &link);
-    let path = worktree_in(&repo, &req.branch)?;
-    let rows = st.store.list_open_exec_sessions(Some(&link.link_id)).await?;
-    let busy = {
-        let running = st.exec.remote.running();
-        let ptys = super::remote_pty::alive(&st, &link.link_id);
-        rows.iter().any(|e| {
-            Path::new(&e.cwd) == path
-                && (running.get(&e.session_id).is_some_and(|r| r.live.is_alive()) || ptys.contains(&e.session_id))
-        })
-    };
-    if busy {
-        return Err(ApiError::conflict(codes::WORKTREE_BUSY, "stop this branch's sessions first"));
-    }
-    let branch_error = crate::routes::blocking(move || {
-        crate::worktrees::remove_on_disk(&repo, &path, &req.branch, req.force, req.delete_branch)
-    })
-    .await??;
-    Ok(Json(Removed { branch_error }))
-}
-
-pub(crate) async fn git_route(
-    State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
-) -> Result<Json<Value>, ApiError> {
-    let (link, mut req): (OwnerLink, GitReq) = checked(&st, &method, &uri, &headers, &body).await?;
-    req.branch = valid_branch(&req.branch)?;
-    let repo = checkout_dir(&st, &link);
-    let worktree = worktree_in(&repo, &req.branch)?;
-    Ok(Json(match req.op {
-        GitOp::HasChanges { base, base_commit } => {
-            let branch = req.branch.clone();
-            let changes = crate::routes::blocking(move || {
-                let dirty = worktree.is_dir() && pdt_git::is_dirty(&worktree).unwrap_or(true);
-                let origin = format!("origin/{base}");
-                let own = |head: String| pdt_git::has_own_commits(&repo, &head, &base_commit, &[&base, &origin]);
-                dirty || pdt_git::rev_parse(&repo, &format!("refs/heads/{branch}")).is_none_or(own)
-            })
-            .await?;
-            serde_json::json!({ "changes": changes })
-        }
-        GitOp::Head => {
-            let branch = req.branch.clone();
-            let head =
-                crate::routes::blocking(move || pdt_git::rev_parse(&repo, &format!("refs/heads/{branch}"))).await?;
-            serde_json::json!({ "head": head })
-        }
-        GitOp::Changes { base, fallback, known } => {
-            let (st, branch) = (st.clone(), req.branch.clone());
-            let reply = crate::routes::blocking(move || {
-                let wt = super::files::place(&st, &link, Some(&branch))?;
-                super::review::changes_there(&wt, &base, &fallback, known.as_deref())
-            })
-            .await??;
-            serde_json::to_value(reply).map_err(ApiError::internal)?
-        }
-        GitOp::Sides { base, fallback, path, old_path } => {
-            let (st, branch) = (st.clone(), req.branch.clone());
-            let sides = crate::routes::blocking(move || {
-                let wt = super::files::place(&st, &link, Some(&branch))?;
-                let (rel, old) = (crate::files::clean_path(&path)?, crate::files::clean_path(&old_path)?);
-                if rel.is_empty() || old.is_empty() {
-                    return Err(ApiError::invalid("name a file"));
-                }
-                crate::review::sides_in(&wt, &base, &fallback, rel, old)
-            })
-            .await??;
-            serde_json::to_value(sides).map_err(ApiError::internal)?
-        }
-        GitOp::ChangedFiles { base, fallback } => {
-            let (st, branch) = (st.clone(), req.branch.clone());
-            let files = crate::routes::blocking(move || {
-                let wt = super::files::place(&st, &link, Some(&branch))?;
-                Ok::<_, ApiError>(pdt_git::changed_files(&wt, &base, &fallback)?)
-            })
-            .await??;
-            serde_json::json!(files)
-        }
-        GitOp::MergeCheck { base } => {
-            let (st, branch) = (st.clone(), req.branch.clone());
-            let check = crate::routes::blocking(move || {
-                let wt = super::files::place(&st, &link, Some(&branch))?;
-                super::review::merge_check_there(&repo, &wt, &branch, &base)
-            })
-            .await??;
-            serde_json::to_value(check).map_err(ApiError::internal)?
-        }
-        GitOp::UpdateBase { base, remote_pr } => {
-            // With no `origin` to fetch it from, the base the branch catches up with is the owner's.
-            let r = repo.clone();
-            let own = crate::routes::blocking(move || pdt_git::remote_url(&r, "origin").is_none()).await?;
-            if own && let Err(e) = super::git_sync::sync_base(&st, &link, &repo, &base).await {
-                tracing::info!(error = %e.message(), "could not catch up with the owner's base branch");
-            }
-            let (port, output) = crate::workflow::nodes::conflicts::update_without_rules(
-                &repo,
-                &worktree,
-                &base,
-                &req.branch,
-                remote_pr,
-            )
-            .await;
-            serde_json::json!({ "port": port, "output": output })
-        }
-    }))
 }
 
 /// The session a pdt-mcp request's token names, when it is one this instance runs for an owner (with that token).

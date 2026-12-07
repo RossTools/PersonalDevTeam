@@ -11,18 +11,16 @@
 //!   run runs attached: the runs it drives end when it restarts, and the owner then marks them stopped.
 
 use super::owner::{call, ensure_poller, instance};
-use super::remote::checked;
 use crate::error::{ApiError, codes};
-use crate::extract::ApiBytes;
 use crate::link::PeerError;
+use crate::link::Signed;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{OriginalUri, State};
-use axum::http::{HeaderMap, Method};
+use axum::extract::State;
 use base64::Engine;
 use pdt_agents::PtyEvent;
-use pdt_core::link::{OwnerLink, RemoteInstance};
+use pdt_core::link::RemoteInstance;
 use pdt_core::run::{Run, RunKind, RunState, RunStep, pty_id, run_data_dir};
 use pdt_core::runconfig::RunDef;
 use serde::{Deserialize, Serialize};
@@ -555,12 +553,8 @@ async fn forward(st: AppState, link_id: String, run_id: String, proc: String, st
 /// `/link/exec/run/start`: drives the owner's run here.
 pub(crate) async fn start_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<StartReq>,
 ) -> Result<Json<Started>, ApiError> {
-    let (link, req): (OwnerLink, StartReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let me = crate::link::instance_name(&st).await?;
     if link.paused {
         return Err(ApiError::conflict(codes::REMOTE_PROJECT, format!("this project is paused on {me}")));
@@ -571,7 +565,7 @@ pub(crate) async fn start_route(
     }
     let checkout = super::checkout_dir(&st, &link);
     let cwd = match &req.branch {
-        Some(b) => super::remote::worktree_in(&checkout, b)?,
+        Some(b) => super::checkout::worktree_in(&checkout, b)?,
         None => checkout,
     };
     if !cwd.is_dir() {
@@ -588,7 +582,7 @@ pub(crate) async fn start_route(
     }
     let mut def = req.def;
     def.detach = false;
-    let _start = st.run_start_lock.lock().await;
+    let _start = st.runs.run_start_lock.lock().await;
     // This instance's maximum of runs (not tests) counts the owners' runs it drives with its own.
     if req.kind == RunKind::Run {
         let max = st.store.get_host_settings().await?.max_concurrent_runs as usize;
@@ -654,12 +648,8 @@ pub(crate) async fn start_route(
 /// `/link/exec/run/stop`: stops a run driven here for the owner (one it doesn't drive has stopped).
 pub(crate) async fn stop_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<RunReq>,
 ) -> Result<Json<Stopped>, ApiError> {
-    let (link, req): (OwnerLink, RunReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let ours = st.exec.runs.driven().get(&req.run_id).is_some_and(|d| d.link_id == link.link_id);
     let stopped = !ours || crate::run_manager::stop(&st, &req.run_id, None).await;
     Ok(Json(Stopped { stopped }))
@@ -668,15 +658,11 @@ pub(crate) async fn stop_route(
 /// `/link/exec/run/config`: a worktree's (or the checkout's) run configuration file, and this instance's system.
 pub(crate) async fn config_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<ConfigReq>,
 ) -> Result<Json<RemoteConfig>, ApiError> {
-    let (link, req): (OwnerLink, ConfigReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let checkout = super::checkout_dir(&st, &link);
     let dir = match &req.branch {
-        Some(b) => super::remote::worktree_in(&checkout, b)?,
+        Some(b) => super::checkout::worktree_in(&checkout, b)?,
         None => checkout,
     };
     let file = crate::runconfig::read_file(&dir).await?;

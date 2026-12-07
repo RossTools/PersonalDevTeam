@@ -3,19 +3,19 @@
 //! checks as a local one, in a folder it picks itself: the remote project's checkout, or a worktree of it named by
 //! branch. Nothing the owner sends is a path on the remote instance's disk.
 
+use super::checkout::checkout_dir;
 use super::owner::call;
-use super::remote::{checked, checkout_dir};
 use crate::error::{ApiError, codes};
-use crate::extract::ApiBytes;
 use crate::files::{self, clean_path};
 use crate::files_download::Download;
 use crate::files_search::SearchQuery;
 use crate::link;
+use crate::link::Signed;
 use crate::routes::AppState;
 use axum::Json;
 use axum::body::Body;
-use axum::extract::{OriginalUri, State};
-use axum::http::{HeaderMap, Method, StatusCode, header};
+use axum::extract::State;
+use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pdt_core::link::{OwnerLink, RemoteInstance};
 use serde::de::DeserializeOwned;
@@ -102,7 +102,7 @@ pub(crate) async fn download(
 /// refused. Blocking.
 pub(super) fn place(st: &AppState, link: &OwnerLink, branch: Option<&str>) -> Result<PathBuf, ApiError> {
     if let Some(branch) = branch {
-        return super::remote::worktree_of(st, link, branch);
+        return super::checkout::worktree_of(st, link, branch);
     }
     let repo = checkout_dir(st, link);
     if !repo.join(".git").exists() {
@@ -132,12 +132,8 @@ fn run(checkout: &Path, op: FilesOp) -> Result<Value, ApiError> {
 /// `/link/exec/files`, on the remote instance.
 pub(crate) async fn files_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<FilesReq>,
 ) -> Result<Json<Value>, ApiError> {
-    let (link, req): (OwnerLink, FilesReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let st2 = st.clone();
     let v = crate::routes::blocking(move || run(&place(&st2, &link, req.branch.as_deref())?, req.op)).await??;
     Ok(Json(v))
@@ -146,12 +142,8 @@ pub(crate) async fn files_route(
 /// `/link/exec/download`, on the remote instance: the download as a local one answers it.
 pub(crate) async fn download_route(
     State(st): State<AppState>,
-    method: Method,
-    uri: OriginalUri,
-    headers: HeaderMap,
-    ApiBytes(body): ApiBytes,
+    Signed(link, req): Signed<DownloadReq>,
 ) -> Result<Response, ApiError> {
-    let (link, req): (OwnerLink, DownloadReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let rel = clean_path(&req.path)?;
     let st2 = st.clone();
     let branch = req.branch.clone();

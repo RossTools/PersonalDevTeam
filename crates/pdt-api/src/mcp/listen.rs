@@ -32,7 +32,7 @@ pub(crate) struct ToolWatch {
 
 /// The tools a session's tools may have changed with: a plugin turned on or off, a persona saved or updated by PDT.
 pub(crate) fn tools_may_have_changed(st: &AppState) {
-    st.mcp_tools.changed.send_modify(|n| *n += 1);
+    st.mcp_server.mcp_tools.changed.send_modify(|n| *n += 1);
 }
 
 /// A session's `tools/list`.
@@ -53,7 +53,7 @@ fn listed_path(st: &AppState, id: &str) -> std::path::PathBuf {
 pub(super) async fn record(st: &AppState, s: &Session, list: &[ToolInfo]) {
     let print = fingerprint(list);
     {
-        let mut cache = st.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner());
+        let mut cache = st.mcp_server.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner());
         if cache.get(&s.id).is_some_and(|p| p.as_deref() == Some(print.as_str())) {
             return;
         }
@@ -72,19 +72,19 @@ pub(super) async fn record(st: &AppState, s: &Session, list: &[ToolInfo]) {
 
 /// The fingerprint of the list a session last got: from memory, or its folder's file the first time.
 async fn last_listed(st: &AppState, id: &str) -> Option<String> {
-    if let Some(p) = st.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
+    if let Some(p) = st.mcp_server.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner()).get(id) {
         return p.clone();
     }
     let read = tokio::fs::read_to_string(listed_path(st, id)).await.ok().map(|t| t.trim().to_string());
-    let mut cache = st.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner());
+    let mut cache = st.mcp_server.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner());
     // A `tools/list` recorded meanwhile is newer than the file read.
     cache.entry(id.to_string()).or_insert(read).clone()
 }
 
 /// Forgets a removed session's fingerprints.
 pub(super) fn forget(st: &AppState, id: &str) {
-    st.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
-    st.mcp_tools.notified.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+    st.mcp_server.mcp_tools.listed.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+    st.mcp_server.mcp_tools.notified.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
 }
 
 /// Whether a session should be told its tools changed: it listed them, they differ now, and it wasn't told of this
@@ -95,7 +95,7 @@ pub(super) async fn changed_since_listed(st: &AppState, s: &Session) -> bool {
     if last == now {
         return false;
     }
-    let mut told = st.mcp_tools.notified.lock().unwrap_or_else(|e| e.into_inner());
+    let mut told = st.mcp_server.mcp_tools.notified.lock().unwrap_or_else(|e| e.into_inner());
     if told.get(&s.id) == Some(&now) {
         return false;
     }
@@ -135,8 +135,8 @@ pub(crate) async fn get(State(st): State<AppState>, headers: HeaderMap) -> Respo
         Err(r) => return r.into_response(),
     };
     let init = Listening {
-        changed: st.mcp_tools.changed.subscribe(),
-        wake: st.resume_changed.subscribe(),
+        changed: st.mcp_server.mcp_tools.changed.subscribe(),
+        wake: st.sessions.resume_changed.subscribe(),
         id: session.id,
         st,
         first: true,

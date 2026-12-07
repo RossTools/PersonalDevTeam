@@ -25,6 +25,18 @@ use serde_json::json;
 use std::collections::HashSet;
 use std::path::PathBuf;
 
+/// Start's locks (`AppState::starts`). A new piece of Start's state goes here, not in `AppState`.
+#[derive(Clone, Default)]
+pub(crate) struct StartState {
+    /// Serializes a project's ticket Starts' checks and attempt rows, so two Starts of one ticket can't both start it
+    /// and the project's cap holds. Keyed by project: one project's Start never waits for another's (PDT-440). Let go
+    /// while Start makes the worktree, and the checks run again after (PDT-861).
+    pub(crate) ticket_start_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
+    /// One per branch of a project (`worktree_lock_key`), held while its worktree is made: `git worktree add` may run
+    /// hooks for minutes, so Start and run starts make it under this, not a project's start lock (PDT-861).
+    pub(crate) worktree_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
+}
+
 /// `POST /api/tickets/{id}/start`.
 pub(crate) async fn start(
     State(st): State<AppState>,
@@ -61,7 +73,7 @@ pub(crate) async fn start_ticket(
     let st = st.clone();
     // The fetch goes before the lock (PDT-440): it may take seconds, and the lock is only for the checks and rows.
     let (project_id, fetched) = fetch_before_start(&st, &id, &v).await?;
-    let mut guard = st.ticket_start_locks.lock(&project_id).await;
+    let mut guard = st.starts.ticket_start_locks.lock(&project_id).await;
     let mut ticket = crate::overlap::load_ticket(&st, &id).await?;
     // A parent is never started itself (PDT-38): `next` starts its next part instead.
     let mut id = id;
@@ -140,15 +152,15 @@ pub(crate) async fn start_ticket(
                     // Starts go on meanwhile (PDT-861). The branch's lock is taken before the start lock goes, so
                     // another Start sees the name as taken; the checks run again once the start lock is back.
                     let lock_key = worktree_lock_key(&project.id, &branch);
-                    let making = st.worktree_locks.try_lock(&lock_key);
+                    let making = st.starts.worktree_locks.try_lock(&lock_key);
                     drop(guard);
                     let making = match making {
                         Some(held) => held,
-                        None => st.worktree_locks.lock(&lock_key).await,
+                        None => st.starts.worktree_locks.lock(&lock_key).await,
                     };
                     let wt = new_worktree(&st, &project, placed.as_ref(), &branch, &base, fetched).await?;
                     drop(making);
-                    guard = st.ticket_start_locks.lock(&project_id).await;
+                    guard = st.starts.ticket_start_locks.lock(&project_id).await;
                     ticket = crate::overlap::load_ticket(&st, &id).await?;
                     // A Start refused now (the cap reached meanwhile, the ticket closed) leaves the worktree it
                     // made on purpose: the next Start of the ticket finds and reuses it (`existing` above).

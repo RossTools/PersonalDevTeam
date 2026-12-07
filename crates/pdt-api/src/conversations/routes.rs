@@ -131,7 +131,7 @@ async fn send_frame(socket: &mut WebSocket, m: &ConversationServerMessage) -> bo
 async fn stream(st: AppState, c: Arc<Conv>, mut socket: WebSocket, after: i64) {
     // Subscribed before the replay, so nothing that happens during it is missed (duplicates are skipped by seq).
     let mut rx = c.tx.subscribe();
-    let mut shutdown = st.resume_changed.subscribe();
+    let mut shutdown = st.sessions.resume_changed.subscribe();
     let mut last = after;
     if !replay(&st, &c.id, &mut socket, &mut last).await {
         return;
