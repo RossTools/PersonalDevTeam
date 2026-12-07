@@ -150,6 +150,8 @@ pub(crate) async fn start_ticket(
                     drop(making);
                     guard = st.ticket_start_locks.lock(&project_id).await;
                     ticket = crate::overlap::load_ticket(&st, &id).await?;
+                    // A Start refused now (the cap reached meanwhile, the ticket closed) leaves the worktree it
+                    // made on purpose: the next Start of the ticket finds and reuses it (`existing` above).
                     gate = self::gate(&st, &ticket, &v, by).await?;
                     wt
                 }
