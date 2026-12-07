@@ -457,9 +457,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
   `.git` and off symlinks (pdt-api `vault.rs` `session_path`). Don't mark them non-asking or let the PM act for them.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
-  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), joining refuses a link or project
+  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
+  `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
   id that isn't a UUID (they name `checkouts/<id>` and the link's keychain account), and every route that turns a branch
-  into a worktree folder goes through `exec::remote::worktree_in` (or `worktree_of`, which also needs the folder there):
+  into a worktree folder goes through `exec::checkout::worktree_in` (or `worktree_of`, which also needs the folder there):
   the branch passes `valid_branch` (`worktree_path` only replaces `/`), and `pdt_git::check_worktree_path` refuses a
   folder a symlink the clone committed (`.worktrees -> ../..`) sends outside the checkout. A bundle
   request names at most `MAX_HAVE` commits (one `git cat-file` each), a received bundle stops at `MAX_BUNDLE`, and
