@@ -57,6 +57,13 @@ pub(super) fn is_ci(run_id: &str) -> bool {
     run_id.starts_with(PREFIX)
 }
 
+/// Whether `run_id`, from the owner, is one it makes: a UUID, or a CI run's `local-ci-<n>`. It names this instance's
+/// files for the run (`runs/scripts/<run id>`, its logs), so anything else could lead outside them.
+pub(super) fn valid_run_id(run_id: &str) -> bool {
+    uuid::Uuid::try_parse(run_id).is_ok()
+        || run_id.strip_prefix(PREFIX).is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 /// How many remote CI runs go on on the instance on `link_id` (its poller keeps reading while there are).
 pub(super) fn active_on(st: &AppState, link_id: &str) -> usize {
     st.exec.ci.map().values().filter(|w| w.link_id == link_id).count()
@@ -191,5 +198,19 @@ pub(super) fn end_link(st: &AppState, link_id: &str, why: &str) {
     };
     for w in gone {
         let _ = w.done.send(Ended { state: CiState::Cancelled, code: None, why: Some(why.to_string()) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_run_id_from_the_owner_is_a_uuid_or_a_ci_runs() {
+        assert!(valid_run_id(&uuid::Uuid::now_v7().to_string()));
+        assert!(valid_run_id(&run_id(42)));
+        for bad in ["", "r", "local-ci-", "local-ci-1\\..", "..\\..\\x", "../x", "C:\\x"] {
+            assert!(!valid_run_id(bad), "{bad}");
+        }
     }
 }

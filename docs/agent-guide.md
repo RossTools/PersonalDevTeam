@@ -209,7 +209,7 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
 - `ci_runs`: your branch's recent runs from each of the project's CI providers, with the failed jobs.
   `ci_failed_logs`: the end of each failed job's log (give `provider` and `runId` from `ci_runs` or the failure
   message, or nothing for the newest failure). Logs come fenced as outside input (whatever the job ran printed them),
-  and so do the job names of a run that isn't your branch's. The ticket's attempt has the same in `pr.ci` (or `ci`
+  and so do the job names of a run that isn't your branch's (and, in `ci_runs`, another branch's workflow and job names). The ticket's attempt has the same in `pr.ci` (or `ci`
   without a pull request).
 - `change_request_open`: opens the pull request for your pushed branch (`title`, `body`, `base?`, `draft?`).
   `change_request_view`: it, with comments and reviews. `change_request_comment`: answers on it (`replyTo` answers a

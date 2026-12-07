@@ -563,6 +563,9 @@ pub(crate) async fn start_route(
     if !req.def.runs_on(os) {
         return Err(ApiError::conflict(codes::INVALID_RUN_CONFIG, format!("\"{}\" doesn't run on {os}", req.def.name)));
     }
+    if !super::ci::valid_run_id(&req.run_id) {
+        return Err(ApiError::invalid("a run id must be a UUID"));
+    }
     let checkout = super::checkout_dir(&st, &link);
     let cwd = match &req.branch {
         Some(b) => super::checkout::worktree_in(&checkout, b)?,
