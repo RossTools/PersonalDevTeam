@@ -17,7 +17,7 @@ use pdt_core::session::{SessionKind, ValidSession};
 use pdt_core::start::{
     AttemptAgent, StartMode, StartResult, StartTicket, ValidStart, start_prompt, started_session_title,
 };
-use pdt_core::ticket::{Actor, AttemptState, EventKind, LinkDirection, LinkKind, Ticket, TicketStage};
+use pdt_core::ticket::{Actor, AttemptState, EventKind, LinkDirection, LinkKind, Ticket, TicketOverlap, TicketStage};
 use pdt_core::workflow::events::MergeVia;
 use pdt_core::workspace::{TabItem, Workspace, valid_workspace_name};
 use pdt_store::{AttemptInfo, StartedAttempt, TicketError};
@@ -61,7 +61,7 @@ pub(crate) async fn start_ticket(
     let st = st.clone();
     // The fetch goes before the lock (PDT-440): it may take seconds, and the lock is only for the checks and rows.
     let (project_id, fetched) = fetch_before_start(&st, &id, &v).await?;
-    let guard = st.ticket_start_locks.lock(&project_id).await;
+    let mut guard = st.ticket_start_locks.lock(&project_id).await;
     let mut ticket = crate::overlap::load_ticket(&st, &id).await?;
     // A parent is never started itself (PDT-38): `next` starts its next part instead.
     let mut id = id;
@@ -85,64 +85,7 @@ pub(crate) async fn start_ticket(
     }
     let key = ticket.summary.key.clone();
     let parent = ticket.summary.parent.clone();
-    // Only the user starts an external ticket they haven't let in (PDT-201); starting it lets it in.
-    if by == Starter::Auto && crate::untrusted::held_back(&ticket.summary) {
-        return Err(ApiError::forbidden(
-            codes::UNTRUSTED_TICKET,
-            format!("{key} came from outside PDT: only you can start it, or move it to To do"),
-        ));
-    }
-    if by == Starter::Api && crate::untrusted::held_back(&ticket.summary) {
-        return Err(crate::untrusted::refused(&key));
-    }
-    // A ticket proposal waits for the user's decision in the Inbox (PDT-366): neither auto-start nor an agent's curl
-    // starts it.
-    if by != Starter::User && ticket.summary.proposed {
-        return Err(ApiError::forbidden(
-            codes::TICKET_PROPOSAL,
-            format!("{key} is a ticket proposal waiting for the user in PDT's Inbox: only they can start it"),
-        ));
-    }
-    if ticket.summary.stage.is_closed() {
-        return Err(ApiError::conflict(
-            codes::TICKET_CLOSED,
-            format!("{key} is closed; move it back to Ready to start it"),
-        ));
-    }
-    if ticket.attempts.iter().any(|a| a.state == AttemptState::Active) {
-        return Err(TicketError::Active(key).into());
-    }
-    let blockers: Vec<String> = ticket
-        .links
-        .iter()
-        .filter(|l| l.kind == LinkKind::Blocks && l.direction == LinkDirection::Incoming && !l.stage.is_closed())
-        .map(|l| l.key.clone())
-        .collect();
-    // Overlap with the project's active tickets: what this one would share once started. A pickup's start checked its
-    // own overlap rule, the one choose applied (PDT-381): only a ApiError::conflict refuses it.
-    let overlaps: Vec<_> =
-        pdt_core::start::refusing_overlaps(&ticket.overlaps, v.pickup_checked).into_iter().cloned().collect();
-    // The project's cap on running attempts.
-    let policy = st.store.get_project_settings(&ticket.summary.project_id).await?.policy;
-    let active = st.store.count_active_attempts(&ticket.summary.project_id).await?;
-    // A workflow's start that checked its own cap (PDT-327) may go over the project's: the step's cap is the one.
-    let over_cap = !v.pickup_checked && policy.over_cap(active);
-    if (!blockers.is_empty() || !overlaps.is_empty() || over_cap) && v.mode == StartMode::Check {
-        let mut why = vec![];
-        if !blockers.is_empty() {
-            why.push(format!("is blocked by {}, which {} not done yet", blockers.join(", "), plural(blockers.len())));
-        }
-        if !overlaps.is_empty() {
-            why.push(crate::overlap::describe(&overlaps));
-        }
-        if over_cap {
-            why.push(format!(
-                "would go over the project's cap of {} running tickets ({active} in flight)",
-                policy.max_running_attempts.unwrap_or_default()
-            ));
-        }
-        return Err(ApiError::conflict(codes::START_BLOCKED, format!("{key} {}", why.join("; it "))));
-    }
+    let mut gate = self::gate(&st, &ticket, &v, by).await?;
     if !v.new_workspace {
         crate::workspaces::check_placement(&st, v.tab.as_ref()).await?;
     }
@@ -189,21 +132,33 @@ pub(crate) async fn start_ticket(
                 None => crate::branch_names::start_branch(&st, &project, &ticket, &ticket.default_branch).await?,
             };
             let existing = st.store.list_worktrees(&project.id).await?.into_iter().find(|w| w.branch == branch);
-            let wt = match (existing, &placed) {
-                (Some(w), _) => w,
-                (None, Some(i)) => crate::exec::make_worktree(&st, &project, i, &branch, &base, true).await?,
-                (None, None) => {
-                    let from = match fetched {
-                        Some((b, from)) if b == base => from,
-                        _ => newest_base(&project.repo_path, &base).await,
+            let wt = match existing {
+                Some(w) => w,
+                None => {
+                    // `git worktree add` runs the repository's hooks and LFS downloads, which may take minutes: it
+                    // runs without the project's start lock, under its branch's worktree lock, so the project's other
+                    // Starts go on meanwhile (PDT-861). The branch's lock is taken before the start lock goes, so
+                    // another Start sees the name as taken; the checks run again once the start lock is back.
+                    let lock_key = worktree_lock_key(&project.id, &branch);
+                    let making = st.worktree_locks.try_lock(&lock_key);
+                    drop(guard);
+                    let making = match making {
+                        Some(held) => held,
+                        None => st.worktree_locks.lock(&lock_key).await,
                     };
-                    crate::worktrees::make_worktree(&st, &project, &branch, &from, true).await?
+                    let wt = new_worktree(&st, &project, placed.as_ref(), &branch, &base, fetched).await?;
+                    drop(making);
+                    guard = st.ticket_start_locks.lock(&project_id).await;
+                    ticket = crate::overlap::load_ticket(&st, &id).await?;
+                    gate = self::gate(&st, &ticket, &v, by).await?;
+                    wt
                 }
             };
             (Some(wt), branch)
         }
     };
     let base = if personal.is_some() { String::new() } else { base };
+    let Gate { blockers, overlaps, over_cap } = gate;
     let mut extra = if blockers.is_empty() && overlaps.is_empty() && !over_cap {
         json!({})
     } else {
@@ -311,6 +266,78 @@ pub(crate) async fn start_ticket(
     let attempt =
         ticket.attempts.iter().find(|a| a.id == attempt_id).cloned().unwrap_or_else(|| started.attempt.clone());
     Ok(StartResult { ticket, attempt, session: Some(session) })
+}
+
+/// What a Start must pass, checked under the project's start lock, and again when it let the lock go to make the
+/// worktree: who may start the ticket, that it isn't closed or already started, and its blockers, overlaps and the
+/// project's cap (which refuse a [`StartMode::Check`] Start, and are recorded on a forced one).
+struct Gate {
+    blockers: Vec<String>,
+    overlaps: Vec<TicketOverlap>,
+    over_cap: bool,
+}
+
+async fn gate(st: &AppState, ticket: &Ticket, v: &ValidStart, by: Starter) -> Result<Gate, ApiError> {
+    let key = &ticket.summary.key;
+    // Only the user starts an external ticket they haven't let in (PDT-201); starting it lets it in.
+    if by == Starter::Auto && crate::untrusted::held_back(&ticket.summary) {
+        return Err(ApiError::forbidden(
+            codes::UNTRUSTED_TICKET,
+            format!("{key} came from outside PDT: only you can start it, or move it to To do"),
+        ));
+    }
+    if by == Starter::Api && crate::untrusted::held_back(&ticket.summary) {
+        return Err(crate::untrusted::refused(key));
+    }
+    // A ticket proposal waits for the user's decision in the Inbox (PDT-366): neither auto-start nor an agent's curl
+    // starts it.
+    if by != Starter::User && ticket.summary.proposed {
+        return Err(ApiError::forbidden(
+            codes::TICKET_PROPOSAL,
+            format!("{key} is a ticket proposal waiting for the user in PDT's Inbox: only they can start it"),
+        ));
+    }
+    if ticket.summary.stage.is_closed() {
+        return Err(ApiError::conflict(
+            codes::TICKET_CLOSED,
+            format!("{key} is closed; move it back to Ready to start it"),
+        ));
+    }
+    if ticket.attempts.iter().any(|a| a.state == AttemptState::Active) {
+        return Err(TicketError::Active(key.clone()).into());
+    }
+    let blockers: Vec<String> = ticket
+        .links
+        .iter()
+        .filter(|l| l.kind == LinkKind::Blocks && l.direction == LinkDirection::Incoming && !l.stage.is_closed())
+        .map(|l| l.key.clone())
+        .collect();
+    // Overlap with the project's active tickets: what this one would share once started. A pickup's start checked its
+    // own overlap rule, the one choose applied (PDT-381): only a ApiError::conflict refuses it.
+    let overlaps: Vec<_> =
+        pdt_core::start::refusing_overlaps(&ticket.overlaps, v.pickup_checked).into_iter().cloned().collect();
+    // The project's cap on running attempts.
+    let policy = st.store.get_project_settings(&ticket.summary.project_id).await?.policy;
+    let active = st.store.count_active_attempts(&ticket.summary.project_id).await?;
+    // A workflow's start that checked its own cap (PDT-327) may go over the project's: the step's cap is the one.
+    let over_cap = !v.pickup_checked && policy.over_cap(active);
+    if (!blockers.is_empty() || !overlaps.is_empty() || over_cap) && v.mode == StartMode::Check {
+        let mut why = vec![];
+        if !blockers.is_empty() {
+            why.push(format!("is blocked by {}, which {} not done yet", blockers.join(", "), plural(blockers.len())));
+        }
+        if !overlaps.is_empty() {
+            why.push(crate::overlap::describe(&overlaps));
+        }
+        if over_cap {
+            why.push(format!(
+                "would go over the project's cap of {} running tickets ({active} in flight)",
+                policy.max_running_attempts.unwrap_or_default()
+            ));
+        }
+        return Err(ApiError::conflict(codes::START_BLOCKED, format!("{key} {}", why.join("; it "))));
+    }
+    Ok(Gate { blockers, overlaps, over_cap })
 }
 
 /// Where a ticket's agent session runs: the attempt's worktree (or a Personal project's folder) and branch, and where
@@ -544,6 +571,35 @@ async fn fetch_before_start(
     let base = v.base.clone().unwrap_or_else(|| project.base_branch.clone());
     let from = newest_base(&project.repo_path, &base).await;
     Ok((project_id, Some((base, from))))
+}
+
+/// The key of `branch`'s entry in [`AppState::worktree_locks`].
+pub(crate) fn worktree_lock_key(project_id: &str, branch: &str) -> String {
+    format!("{project_id}\n{branch}")
+}
+
+/// A new worktree for Start's `branch`, from the newest `base` (`fetched` when it is that base's), on the instance
+/// it was placed on or here. Callers hold the branch's worktree lock, never the project's start lock: a worktree
+/// another Start or a run made meanwhile is the one.
+async fn new_worktree(
+    st: &AppState,
+    project: &pdt_core::project::Project,
+    placed: Option<&pdt_core::link::RemoteInstance>,
+    branch: &str,
+    base: &str,
+    fetched: Option<(String, String)>,
+) -> Result<pdt_core::worktree::Worktree, ApiError> {
+    if let Some(w) = st.store.list_worktrees(&project.id).await?.into_iter().find(|w| w.branch == branch) {
+        return Ok(w);
+    }
+    if let Some(i) = placed {
+        return crate::exec::make_worktree(st, project, i, branch, base, true).await;
+    }
+    let from = match fetched {
+        Some((b, from)) if b == base => from,
+        _ => newest_base(&project.repo_path, base).await,
+    };
+    crate::worktrees::make_worktree(st, project, branch, &from, true).await
 }
 
 /// Where Start's new branch begins: the project's `base`, or `origin/<base>` (fetched first) when that is ahead, so

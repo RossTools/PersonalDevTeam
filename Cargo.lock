@@ -3843,6 +3843,7 @@ dependencies = [
 name = "pdt-git"
 version = "0.6.4"
 dependencies = [
+ "libc",
  "tempfile",
  "thiserror 2.0.21",
 ]
