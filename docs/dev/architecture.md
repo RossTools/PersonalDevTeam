@@ -324,7 +324,10 @@ another ticket's worktree has the name, and records `attempts.branch_named` (PDT
 (pdt-api `start.rs`) makes the branch and worktree, the attempt and the first agent session, whose
 prompt is pdt-core `start::start_prompt`; before the branch it refuses a local agent that is switched off, whose
 program isn't found or whose login item is open and its login check, run then, doesn't close it (`agent_installed.rs`, which every new local session checks too, in
-`sessions::create_session`). An attempt ends as merged or abandoned. Merge detection (pdt-git
+`sessions::create_session`; a local session started again, by Restart, a conversation's reopen or the startup
+auto-resume, is checked for its program and login only, in `sessions::restart_locked` and `conversations::reopen`.
+The auto-resume keeps the sessions its login refused in `AppState::resume_after_login` and starts them once the item
+closes: Check again, or the login watch's next pass). An attempt ends as merged or abandoned. Merge detection (pdt-git
 `merge.rs`, run by the poll) counts a branch as merged when its head is in the base, its patch is (a squash), or the
 forge says its PR merged; it counts only once the branch had commits of its own. Finish (pdt-api `finish.rs`) moves
 the ticket to Done and cleans up the worktree, sessions, runs and workspace. Closing a ticket any other way, or
