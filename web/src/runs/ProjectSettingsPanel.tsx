@@ -496,7 +496,7 @@ function Pipeline({ project, settings, personal }: { project: Project; settings:
         {p && p.autoStart !== 'off' && (
           <AutoSaveRow
             label="Quiet period before auto-start"
-            description="Auto-start waits until a ticket has gone this long unchanged, so blockers linked just after it count. Start never waits."
+            description="Auto-start waits until a ticket has gone this long unchanged, so blockers linked late count. Start never waits."
           >
             {(track) => (
               <Select<string>
@@ -559,7 +559,7 @@ function Pipeline({ project, settings, personal }: { project: Project; settings:
         </AutoSaveRow>
         <AutoSaveRow
           label="Agents change documents without asking"
-          description="Agents other than the PM create, edit and link documents; each change shows on the document. Replying to comments always asks."
+          description="Agents other than the PM create, edit and link documents. Replying to or resolving comments always asks."
         >
           {(track) => (
             <Select<AgentDocuments>
