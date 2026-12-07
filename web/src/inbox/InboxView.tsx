@@ -1,8 +1,10 @@
 import { useEffect, useRef } from 'react';
-import { Button, EmptyState, RelativeTime, Skeleton, ViewHeader } from '@ui';
+import { Inbox } from 'lucide-react';
+import { Button, EmptyState, Link, RelativeTime, Skeleton, ViewHeader } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import type { NotificationTarget } from '../api/gen/NotificationTarget';
+import { EmptyPane } from '../common/EmptyPane';
 import { useOpenTicket } from '../common/open';
 import { after, selectedUpdate, step } from './model';
 import { useClearUpdate, useReadItemNotifications, useReadNotification } from '../notifications/queries';
@@ -31,7 +33,7 @@ function foreign(e: KeyboardEvent): boolean {
  * next item, and `u` undoes the last answer while it is held (PDT-667), showing its item again. An Update (PDT-108) shows what
  * it says and opens what it is about.
  */
-export function InboxView({ items, snoozed = [], updates = [], selectedId, onSelect, onOpenTarget, loading, failed }: {
+export function InboxView({ items, snoozed = [], updates = [], selectedId, onSelect, onOpenTarget, onSettings, loading, failed }: {
   items: InboxItem[];
   /** Snoozed items: one opens read-only, with Unsnooze (PDT-686). */
   snoozed?: InboxItem[];
@@ -43,6 +45,8 @@ export function InboxView({ items, snoozed = [], updates = [], selectedId, onSel
   selectedId: string | null;
   onSelect: (id: string | null) => void;
   onOpenTarget?: (t: NotificationTarget) => void;
+  /** Opens the notification settings (linked from the empty Inbox). */
+  onSettings?: () => void;
 }) {
   const updateId = selectedUpdate(selectedId);
   const update = updateId ? updates.find((u) => u.id === updateId) ?? null : null;
@@ -79,7 +83,12 @@ export function InboxView({ items, snoozed = [], updates = [], selectedId, onSel
   if (!item) {
     if (items.length === 0 && failed) return <EmptyState>Can't load the Inbox. It shows again once the host answers.</EmptyState>;
     if (items.length === 0 && loading) return <Skeleton lines={6} label="Loading the Inbox" className="p-4" />;
-    return <EmptyState>{items.length === 0 ? 'Nothing waits on you. Questions, approvals and gates from agents and workflows show up here.' : 'Choose an item.'}</EmptyState>;
+    if (items.length > 0) return <EmptyState>Choose an item.</EmptyState>;
+    return (
+      <EmptyPane icon={<Inbox />} action={onSettings && <Link onClick={onSettings}>Notification settings</Link>}>
+        Nothing waits on you. Questions, approvals and gates from agents and workflows show up here.
+      </EmptyPane>
+    );
   }
   return <ItemPane key={item.id} item={item} items={items} onSelect={onSelect} />;
 }

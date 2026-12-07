@@ -353,10 +353,10 @@ describe('workspaces', () => {
     });
     renderWithQuery(<AppShell />);
     const list = await screen.findByRole('region', { name: 'Workspaces' });
-    await userEvent.click(within(list).getByRole('button', { name: 'New workspace' }));
+    await userEvent.click(screen.getByRole('button', { name: 'New workspace' }));
     await userEvent.type(within(list).getByRole('textbox', { name: 'New workspace name' }), 'Spike{Enter}');
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/workspaces', body: { name: 'Spike' } }));
-    await waitFor(() => expect(within(list).getByRole('button', { name: 'New workspace' }), 'focus goes back to +').toHaveFocus());
+    await waitFor(() => expect(screen.getByRole('button', { name: 'New workspace' }), 'focus goes back to New').toHaveFocus());
 
     fireEvent.contextMenu(within(list).getByRole('row', { name: /Release/ }));
     await userEvent.click(within(screen.getByRole('menu', { name: 'Workspace Release' })).getByRole('menuitem', { name: 'Rename' }));

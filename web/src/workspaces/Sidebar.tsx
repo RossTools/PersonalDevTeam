@@ -1,4 +1,4 @@
-import { memo, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react';
+import { memo, useMemo, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { useQueries } from '@tanstack/react-query';
 import { Plus } from 'lucide-react';
 import { Badge, EmptyState, IconButton, List, ListHeading, ListRow, Skeleton, UnseenDot, useMenuAt, type ListDropEvent } from '@ui';
@@ -65,9 +65,9 @@ const TOUCH_ROW = 'min-h-14 pointer-coarse:min-h-14';
 /**
  * herdr's left panel: workspaces on top, every agent below with its state and where it is. `touch` is the phone's
  * full-screen version (`/sessions`): taller rows, no dragging. `adding`/`onAddingChange` control the New workspace
- * field from outside (the phone's ⋯).
+ * field from outside (the column header's New, the phone's ⋯); `newButton` is where focus goes back when it closes.
  */
-export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSettings, onChoose, touch = false, adding: addingProp, onAddingChange, onNewTab }: {
+export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSettings, onChoose, touch = false, adding: addingProp, onAddingChange, newButton, onNewTab }: {
   ws: WorkspacesApi;
   onRenameTab: (tabId: string) => void;
   /** Opens a project's page in Settings. */
@@ -77,6 +77,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
   touch?: boolean;
   adding?: boolean;
   onAddingChange?: (adding: boolean) => void;
+  newButton?: RefObject<HTMLButtonElement | null>;
   /** Opens the new-tab chooser for the current workspace (the "+" on the Agents heading). */
   onNewTab?: () => void;
 }) {
@@ -86,7 +87,6 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
   const setAdding = onAddingChange ?? setAddingState;
   const drag = (group: Workspace[]) => (touch ? {} : { dragKind: 'workspace', acceptKinds: ['workspace', ...DROP_KINDS], onDrop: onDropIn(group) });
   const [renamingId, setRenamingId] = useState<string | null>(null);
-  const newButton = useRef<HTMLButtonElement>(null);
 
   const openTicket = useOpenTicket();
   const general = ws.workspaces.filter((w) => !isTicketWorkspace(w));
@@ -124,16 +124,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
   return (
     <div className="flex flex-col">
       <section aria-label="Workspaces">
-        <ListHeading
-          className="px-2"
-          trailing={
-            <IconButton ref={newButton} label="New workspace" size="xs" noTooltip onClick={() => setAdding(true)}>
-              <Plus aria-hidden />
-            </IconButton>
-          }
-        >
-          Workspaces
-        </ListHeading>
+        <ListHeading className="px-2">Workspaces</ListHeading>
         <div onDoubleClick={onWorkspaceDoubleClick}>
           <List
             id="workspace-list"
@@ -172,7 +163,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
               placeholder="Workspace name"
               onCommit={(name) => { setAdding(false); void runAction(() => ws.createWorkspace(name)); }}
               onCancel={() => setAdding(false)}
-              returnFocus={() => newButton.current}
+              returnFocus={() => newButton?.current ?? null}
             />
           </div>
         )}

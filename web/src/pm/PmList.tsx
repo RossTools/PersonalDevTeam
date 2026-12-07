@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { listRows } from '@ui/lib/focusLost';
-import { Plus } from 'lucide-react';
-import { IconButton, List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, UnseenDot, WatchMark, useMenuAt } from '@ui';
+import { List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, UnseenDot, WatchMark, useMenuAt } from '@ui';
+import { ListColumnHeader } from '../common/ListColumnHeader';
+import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { useAllWatches } from '../common/Watch';
 import { plural } from '../common/text';
 import { InlineRename } from '../common/InlineRename';
@@ -23,6 +24,7 @@ export function PmList({ selection, onSelect, onNew }: {
   onNew: () => void;
 }) {
   const pm = usePm();
+  const phone = useMediaQuery(PHONE_QUERY);
   const viaLabel = useViaLabel();
   const sessions = pm.data?.sessions ?? [];
   const open = openConversations(sessions);
@@ -43,16 +45,9 @@ export function PmList({ selection, onSelect, onNew }: {
     if (id === onShow.current) onSelect(fresh);
   });
   return (
-    <div className="flex flex-col gap-0.5 py-1">
-      <ListHeading
-        trailing={
-          <IconButton label="New conversation" size="xs" noTooltip onClick={onNew}>
-            <Plus aria-hidden />
-          </IconButton>
-        }
-      >
-        Project manager
-      </ListHeading>
+    <div className="flex flex-col gap-0.5 pb-1">
+      {/* A phone has New conversation under the top bar's ⋯. */}
+      <ListColumnHeader title="Project manager" newLabel="New conversation" {...(phone ? {} : { onNew })} />
       {pm.isPending && <Skeleton lines={3} label="Loading the PM" />}
       <LoadError what="The PM" error={pm.error} />
       <List aria-label="PM conversations" onAction={(id) => onSelect(String(id))}>
