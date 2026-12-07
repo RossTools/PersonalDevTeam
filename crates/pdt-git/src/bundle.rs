@@ -2,12 +2,8 @@
 //! (`git bundle`), the other fetches from that file. An owner instance and its remote instance swap them over their
 //! link, for a repository with no remote both could use.
 
-use crate::{GitError, command_failed, git_with_env, rev_parse};
+use crate::{GitError, command_failed, git_with_env, rev_parse, run};
 use std::path::Path;
-
-fn run(dir: &Path, args: &[&str]) -> Result<String, GitError> {
-    git_with_env(dir, args, &[])?.map_err(|f| command_failed(f.stderr))
-}
 
 /// Whether `repo` has the commit `sha`.
 pub fn has_commit(repo: &Path, sha: &str) -> bool {

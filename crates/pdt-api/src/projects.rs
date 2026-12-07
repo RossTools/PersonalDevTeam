@@ -76,14 +76,13 @@ pub(crate) async fn add(
         ));
     }
     // The base defaults to the repository's default branch, not whichever branch happens to be checked out.
-    let (info, default, has_commits) = tokio::task::spawn_blocking(move || {
+    let (info, default, has_commits) = crate::routes::blocking(move || {
         let info = pdt_git::resolve_repo(&path)?;
         let default = pdt_git::default_branch(&info.root);
         let has_commits = !pdt_git::list_branches(&info.root)?.is_empty();
         Ok::<_, pdt_git::GitError>((info, default, has_commits))
     })
-    .await
-    .map_err(ApiError::internal)?
+    .await?
     .map_err(|e| match e {
         pdt_git::GitError::NotARepo(p) => ApiError::bad_request(
             codes::NOT_A_GIT_REPO,
@@ -105,7 +104,7 @@ pub(crate) async fn add(
     let base_branch = match base_branch {
         Some(b) => {
             let repo = info.root.clone();
-            Some(tokio::task::spawn_blocking(move || valid_base(&repo, b)).await.map_err(ApiError::internal)??)
+            Some(crate::routes::blocking(move || valid_base(&repo, b)).await??)
         }
         None => None,
     };
@@ -240,7 +239,7 @@ async fn checked_base(st: &AppState, id: &str, branch: String) -> Result<String,
     let project = st.project(id).await?;
     needs_repo(&project, "base branch")?;
     let repo = PathBuf::from(&project.repo_path);
-    tokio::task::spawn_blocking(move || valid_base(&repo, branch)).await.map_err(ApiError::internal)?
+    crate::routes::blocking(move || valid_base(&repo, branch)).await?
 }
 
 /// `branch` if it names a branch of `repo`, local or on `origin`. Blocking.
@@ -311,15 +310,14 @@ pub(crate) async fn pull_branch(project: &pdt_core::project::Project, branch: St
     let id = project.id.clone();
     let repo = PathBuf::from(&project.repo_path);
     let b = branch.clone();
-    let ff = tokio::task::spawn_blocking(move || {
+    let ff = crate::routes::blocking(move || {
         if b.starts_with('-') {
             return Err(pdt_git::GitError::InvalidBranch(b));
         }
         pdt_git::check_branch_name(&repo, &b)?;
         pdt_git::fast_forward(&repo, &b, pdt_git::REMOTE_TIMEOUT)
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     let (outcome, message) = match ff {
         FastForward::Updated { .. } => (PullOutcome::Updated, None),
         FastForward::UpToDate => (PullOutcome::UpToDate, None),

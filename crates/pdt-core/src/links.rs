@@ -45,11 +45,6 @@ pub fn open_blockers<'a>(edges: &'a [(String, String)], ticket: &str, is_open: i
     edges.iter().filter(|(a, b)| b == ticket && is_open(a)).map(|(a, _)| a.as_str()).collect()
 }
 
-/// Blocked: some open ticket blocks it.
-pub fn is_blocked(edges: &[(String, String)], ticket: &str, is_open: impl Fn(&str) -> bool) -> bool {
-    !open_blockers(edges, ticket, is_open).is_empty()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -83,8 +78,7 @@ mod tests {
         let edges = e(&[("a", "c"), ("b", "c"), ("c", "d")]);
         let open = |t: &str| t != "b";
         assert_eq!(open_blockers(&edges, "c", open), ["a"]);
-        assert!(is_blocked(&edges, "c", open));
-        assert!(!is_blocked(&edges, "c", |t| t == "c"));
-        assert!(!is_blocked(&edges, "a", |_| true));
+        assert!(open_blockers(&edges, "c", |t| t == "c").is_empty());
+        assert!(open_blockers(&edges, "a", |_| true).is_empty());
     }
 }

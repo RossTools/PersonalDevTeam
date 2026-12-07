@@ -3,6 +3,7 @@
 
 use crate::{
     GitError, command_failed, git_bytes, git_with_env, is_ancestor, is_dirty, list_worktrees, merge_base, rev_parse,
+    run,
 };
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -51,10 +52,6 @@ fn undone(failed: String, undo: Result<String, GitError>) -> GitError {
             "{failed}; and the merge couldn't be undone, so the checkout needs cleaning up: {e}"
         )),
     }
-}
-
-fn run(dir: &Path, args: &[&str]) -> Result<String, GitError> {
-    git_with_env(dir, args, &[])?.map_err(|f| command_failed(f.stderr))
 }
 
 fn run_bytes(dir: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>, GitError> {

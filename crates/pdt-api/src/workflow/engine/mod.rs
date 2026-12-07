@@ -1063,7 +1063,7 @@ async fn fail_step(
     {
         step.status = StepStatus::Waiting;
         step.wait = json!({"retry": true, CUT_SHORT: !definite});
-        step.wake_at = Some(now_ms() + i64::try_from(r.delay_ms(step.attempts)).unwrap_or(0));
+        step.wake_at = Some(now_ms().saturating_add(i64::try_from(r.delay_ms(step.attempts)).unwrap_or(i64::MAX)));
         st.store.put_step(&step).await.map_err(err)?;
         return Ok(false);
     }

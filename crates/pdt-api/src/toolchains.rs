@@ -251,9 +251,8 @@ pub async fn install(st: &AppState, def: &AcpAgentDef) -> Result<Installed, ApiE
         .map_err(|e| ApiError::conflict(codes::NOT_INSTALLABLE, e.to_string()))?;
     let data_dir = st.data_dir.clone();
     let (dir, version) = (data_dir.clone(), release.version.clone());
-    let current = tokio::task::spawn_blocking(move || installed(&dir, &registry_id).filter(|i| i.version == version))
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let current =
+        crate::routes::blocking(move || installed(&dir, &registry_id).filter(|i| i.version == version)).await?;
     if let Some(i) = current {
         return Ok(i);
     }

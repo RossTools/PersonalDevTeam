@@ -2,12 +2,8 @@
 //! generated files, stage what a regeneration changed, commit the merge. Commits use the user's own git identity, as
 //! an agent's would. `git rerere` replays a resolution recorded earlier.
 
-use crate::{GitError, command_failed, git_with_env, is_ancestor};
+use crate::{GitError, command_failed, git_with_env, is_ancestor, run};
 use std::path::Path;
-
-fn run(dir: &Path, args: &[&str]) -> Result<String, GitError> {
-    git_with_env(dir, args, &[])?.map_err(|f| command_failed(f.stderr))
-}
 
 /// Turns on `git rerere` for the repository (shared by its worktrees), unless it is set either way already: a
 /// conflict resolved once is resolved the same way the next time.

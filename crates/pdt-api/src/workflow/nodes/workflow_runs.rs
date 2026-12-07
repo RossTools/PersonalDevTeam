@@ -246,7 +246,7 @@ impl NodeKind for GithubWorkflowWatch {
                 progress["since"] = json!(since);
                 let until = watching.then(|| {
                     let next = now + i64::try_from(LOOK_MS).unwrap_or(i64::MAX / 2);
-                    next.min(since + i64::try_from(watch_ms).unwrap_or(i64::MAX / 2))
+                    next.min(since.saturating_add(i64::try_from(watch_ms).unwrap_or(i64::MAX)))
                 });
                 Outcome::Wait {
                     wait: json!({"retry": true, "answer": {"question": title, "choices": choices}}),

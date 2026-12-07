@@ -37,11 +37,6 @@ impl ForgeKind {
     pub fn as_str(&self) -> &str {
         &self.0
     }
-
-    /// One of PDT's own, which no plugin provides.
-    pub fn is_builtin(&self) -> bool {
-        *self == Self::LOCAL || *self == Self::NONE
-    }
 }
 
 impl std::fmt::Display for ForgeKind {
@@ -116,7 +111,6 @@ mod tests {
         }
         let gitlab: ForgeKind = serde_json::from_str("\"gitlab\"").unwrap();
         assert_eq!(gitlab.as_str(), "gitlab");
-        assert!(!gitlab.is_builtin() && ForgeKind::LOCAL.is_builtin());
         for bad in ["\"GitHub\"", "\"\"", "\"git hub\"", "3"] {
             assert!(serde_json::from_str::<ForgeKind>(bad).is_err(), "{bad}");
         }

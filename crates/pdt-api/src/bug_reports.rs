@@ -492,9 +492,8 @@ pub(crate) async fn file(
                     let labels = ISSUE_LABELS.iter().map(|l| l.to_string()).collect();
                     let new = NewIssue { title, body, labels };
                     let r = repo.clone();
-                    let issue = tokio::task::spawn_blocking(move || forge.create_issue(&r, &new))
-                        .await
-                        .map_err(ApiError::internal)?
+                    let issue = crate::routes::blocking(move || forge.create_issue(&r, &new))
+                        .await?
                         .map_err(|e| login_error(e, &repo))?;
                     pdt_update::Issue { number: issue.number, url: issue.url }
                 }
