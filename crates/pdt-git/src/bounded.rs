@@ -54,7 +54,7 @@ fn bounded_once(dir: &Path, args: &[&str], timeout: Duration) -> Result<Result<S
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
-                kill_all(&mut child);
+                crate::cloning::kill_tree(&mut child);
                 let what = args.iter().take(2).copied().collect::<Vec<_>>().join(" ");
                 return Err(GitError::TimedOut(format!(
                     "git {what} took longer than {}, so PDT stopped it: a post-checkout hook or a Git LFS download \
@@ -64,7 +64,7 @@ fn bounded_once(dir: &Path, args: &[&str], timeout: Duration) -> Result<Result<S
             }
             Ok(None) => std::thread::sleep(Duration::from_millis(50)),
             Err(e) => {
-                kill_all(&mut child);
+                crate::cloning::kill_tree(&mut child);
                 return Err(GitError::Command(e.to_string()));
             }
         }
@@ -82,21 +82,6 @@ fn bounded_once(dir: &Path, args: &[&str], timeout: Duration) -> Result<Result<S
         };
     }
     Ok(Err(Failed { code, stderr }))
-}
-
-/// Ends git and what it started: its process group, or on Windows its process tree.
-fn kill_all(child: &mut std::process::Child) {
-    #[cfg(unix)]
-    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: signals the process group git leads (made above); no memory is involved.
-        unsafe {
-            libc::kill(-pid, libc::SIGKILL);
-        }
-    }
-    #[cfg(windows)]
-    crate::cloning::kill_tree(child);
-    let _ = child.kill();
-    let _ = child.wait();
 }
 
 /// Removes what a `git worktree add` cut short left: the worktree's folder and git's record of it, and `branch` when
