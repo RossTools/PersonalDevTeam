@@ -315,11 +315,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **`git worktree add` has a deadline.** It runs the repository's `post-checkout` hook and LFS filters, so pdt-git
   runs it with no prompts, kills it with its process group (process tree on Windows) after
   `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).
-- **Worktrees of one repository are made at once, not one at a time**, so a slow hook holds up no other Start. git
-  processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails at once,
-  so pdt-git's runners try a command again on that failure (`retry_config_race`), a `worktree add` only while its
-  folder isn't there (a hook's git can fail that way after the worktree is made), and `ensure_excluded` rewrites
-  `info/exclude` one at a time.
+- **Worktrees of one repository are made and removed at once, not one at a time**, so a slow hook holds up no other
+  Start. git processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails
+  at once, and a command that lists the worktrees (`worktree add`, `worktree remove`, `branch -D`) fails on one another
+  process is making or removing. pdt-git's runners try a command again on those failures (`retry_race`), a
+  `worktree add` only while its folder isn't there (a hook's git can fail that way after the worktree is made) and a
+  `worktree remove` only while it is, and `ensure_excluded` rewrites `info/exclude` one at a time.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
