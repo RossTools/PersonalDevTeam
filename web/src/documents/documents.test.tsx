@@ -147,6 +147,7 @@ describe('documents', () => {
         linked = linked.filter((d) => d.id !== 'd1');
         return doc('d1', 'Old notes');
       },
+      'POST /api/documents/d1/links': () => doc('d1', 'Old notes'),
     });
     renderWithQuery(<TicketDocuments ticket={ticket(1, { id: 't1', key: 'PDT-1', projectId: 'p1' })} />);
     const section = await screen.findByRole('region', { name: 'Documents' });
@@ -157,6 +158,9 @@ describe('documents', () => {
     await userEvent.click(within(section).getByRole('button', { name: 'Unlink Old notes' }));
     await waitFor(() => expect(within(section).queryByRole('link', { name: 'Old notes' })).not.toBeInTheDocument());
     expect(calls.find((c) => c.method === 'DELETE')?.body).toEqual({ ticketId: 't1' });
+    // Undo on the toast links it again.
+    await userEvent.click(within((await screen.findByText('Unlinked Old notes')).closest('li')!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/documents/d1/links')?.body).toEqual({ ticketId: 't1' }));
   });
 
   it('a document page shows its content and links, renames it and removes it from PDT', async () => {
@@ -224,6 +228,24 @@ describe('documents', () => {
     await waitFor(() => expect(within(links).getByRole('button', { name: 'Unlink PDT-2' })).toHaveFocus());
     await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(within(links).getByRole('button', { name: 'Link a project' })).toHaveFocus());
+  });
+
+  it('Undo on a document page links an unlinked ticket again', async () => {
+    let current = doc('d1', 'Plan', { tickets: [{ id: 't3', key: 'PDT-3', title: 'Lighter', projectId: 'p1' }] });
+    const calls = stubApi({
+      'GET /api/documents/d1': () => current,
+      'GET /api/documents/d1/content': { content: { kind: 'doc', markdown: 'Ship it.', version: '1' }, embedUrl: null },
+      'GET /api/documents/providers': providers,
+      'GET /api/projects': [project],
+      'DELETE /api/documents/d1/links': () => (current = { ...current, tickets: [] }),
+      'POST /api/documents/d1/links': () => (current = doc('d1', 'Plan', { tickets: [{ id: 't3', key: 'PDT-3', title: 'Lighter', projectId: 'p1' }] })),
+    });
+    renderWithQuery(<DocumentPage id="d1" phone={false} onGone={() => {}} />);
+    const links = await screen.findByRole('group', { name: 'Links' });
+    await userEvent.click(within(links).getByRole('button', { name: 'Unlink PDT-3' }));
+    await userEvent.click(within((await screen.findByText('Unlinked PDT-3')).closest('li')!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST')?.body).toEqual({ ticketId: 't3' }));
+    expect(await within(links).findByRole('button', { name: 'Unlink PDT-3' })).toBeInTheDocument();
   });
 
   it('shows the changes agents made without asking, with their diff (PDT-618)', async () => {

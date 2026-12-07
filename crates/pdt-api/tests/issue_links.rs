@@ -117,6 +117,20 @@ async fn issues_link_by_address_or_key_with_their_title_and_state() {
     let (s, _) = call(&env.app, "DELETE", &uri, None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     assert_eq!(closed(&env, "o/r", 2), None);
+
+    // Undo links it again as it was, its "Close it when this ticket is done" too; only once.
+    let (s, _) =
+        call(&env.app, "DELETE", &format!("/api/tickets/{a}/issues?system=github&key=other%2Flib%239"), None).await;
+    assert_eq!(s, StatusCode::OK);
+    let relink = format!("/api/tickets/{a}/issues/relink");
+    let again = json!({"system": "github", "key": "other/lib#9"});
+    let (s, t) = call(&env.app, "POST", &relink, Some(again.clone())).await;
+    assert_eq!(s, StatusCode::CREATED, "{t}");
+    let l = &t["external"][1];
+    assert_eq!((&l["key"], &l["origin"], &l["closeOnDone"]), (&json!("other/lib#9"), &json!("manual"), &json!(true)));
+    assert_eq!(l["title"], "Upstream bug", "read again from the tracker");
+    let (s, _) = call(&env.app, "POST", &relink, Some(again)).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]

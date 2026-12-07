@@ -45,6 +45,28 @@ impl StoredExternalLink {
 const STORED_LINK: &str = "SELECT ticket_id, system, connection_id, key, url, origin, close_on_done, title, state \
                            FROM ticket_links_external";
 
+async fn ticket_exists(conn: &mut SqliteConnection, id: &str) -> Result<bool, StoreError> {
+    let row: Option<(String,)> =
+        sqlx::query_as("SELECT id FROM tickets WHERE id = ?").bind(id).fetch_optional(&mut *conn).await?;
+    Ok(row.is_some())
+}
+
+/// The link an `unlinked` event's data recorded (None: an older event, or not an issue's).
+fn unlinked_link(ticket_id: &str, data: &serde_json::Value) -> Option<StoredExternalLink> {
+    let s = |k: &str| data.get(k).and_then(|v| v.as_str());
+    Some(StoredExternalLink {
+        ticket_id: ticket_id.to_string(),
+        system: s("system")?.to_string(),
+        connection_id: s("connectionId")?.to_string(),
+        key: s("key")?.to_string(),
+        url: s("url")?.to_string(),
+        origin: LinkOrigin::parse(s("origin")?)?,
+        close_on_done: data.get("closeOnDone")?.as_bool()?,
+        title: None,
+        state: None,
+    })
+}
+
 fn to_stored_link(r: &sqlx::sqlite::SqliteRow) -> Result<StoredExternalLink, StoreError> {
     let origin: String = r.try_get(5)?;
     let state: Option<String> = r.try_get(8)?;
@@ -279,24 +301,80 @@ impl Store {
         now: i64,
     ) -> TResult<Ticket> {
         let mut tx = self.write_tx().await?;
-        let gone: Option<(String,)> = sqlx::query_as(
-            "DELETE FROM ticket_links_external WHERE ticket_id = ? AND system = ? AND key = ? RETURNING url",
+        let gone = sqlx::query(
+            "DELETE FROM ticket_links_external WHERE ticket_id = ? AND system = ? AND key = ? \
+             RETURNING ticket_id, system, connection_id, key, url, origin, close_on_done, title, state",
         )
         .bind(ticket_id)
         .bind(system)
         .bind(key)
         .fetch_optional(&mut *tx)
         .await?;
-        let Some((url,)) = gone else {
-            let exists: Option<(String,)> =
-                sqlx::query_as("SELECT id FROM tickets WHERE id = ?").bind(ticket_id).fetch_optional(&mut *tx).await?;
-            return Err(TicketError::NotFound(if exists.is_some() { "link" } else { "ticket" }));
+        let Some(row) = gone else {
+            return Err(TicketError::NotFound(if ticket_exists(&mut tx, ticket_id).await? {
+                "link"
+            } else {
+                "ticket"
+            }));
         };
+        let l = to_stored_link(&row)?;
         touch(&mut tx, ticket_id, now).await?;
-        let data = json!({"system": system, "key": key, "url": url});
+        // What Undo ([`Store::relink_external`]) needs to put it back as it was. Not the issue's title: `get_ticket`
+        // shows agents this unfenced, and the title is outside input (read again when the ticket is next viewed).
+        let data = json!({
+            "system": system, "key": key, "url": l.url, "connectionId": l.connection_id, "origin": l.origin.as_str(),
+            "closeOnDone": l.close_on_done,
+        });
         insert_event(&mut tx, ticket_id, EventKind::Unlinked, by, None, Some(data), now).await?;
         tx.commit().await?;
         self.get_ticket(ticket_id).await?.ok_or(TicketError::NotFound("ticket"))
+    }
+
+    /// Undoes [`Store::unlink_external`]: links ticket `ticket_id` to the issue `key` of `system` again as its last
+    /// unlinking recorded it (its origin and "Close it when this ticket is done"; its title and state are read again
+    /// from the tracker), on behalf of `by`.
+    /// `Ok(Err(id))` when a ticket links that issue since; NotFound("link") when the ticket links it already or
+    /// never unlinked it; NotFound("ticket") when the ticket is gone.
+    pub async fn relink_external(
+        &self,
+        ticket_id: &str,
+        system: &str,
+        key: &str,
+        by: impl Into<By>,
+        now: i64,
+    ) -> TResult<Result<Ticket, String>> {
+        let mut tx = self.write_tx().await?;
+        if !ticket_exists(&mut tx, ticket_id).await? {
+            return Err(TicketError::NotFound("ticket"));
+        }
+        let linked: Option<(String,)> = sqlx::query_as(
+            "SELECT ticket_id FROM ticket_links_external WHERE ticket_id = ? AND system = ? AND key = ?",
+        )
+        .bind(ticket_id)
+        .bind(system)
+        .bind(key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if linked.is_some() {
+            return Err(TicketError::NotFound("link"));
+        }
+        let last: Option<(String,)> = sqlx::query_as(
+            "SELECT data FROM ticket_events WHERE ticket_id = ? AND kind = ? \
+             AND json_extract(data, '$.system') = ? AND json_extract(data, '$.key') = ? \
+             ORDER BY created_at DESC, id DESC LIMIT 1",
+        )
+        .bind(ticket_id)
+        .bind(EventKind::Unlinked.as_str())
+        .bind(system)
+        .bind(key)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let link = last
+            .and_then(|(d,)| serde_json::from_str::<serde_json::Value>(&d).ok())
+            .and_then(|d| unlinked_link(ticket_id, &d))
+            .ok_or(TicketError::NotFound("link"))?;
+        drop(tx);
+        self.link_external(&link, by, now).await
     }
 
     /// Whether Done closes (or moves) the linked issue `key` of `system` (PDT-481: a manual link's toggle).

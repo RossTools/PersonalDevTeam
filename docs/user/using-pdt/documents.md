@@ -71,11 +71,11 @@ answer and resolve comments too.
 ## Link documents to projects and tickets
 
 On a document's page, its links show as chips on the line under the title: **+ Project** and **+ Ticket** add
-links; the **×** on a link removes it. A document
+links; the **×** on a link removes it, with **Undo** on the toast. A document
 can belong to any number of projects and tickets.
 
 A ticket's **Documents** section lists its documents: **Add** links an existing one, makes a new one or imports one,
-and the unlink button takes one off the ticket (the document stays). A project's documents are under **Settings › the
+and the unlink button takes one off the ticket (the document stays), with **Undo** on the toast. A project's documents are under **Settings › the
 project › Documents**.
 
 ## Create a design doc

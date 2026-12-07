@@ -311,7 +311,9 @@ GitLab's through `issue_links::find_forge_issue` with their page parsers) and re
 /api/tickets/{id}/issues/refresh`). `ticket.stage_changed` carries every link in `external` (and
 `githubIssue`), and those with `close_on_done` in `closing`; the trackers' Done built-ins test `closing`, so a manual
 link, off by default, never closes someone else's issue unless the user turns it on (created and imported links always
-have it), while the user's own workflows see and act on every link. A step given a ticket acts on its first link
+have it), while the user's own workflows see and act on every link. Unlinking records the whole link in its `unlinked` event,
+and Undo (`POST /api/tickets/{id}/issues/relink`, `Store::relink_external`) links it again from there, keeping
+`origin` and `close_on_done` (not the title: the event is shown to agents unfenced; the route reads it again). A step given a ticket acts on its first link
 (`Store::external_links`: closing ones first). Plain links (an
 address and label) are `ticket_web_links`, kept apart.
 
