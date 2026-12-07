@@ -4,7 +4,7 @@
 // or agent CLIs need.
 import { useSyncExternalStore } from 'react';
 import type { KeymapOverrides } from '../api/gen/KeymapOverrides';
-import { combosOf, formatChordKey, formatCombo, hasCommandModifier, parseCombo } from './combo';
+import { combosOf, formatChordKey, formatCombo, hasCommandModifier, isChordKey, isCombo, parseCombo } from './combo';
 import { isMac } from './platform';
 import { DEFAULT_PREFIX, SHORTCUTS, SHORTCUT_GROUPS, type ActionType, type InboxKey, type KeyAction, type Shortcut, type ShortcutGroup } from './shortcuts';
 
@@ -22,11 +22,25 @@ export function defaultKey(s: Shortcut, mac: boolean): string | null {
   return mac ? s.mac : s.other;
 }
 
-/** The keymap `o` makes: each shortcut's key, the change where there is one, else its default. */
+/** The keymap `o` makes: each shortcut's key, the change where there is one (and it can apply), else its default. */
 export function resolve(o: KeymapOverrides, mac: boolean): Keymap {
+  const c = cleaned(o);
   const keys = new Map<string, string | null>();
-  for (const s of SHORTCUTS) keys.set(s.id, s.id in o.keys ? o.keys[s.id] ?? null : defaultKey(s, mac));
-  return { mac, prefix: o.prefix ?? DEFAULT_PREFIX, keys };
+  for (const s of SHORTCUTS) keys.set(s.id, s.id in c.keys ? c.keys[s.id] ?? null : defaultKey(s, mac));
+  return { mac, prefix: c.prefix ?? DEFAULT_PREFIX, keys };
+}
+
+/**
+ * `o` without what can't apply: ids no shortcut has any more, and keys no press can be (saved before PDT checked
+ * them, or through the API). Those shortcuts keep their defaults, and the next save drops them.
+ */
+export function cleaned(o: KeymapOverrides): KeymapOverrides {
+  const keys: Record<string, string | null> = {};
+  for (const [id, key] of Object.entries(o.keys)) {
+    const s = byId.get(id);
+    if (s && (key == null || keyError(s, key) === null)) keys[id] = key ?? null;
+  }
+  return { prefix: o.prefix != null && keyError('prefix', o.prefix) === null ? o.prefix : null, keys };
 }
 
 // The keymap in force, for handlers and labels.
@@ -163,8 +177,12 @@ export type KeyIssue =
 
 const space = (t: Target) => (t !== 'prefix' && t.kind === 'chord' ? 'chord' : 'key');
 
-/** Why `key` would be a problem for `t`: it can't be one, another shortcut has it, or it takes a key others need. */
-export function checkKey(km: Keymap, t: Target, key: string): KeyIssue[] {
+/**
+ * Why `key` would be a problem for `t`: it can't be one, another shortcut has it, or it takes a key others need.
+ * The changes apply on every platform: given the keymap on the other one (`other`), what it would clash with there
+ * is a warning too.
+ */
+export function checkKey(km: Keymap, t: Target, key: string, other?: Keymap): KeyIssue[] {
   const issues: KeyIssue[] = [];
   const error = keyError(t, key);
   if (error) issues.push({ kind: 'error', message: error });
@@ -175,13 +193,24 @@ export function checkKey(km: Keymap, t: Target, key: string): KeyIssue[] {
     if (s === t || space(s) !== space(t) || km.keys.get(s.id) !== key) continue;
     issues.push({ kind: 'conflict', with: s, label: s.label });
   }
-  const warning = t === 'prefix' || t.kind === 'direct' ? terminalClash(key, km.mac) : t.kind === 'inbox' ? inboxClash(key) : null;
+  const oneStep = t === 'prefix' || t.kind === 'direct';
+  const warning = oneStep ? terminalClash(key, km.mac) : t.kind === 'inbox' ? inboxClash(key) : null;
   if (warning) issues.push({ kind: 'warning', message: warning });
+  if (other && !error) {
+    const where = other.mac ? 'On a Mac' : 'On Windows and Linux';
+    for (const s of SHORTCUTS) {
+      if (s === t || space(s) !== space(t) || other.keys.get(s.id) !== key || km.keys.get(s.id) === key) continue;
+      issues.push({ kind: 'warning', message: `${where}, ${keyText(other, s, key)} is “${s.label}” too, and only one of them would run.` });
+    }
+    const there = oneStep && !warning ? terminalClash(key, other.mac) : null;
+    if (there) issues.push({ kind: 'warning', message: `${where}: ${there}` });
+  }
   return issues;
 }
 
 function keyError(t: Target, key: string): string | null {
-  if (t !== 'prefix' && t.kind === 'chord') return null;
+  if (t !== 'prefix' && t.kind === 'chord') return isChordKey(key) ? null : 'After the prefix, press a letter, a digit or a mark.';
+  if (!isCombo(key)) return "PDT can't tell this key apart from others.";
   if (t !== 'prefix' && t.kind === 'inbox') return hasCommandModifier(key) ? 'An Inbox key is a key on its own, or with Shift.' : null;
   const { key: k } = parseCombo(key);
   if (hasCommandModifier(key) || (t !== 'prefix' && /^F\d+$/.test(k))) return null;

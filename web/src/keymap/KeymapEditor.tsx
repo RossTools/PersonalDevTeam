@@ -1,13 +1,15 @@
 // Settings › Keyboard shortcuts' body (PDT-805): the prefix and every shortcut by group, a search, and for each a
 // Record button that takes the next key pressed (Esc cancels). A key another shortcut has asks to swap or cancel; one
 // the terminal, an agent CLI or the browser needs asks to use it anyway. Each can be turned off or reset, and the
-// whole list reset. Given the changes and told of new ones, so the gallery shows it without a host.
+// whole list reset. A reset whose default another shortcut has asks to swap or cancel too, and a key two shortcuts
+// share (a new default, or a change from another platform) is flagged on both rows. Given the changes and told of new
+// ones, so the gallery shows it without a host.
 import { useEffect, useRef, useState } from 'react';
 import { Search } from 'lucide-react';
 import { Alert, Badge, Button, Dialog, DialogActions, EmptyState, Input, Kbd, MenuButton, Section, SectionItem, SectionList } from '@ui';
 import type { KeymapOverrides } from '../api/gen/KeymapOverrides';
 import { chordKeyOf, comboOf, MODIFIER_KEYS } from './combo';
-import { canSwap, checkKey, defaultKey, isChanged, keyText, resolve, setRecording, swapped, withDefault, withKey, type Keymap, type KeyIssue } from './keymap';
+import { canSwap, checkKey, cleaned, defaultKey, isChanged, keyText, resolve, setRecording, swapped, withDefault, withKey, type Keymap, type KeyIssue } from './keymap';
 import { isMac } from './platform';
 import { DEFAULT_PREFIX, SHORTCUTS, SHORTCUT_GROUPS, type Shortcut } from './shortcuts';
 
@@ -35,8 +37,15 @@ export interface KeymapEditorProps {
   mac?: boolean;
 }
 
-export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEditorProps) {
+type Conflict = Extract<KeyIssue, { kind: 'conflict' }>;
+const conflicts = (issues: KeyIssue[]) => issues.filter((i): i is Conflict => i.kind === 'conflict');
+
+export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: KeymapEditorProps) {
+  // What can apply: a save drops ids no shortcut has and keys no press can be.
+  const overrides = cleaned(saved);
   const km = resolve(overrides, mac);
+  // The changes apply on the other platform too, over its defaults.
+  const otherKm = resolve(overrides, !mac);
   const [query, setQuery] = useState('');
   const [recording, setRecordingId] = useState<string | null>(null);
   const [proposal, setProposal] = useState<Proposal | null>(null);
@@ -48,7 +57,7 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
     setRecordingId(null);
     const now = t === 'prefix' ? km.prefix : km.keys.get(t.id);
     if (key === now) return;
-    const issues = checkKey(km, t, key);
+    const issues = checkKey(km, t, key, otherKm);
     if (issues.length === 0) {
       setProposal(null);
       onChange(withKey(overrides, t, key, mac));
@@ -85,6 +94,15 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
     };
   }, [recording]);
 
+  // Back to its default, unless another shortcut has that key now: then swap or cancel, as when recording.
+  const reset = (t: Target) => {
+    setProposal(null);
+    const key = t === 'prefix' ? DEFAULT_PREFIX : defaultKey(t, mac);
+    const issues = key === null ? [] : conflicts(checkKey(km, t, key));
+    if (key !== null && issues.length > 0) setProposal({ target: t, key, issues });
+    else onChange(withDefault(overrides, t));
+  };
+
   const record = (t: Target) => {
     setProposal(null);
     setRecordingId((r) => (r === idOf(t) ? null : idOf(t)));
@@ -106,11 +124,12 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
       label={label}
       description={description}
       changed={isChanged(overrides, t)}
+      sharedWith={othersWithKey(km, t)}
       recording={recording === idOf(t)}
       proposal={proposal && idOf(proposal.target) === idOf(t) ? proposal : null}
       onRecord={() => record(t)}
       onOff={t === 'prefix' ? undefined : () => { setProposal(null); onChange(withKey(overrides, t, null, mac)); }}
-      onReset={() => { setProposal(null); onChange(withDefault(overrides, t)); }}
+      onReset={() => reset(t)}
       onUse={(key) => { setProposal(null); onChange(withKey(overrides, t, key, mac)); }}
       onSwap={(key, other) => {
         const next = swapped(overrides, km, t, key, other);
@@ -167,12 +186,20 @@ export function KeymapEditor({ overrides, onChange, mac = isMac() }: KeymapEdito
 
 const formatPrefix = (km: Keymap) => keyText(km, 'prefix') ?? DEFAULT_PREFIX;
 
-function ShortcutRow({ km, target, label, description, changed, recording, proposal, onRecord, onOff, onReset, onUse, onSwap, onCancel }: {
+/** Who else has `t`'s key in force (a new default, or a change made on another platform): only one of them runs. */
+function othersWithKey(km: Keymap, t: Target): Conflict[] {
+  const key = t === 'prefix' ? km.prefix : km.keys.get(t.id) ?? null;
+  return key === null ? [] : conflicts(checkKey(km, t, key));
+}
+
+function ShortcutRow({ km, target, label, description, changed, sharedWith, recording, proposal, onRecord, onOff, onReset, onUse, onSwap, onCancel }: {
   km: Keymap;
   target: Target;
   label: string;
   description: string;
   changed: boolean;
+  /** The others with the same key. */
+  sharedWith: Conflict[];
   recording: boolean;
   proposal: Proposal | null;
   onRecord: () => void;
@@ -209,7 +236,13 @@ function ShortcutRow({ km, target, label, description, changed, recording, propo
       }
       meta={<span>{description}</span>}
     >
-      {proposal && <ProposalNotice km={km} p={proposal} onUse={onUse} onSwap={onSwap} onRetry={onRecord} onCancel={onCancel} />}
+      {proposal
+        ? <ProposalNotice km={km} p={proposal} onUse={onUse} onSwap={onSwap} onRetry={onRecord} onCancel={onCancel} />
+        : sharedWith.length > 0 && text !== null && (
+          <Alert tone="warning" title={`${text} is also ${sharedWith.map((c) => (c.with === 'prefix' ? 'the prefix' : `“${c.label}”`)).join(' and ')}`}>
+            Only one of them runs. Record another key for one of them.
+          </Alert>
+        )}
     </SectionItem>
   );
 }
@@ -225,7 +258,7 @@ function ProposalNotice({ km, p, onUse, onSwap, onRetry, onCancel }: {
 }) {
   const shown = keyText(km, p.target, p.key) ?? p.key;
   const error = p.issues.find((i) => i.kind === 'error');
-  const conflict = p.issues.find((i): i is Extract<KeyIssue, { kind: 'conflict' }> => i.kind === 'conflict');
+  const conflict = conflicts(p.issues)[0];
   const warnings = p.issues.filter((i): i is Extract<KeyIssue, { kind: 'warning' }> => i.kind === 'warning');
   if (error) {
     return (

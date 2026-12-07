@@ -75,6 +75,27 @@ export function parseCombo(combo: string): { mods: Set<Modifier>; key: string } 
   return { mods: new Set(parts.filter((p): p is Modifier => (MODIFIERS as readonly string[]).includes(p))), key };
 }
 
+/**
+ * Whether `combo` is one a press can be (`combosOf`): modifiers in order, then a capital letter, a digit, an unshifted
+ * mark or a named key. pdt-core's `keymap` refuses the rest too.
+ */
+export function isCombo(combo: string): boolean {
+  const parts = combo.split('+');
+  const key = parts.pop() ?? '';
+  let last = -1;
+  for (const p of parts) {
+    const i = (MODIFIERS as readonly string[]).indexOf(p);
+    if (i <= last) return false;
+    last = i;
+  }
+  return /^[A-Z0-9]$/.test(key) || PUNCTUATION.has(key) || key === 'Space' || NAMED.has(key);
+}
+
+/** Whether `key` is one a chord can answer to (`chordKeyOf`): one character as typed, or a named key. */
+export function isChordKey(key: string): boolean {
+  return ([...key].length === 1 && /^[^\s\p{Cc}]$/u.test(key)) || key === 'Space' || NAMED.has(key);
+}
+
 /** Whether a combination holds Ctrl, Alt or Meta (Shift alone still types). */
 export function hasCommandModifier(combo: string): boolean {
   const { mods } = parseCombo(combo);

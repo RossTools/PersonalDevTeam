@@ -167,7 +167,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Every keyboard shortcut is in the keymap** (`web/src/keymap/shortcuts.ts`): a new global key is an entry there
   run by `usePrefixKeys`, never a `keydown` listener of its own, and a label shows `shortcutLabel` (or
   `inboxKeyLabel`), never a literal key, so the user's changes in Settings › Keyboard shortcuts reach it. Listeners
-  read the keymap on each press (`getKeymap`) and do nothing while Settings records a key (`isRecording`).
+  read the keymap on each press (`getKeymap`) and do nothing while Settings records a key (`isRecording`). A
+  shortcut's id says how it is pressed (a chord's ends `.chord`, an Inbox key's starts `inbox.`): pdt-core `keymap`
+  checks a saved key by it, knowing no shortcuts of its own.
 - **The web answers through the guard, and the Inbox's answers wait for Undo** (`web/src/common/answerGuard.ts`,
   `web/src/inbox/held.ts`): a new way to answer an Inbox item or a request goes through `useAnswer`, `answerApproval`
   or `guardedAnswer`, never `api.answerInbox` / `answerRequest` directly, or a double-click answers twice and Undo
