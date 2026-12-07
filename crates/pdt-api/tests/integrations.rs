@@ -227,6 +227,10 @@ async fn program_cwd_and_shell_args_refuse_data_references() {
         ("perl", json!(["-eprint \"{{trigger.title}}\""])),
         ("python", json!(["-c\"print('{{trigger.title}}')\""])),
         ("cmd", json!(["/Cecho {{trigger.title}}"])),
+        // A long cluster, and env splitting a string into a command line.
+        ("bash", json!(["-euxc", "echo {{trigger.title}}"])),
+        ("env", json!(["-S", "sh -c 'echo {{trigger.title}}'"])),
+        ("/usr/bin/env", json!(["--split-string=sh -c 'echo {{trigger.title}}'"])),
     ] {
         let got = problem(json!({"program": program, "args": args})).await;
         assert!(got.contains("args can't use") && got.contains("env"), "{program} {args}: {got}");

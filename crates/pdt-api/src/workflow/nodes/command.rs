@@ -276,14 +276,20 @@ const INTERPRETERS: &[&str] = &[
 /// unless `-File` names a script; otherwise any flag, since one can carry its code joined on (`--eval=…`, `-c"…"`).
 fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
     let names: Vec<String> = std::iter::once(&c.program).chain(&c.args).map(|a| base_name(a)).collect();
+    let all = |why: String| c.args.iter().flat_map(|a| data_refs(a)).next().map(|r| (r, why));
+    // `env -S "sh -c '…'"` splits its string into a command line, which may start any interpreter.
+    if names.iter().any(|n| n == "env")
+        && let Some(flag) = c.args.iter().find(|a| split_string_flag(a))
+    {
+        return all(format!("env {flag} makes them a command line"));
+    }
     if !names.iter().any(|n| INTERPRETERS.contains(&n.as_str())) {
         return None;
     }
-    let all = |why: String| c.args.iter().flat_map(|a| data_refs(a)).next().map(|r| (r, why));
-    if let Some(flag) = c.args.iter().find(|a| code_flag(a)) {
+    let powershell = names.iter().any(|n| matches!(n.as_str(), "powershell" | "pwsh"));
+    if let Some(flag) = c.args.iter().find(|a| code_flag(a, powershell)) {
         return all(format!("with {flag} they are run as code"));
     }
-    let powershell = names.iter().any(|n| matches!(n.as_str(), "powershell" | "pwsh"));
     if powershell && !c.args.iter().any(|a| file_flag(a)) {
         return all("PowerShell runs them as code unless -File names a script".into());
     }
@@ -302,9 +308,9 @@ fn base_name(program: &str) -> String {
     name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-').to_string()
 }
 
-/// A flag that hands an interpreter code to run: `-c`, `-e`, `-r`, `-p` (or a short cluster with one, `-lc`, `-ne`),
+/// A flag that hands an interpreter code to run: `-c`, `-e`, `-r`, `-p` (or a cluster with one, `-lc`, `-euxc`),
 /// `/C`, `/K`, `-Command`, `-EncodedCommand`, `--eval`, `--print`, `--command`, `eval`.
-fn code_flag(arg: &str) -> bool {
+fn code_flag(arg: &str, powershell: bool) -> bool {
     let a = arg.trim().to_ascii_lowercase();
     if matches!(
         a.as_str(),
@@ -316,10 +322,23 @@ fn code_flag(arg: &str) -> bool {
     if a.len() > 2 && ("-command".starts_with(&a) || "-encodedcommand".starts_with(&a)) {
         return true;
     }
+    // A cluster of any length (`bash -euxc`); PowerShell's own word-long parameters (`-NoProfile`) aren't clusters.
     let Some(cluster) = a.strip_prefix('-') else { return false };
-    (1..=3).contains(&cluster.len())
+    !cluster.is_empty()
+        && (!powershell || cluster.len() <= 3)
         && cluster.chars().all(|c| c.is_ascii_alphabetic())
         && cluster.chars().any(|c| matches!(c, 'c' | 'e' | 'r' | 'p'))
+}
+
+/// `env`'s `-S` (alone, in a cluster or with its string joined on) or `--split-string`.
+fn split_string_flag(arg: &str) -> bool {
+    let a = arg.trim();
+    if a.starts_with("--split-string") {
+        return true;
+    }
+    a.strip_prefix('-').is_some_and(|rest| {
+        !rest.starts_with('-') && rest.chars().take_while(char::is_ascii_alphabetic).any(|c| c == 'S')
+    })
 }
 
 /// PowerShell's `-File` (or a prefix of it, `-f`): the args after it go to a script, not run as code.
@@ -487,11 +506,21 @@ mod tests {
         {
             assert_eq!(base_name(p), want);
         }
-        for f in ["-c", "-lc", "-e", "-ne", "/C", "-Command", "-Comm", "-Comma", "-Enc", "--eval", "-p", "eval"] {
-            assert!(code_flag(f), "{f}");
+        for f in ["-c", "-lc", "-euxc", "-e", "-ne", "/C", "-Command", "--eval", "-p", "eval"] {
+            assert!(code_flag(f, false), "{f}");
         }
-        for f in ["--", "-", "--verbose", "-NoProfile", "script.sh", "-x", "{{trigger.title}}"] {
-            assert!(!code_flag(f), "{f}");
+        for f in ["-c", "-Command", "-Comm", "-Comma", "-Enc", "-ec"] {
+            assert!(code_flag(f, true), "{f}");
+        }
+        for f in ["--", "-", "--verbose", "script.sh", "-x", "{{trigger.title}}"] {
+            assert!(!code_flag(f, false), "{f}");
+        }
+        assert!(!code_flag("-NoProfile", true));
+        for f in ["-S", "-iS", "-Ssh -c x", "--split-string=sh -c x", "--split-string"] {
+            assert!(split_string_flag(f), "{f}");
+        }
+        for f in ["-s", "-i", "--", "sh", "--unset=S"] {
+            assert!(!split_string_flag(f), "{f}");
         }
     }
 }
