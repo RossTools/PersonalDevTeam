@@ -122,6 +122,66 @@ pub struct GateConfig {
     #[serde(default)]
     #[ts(optional)]
     pub recommend: Option<Recommend>,
+    /// Choices offered only when every condition holds (`{"ignore_version": [{"left": "{{trigger.author}}", "op":
+    /// "eq", "right": "dependabot[bot]"}]}`); a choice not named is always offered. Its port stays either way.
+    #[serde(default, rename = "when")]
+    #[ts(rename = "when")]
+    pub offer_when: std::collections::BTreeMap<String, Vec<Condition>>,
+    /// A choice's button text (`{"full_ci_merge": "Run full CI, then merge"}`); default: its id as words.
+    #[serde(default)]
+    pub titles: std::collections::BTreeMap<String, String>,
+    /// A pull request whose CI the Inbox shows as it is when the user looks, not as it was when asked.
+    #[serde(default)]
+    #[ts(optional)]
+    pub ci: Option<GateCi>,
+}
+
+/// The pull request a gate shows CI for: its repository, number and head branch (`{{trigger.repo}}`,
+/// `{{trigger.number}}`, `{{trigger.headBranch}}`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct GateCi {
+    pub repo: String,
+    #[ts(type = "number | string")]
+    pub number: Value,
+    pub branch: String,
+}
+
+impl GateCi {
+    /// What the Inbox item keeps to read it (with the run's project, whose forge reads it), once filled in.
+    fn body(&self, project: Option<&str>) -> Option<Value> {
+        let number = match &self.number {
+            Value::Number(n) => n.as_u64(),
+            Value::String(s) => s.trim().trim_start_matches('#').parse().ok(),
+            _ => None,
+        }?;
+        let (repo, branch) = (self.repo.trim(), self.branch.trim());
+        pdt_core::github_issue::valid_repo(repo)?;
+        (!branch.is_empty() && !branch.contains("{{"))
+            .then(|| json!({"repo": repo, "number": number, "branch": branch, "projectId": project}))
+    }
+}
+
+impl GateConfig {
+    /// The choices offered now: those whose `when` holds.
+    fn offered(&self, ctx: &Value) -> Vec<String> {
+        let offered: Vec<String> = self
+            .choices
+            .iter()
+            .filter(|c| self.offer_when.get(c.as_str()).is_none_or(|w| all(w, ctx)))
+            .cloned()
+            .collect();
+        // Never a question with no answer.
+        if offered.is_empty() { self.choices.clone() } else { offered }
+    }
+
+    fn title(&self, choice: &str) -> String {
+        match self.titles.get(choice).map(|t| t.trim()).filter(|t| !t.is_empty()) {
+            Some(t) => t.to_string(),
+            None => choice_title(choice),
+        }
+    }
 }
 
 pub struct Gate;
@@ -176,6 +236,9 @@ impl NodeKind for Gate {
         if let Some(a) = c.approve.as_ref().filter(|a| !c.choices.contains(a)) {
             return Err(format!("approve names {a}, which is not a choice"));
         }
+        if let Some(x) = c.offer_when.keys().chain(c.titles.keys()).find(|x| !c.choices.contains(x)) {
+            return Err(format!("when or titles names {x}, which is not a choice"));
+        }
         let aliases = c.recommend.iter().flat_map(|r| r.alias.values());
         if let Some(a) = aliases.into_iter().find(|a| !c.choices.contains(a)) {
             return Err(format!("recommend.as names {a}, which is not a choice"));
@@ -192,8 +255,9 @@ impl NodeKind for Gate {
             if c.ask == Ask::Skip {
                 return Ok(Outcome::next(UNANSWERED, json!({"quiet": true})));
             }
+            let choices = c.offered(cx.ctx);
             if cx.dry_run {
-                return Ok(Outcome::would(UNANSWERED, format!("ask: {} ({})", c.question, c.choices.join(", "))));
+                return Ok(Outcome::would(UNANSWERED, format!("ask: {} ({})", c.question, choices.join(", "))));
             }
             crate::workflow::nodes::set_stage(cx, c.pipeline_stage).await;
             let ticket = cx.run.ticket_id.clone().or_else(|| {
@@ -209,30 +273,33 @@ impl NodeKind for Gate {
                 Some(t) => pdt_core::text::clip_words(&t, pdt_core::inbox::TITLE_CHARS),
                 None => pdt_core::inbox::gate_title(&cx.node.title, &c.question),
             };
-            let recommended = c.recommend.as_ref().and_then(|r| r.of(&c.choices));
+            let recommended = c.recommend.as_ref().and_then(|r| r.of(&choices));
             let mut body = json!({"question": c.question, "workflow": cx.workflow.name, "node": cx.node_title()});
             if let (Some(choice), Some(r)) = (recommended, &c.recommend) {
                 let by = r.by.as_deref().map(str::trim).filter(|b| !b.is_empty()).unwrap_or("PDT");
-                body["recommendation"] = json!({"choice": choice, "title": choice_title(choice), "by": by});
+                body["recommendation"] = json!({"choice": choice, "title": c.title(choice), "by": by});
+            }
+            if let Some(ci) = c.ci.as_ref().and_then(|ci| ci.body(cx.run.project_id.as_deref())) {
+                body["ci"] = ci;
             }
             // Enter takes the recommended choice, else the first.
-            let primary = recommended.or(c.choices.first());
+            let primary = recommended.or(choices.first());
             let item = cx
                 .inbox_item(InboxKind::Gate, group, title, body)
                 .ticket(ticket.clone())
                 .attempt(cx.run.attempt_id.clone())
                 .choices(
-                    c.choices
+                    choices
                         .iter()
                         .map(|x| {
-                            InboxChoice::new(x, choice_title(x), Some(x) == primary)
+                            InboxChoice::new(x, c.title(x), Some(x) == primary)
                                 .outward(cx.port_outward(x))
                                 .recommended(Some(x) == recommended)
                         })
                         .collect(),
                 );
             cx.st.store.open_inbox_item(&item).await.map_err(crate::workflow::err)?;
-            let mut wait = json!({"answer": {"question": c.question, "choices": c.choices, "approve": c.approve,
+            let mut wait = json!({"answer": {"question": c.question, "choices": choices, "approve": c.approve,
                                              "ticket": ticket}});
             if let Some(e) = c.event {
                 wait["event"] = e.wait();
@@ -286,5 +353,34 @@ mod tests {
         let bad = json!({"question": "q", "choices": ["go"], "event": {"type": "nope"}});
         assert!(Gate.check(&bad).unwrap_err().contains("nope"));
         assert!(Gate.check(&json!({"question": "q", "choices": ["event"]})).is_err());
+    }
+
+    /// A choice with `when` is offered only while it holds; titles name buttons; `ci` keeps a filled-in pull request.
+    #[test]
+    fn choices_are_offered_when_their_conditions_hold() {
+        let c: GateConfig = serde_json::from_value(json!({
+            "question": "q", "choices": ["approve_merge", "request_changes", "recreate"],
+            "when": {
+                "request_changes": [{"left": "{{trigger.author}}", "op": "ne", "right": "dependabot[bot]"}],
+                "recreate": [{"left": "{{trigger.author}}", "op": "eq", "right": "dependabot[bot]"}]},
+            "titles": {"recreate": "Recreate it"},
+            "ci": {"repo": "o/r", "number": "{{trigger.number}}", "branch": "b"}}))
+        .unwrap();
+        let bot = json!({"trigger": {"author": "dependabot[bot]"}});
+        let person = json!({"trigger": {"author": "al"}});
+        assert_eq!(c.offered(&bot), ["approve_merge", "recreate"]);
+        assert_eq!(c.offered(&person), ["approve_merge", "request_changes"]);
+        assert_eq!((c.title("recreate"), c.title("approve_merge")), ("Recreate it".into(), "Approve merge".into()));
+        assert!(Gate.check(&serde_json::to_value(&c).unwrap()).is_ok());
+        assert_eq!(c.ci.as_ref().unwrap().body(Some("p")), None, "not filled in");
+        let ci = GateCi { repo: "o/r".into(), number: json!("12"), branch: "b".into() };
+        assert_eq!(ci.body(Some("p")), Some(json!({"repo": "o/r", "number": 12, "branch": "b", "projectId": "p"})));
+        let bad = json!({"question": "q", "choices": ["go"], "when": {"stop": []}});
+        assert!(Gate.check(&bad).unwrap_err().contains("stop"));
+        // Nothing offered: every choice is, rather than a question with no answer.
+        let none: GateConfig = serde_json::from_value(json!({
+            "question": "q", "choices": ["go"], "when": {"go": [{"left": "", "op": "truthy"}]}}))
+        .unwrap();
+        assert_eq!(none.offered(&bot), ["go"]);
     }
 }

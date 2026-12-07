@@ -992,6 +992,26 @@ describe('inbox', () => {
     open.mockRestore();
   });
 
+  it('shows a gate\'s pull request CI as it is now, not as it was when asked (PDT-822)', async () => {
+    const calls = stubApi({
+      'GET /api/tickets/t': ticket(1),
+      'GET /api/inbox/ci/ci': {
+        state: 'open', ci: 'failed', url: 'https://github.com/acme/app/pull/9/checks', ciUrl: 'https://github.com/acme/app/actions/runs/1',
+        failedJobs: '- ci: rust (windows)', mergeNote: 'It isn\'t set to merge.', error: null, readAt: 1,
+      },
+    });
+    const pr = item('ci', {
+      title: '#9: Bump windows-sys', body: { question: 'Review', ci: { repo: 'acme/app', number: 9, branch: 'b', projectId: 'p' } },
+      choices: [{ id: 'approve_merge', title: 'Approve merge', primary: true }],
+    });
+    renderWithQuery(<InboxView items={[pr]} selectedId="ci" onSelect={() => {}} />);
+    const ci = await screen.findByLabelText('CI now');
+    expect(await within(ci).findByText('CI failed')).toBeInTheDocument();
+    expect(within(ci).getByText('Failed: ci: rust (windows)')).toBeInTheDocument();
+    expect(within(ci).getByRole('link', { name: 'Run' })).toHaveAttribute('href', 'https://github.com/acme/app/actions/runs/1');
+    expect(calls.some((c) => c.path === '/api/inbox/ci/ci')).toBe(true);
+  });
+
   it('offers no pull request for a gate that has none, and repeats no one-line question', () => {
     stubApi({ 'GET /api/tickets/t': ticket(1) });
     renderWithQuery(<InboxView items={[item('g1', { title: 'Ship it?', body: { question: 'Ship it?' }, choices: gate.choices })]} selectedId="g1" onSelect={() => {}} />);

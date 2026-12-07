@@ -34,7 +34,12 @@ base: string, labels: Array<string>, draft: boolean, changedFiles: bigint, addit
  * For a Dependabot update, what it bumps (`major`, `minor`, `patch`), when its title says (a grouped update: the
  * largest bump its body lists).
  */
-updateType: UpdateType | null, createdAt: string, 
+updateType: UpdateType | null, 
+/**
+ * A Dependabot update of a group of dependencies (`Bump the cargo group with 3 updates`), which takes only
+ * per-dependency commands (`@dependabot ignore <name>`).
+ */
+grouped: boolean, createdAt: string, 
 /**
  * `pushed`: the head before the push.
  */

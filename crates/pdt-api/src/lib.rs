@@ -37,6 +37,7 @@ mod host_guard;
 pub mod host_service;
 mod identity_guard;
 mod inbox;
+mod inbox_ci;
 pub mod install_updates;
 mod integrations;
 mod issue_links;

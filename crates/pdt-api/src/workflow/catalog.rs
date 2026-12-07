@@ -516,6 +516,7 @@ mod tests {
                 "github.close",
                 "github.pr.review",
                 "github.pr.close",
+                "github.pr.label",
                 "github.pr.update",
                 "github.workflow.run",
                 "github.homebrew_cask",

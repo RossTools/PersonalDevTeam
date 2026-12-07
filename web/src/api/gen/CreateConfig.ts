@@ -9,4 +9,10 @@ project: string, title: string, description?: string,
 /**
  * Draft when left out.
  */
-stage?: TicketStage, labels?: Array<string>, };
+stage?: TicketStage, labels?: Array<string>, 
+/**
+ * Gates of this run (their step ids) whose answer led here: when the newest answer among them is the user's, the
+ * ticket is made as the user's own, so one from outside input can go straight to To do or be labelled
+ * `agentic`. Any other way here is refused.
+ */
+admit?: Array<string>, };

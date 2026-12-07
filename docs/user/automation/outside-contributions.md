@@ -30,10 +30,17 @@ didn't open (from outside contributors and bots):
 
 1. The **PR Reviewer** reads its changes through GitHub (it never checks them out or runs them) and writes a review:
    what it changes, risks such as changes to CI, build scripts or dependencies, and whether it has tests. It suggests
-   merging, asking for changes, or closing.
-2. The pull request waits in the Inbox, under its number and title, with the review and its CI, for your choice. The
-   reviewer's suggestion leads (**Reviewer recommends: Close**), and choosing anything else asks you to confirm:
+   what to do, and lists anything you should check by hand before it merges (a page to look at, icons whose shapes
+   changed).
+2. The pull request waits in the Inbox, under its number and title, with the review, for your choice. Its CI shows as
+   it is when you look (**CI now**), not as it was when the review ran. The reviewer's suggestion leads (**Reviewer
+   recommends: Hand to a Coder**), and choosing anything else asks you to confirm:
    - **Approve & merge** merges it once CI passes;
+   - **Run full CI, then merge** first adds the labels that make your CI run more checks (such as `windows`), then
+     merges once CI passes. It's offered when the workflow lists those labels (**Labels that run more CI**);
+   - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
+     changed API, a lockfile to tidy), with the review and your note. It says to build on the pull request's branch
+     when the fix needs its changes, and on its own otherwise;
    - **Request changes** posts your note (or the reviewer's suggested feedback) on the pull request as a review;
    - **Close** closes it, with your note as a comment.
 
@@ -48,8 +55,8 @@ it's reviewed again; when it's merged or closed on GitHub, the question goes awa
 - **It doesn't merge.** Once set to merge, PDT watches the pull request until it merges. If CI fails or is still
   running after 12 hours, the merge queue drops it, it's taken off auto-merge, or it still hasn't merged after 12
   hours, your Inbox shows **Didn't merge: ask me**, with its CI, the failed jobs, where it stands and why it was
-  asked (which wait ran out, or what GitHub or CI answered), and the same three choices. **Approve & merge**
-  there waits for CI and watches the merge for as long again. A push hands it to the review of the new head instead;
+  asked (which wait ran out, or what GitHub or CI answered), and the same choices. **Approve & merge** or **Run full
+  CI, then merge** there waits for CI and watches the merge for as long again. A push hands it to the review of the new head instead;
   one that merges asks nothing.
 - **It fails only what your base branch fails.** When every failing check on the pull request also fails on the base
   branch's latest run (a broken `main`), PDT doesn't ask: the run waits, and its row in the workflow's **Runs** says
@@ -100,6 +107,13 @@ updates merge** (`patch` and `minor` by default) merge once CI passes, with no r
 its largest bump: a group of only patch and minor updates merges the same way, and one with a major update is
 reviewed. An update whose versions PDT can't read (from its title, or for a group from the list in its description)
 is reviewed like any other, and a failure comes to your Inbox.
+
+Dependabot doesn't answer reviews, so its pull requests aren't offered **Request changes**. Instead:
+- **Ignore this version** comments `@dependabot ignore this major version` (or `minor` or `patch`, matching the
+  update), and Dependabot closes it. A grouped update only takes commands for each of its dependencies, so it isn't
+  offered this: use **Hand to a Coder** or **Close**.
+- **Recreate** comments `@dependabot recreate`: Dependabot makes the update again from scratch, and the new version is
+  reviewed like the first.
 
 ## How agents are kept safe
 

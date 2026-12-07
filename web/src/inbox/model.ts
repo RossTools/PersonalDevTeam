@@ -326,6 +326,12 @@ export function recommendationOf(item: InboxItem): { choice: string; title: stri
   return { choice: c.id, title: typeof r.title === 'string' && r.title ? r.title : c.title, by: typeof r.by === 'string' && r.by ? r.by : 'PDT' };
 }
 
+/** Whether a gate asks about a pull request whose CI the Inbox shows as it is now (PDT-822: the gate's `ci`). */
+export function gateCiOf(item: InboxItem): boolean {
+  const ci = item.body.ci as { repo?: unknown } | null | undefined;
+  return item.kind === 'gate' && typeof ci?.repo === 'string';
+}
+
 /** Whether `action` is one of a gate's choices other than the recommended one: the Inbox asks again before it acts. */
 export function againstRecommendation(item: InboxItem, action: string): boolean {
   const r = recommendationOf(item);

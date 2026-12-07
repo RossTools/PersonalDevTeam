@@ -399,6 +399,11 @@ pub struct DryRunRequest {
     /// A hand-written event (else `eventId` from the log).
     pub event: Option<DryEvent>,
     pub event_id: Option<String>,
+    /// The port a step takes, by its id: a gate's choice (else it takes `unanswered`) or an agent step's outcome
+    /// (else its first), so a dry run can follow any answer.
+    #[serde(default)]
+    #[ts(optional)]
+    pub answers: Option<std::collections::BTreeMap<String, String>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, TS)]
@@ -456,7 +461,7 @@ pub(crate) async fn dry_run(
     if !is_valid(&issues) {
         return Ok(Json(DryRunResult { issues, run: None }));
     }
-    let run = engine::dry_run(&st, &wf, &doc, event).await;
+    let run = engine::dry_run(&st, &wf, &doc, event, &r.answers.unwrap_or_default()).await;
     Ok(Json(DryRunResult { issues, run: Some(run) }))
 }
 

@@ -80,6 +80,14 @@ pub fn dependabot_update(author: &str, title: &str, body: &str) -> Option<Update
     bump(&words[from + 1..])
 }
 
+/// Whether a Dependabot pull request updates a group of dependencies (`Bump the npm group with 3 updates`), from its
+/// title.
+pub fn dependabot_grouped(author: &str, title: &str) -> bool {
+    let lower = title.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    author.eq_ignore_ascii_case(DEPENDABOT) && group_size(&words).is_some()
+}
+
 /// How many updates a grouped update's title says it has (`bump the npm group across 2 directories with 3 updates`).
 fn group_size(words: &[&str]) -> Option<usize> {
     let the = words.iter().position(|w| *w == "bump")?;
@@ -171,6 +179,14 @@ mod tests {
         assert_eq!(d("Bump actions/checkout from v3 to v4"), Some(UpdateType::Major));
         assert_eq!(d("Bump x from 1.2.3-beta.1 to 1.2.3"), None, "same release");
         assert_eq!(d("Bump x from 1.2.3 to 1.2.4."), Some(UpdateType::Patch));
+    }
+
+    #[test]
+    fn grouped_updates_are_told_by_their_title() {
+        assert!(dependabot_grouped(DEPENDABOT, "Bump the npm group across 1 directory with 3 updates"));
+        assert!(dependabot_grouped(DEPENDABOT, "deps: bump the cargo-minor-patch group with 2 updates"));
+        assert!(!dependabot_grouped(DEPENDABOT, "Bump serde from 1.0.1 to 1.0.2"));
+        assert!(!dependabot_grouped("al", "Bump the npm group with 3 updates"), "Dependabot's only");
     }
 
     #[test]

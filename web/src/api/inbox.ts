@@ -1,6 +1,7 @@
 import { enc, queryString, request } from './core';
 import type { AnswerSource } from './gen/AnswerSource';
 import type { InboxAnswer } from './gen/InboxAnswer';
+import type { InboxCi } from './gen/InboxCi';
 import type { InboxList } from './gen/InboxList';
 import type { NotificationList } from './gen/NotificationList';
 import type { NotificationSection } from './gen/NotificationSection';
@@ -18,6 +19,8 @@ export const inboxApi = {
   answerInbox: (id: string, a: InboxAnswer, source?: AnswerSource) =>
     // As the user's: a triaged ticket's Approve lets an external ticket in (PDT-225).
     request<Record<string, unknown>>(`/api/inbox/${enc(id)}/answer`, { method: 'POST', body: JSON.stringify(a), headers: sourceHeader(source) }, { asUser: true }),
+  /** The CI of the pull request a gate asks about, as it is now (read at most every 30 s). */
+  inboxCi: (id: string) => request<InboxCi>(`/api/inbox/${enc(id)}/ci`),
   dismissInbox: (id: string) => request<void>(`/api/inbox/${enc(id)}/dismiss`, { method: 'POST' }),
   /** Hides an item until a time or until a ticket is closed (PDT-641). */
   snoozeInbox: (id: string, s: SnoozeRequest) => request<void>(`/api/inbox/${enc(id)}/snooze`, { method: 'POST', body: JSON.stringify(s) }),

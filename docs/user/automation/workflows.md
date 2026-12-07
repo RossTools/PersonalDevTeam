@@ -376,7 +376,9 @@ after a time, or close by itself when something else happens first (the ticket m
 leads straight to a step that acts outside PDT as you (posting a pull request review or a comment, closing a pull
 request or an issue, posting to Discord) asks for a second press in the Inbox. A gate can also name the choice an
 earlier step recommends (**Recommend**, such as a reviewer's outcome): the Inbox leads with it, Enter takes it, and
-any other choice asks for a second press.
+any other choice asks for a second press. A choice can be offered only when its conditions hold (**When**: say,
+only for Dependabot's pull requests), and can have a button title of its own. A gate about a pull request can show
+its CI as it is when you look at it, rather than as it was when it asked.
 
 ### Agent steps and outcomes
 

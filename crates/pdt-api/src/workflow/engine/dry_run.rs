@@ -63,8 +63,15 @@ pub struct DryRun {
     pub status: Option<RunStatus>,
 }
 
-/// Runs `doc` against `event` in memory: conditions evaluate, actions say what they would do.
-pub(crate) async fn dry_run(st: &AppState, wf: &Workflow, doc: &WorkflowDoc, event: DryEvent) -> DryRun {
+/// Runs `doc` against `event` in memory: conditions evaluate, actions say what they would do, and a step `answers`
+/// names takes the port it gives (a gate's choice, an agent's outcome).
+pub(crate) async fn dry_run(
+    st: &AppState,
+    wf: &Workflow,
+    doc: &WorkflowDoc,
+    event: DryEvent,
+    answers: &std::collections::BTreeMap<String, String>,
+) -> DryRun {
     // Run now's input as a real run gets it: checked against the declared inputs, defaults filled in (PDT-301).
     let manual = doc.nodes.iter().find(|n| n.kind == MANUAL).filter(|_| event.kind == MANUAL);
     let trigger = match (manual, event.payload) {
@@ -205,6 +212,21 @@ pub(crate) async fn dry_run(st: &AppState, wf: &Workflow, doc: &WorkflowDoc, eve
             rerun: false,
         };
         let result = kind.run(&cx, input).await.map_err(|e| crate::workflow::catalog::setup_split(&e).1.to_string());
+        // The answer given for it, when it is one of its ports: a gate answered, an agent's outcome.
+        let result = match (result, answers.get(&node.id).filter(|a| kind.ports(&config).contains(a))) {
+            (Ok(Outcome::Next { output, .. } | Outcome::Wait { output, .. }), Some(a)) => {
+                let key = if node.kind == "gate" { "choice" } else { "outcome" };
+                let output = match output {
+                    Value::Object(mut m) => {
+                        m.insert(key.into(), json!(a));
+                        Value::Object(m)
+                    }
+                    _ => json!({ key: a }),
+                };
+                Ok(Outcome::Next { port: a.clone(), output })
+            }
+            (r, _) => r,
+        };
         let port = match result {
             Ok(Outcome::Next { port, output }) => {
                 // An action that only says what it would do still gives later steps the fields they read (PDT-189).

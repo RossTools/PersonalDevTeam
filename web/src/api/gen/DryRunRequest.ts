@@ -10,4 +10,9 @@ doc: WorkflowDoc | null, workflowId: string | null,
 /**
  * A hand-written event (else `eventId` from the log).
  */
-event: DryEvent | null, eventId: string | null, };
+event: DryEvent | null, eventId: string | null, 
+/**
+ * The port a step takes, by its id: a gate's choice (else it takes `unanswered`) or an agent step's outcome
+ * (else its first), so a dry run can follow any answer.
+ */
+answers?: { [key in string]: string }, };
