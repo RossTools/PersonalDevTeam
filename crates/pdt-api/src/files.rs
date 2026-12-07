@@ -337,20 +337,13 @@ pub(crate) fn content_in(checkout: &FsPath, rel: String, personal: bool) -> Resu
     read_file(checkout, &checkout_dir(checkout)?, rel, personal)
 }
 
-/// Runs `f` on the blocking pool.
-pub(crate) async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
-) -> Result<T, ApiError> {
-    tokio::task::spawn_blocking(f).await.map_err(ApiError::internal)?
-}
-
 pub(crate) async fn list(
     State(st): State<AppState>,
     Path(id): Path<String>,
     ApiQuery(q): ApiQuery<FilesQuery>,
 ) -> Result<Json<Vec<FileEntry>>, ApiError> {
     let list = match resolve(&st, &id, &q).await? {
-        (Checkout::Here { path, plain }, rel) => blocking(move || list_in(&path, &rel, plain)).await?,
+        (Checkout::Here { path, plain }, rel) => crate::routes::blocking(move || list_in(&path, &rel, plain)).await??,
         (Checkout::Remote { instance, branch }, rel) => {
             crate::exec::files(&st, &instance, branch, crate::exec::FilesOp::List { path: rel }).await?
         }
@@ -364,7 +357,9 @@ pub(crate) async fn content(
     ApiQuery(q): ApiQuery<FilesQuery>,
 ) -> Result<Json<FileContent>, ApiError> {
     let file = match resolve(&st, &id, &q).await? {
-        (Checkout::Here { path, plain }, rel) => blocking(move || content_in(&path, rel, plain)).await?,
+        (Checkout::Here { path, plain }, rel) => {
+            crate::routes::blocking(move || content_in(&path, rel, plain)).await??
+        }
         (Checkout::Remote { instance, branch }, rel) => {
             crate::exec::files(&st, &instance, branch, crate::exec::FilesOp::Content { path: rel }).await?
         }
@@ -388,7 +383,7 @@ pub(crate) async fn save(
     }
     let file = match at {
         (Checkout::Here { path, plain }, rel) => {
-            blocking(move || save_in(&path, rel, &b.text, b.base_hash.as_deref(), plain)).await?
+            crate::routes::blocking(move || save_in(&path, rel, &b.text, b.base_hash.as_deref(), plain)).await??
         }
         (Checkout::Remote { instance, branch }, rel) => {
             let op = crate::exec::FilesOp::Save { path: rel, text: b.text, base_hash: b.base_hash };
@@ -461,7 +456,7 @@ pub(crate) async fn rename(
     let to = clean_write_path(&b.to)?;
     let q = FilesQuery { worktree_id: b.worktree_id, instance_id: b.instance_id, path: from.clone() };
     match resolve(&st, &id, &q).await? {
-        (Checkout::Here { path, .. }, from) => blocking(move || rename_in(&path, &from, &to)).await?,
+        (Checkout::Here { path, .. }, from) => crate::routes::blocking(move || rename_in(&path, &from, &to)).await??,
         (Checkout::Remote { instance, branch }, from) => {
             let op = crate::exec::FilesOp::Rename { from, to };
             crate::exec::files::<serde_json::Value>(&st, &instance, branch, op).await?;
@@ -499,7 +494,7 @@ pub(crate) async fn delete(
 ) -> Result<StatusCode, ApiError> {
     clean_write_path(&q.path)?;
     match resolve(&st, &id, &q).await? {
-        (Checkout::Here { path, .. }, rel) => blocking(move || delete_in(&path, &rel)).await?,
+        (Checkout::Here { path, .. }, rel) => crate::routes::blocking(move || delete_in(&path, &rel)).await??,
         (Checkout::Remote { instance, branch }, rel) => {
             let op = crate::exec::FilesOp::Delete { path: rel };
             crate::exec::files::<serde_json::Value>(&st, &instance, branch, op).await?;

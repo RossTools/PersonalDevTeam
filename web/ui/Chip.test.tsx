@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { GitBranch } from 'lucide-react';
 import { Chip } from './Chip';
+import { MenuButton } from './Menu';
 
 describe('Chip', () => {
   it('is a mono neutral label', () => {
@@ -30,6 +31,32 @@ describe('Chip', () => {
   it('internal links stay in the tab', () => {
     render(<Chip href="/tickets/PDT-42">PDT-42</Chip>);
     expect(screen.getByRole('link', { name: 'PDT-42' })).not.toHaveAttribute('target');
+  });
+
+  it('with onClick is a button, from the pointer and the keyboard', async () => {
+    const onClick = vi.fn();
+    render(<Chip onClick={onClick} title="Fix login" data-slot="ticket-key">PDT-42</Chip>);
+    const button = screen.getByRole('button', { name: 'PDT-42' });
+    expect(button).toHaveAttribute('data-slot', 'ticket-key');
+    expect(button.className).toContain('touch-hit');
+    await userEvent.click(button);
+    await userEvent.tab();
+    await userEvent.tab({ shift: true });
+    expect(await screen.findByRole('tooltip')).toHaveTextContent('Fix login');
+    await userEvent.keyboard('{Enter}');
+    expect(onClick).toHaveBeenCalledTimes(2);
+  });
+
+  it("pressable opens a MenuButton's menu", async () => {
+    const onSelect = vi.fn();
+    render(
+      <MenuButton label="Branch main" entries={() => [{ label: 'Copy branch name', onSelect }]}>
+        <Chip pressable aria-label="Branch main">main</Chip>
+      </MenuButton>,
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Branch main' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Copy branch name' }));
+    expect(onSelect).toHaveBeenCalledOnce();
   });
 
   it('with onRemove has an × button named by removeLabel', async () => {

@@ -303,10 +303,14 @@ async fn a_used_up_rate_limit_is_a_try_later_not_an_error() {
     let tmp = tempfile::tempdir().unwrap();
     let (app, _, fake) = setup(tmp.path(), true).await;
     fake.rate_limited.store(true, Ordering::SeqCst);
+    let before = jiff::Timestamp::now().as_millisecond();
     let (_, v) = call(&app, "POST", "/api/host/update/check", None).await;
     assert_eq!(v["result"]["reason"], "rateLimited", "{v}");
     assert_eq!((v["state"].as_str(), &v["error"]), (Some("idle"), &Value::Null), "{v}");
-    assert_eq!(v["retryAt"], 4_102_444_800_000_i64, "from x-ratelimit-reset: {v}");
+    // The fake's x-ratelimit-reset is in 2100: no further away than a day.
+    let day = 24 * 60 * 60 * 1000;
+    let retry_at = v["retryAt"].as_i64().unwrap();
+    assert!((before + day..=jiff::Timestamp::now().as_millisecond() + day).contains(&retry_at), "{v}");
     assert_eq!(v["notice"], json!({"kind": "rateLimited", "message": pdt_api::update::RATE_LIMITED}));
     fake.rate_limited.store(false, Ordering::SeqCst);
     let (_, v) = call(&app, "POST", "/api/host/update/check", None).await;
@@ -327,7 +331,7 @@ async fn the_loop_waits_for_the_rate_limit_to_reset() {
         if n >= 1 { Ok(()) } else { Err(n) }
     })
     .await;
-    // The check interval is 50 ms; the reset is years away.
+    // The check interval is 50 ms; the reset is a day away.
     still_after("another check", Duration::from_millis(300), async || fake.hits.load(Ordering::SeqCst) > 1).await;
     task.abort();
 }

@@ -249,7 +249,7 @@ fn redacted_output(r: &Redactor, data: String) -> String {
 /// be a UUID, so it never names a folder elsewhere.
 pub(super) fn session_dir(st: &AppState, session_id: &str) -> Result<PathBuf, ApiError> {
     let id = uuid::Uuid::try_parse(session_id).map_err(|_| ApiError::invalid("a session id must be a UUID"))?;
-    Ok(st.data_dir.join("sessions").join(id.to_string()))
+    Ok(crate::sessions::session_data_dir(st, &id.to_string()))
 }
 
 /// The live process of a session the owner on `link` runs here.

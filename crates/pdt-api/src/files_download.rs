@@ -140,7 +140,7 @@ pub(crate) async fn respond(
         return Err(ApiError::invalid("name a file"));
     }
     let name = name_of(&checkout, &rel);
-    let (file, len) = tokio::task::spawn_blocking(move || -> Result<(std::fs::File, u64), ApiError> {
+    let (file, len) = crate::routes::blocking(move || -> Result<(std::fs::File, u64), ApiError> {
         contained(&checkout, &rel)?;
         let dir = checkout_dir(&checkout)?;
         // Asked before opening: Windows refuses to open a folder as a file, as access denied.
@@ -151,8 +151,7 @@ pub(crate) async fn respond(
         let len = file.metadata().map_err(io_err)?.len();
         Ok((file.into_std(), len))
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     if check {
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
@@ -335,7 +334,7 @@ async fn folder(
     let stop = SetOnDrop(gone.clone());
     let key = Listed { checkout: checkout.clone(), rel: rel.clone(), all: ignored || personal };
     let listed = key.clone();
-    let (dir, files) = tokio::task::spawn_blocking(move || -> Result<(Dir, Vec<(String, u64)>), ApiError> {
+    let (dir, files) = crate::routes::blocking(move || -> Result<(Dir, Vec<(String, u64)>), ApiError> {
         contained(&checkout, &rel)?;
         let dir = checkout_dir(&checkout)?;
         if !dir.metadata(at(&rel)).map_err(not_found)?.is_dir() {
@@ -362,8 +361,7 @@ async fn folder(
             Err(Stopped::Gone) => Err(ApiError::invalid("the download was stopped")),
         }
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     drop(stop);
     if check {
         keep_checked(key, files);

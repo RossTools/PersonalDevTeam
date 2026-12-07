@@ -751,7 +751,7 @@ pub(crate) fn devin_config(st: &AppState, id: &str, instructions: Option<&FsPath
 }
 
 /// PDT's own files for one session (the Claude hook settings, a shell's kept output).
-fn session_data_dir(st: &AppState, id: &str) -> PathBuf {
+pub(crate) fn session_data_dir(st: &AppState, id: &str) -> PathBuf {
     st.data_dir.join("sessions").join(id)
 }
 

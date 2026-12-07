@@ -41,6 +41,16 @@ describe('Disclosure', () => {
     expect(trigger.className).toContain('pointer-coarse:min-h-control-touch');
   });
 
+  it('puts actions beside the trigger, not in it: pressing one leaves it folded', async () => {
+    const onClear = vi.fn();
+    render(<Disclosure variant="row" title="Completed · 2" actions={<button type="button" onClick={onClear}>Clear</button>}>Done</Disclosure>);
+    const trigger = screen.getByRole('button', { name: 'Completed · 2' });
+    expect(trigger).not.toContainElement(screen.getByRole('button', { name: 'Clear' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(onClear).toHaveBeenCalledOnce();
+    expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  });
+
   it('aria-label names the trigger and the panel when the trigger shows more', async () => {
     render(<Disclosure variant="row" title="Alpha" trailing={<span>ALP</span>} aria-label="Alpha">Sections</Disclosure>);
     await userEvent.click(screen.getByRole('button', { name: 'Alpha' }));

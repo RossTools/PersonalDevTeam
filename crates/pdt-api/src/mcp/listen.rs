@@ -46,7 +46,7 @@ fn fingerprint(list: &[ToolInfo]) -> String {
 }
 
 fn listed_path(st: &AppState, id: &str) -> std::path::PathBuf {
-    st.data_dir.join("sessions").join(id).join(LISTED_FILE)
+    crate::sessions::session_data_dir(st, id).join(LISTED_FILE)
 }
 
 /// Records the list a session was just given (its folder's file only when it differs from the last one).

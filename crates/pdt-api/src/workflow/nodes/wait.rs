@@ -143,7 +143,7 @@ impl NodeKind for Wait {
             };
             let now = now_ms();
             if let Some(e) = c.event {
-                let timeout = c.timeout_ms.map(|ms| now + i64::try_from(ms).unwrap_or(i64::MAX / 2));
+                let timeout = c.timeout_ms.map(|ms| now.saturating_add(i64::try_from(ms).unwrap_or(i64::MAX)));
                 let (until, port) = event_deadline(timeout, c.until.as_ref().and_then(|t| t.value().copied()));
                 return Ok(Outcome::Wait {
                     wait: json!({"event": e.wait()}),
@@ -157,7 +157,7 @@ impl NodeKind for Wait {
                 c.ms.as_ref().and_then(|m| m.value().copied()),
             ) {
                 (Some(t), _) => t,
-                (None, Some(ms)) => now + i64::try_from(ms).unwrap_or(i64::MAX / 2),
+                (None, Some(ms)) => now.saturating_add(i64::try_from(ms).unwrap_or(i64::MAX)),
                 (None, None) => now,
             };
             Ok(Outcome::Wait {

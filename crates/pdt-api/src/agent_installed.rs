@@ -32,9 +32,7 @@ pub(crate) async fn ensure_ready(st: &AppState, agent: AgentKind) -> Result<(), 
     };
     // Searching the PATH touches the disk: on the blocking pool.
     let search = st.platform.login_path.clone();
-    let found = tokio::task::spawn_blocking(move || crate::host::found(&program, search.as_deref()).is_some())
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?;
+    let found = crate::routes::blocking(move || crate::host::found(&program, search.as_deref()).is_some()).await?;
     if !found {
         let name = crate::agent_login::label(st, agent).await;
         return Err(ApiError::conflict(codes::AGENT_NOT_FOUND, not_installed(&name)));

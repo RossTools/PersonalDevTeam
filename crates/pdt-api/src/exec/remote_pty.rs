@@ -154,7 +154,7 @@ pub(crate) async fn open_route(
     let platform = st.agent_platform().await;
     let exit = {
         let (st, s, model) = (st.clone(), s.clone(), req.model.clone());
-        tokio::task::spawn_blocking(move || {
+        crate::routes::blocking(move || {
             let spec = crate::sessions::pty_spec(
                 &st,
                 &platform,
@@ -169,8 +169,7 @@ pub(crate) async fn open_route(
             )?;
             st.ptys.spawn(spec)
         })
-        .await
-        .map_err(ApiError::internal)?
+        .await?
         .map_err(ApiError::from)?
     };
     let proc = uuid::Uuid::now_v7().to_string();

@@ -707,10 +707,14 @@ async fn releases_are_read_and_downloaded_without_a_token() {
 #[tokio::test]
 async fn a_used_up_rate_limit_says_when_it_resets() {
     let (c, _) = serve().await;
+    let now = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    // Its x-ratelimit-reset is in 2030: no further away than a day.
     c.set_repo("limited/r", None);
-    assert_eq!(c.latest(None).await.unwrap_err(), UpdateError::RateLimited { reset_at: Some(1_900_000_000_000) });
+    let (before, day) = (now(), 24 * 60 * 60 * 1000);
+    let UpdateError::RateLimited { reset_at: Some(at) } = c.latest(None).await.unwrap_err() else { panic!() };
+    assert!((before + day..=now() + day).contains(&at), "{at} vs {before}");
     c.set_repo("busy/r", None);
-    let before = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64;
+    let before = now();
     let UpdateError::RateLimited { reset_at: Some(at) } = c.latest(None).await.unwrap_err() else { panic!() };
     assert!((before + 59_000..=before + 70_000).contains(&at), "{at} vs {before}");
 }

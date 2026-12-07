@@ -4,7 +4,7 @@
 
 use crate::error::ApiError;
 use crate::extract::ApiQuery;
-use crate::files::{Checkout, FilesQuery, blocking, resolve};
+use crate::files::{Checkout, FilesQuery, resolve};
 use crate::routes::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -127,7 +127,9 @@ pub(crate) async fn search(
 ) -> Result<Json<SearchResult>, ApiError> {
     let fq = FilesQuery { worktree_id: q.worktree_id.clone(), instance_id: q.instance_id.clone(), path: String::new() };
     let r = match resolve(&st, &id, &fq).await? {
-        (Checkout::Here { path, plain }, _) => blocking(move || search_in(&path, q, plain, TIMEOUT)).await?,
+        (Checkout::Here { path, plain }, _) => {
+            crate::routes::blocking(move || search_in(&path, q, plain, TIMEOUT)).await??
+        }
         (Checkout::Remote { instance, branch }, _) => {
             let q = SearchQuery { worktree_id: None, instance_id: None, ..q };
             crate::exec::files(&st, &instance, branch, crate::exec::FilesOp::Search { q }).await?

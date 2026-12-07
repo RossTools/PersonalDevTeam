@@ -6,7 +6,7 @@
 use super::checkout::checkout_dir;
 use super::owner::call;
 use crate::error::{ApiError, codes};
-use crate::files::{self, blocking, clean_path};
+use crate::files::{self, clean_path};
 use crate::files_download::Download;
 use crate::files_search::SearchQuery;
 use crate::link;
@@ -135,7 +135,7 @@ pub(crate) async fn files_route(
     Signed(link, req): Signed<FilesReq>,
 ) -> Result<Json<Value>, ApiError> {
     let st2 = st.clone();
-    let v = blocking(move || run(&place(&st2, &link, req.branch.as_deref())?, req.op)).await?;
+    let v = crate::routes::blocking(move || run(&place(&st2, &link, req.branch.as_deref())?, req.op)).await??;
     Ok(Json(v))
 }
 
@@ -147,6 +147,6 @@ pub(crate) async fn download_route(
     let rel = clean_path(&req.path)?;
     let st2 = st.clone();
     let branch = req.branch.clone();
-    let checkout = blocking(move || place(&st2, &link, branch.as_deref())).await?;
+    let checkout = crate::routes::blocking(move || place(&st2, &link, branch.as_deref())).await??;
     crate::files_download::respond(checkout, rel, false, req.how).await
 }

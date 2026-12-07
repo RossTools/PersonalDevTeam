@@ -233,7 +233,7 @@ async fn store_account(
     let (secrets, name, legacy, logins) =
         (st.secrets.clone(), st.forge_logins_account.clone(), st.github_account.clone(), st.forge_logins.clone());
     let (kind, host) = (kind.clone(), host.to_string());
-    tokio::task::spawn_blocking(move || {
+    crate::routes::blocking(move || {
         let _held = logins.keychain.lock().unwrap_or_else(|e| e.into_inner());
         let mut store = read_store(secrets.as_ref(), &name, &legacy)?;
         let removed = account.is_none();
@@ -253,8 +253,7 @@ async fn store_account(
         }
         Ok::<_, crate::secrets::SecretError>(())
     })
-    .await
-    .map_err(ApiError::internal)?
+    .await?
     .map_err(ApiError::keychain)
 }
 
@@ -541,9 +540,8 @@ pub(crate) async fn start_device(
         return Err(ApiError::bad_request(codes::NO_CLIENT_ID, "no OAuth App client ID is set: paste a token instead"));
     }
     let (pp, a, c) = (p.clone(), api.clone(), client_id.clone());
-    let code = tokio::task::spawn_blocking(move || login_of(pp.as_ref()).start_device_flow(&a, &c))
-        .await
-        .map_err(ApiError::internal)?
+    let code = crate::routes::blocking(move || login_of(pp.as_ref()).start_device_flow(&a, &c))
+        .await?
         .map_err(|e| ApiError::bad_request(codes::DEVICE_FLOW_FAILED, e))?;
     let flow = {
         let mut f = flows(&st);

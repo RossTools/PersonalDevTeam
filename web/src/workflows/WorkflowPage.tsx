@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Redo2, Undo2, X } from 'lucide-react';
 import {
-  Alert, Badge, Banner, Button, Dialog, DialogActions, Field, IconButton, Input, MenuButton, SegmentedControl, Sheet, Skeleton, StatusDot, Textarea,
+  ActionBar, Alert, Badge, Banner, Button, Dialog, DialogActions, Field, IconButton, Input, MenuButton, SegmentedControl, Sheet, Skeleton, StatusDot, Textarea,
   ViewHeader, toast, useConfirm, type MenuEntry,
 } from '@ui';
 import { api } from '../api/client';
@@ -275,17 +275,22 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
         </Banner>
       )}
       {draft.dirty && (
-        <div role="region" aria-label="Unsaved changes" className="flex flex-wrap items-center gap-2 border-b border-border bg-accent px-3 py-1.5 text-sm">
-          <span className="font-medium">Unsaved changes</span>
-          {draft.savedElsewhere && <span className="text-waiting">A newer version was saved elsewhere.</span>}
+        <ActionBar
+          aria-label="Unsaved changes"
+          className="border-t-0 border-b px-3 py-1.5"
+          end={
+            <>
+              <Button size="sm" variant="secondary" onClick={draft.discard}>Discard</Button>
+              <Button size="sm" variant="primary" disabled={errors} title={errors ? 'Fix the errors first' : undefined} pending={save.isPending} onClick={() => save.mutate()}>Save</Button>
+            </>
+          }
+        >
+          <span className="text-xs font-medium text-foreground">Unsaved changes</span>
+          {draft.savedElsewhere && <span className="text-xs text-waiting">A newer version was saved elsewhere.</span>}
           <IconButton label="Undo" size="sm" disabled={!draft.canUndo} onClick={draft.undo}><Undo2 aria-hidden /></IconButton>
           <IconButton label="Redo" size="sm" disabled={!draft.canRedo} onClick={draft.redo}><Redo2 aria-hidden /></IconButton>
           <Input size="sm" aria-label="Note for this version" placeholder="What changed (optional)" value={note} onChange={(e) => setNote(e.target.value)} className="w-56 max-w-full" />
-          <span className="ml-auto flex gap-1">
-            <Button size="sm" variant="secondary" onClick={draft.discard}>Discard</Button>
-            <Button size="sm" variant="primary" disabled={errors} title={errors ? 'Fix the errors first' : undefined} pending={save.isPending} onClick={() => save.mutate()}>Save</Button>
-          </span>
-        </div>
+        </ActionBar>
       )}
       <div className="flex items-center gap-2 border-b border-border px-3 py-1.5 overflow-x-auto">
         <SegmentedControl<WorkflowTab> aria-label="View" size="sm" value={tab} onChange={setTab} options={phone ? [

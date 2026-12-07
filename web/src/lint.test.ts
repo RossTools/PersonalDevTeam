@@ -174,9 +174,7 @@ describe('design system rules', () => {
     // hand-style theirs and wait to move.
     expectOnly(offenders(/<button\b(?![^>]*\bhidden\b)/, outsideUi), [
       'src/common/AttachmentViews.tsx',
-      'src/common/BranchChip.tsx',
       'src/common/PlacePicker.tsx',
-      'src/common/TicketKey.tsx',
       'src/documents/BesidePanel.tsx',
       'src/documents/DocumentPage.tsx',
       'src/files/FileSearch.tsx',

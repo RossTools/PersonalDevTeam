@@ -9,6 +9,7 @@ use crate::core::{API_URL, BUILDKITE, BuildkiteSettings, job_of, jobs_to_retry, 
 use pdt_api::sdk::AppState;
 use pdt_api::sdk::http::{CallAuth, CallOpts, call_json_with};
 use pdt_core::pr::{CiJob, CiRun};
+use pdt_forge::transport::encode;
 use pdt_forge::{CiCapabilities, CiConfig, CiProvider, ForgeError, JobsRetryError};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -43,8 +44,13 @@ impl BuildkiteClient {
         Ok(BuildkiteClient { base, org, token, timeout: st.sensor_timeout })
     }
 
+    /// Each name is one encoded path segment: a pipeline or job id must not reach another endpoint of the API.
     fn pipeline_url(&self, pipeline: &str) -> String {
-        format!("{}/v2/organizations/{}/pipelines/{}", self.base, self.org, pipeline.trim())
+        format!("{}/v2/organizations/{}/pipelines/{}", self.base, encode(&self.org), encode(pipeline.trim()))
+    }
+
+    fn job_url(&self, pipeline: &str, number: u64, job: &str) -> String {
+        format!("{}/builds/{number}/jobs/{}", self.pipeline_url(pipeline), encode(job))
     }
 
     async fn call(
@@ -83,7 +89,7 @@ impl BuildkiteClient {
 
     /// A job's log (its text).
     pub(crate) async fn job_log(&self, pipeline: &str, number: u64, job: &str) -> Result<String, String> {
-        let url = format!("{}/builds/{number}/jobs/{job}/log", self.pipeline_url(pipeline));
+        let url = format!("{}/log", self.job_url(pipeline, number, job));
         let v = self.call(reqwest::Method::GET, &url, &[], None).await?;
         Ok(v["content"].as_str().unwrap_or_default().to_string())
     }
@@ -94,7 +100,7 @@ impl BuildkiteClient {
     }
 
     pub(crate) async fn retry_job(&self, pipeline: &str, number: u64, job: &str) -> Result<Value, String> {
-        let url = format!("{}/builds/{number}/jobs/{job}/retry", self.pipeline_url(pipeline));
+        let url = format!("{}/retry", self.job_url(pipeline, number, job));
         self.call(reqwest::Method::PUT, &url, &[], None).await
     }
 
@@ -228,5 +234,25 @@ impl CiProvider for BuildkiteCi {
     ) -> Result<(), ForgeError> {
         let body = json!({"commit": "HEAD", "branch": git_ref, "message": "Started by PDT", "env": inputs});
         self.with_client(async |c| c.create_build(workflow, &body).await.map(|_| ()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_in_api_paths_are_encoded() {
+        let c = BuildkiteClient {
+            base: API_URL.into(),
+            org: "acme".into(),
+            token: String::new(),
+            timeout: std::time::Duration::from_secs(1),
+        };
+        assert_eq!(c.pipeline_url(" web "), format!("{API_URL}/v2/organizations/acme/pipelines/web"));
+        assert_eq!(
+            c.job_url("../x?y", 7, "a/../b#c"),
+            format!("{API_URL}/v2/organizations/acme/pipelines/..%2Fx%3Fy/builds/7/jobs/a%2F..%2Fb%23c")
+        );
     }
 }
