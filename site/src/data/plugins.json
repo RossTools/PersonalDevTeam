@@ -89,7 +89,7 @@
           "title": "Close a GitHub pull request"
         },
         {
-          "description": "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s are added. Output: `added`, `dropped`, and `at` (ms) when some were added, to tell CI runs since.",
+          "description": "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s are added. Those it has already (GitHub's, and `has`) aren't added again (`already`). Output: `added`, `dropped`, `already`, and `at` (ms, a minute early for clocks apart) when one was new, to tell CI runs since.",
           "id": "github.pr.label",
           "title": "Label a GitHub pull request"
         },
