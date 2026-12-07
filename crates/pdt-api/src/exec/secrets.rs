@@ -8,10 +8,10 @@
 
 use super::*;
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::routes::{AppState, now_ms};
 use crate::vault::{RunWithSecrets, WriteSecretFile};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method};
 use pdt_core::link::OwnerLink;
@@ -196,7 +196,7 @@ pub(crate) async fn secrets_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<SecretsReply>, ApiError> {
     let (link, req): (OwnerLink, SecretsReq) = remote::checked(&st, &method, &uri, &headers, &body).await?;
     let e = st

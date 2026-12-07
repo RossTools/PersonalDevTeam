@@ -13,11 +13,11 @@
 use super::owner::{call, ensure_poller, instance};
 use super::remote::checked;
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::link::PeerError;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method};
 use base64::Engine;
@@ -558,7 +558,7 @@ pub(crate) async fn start_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Started>, ApiError> {
     let (link, req): (OwnerLink, StartReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let me = crate::link::instance_name(&st).await?;
@@ -657,7 +657,7 @@ pub(crate) async fn stop_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Stopped>, ApiError> {
     let (link, req): (OwnerLink, RunReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let ours = st.exec.runs.driven().get(&req.run_id).is_some_and(|d| d.link_id == link.link_id);
@@ -671,7 +671,7 @@ pub(crate) async fn config_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<RemoteConfig>, ApiError> {
     let (link, req): (OwnerLink, ConfigReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let checkout = super::checkout_dir(&st, &link);

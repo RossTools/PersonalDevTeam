@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::link::{self, PeerError};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
@@ -338,7 +339,7 @@ pub(crate) async fn open_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Opened>, ApiError> {
     let (link, req): (OwnerLink, OpenReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let dir = session_dir(&st, &req.session_id)?;
@@ -532,7 +533,7 @@ pub(crate) async fn send_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, SendReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let live = live_of(&st, &link, &req.session_id)?;
@@ -557,7 +558,7 @@ pub(crate) async fn answer_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, AnswerReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let live = live_of(&st, &link, &req.session_id)?;
@@ -570,7 +571,7 @@ pub(crate) async fn interrupt_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, SessionReq) = checked(&st, &method, &uri, &headers, &body).await?;
     live_of(&st, &link, &req.session_id)?.interrupt().await.map_err(crate::conversations::adapter_error)?;
@@ -582,7 +583,7 @@ pub(crate) async fn set_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, SetReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let change = SessionChange { model: req.set_model.then_some(req.model), permission_mode: req.permission_mode };
@@ -596,7 +597,7 @@ pub(crate) async fn close_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, SessionReq) = checked(&st, &method, &uri, &headers, &body).await?;
     if let Ok(live) = live_of(&st, &link, &req.session_id) {
@@ -633,7 +634,7 @@ pub(crate) async fn events_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Batch>, ApiError> {
     let (link, req): (OwnerLink, PollReq) = checked(&st, &method, &uri, &headers, &body).await?;
     st.store.owner_contact(&link.link_id, now_ms(), Default::default()).await?;
@@ -736,7 +737,7 @@ pub(crate) async fn worktree_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<WorktreeMade>, ApiError> {
     let (link, mut req): (OwnerLink, WorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
     req.branch = valid_branch(&req.branch)?;
@@ -758,7 +759,7 @@ pub(crate) async fn remove_worktree_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Removed>, ApiError> {
     let (link, mut req): (OwnerLink, RemoveWorktreeReq) = checked(&st, &method, &uri, &headers, &body).await?;
     req.branch = valid_branch(&req.branch)?;
@@ -789,7 +790,7 @@ pub(crate) async fn git_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, mut req): (OwnerLink, GitReq) = checked(&st, &method, &uri, &headers, &body).await?;
     req.branch = valid_branch(&req.branch)?;

@@ -7,11 +7,11 @@
 use super::remote::{checked, ensure_checkout, mcp_server, write_instructions};
 use super::*;
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
 use crate::link::{self, PeerError};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{OriginalUri, Path, State};
 use axum::http::{HeaderMap, Method};
 use axum::response::Response;
@@ -80,7 +80,7 @@ pub(crate) async fn open_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Opened>, ApiError> {
     let (link, req): (OwnerLink, PtyOpenReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let mut s = req.session;
@@ -272,7 +272,7 @@ pub(crate) async fn attach_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<PtyTicket>, ApiError> {
     let (link, req): (OwnerLink, SessionReq) = checked(&st, &method, &uri, &headers, &body).await?;
     if !ours(&st, &link.link_id, &req.session_id) || st.ptys.attach(&req.session_id).is_err() {
@@ -313,7 +313,7 @@ pub(crate) async fn write_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, PtyWriteReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let data = base64::engine::general_purpose::STANDARD

@@ -1,10 +1,10 @@
 //! Run routes. The lifecycle itself lives in `run_manager`.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiBytes;
 use crate::routes::{AppState, now_ms};
 use crate::run_manager;
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::ws::WebSocketUpgrade;
 use axum::extract::{Path, State};
@@ -490,7 +490,7 @@ pub(crate) async fn restart(
     State(st): State<AppState>,
     Path(id): Path<String>,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Run>, ApiError> {
     // The body is optional: empty means no stopRunId.
     let input: RestartRun = crate::host_guard::optional_json(&headers, &body)?;

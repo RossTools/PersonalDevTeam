@@ -8,8 +8,8 @@ pub(crate) mod tools;
 
 pub(crate) use listen::{ToolWatch, tools_may_have_changed};
 
+use crate::extract::ApiBytes;
 use crate::routes::AppState;
-use axum::body::Bytes;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -293,7 +293,7 @@ fn unauthorized() -> Response {
 
 /// `POST /api/mcp`. A request whose session's tools changed since it listed them, from a client that takes a stream,
 /// is answered as one with `notifications/tools/list_changed` first (the client may not hold the `GET` stream open).
-pub(crate) async fn post(State(st): State<AppState>, headers: HeaderMap, body: Bytes) -> Response {
+pub(crate) async fn post(State(st): State<AppState>, headers: HeaderMap, ApiBytes(body): ApiBytes) -> Response {
     // An owner's session this instance runs (a remote project's): its owner answers (PDT-632).
     if let Some(r) = crate::exec::relay_mcp(&st, &headers, &body).await {
         return r;

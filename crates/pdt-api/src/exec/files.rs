@@ -6,13 +6,14 @@
 use super::owner::call;
 use super::remote::{checked, checkout_dir};
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::files::{self, blocking, clean_path};
 use crate::files_download::Download;
 use crate::files_search::SearchQuery;
 use crate::link;
 use crate::routes::AppState;
 use axum::Json;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -134,7 +135,7 @@ pub(crate) async fn files_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let (link, req): (OwnerLink, FilesReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let st2 = st.clone();
@@ -148,7 +149,7 @@ pub(crate) async fn download_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Response, ApiError> {
     let (link, req): (OwnerLink, DownloadReq) = checked(&st, &method, &uri, &headers, &body).await?;
     let rel = clean_path(&req.path)?;

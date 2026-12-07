@@ -12,9 +12,10 @@
 use super::owner::{branch_head, send};
 use super::remote::checked;
 use crate::error::ApiError;
+use crate::extract::ApiBytes;
 use crate::link::{self, PeerError};
 use crate::routes::AppState;
-use axum::body::{Body, Bytes};
+use axum::body::Body;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -134,7 +135,7 @@ pub(crate) async fn base_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Response, ApiError> {
     let i = link::from_remote(&st, &method, &uri, &headers, &body).await?;
     let req: BundleReq = serde_json::from_slice(&body).map_err(|e| ApiError::invalid(e.to_string()))?;
@@ -200,7 +201,7 @@ pub(crate) async fn branch_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Response, ApiError> {
     let (link, req): (OwnerLink, BundleReq) = checked(&st, &method, &uri, &headers, &body).await?;
     serve(&st, super::checkout_dir(&st, &link), req).await

@@ -3,10 +3,10 @@
 //! agents through pdt-mcp by local path ([`attach_path`]). Removed with their ticket ([`prune`]).
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -272,7 +272,7 @@ pub(crate) async fn upload(
     State(st): State<AppState>,
     Path(id): Path<String>,
     ApiQuery(q): ApiQuery<UploadQuery>,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<TicketAttachment>), ApiError> {
     let id = ticket_id(&st, &id).await?;
     let by = By::from(if q.by == Some(Actor::User) { Actor::User } else { Actor::Agent });

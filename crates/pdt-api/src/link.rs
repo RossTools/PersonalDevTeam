@@ -8,10 +8,10 @@
 //! only from that project's owner. Pure rules (codes, the signed text, addresses, states) are in pdt-core `link`.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiJson;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode};
 use base64::Engine;
@@ -869,7 +869,7 @@ async fn heartbeat_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<HeartbeatReply>, ApiError> {
     let link = from_owner(&st, &method, &uri, &headers, &body).await?;
     let sent: HeartbeatBody = crate::host_guard::optional_json(&headers, &body)?;
@@ -952,7 +952,7 @@ async fn revoke_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<StatusCode, ApiError> {
     let link = from_owner(&st, &method, &uri, &headers, &body).await?;
     crate::exec::close_link(&st, &link.link_id).await;
@@ -969,7 +969,7 @@ async fn status_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<Json<Value>, ApiError> {
     let instance = from_remote(&st, &method, &uri, &headers, &body).await?;
     let sent: StatusBody = crate::host_guard::optional_json(&headers, &body)?;
@@ -1051,7 +1051,7 @@ async fn leave_route(
     method: Method,
     uri: OriginalUri,
     headers: HeaderMap,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<StatusCode, ApiError> {
     let instance = from_remote(&st, &method, &uri, &headers, &body).await?;
     st.store.delete_remote_instance(&instance.link_id).await?;
