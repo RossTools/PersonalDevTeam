@@ -3,10 +3,10 @@
 //! from the session's folder.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiBytes;
 use crate::extract::ApiQuery;
 use crate::routes::AppState;
 use axum::Json;
-use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
@@ -41,7 +41,7 @@ pub struct Attachment {
 pub(crate) async fn upload(
     State(st): State<AppState>,
     Path(id): Path<String>,
-    body: Bytes,
+    ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<Attachment>), ApiError> {
     st.session(&id).await?;
     if body.len() > MAX_IMAGE_BYTES {

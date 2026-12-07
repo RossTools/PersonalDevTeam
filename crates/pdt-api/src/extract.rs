@@ -1,11 +1,13 @@
 //! Extractors that refuse a request as an [`ApiError`] (JSON `{code, message}`), where axum's own answer in plain text.
 //!
 //! Handlers take these, or `Result<Json<T>, JsonRejection>` when they treat a missing body themselves; the test below
-//! keeps bare `Json`, `Query` and typed `Path` out of handler signatures.
+//! keeps bare `Json`, `Query`, `Bytes` and typed `Path` out of handler signatures.
 
-use crate::error::ApiError;
-use axum::extract::rejection::{PathRejection, QueryRejection};
+use crate::error::{ApiError, codes};
+use axum::body::Bytes;
+use axum::extract::rejection::{BytesRejection, PathRejection, QueryRejection};
 use axum::extract::{FromRequest, FromRequestParts, Request};
+use axum::http::StatusCode;
 use axum::http::request::Parts;
 use serde::de::DeserializeOwned;
 
@@ -17,6 +19,25 @@ pub struct ApiQuery<T>(pub T);
 
 /// Path segments parsed as more than a string (a version number): 400 `invalid_input` when one does not parse.
 pub struct ApiPath<T>(pub T);
+
+/// A raw body (an upload, a relayed request): 413 `too_large` past the route's `DefaultBodyLimit`, 400 `invalid_input`
+/// when it could not be read.
+pub struct ApiBytes(pub Bytes);
+
+impl<S: Send + Sync> FromRequest<S> for ApiBytes {
+    type Rejection = ApiError;
+
+    async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
+        let body = Bytes::from_request(req, state).await.map_err(|e: BytesRejection| {
+            if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
+                ApiError::new(e.status(), codes::TOO_LARGE, "the request body is larger than this route accepts")
+            } else {
+                ApiError::new(e.status(), codes::INVALID_INPUT, e.body_text())
+            }
+        })?;
+        Ok(Self(body))
+    }
+}
 
 impl<T: DeserializeOwned, S: Send + Sync> FromRequest<S> for ApiJson<T> {
     type Rejection = ApiError;
@@ -106,7 +127,21 @@ mod tests {
         assert_eq!(body["code"], "invalid_input");
     }
 
-    /// Handlers take the extractors above: axum's own `Json`, `Query` and typed `Path` refuse in plain text.
+    #[tokio::test]
+    async fn a_body_past_the_limit_answers_too_large() {
+        let app = Router::new().route(
+            "/b",
+            post(|ApiBytes(b): ApiBytes| async move { b.len().to_string() })
+                .layer(axum::extract::DefaultBodyLimit::max(4)),
+        );
+        let (status, body) = refusal(app.clone(), Request::post("/b").body(Body::from("12345")).unwrap()).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(body["code"], "too_large");
+        let res = app.oneshot(Request::post("/b").body(Body::from("1234")).unwrap()).await.unwrap();
+        assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    /// Handlers take the extractors above: axum's own `Json`, `Query`, `Bytes` and typed `Path` refuse in plain text.
     #[test]
     fn handlers_refuse_in_json() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -120,20 +155,25 @@ mod tests {
         // Split, so this list doesn't match itself.
         let bare = [concat!("): Json", "<"), concat!("): Query", "<")];
         let path = concat!("): Path", "<");
+        let bytes = [concat!(": Bytes", ","), concat!(": Bytes", ")")];
         let mut found = vec![];
         for f in files {
             let text = std::fs::read_to_string(&f).unwrap();
             for (n, line) in text.lines().enumerate() {
-                let line = line.replace("axum::extract::", "").replace("axum::", "");
+                let line = line.replace("axum::extract::", "").replace("axum::body::", "").replace("axum::", "");
                 let path_typed = line.match_indices(path).any(|(at, _)| {
                     let ty = &line[at + path.len()..];
                     !["String>", "(String, String)>"].iter().any(|ok| ty.starts_with(ok))
                 });
-                if bare.iter().any(|b| line.contains(b)) || path_typed {
+                if bare.iter().chain(&bytes).any(|b| line.contains(b)) || path_typed {
                     found.push(format!("{}:{}: {}", f.display(), n + 1, line.trim()));
                 }
             }
         }
-        assert!(found.is_empty(), "use ApiJson / ApiQuery / ApiPath (crate::extract):\n{}", found.join("\n"));
+        assert!(
+            found.is_empty(),
+            "use ApiJson / ApiQuery / ApiBytes / ApiPath (crate::extract):\n{}",
+            found.join("\n")
+        );
     }
 }
