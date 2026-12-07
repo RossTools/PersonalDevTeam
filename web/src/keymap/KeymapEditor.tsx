@@ -113,9 +113,11 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
     onChange(withKey(overrides, t, key, mac));
   };
 
-  // The listener reads the latest keymap through a ref (the changes may arrive while recording).
+  // The listener reads the latest keymap through refs (the changes may arrive while recording).
   const latest = useRef(propose);
   latest.current = propose;
+  const latestKm = useRef(km);
+  latestKm.current = km;
 
   // Recording: the next key pressed is the shortcut's, not anything's on the page (no shortcut runs meanwhile).
   useEffect(() => {
@@ -129,7 +131,7 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
       if (MODIFIER_KEYS.has(e.key)) return;
       if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey && !e.shiftKey) {
         setRecordingId(null);
-        say(`Cancelled. ${nameOf(t)} stays ${keyText(km, t) ?? 'off'}`);
+        say(`Cancelled. ${nameOf(t)} stays ${keyText(latestKm.current, t) ?? 'off'}`);
         return;
       }
       const key = t !== 'prefix' && t.kind === 'chord' ? chordKeyOf(e) : comboOf(e);
@@ -147,8 +149,14 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
     setProposal(null);
     const key = t === 'prefix' ? DEFAULT_PREFIX : defaultKey(t, mac);
     const issues = key === null ? [] : conflicts(checkKey(km, t, key));
-    if (key !== null && issues.length > 0) setProposal({ target: t, key, issues });
-    else onChange(withDefault(overrides, t));
+    if (key !== null && issues.length > 0) {
+      const p = { target: t, key, issues };
+      setProposal(p);
+      say(proposalSaid(km, p));
+    } else {
+      say(`${nameOf(t)} is back to ${keyText(km, t, key) ?? 'off'}`);
+      onChange(withDefault(overrides, t));
+    }
   };
 
   // A row back to its defaults, unless one of them would then share its key with another shortcut: that one asks first.
@@ -157,8 +165,12 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
     const changed = r.shortcuts.filter((s) => isChanged(overrides, s));
     const after = changed.reduce<KeymapOverrides>((o, s) => withDefault(o, s), overrides);
     const clash = changed.find((s) => othersWithKey(resolve(after, mac), s).length > 0);
-    if (clash) reset(clash);
-    else onChange(after);
+    if (clash) {
+      reset(clash);
+    } else {
+      say(`${r.label} is back to its default keys`);
+      onChange(after);
+    }
   };
 
   const record = (t: Target) => {
@@ -318,7 +330,7 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
           onClose={() => setResetting(false)}
           title="Reset every shortcut?"
           description="Every shortcut and the prefix go back to PDT's keys, and shortcuts you turned off come back on."
-          footer={<DialogActions onCancel={() => setResetting(false)} action="Reset all" onAction={() => { setResetting(false); setProposal(null); onChange({ prefix: null, keys: {} }); }} />}
+          footer={<DialogActions onCancel={() => setResetting(false)} action="Reset all" onAction={() => { setResetting(false); setProposal(null); say('Every shortcut is back to its default keys'); onChange({ prefix: null, keys: {} }); }} />}
         />
       )}
     </>

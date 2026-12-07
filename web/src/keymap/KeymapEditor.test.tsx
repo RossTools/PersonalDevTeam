@@ -142,6 +142,7 @@ describe('KeymapEditor', () => {
     await userEvent.click(within(row('Notes')).getByRole('button', { name: 'More for Notes' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: /Reset to default/ }));
     expect(chip('o', 'Notes')).toBeInTheDocument();
+    expect(screen.getAllByRole('status').find((s) => !s.closest('li'))).toHaveTextContent('Notes is back to its default keys');
     await userEvent.click(screen.getByRole('button', { name: 'Reset all…' }));
     await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Reset all' }));
     expect(saved.at(-1)).toEqual({ prefix: null, keys: {} });
@@ -156,6 +157,9 @@ describe('KeymapEditor', () => {
     await userEvent.click(within(close()).getByRole('button', { name: /^More for Close the tab/ }));
     await userEvent.click(await screen.findByRole('menuitem', { name: /Reset to default/ }));
     expect(within(close()).getByRole('status')).toHaveTextContent('Ctrl+Shift+X is already “New tab”');
+    // A screen reader hears it too, from the editor's status (the alert is inserted with its text).
+    const said = screen.getAllByRole('status').find((s) => !s.closest('li'))!;
+    expect(said).toHaveTextContent('Ctrl+Shift+X is already “New tab”. Swap or cancel.');
     expect(saved).toEqual([]);
     await userEvent.click(within(close()).getByRole('button', { name: 'Swap' }));
     expect(saved).toEqual([{ prefix: null, keys: {} }]);
