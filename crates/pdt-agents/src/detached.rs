@@ -80,40 +80,55 @@ pub fn terminate(process: &str) {
 /// Watches `process` until all its processes have exited, then resolves with the exit code of `main` when it was
 /// the last to go (`None` when other processes outlived it, or when there is no `main`: a run found again after a
 /// pdtd restart). Dropping the receiver ends the watch at its next check.
-pub fn watch(process: String, mut main: Option<std::process::Child>) -> oneshot::Receiver<Option<i32>> {
+pub fn watch(process: String, main: Option<std::process::Child>) -> oneshot::Receiver<Option<i32>> {
     let (tx, rx) = oneshot::channel();
     std::thread::spawn(move || {
         let mut tracker = sys::Tracker::new(&process);
-        // The main process's code while nothing else has outlived it.
-        let mut code: Option<i32> = None;
-        loop {
-            if tx.is_closed() {
-                return;
-            }
-            let main_exited = match main.as_mut().map(|c| c.try_wait()) {
-                Some(Ok(Some(status))) => {
-                    code = Some(status.code().unwrap_or(-1));
-                    main = None;
-                    true
-                }
-                Some(Err(_)) => {
-                    main = None;
-                    false
-                }
-                _ => false,
-            };
-            if !tracker.alive() {
-                let _ = tx.send(code);
-                return;
-            }
-            if !main_exited {
-                // Something outlived the main process (or there never was one): its code is not the run's.
-                code = code.filter(|_| main.is_some());
-            }
-            std::thread::sleep(WATCH_EVERY);
-        }
+        watch_loop(main, tx, || tracker.alive(), WATCH_EVERY);
     });
     rx
+}
+
+/// [`watch`]'s loop, with how to tell whether any process is alive given (a stand-in in tests).
+fn watch_loop(
+    mut main: Option<std::process::Child>,
+    tx: oneshot::Sender<Option<i32>>,
+    mut alive: impl FnMut() -> bool,
+    every: Duration,
+) {
+    // The main process's code while nothing else has outlived it.
+    let mut code: Option<i32> = None;
+    loop {
+        if tx.is_closed() {
+            return;
+        }
+        let main_exited = match main.as_mut().map(|c| c.try_wait()) {
+            Some(Ok(Some(status))) => {
+                code = Some(status.code().unwrap_or(-1));
+                main = None;
+                true
+            }
+            Some(Err(_)) => {
+                main = None;
+                false
+            }
+            _ => false,
+        };
+        if !alive() {
+            // The main process ended after the check above, last of all: nothing is alive, so it has ended and
+            // `wait` returns at once with its code.
+            if let Some(status) = main.take().and_then(|mut c| c.wait().ok()) {
+                code = Some(status.code().unwrap_or(-1));
+            }
+            let _ = tx.send(code);
+            return;
+        }
+        if !main_exited {
+            // Something outlived the main process (or there never was one): its code is not the run's.
+            code = code.filter(|_| main.is_some());
+        }
+        std::thread::sleep(every);
+    }
 }
 
 #[cfg(unix)]
@@ -481,6 +496,18 @@ mod tests {
         let done = watch(d.process.clone(), Some(d.main));
         let code = tokio::time::timeout(Duration::from_secs(10), done).await.expect("ended in time").unwrap();
         assert_eq!(code, Some(3));
+    }
+
+    /// The main process ends between the watcher's check of it and its check of the group: its code still counts.
+    #[test]
+    fn the_main_process_code_when_it_ends_between_the_checks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let command = if cfg!(windows) { "ping -n 2 127.0.0.1 >nul && exit /b 3" } else { "sleep 0.5; exit 3" };
+        let d = spawn(&spec(tmp.path(), "t5", command)).unwrap();
+        let (tx, mut rx) = oneshot::channel();
+        // Still running at the first check of it; the group already reads as gone.
+        watch_loop(Some(d.main), tx, || false, Duration::ZERO);
+        assert_eq!(rx.try_recv().unwrap(), Some(3));
     }
 
     #[test]
