@@ -248,6 +248,108 @@ async fn program_cwd_and_shell_args_refuse_data_references() {
     }
 }
 
+/// PDT-875: `input` goes to stdin, which a shell or interpreter with no script file runs as code.
+#[tokio::test]
+async fn input_refuses_data_references_when_stdin_is_code() {
+    let env = setup(vec![]).await;
+    let app = &env.app;
+    let problem = |config: Value| {
+        let doc = manual_then(json!({"id": "run", "kind": "command", "version": 1, "config": config}));
+        async move {
+            let (s, v) = call(app, "POST", "/api/workflows/validate", Some(json!({"doc": doc}))).await;
+            assert_eq!(s, StatusCode::OK);
+            v.to_string()
+        }
+    };
+    for (program, args) in [
+        ("sh", json!([])),
+        ("/bin/bash", json!(["-s"])),
+        ("bash", json!(["-eus", "first"])),
+        ("bash", json!(["-o", "pipefail"])),
+        ("bash", json!(["-euo", "pipefail"])),
+        ("sh", json!(["-eo", "pipefail"])),
+        ("bash", json!(["+o", "posix", "--rcfile", "rc.sh"])),
+        ("node", json!(["-r", "dotenv/config"])),
+        ("node", json!(["--import", "tsx"])),
+        ("ruby", json!(["-r", "json"])),
+        ("ruby", json!(["-E", "UTF-8"])),
+        ("php", json!(["-d", "display_errors=1"])),
+        ("php", json!(["-c", "php.ini"])),
+        ("lua", json!(["-l", "socket"])),
+        ("fish", json!(["-d", "all"])),
+        ("fish", json!(["-p", "/tmp/prof"])),
+        ("fish", json!(["-f", "qmark-noglob"])),
+        ("fish", json!(["-iD", "3"])),
+        ("deno", json!(["run", "-"])),
+        ("bun", json!(["run", "-"])),
+        ("pwsh", json!(["-ExecutionPolicy", "Bypass"])),
+        ("python3", json!(["-"])),
+        ("python3", json!(["-u", "-W", "ignore"])),
+        ("node", json!([])),
+        ("perl", json!(["-w"])),
+        ("ruby", json!(["--"])),
+        ("env", json!(["sh"])),
+        ("env", json!(["FOO=1", "bash", "-s", "x"])),
+        ("env", json!(["-S", "python3"])),
+        ("cmd.exe", json!(["/Q"])),
+        ("pwsh", json!(["-NoProfile", "-Command", "-"])),
+        ("pwsh", json!(["-File", "-"])),
+    ] {
+        let got = problem(json!({"program": program, "args": args, "input": {"title": "{{trigger.title}}"}})).await;
+        assert!(got.contains("input can't use {{trigger.title}}") && got.contains("env"), "{program} {args}: {got}");
+    }
+    for fine in [
+        json!({"program": "python3", "args": ["notify.py"], "input": {"title": "{{trigger.title}}"}}),
+        json!({"program": "python3", "args": ["-I", "notify.py"], "input": "{{trigger.title}}"}),
+        json!({"program": "bash", "args": ["-euo", "pipefail", "notify.sh"], "input": "{{trigger.title}}"}),
+        json!({"program": "node", "args": ["-r", "dotenv/config", "notify.js"], "input": "{{trigger.title}}"}),
+        json!({"program": "ruby", "args": ["-r", "json", "notify.rb"], "input": "{{trigger.title}}"}),
+        json!({"program": "deno", "args": ["run", "notify.ts"], "input": "{{trigger.title}}"}),
+        json!({"program": "fish", "args": ["-d", "all", "notify.fish"], "input": "{{trigger.title}}"}),
+        json!({"program": "bash", "args": ["-e", "/opt/notify.sh"], "input": "{{trigger.title}}"}),
+        json!({"program": "sh", "args": ["-c", "jq -r .title | notify"], "input": {"title": "{{trigger.title}}"}}),
+        json!({"program": "node", "args": ["-e", "process.stdin.pipe(process.stdout)"], "input": "{{trigger.title}}"}),
+        json!({"program": "pwsh", "args": ["-File", "notify.ps1"], "input": "{{trigger.title}}"}),
+        json!({"program": "jq", "args": ["."], "input": {"title": "{{trigger.title}}"}}),
+        json!({"script": "jq -r .title", "input": {"title": "{{trigger.title}}"}}),
+        json!({"program": "sh", "input": {"title": "{{params.title}}"}}),
+        json!({"program": "sh", "env": {"TITLE": "{{trigger.title}}"}}),
+    ] {
+        let got = problem(fine.clone()).await;
+        assert!(!got.contains("can't use"), "{fine}: {got}");
+    }
+}
+
+/// PDT-875: a stored `sh` reading a reference from stdin stops at its step instead of running it.
+#[cfg(unix)]
+#[tokio::test]
+async fn stored_stdin_code_with_a_reference_fails_at_its_step() {
+    let env = setup(vec![]).await;
+    let wf = create(
+        &env,
+        manual_then(json!({"id": "run", "kind": "command", "version": 1,
+        "config": {"program": "echo", "args": ["fine"], "parse": "text"}})),
+    )
+    .await;
+    let marker = std::env::temp_dir().join(format!("pdt-875-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let bad = manual_then(json!({"id": "run", "kind": "command", "version": 1,
+        "config": {"program": "sh", "input": "{{trigger.title}}", "parse": "text"}}));
+    let bad: pdt_core::workflow::doc::WorkflowDoc = serde_json::from_value(bad).unwrap();
+    env.state
+        .store
+        .save_workflow_version(&wf, &bad, pdt_core::workflow::api::Author::User, "", 2)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let r = run_now(&env, &wf, json!({"title": format!("$(touch {})", marker.display())})).await;
+    assert_eq!(r["status"], "failed", "{r}");
+    let e = step(&r, "run")["error"].as_str().unwrap_or_default().to_string();
+    assert!(e.contains("input can't use"), "{r}");
+    assert!(!marker.exists(), "the title ran as code");
+}
+
 /// PDT-824: a stored `sh -c` with a reference in its args stops at its step, like a stored script.
 #[cfg(unix)]
 #[tokio::test]

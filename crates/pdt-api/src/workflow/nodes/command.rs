@@ -221,6 +221,17 @@ fn refs_ok(c: &CommandConfig) -> Result<(), String> {
              attempt or a full path"
         ));
     }
+    // PDT-875: `sh` with no script file reads its code from stdin, where `input` goes.
+    if c.script.is_none()
+        && let Some(reader) = stdin_code_reader(c)
+        && let Some(r) =
+            pdt_core::workflow::refs::refs_in(&c.input).into_iter().find(|r| r.split('.').next() != Some("params"))
+    {
+        return Err(format!(
+            "input can't use {{{{{r}}}}}: {reader} reads its code from stdin, so it would run as code. {}",
+            use_env(&r)
+        ));
+    }
     Ok(())
 }
 
@@ -299,6 +310,129 @@ fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
         .flat_map(|a| data_refs(a))
         .next()
         .map(|r| (r, "a flag of a shell or interpreter can carry code".into()))
+}
+
+/// Shells, for which `-s` (alone or in a cluster) means "read the script from stdin".
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh"];
+
+/// The shell or interpreter (the program, or one it starts: `env sh`) that reads its code from stdin, if one does:
+/// nothing names a script file or hands it code (no args, options only, `-s`, `-`, `pwsh -Command -`). `env -S` could
+/// start anything.
+fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
+    let names: Vec<String> = std::iter::once(&c.program).chain(&c.args).map(|a| base_name(a)).collect();
+    if names.iter().any(|n| n == "env") && c.args.iter().any(|a| split_string_flag(a)) {
+        return Some("the program env -S starts".into());
+    }
+    let at = names.iter().position(|n| INTERPRETERS.contains(&n.as_str()))?;
+    let name = names[at].as_str();
+    let reads = Some(name.to_string());
+    let powershell = matches!(name, "powershell" | "pwsh");
+    let shell = SHELLS.contains(&name);
+    // The interpreter's own args: all of them for the program, those after it when another program starts it.
+    let mut args = c.args[at..].iter().map(|a| a.trim());
+    while let Some(a) = args.next() {
+        if a == "-" {
+            return reads;
+        }
+        // A flag that takes the next arg as its value, not a script file.
+        if value_flag(name, a) {
+            args.next();
+            continue;
+        }
+        // `deno run -`, `bun run -`: the script comes after the subcommand.
+        if matches!(name, "deno" | "bun") && a == "run" {
+            continue;
+        }
+        // A shell's cluster (`-eus`, `-euo pipefail`, `+o`): `c` takes code from the args, `s` reads it from stdin,
+        // `o` and `O` (fish: `C`, `d`, `o`, `f`, `p`, `D`) take the next arg as their value, the rest are settings.
+        if shell
+            && let Some(f) =
+                a.strip_prefix(['-', '+']).filter(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphabetic()))
+        {
+            let minus = a.starts_with('-');
+            if minus && f.contains('c') {
+                return None;
+            }
+            if minus && f.contains('s') {
+                return reads;
+            }
+            let takes_value = |c: char| match name {
+                // fish: init command, debug categories and output, features, profile file, stack frames.
+                "fish" => matches!(c, 'C' | 'd' | 'o' | 'f' | 'p' | 'D'),
+                _ => matches!(c, 'o' | 'O'),
+            };
+            for _ in f.chars().filter(|c| takes_value(*c)) {
+                args.next();
+            }
+            continue;
+        }
+        // Code or a script given on the command line, unless it is `-` (stdin).
+        if code_flag(a, powershell) || (powershell && file_flag(a)) {
+            return if args.next() == Some("-") { reads } else { None };
+        }
+        let option = a.starts_with(['-', '+']) || (name == "cmd" && a.starts_with('/'));
+        if !option {
+            return None;
+        }
+    }
+    reads
+}
+
+/// A flag of interpreter `name` that takes the next arg as its value (`bash -o pipefail`, `node -r dotenv/config`),
+/// so that arg isn't a script file. Joined values (`--require=x`, `-Ilib`) are a single arg and need nothing here.
+fn value_flag(name: &str, arg: &str) -> bool {
+    let flags: &[&str] = match name {
+        "bash" => &["--rcfile", "--init-file"],
+        "fish" => &["--init-command", "--features", "--debug", "--debug-output", "--profile"],
+        "python" => &["-W", "-X", "--check-hash-based-pycs"],
+        "node" => &[
+            "-r",
+            "--require",
+            "--import",
+            "--loader",
+            "--experimental-loader",
+            "-C",
+            "--conditions",
+            "--env-file",
+            "--input-type",
+            "--title",
+            "--inspect-port",
+        ],
+        "ruby" => &["-r", "-I", "-C", "-E", "--encoding", "--external-encoding", "--internal-encoding"],
+        "perl" => &["-I", "-M", "-m"],
+        "php" => &["-d", "-c", "-z"],
+        "lua" => &["-l"],
+        "osascript" => &["-l", "-s"],
+        "deno" | "bun" => &["--config", "-c", "--import-map", "--env-file", "-r", "--preload", "--cwd"],
+        "pwsh" | "powershell" => {
+            let a = arg.to_ascii_lowercase();
+            return matches!(
+                a.as_str(),
+                "-executionpolicy"
+                    | "-ex"
+                    | "-ep"
+                    | "-workingdirectory"
+                    | "-wd"
+                    | "-outputformat"
+                    | "-of"
+                    | "-o"
+                    | "-inputformat"
+                    | "-if"
+                    | "-inp"
+                    | "-windowstyle"
+                    | "-w"
+                    | "-configurationname"
+                    | "-config"
+                    | "-settingsfile"
+                    | "-settings"
+                    | "-custompipename"
+                    | "-version"
+                    | "-v"
+            );
+        }
+        _ => &[],
+    };
+    flags.contains(&arg)
 }
 
 /// `/usr/bin/python3.12` → `python`; `C:\\Windows\\cmd.exe` → `cmd`.
