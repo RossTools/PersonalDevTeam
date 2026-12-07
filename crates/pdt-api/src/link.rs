@@ -818,6 +818,28 @@ pub(crate) async fn from_owner_any_protocol(
     from_owner_with(st, method, uri, headers, body, true).await
 }
 
+/// A remote project's request from its owner, checked ([`from_owner`]), with its JSON body: what a `/link/exec/…`
+/// route takes, so none can read the body without the check.
+pub(crate) struct Signed<T>(pub pdt_core::link::OwnerLink, pub T);
+
+impl<T: DeserializeOwned> axum::extract::FromRequest<AppState> for Signed<T> {
+    type Rejection = axum::response::Response;
+
+    async fn from_request(req: axum::extract::Request, st: &AppState) -> Result<Self, Self::Rejection> {
+        use axum::extract::FromRequestParts;
+        use axum::response::IntoResponse;
+        let (mut parts, body) = req.into_parts();
+        let uri = OriginalUri::from_request_parts(&mut parts, st).await.unwrap_or_else(|e| match e {});
+        let (method, headers) = (parts.method.clone(), parts.headers.clone());
+        let body = Bytes::from_request(axum::extract::Request::from_parts(parts, body), st)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        let link = from_owner(st, &method, &uri, &headers, &body).await.map_err(IntoResponse::into_response)?;
+        let req = serde_json::from_slice(&body).map_err(|e| ApiError::invalid(e.to_string()).into_response())?;
+        Ok(Self(link, req))
+    }
+}
+
 async fn from_owner_with(
     st: &AppState,
     method: &Method,

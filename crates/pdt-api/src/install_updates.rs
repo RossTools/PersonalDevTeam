@@ -26,7 +26,7 @@ fn wake_boxed(st: &AppState) -> BoxFuture<'_, ()> {
 /// look at the setting as they wait, so this is only for the update already announced.
 pub(crate) async fn wake(st: &AppState) {
     let Some(offer) = crate::update::on_offer(&st.update) else { return };
-    let _engine = st.engine_lock.lock().await;
+    let _engine = st.engine.engine_lock.lock().await;
     let Ok(Some(w)) = st.store.workflow_by_builtin(INSTALL_UPDATES).await else { return };
     if !w.enabled {
         return;

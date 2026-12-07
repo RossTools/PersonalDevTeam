@@ -214,7 +214,7 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   conversation's `claude-permissions.json`; Claude reads one `--settings`). Claude weighs ask rules before allow rules
   from every scope and prompts for them in every mode, so an allow rule in the user's, the project's or the worktree's
   `.claude/settings*.json`, or a mode switched in the terminal, doesn't skip the prompt. Leaving a tool out of
-  `--allowedTools` alone is not enough. `mcp::server_for` records each launch's rules (`AppState::claude_ask_rules`),
+  `--allowedTools` alone is not enough. `mcp::server_for` records each launch's rules (`SessionState::claude_ask_rules`),
   and `confirmable` trusts Claude's prompt only for a tool the running process has a rule for: a conversation's mode
   changes without a relaunch, so one launched in Bypass and switched out of it has none, and PDT asks itself. "Always
   allow" isn't offered on Claude's prompt for PDT's tools (an ask rule beats a session allow rule).
@@ -300,8 +300,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   condition kind that does slow work (git, like `attempt.has_changes`) opts out with `NodeKind::in_engine_lock`. A
   result is written only if the step is still `running` with the same attempt.
 - **Never hold a global lock across git or the network.** Ticket Start fetches the base before it takes its
-  project's start lock (`AppState::ticket_start_locks`), which covers only the checks and the rows: it lets the lock
-  go to make the worktree, under the branch's own lock (`AppState::worktree_locks`, taken before the start lock goes,
+  project's start lock (`StartState::ticket_start_locks`), which covers only the checks and the rows: it lets the lock
+  go to make the worktree, under the branch's own lock (`StartState::worktree_locks`, taken before the start lock goes,
   so another Start's branch naming sees the name as taken), and runs the checks again once it has the lock back.
   A run start on a branch without a worktree makes it under that same branch lock, before `run_start_lock`, which
   covers only the limit check, the port and the row.

@@ -325,7 +325,7 @@ impl NodeKind for Choose {
                     untagged_alongside_hot: c.untagged_alongside_hot,
                 },
             };
-            let failed = cx.st.auto_start_failed.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let failed = cx.st.pickup.auto_start_failed.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let choice = choose(&projects, &rules, &failed, crate::routes::now_ms());
             if !cx.dry_run {
                 record_holds(cx.st, &projects, &choice.passed, crate::routes::now_ms());
@@ -344,7 +344,7 @@ impl NodeKind for Choose {
 /// Keeps why choose passed over each of `projects`' candidates for overlap or where it runs (an instance offline, none
 /// that can run it), for the Board, in place of what the last choose said of those projects.
 fn record_holds(st: &AppState, projects: &[PickupProject], passed: &[pdt_core::pickup::Passed], now: i64) {
-    let mut holds = st.pickup_holds.lock().unwrap_or_else(|e| e.into_inner());
+    let mut holds = st.pickup.pickup_holds.lock().unwrap_or_else(|e| e.into_inner());
     holds.retain(|_, h| !projects.iter().any(|p| p.project_id == h.project_id));
     for p in projects {
         for t in &p.tickets {
@@ -522,7 +522,7 @@ impl NodeKind for Start {
                 return Ok(Outcome::next("skipped", json!({"reason": reason, "quiet": true})));
             }
             let host = cx.st.store.get_host_settings().await.map_err(crate::workflow::err)?;
-            let _held = cx.st.pickup_lock.lock().await;
+            let _held = cx.st.pickup.pickup_lock.lock().await;
             // Run again after a restart: the start it was making when PDT stopped counts if it got its attempt.
             let trying =
                 cx.rerun.then(|| cx.step.output.get(TRYING).and_then(Value::as_str).map(String::from)).flatten();
@@ -650,7 +650,7 @@ impl NodeKind for Start {
                             at: crate::routes::now_ms(),
                             waits_for: None,
                         };
-                        cx.st.pickup_holds.lock().unwrap_or_else(|e| e.into_inner()).insert(t.id.clone(), hold);
+                        cx.st.pickup.pickup_holds.lock().unwrap_or_else(|e| e.into_inner()).insert(t.id.clone(), hold);
                         skipped.push(note(&why));
                     }
                     Err(e) => {
@@ -660,7 +660,12 @@ impl NodeKind for Start {
                         if !transient {
                             tracing::warn!(ticket = %t.key, error = %message, "could not start a ticket; passing it over until it changes");
                             let f = pdt_core::pickup::FailedStart { updated_at: t.updated_at, error: message.clone() };
-                            cx.st.auto_start_failed.lock().unwrap_or_else(|e| e.into_inner()).insert(t.id.clone(), f);
+                            cx.st
+                                .pickup
+                                .auto_start_failed
+                                .lock()
+                                .unwrap_or_else(|e| e.into_inner())
+                                .insert(t.id.clone(), f);
                         }
                         failed.push(json!({"ticketId": t.id, "key": t.key, "error": message, "transient": transient}));
                     }

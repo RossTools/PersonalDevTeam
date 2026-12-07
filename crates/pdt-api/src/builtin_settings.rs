@@ -96,7 +96,7 @@ pub struct BuiltinSettingsInput {
 /// The built-in, installed if this pdtd hasn't yet.
 pub async fn workflow(st: &AppState, b: &InputsBuiltin) -> Result<Workflow, ApiError> {
     {
-        let _engine = st.engine_lock.lock().await;
+        let _engine = st.engine.engine_lock.lock().await;
         crate::workflow::builtins::ensure_installed(st).await;
     }
     st.store.workflow_by_builtin(b.id).await?.or_404("workflow")

@@ -15,6 +15,23 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
 
+/// "Pick up tickets"' state in this daemon run (`AppState::pickup`). A new piece of pickup state goes here, not in
+/// `AppState`.
+#[derive(Clone, Default)]
+pub(crate) struct PickupState {
+    /// Tickets auto-start failed to start, with their `updated_at` and the error then: skipped until they change, or
+    /// until the user's Try again (PDT-381). Start refusing for now (an overlap, the cap, a blocker) is never one.
+    pub(crate) auto_start_failed: std::sync::Arc<std::sync::Mutex<HashMap<String, pdt_core::pickup::FailedStart>>>,
+    /// Tickets "Pick up tickets" last passed over for overlapping work in flight (PDT-329): the Board shows why while
+    /// it is recent. Each choose replaces its projects' entries.
+    pub(crate) pickup_holds: std::sync::Arc<std::sync::Mutex<HashMap<String, PickupHold>>>,
+    /// Held by `ticket.start` while it checks and starts (PDT-327): two pickup runs never start the same ticket or go
+    /// over a cap together.
+    pub(crate) pickup_lock: std::sync::Arc<tokio::sync::Mutex<()>>,
+    /// What the pickup watch saw last (startable tickets, tickets in flight, free agent slots), to log what changed.
+    pub(crate) pickup_watch: std::sync::Arc<std::sync::Mutex<PickupWatch>>,
+}
+
 /// How often the pickup watch looks for tickets that can start and room to start them.
 const WATCH_EVERY: Duration = Duration::from_secs(10);
 
@@ -124,7 +141,7 @@ pub async fn watch_pickup(st: &AppState) {
     let Ok(in_flight) = st.store.list_active_attempts().await else { return };
     let mut events: Vec<NewLogEvent> = vec![];
     let (seen, was_active, was_connected, was_pools) = {
-        let w = st.pickup_watch.lock().unwrap_or_else(|e| e.into_inner());
+        let w = st.pickup.pickup_watch.lock().unwrap_or_else(|e| e.into_inner());
         (w.startable.clone(), w.active.clone(), w.connected.clone(), w.pools.clone())
     };
     let instances = st.store.list_remote_instances(None).await.unwrap_or_default();
@@ -204,7 +221,7 @@ pub async fn watch_pickup(st: &AppState) {
         }
     }
     let free = free_slots(st).await;
-    let was_free = st.pickup_watch.lock().unwrap_or_else(|e| e.into_inner()).free;
+    let was_free = st.pickup.pickup_watch.lock().unwrap_or_else(|e| e.into_inner()).free;
     if was_free == Some(0) && free > 0 {
         let payload = SlotFreed { project_id: None, reason: "agent".into() };
         events.push(NewLogEvent::new(SLOT_FREED, format!("agent:{now}"), "pickup", payload));
@@ -215,7 +232,7 @@ pub async fn watch_pickup(st: &AppState) {
             tracing::warn!(event = %e.kind, error = %x, "could not log a pickup event");
         }
     }
-    let mut w = st.pickup_watch.lock().unwrap_or_else(|e| e.into_inner());
+    let mut w = st.pickup.pickup_watch.lock().unwrap_or_else(|e| e.into_inner());
     (w.startable, w.active, w.free, w.connected, w.pools) = (startable, active, Some(free), connected, pools);
 }
 
@@ -426,8 +443,8 @@ fn apply_pickup_holds(
     policies: &HashMap<String, Option<pdt_core::policy::ProjectPolicy>>,
     now: i64,
 ) {
-    let holds = st.pickup_holds.lock().unwrap_or_else(|e| e.into_inner());
-    let failed = st.auto_start_failed.lock().unwrap_or_else(|e| e.into_inner());
+    let holds = st.pickup.pickup_holds.lock().unwrap_or_else(|e| e.into_inner());
+    let failed = st.pickup.auto_start_failed.lock().unwrap_or_else(|e| e.into_inner());
     for t in items {
         let could_start = matches!(t.stage, TicketStage::Todo | TicketStage::Ready)
             && t.attempt.as_ref().is_none_or(|a| a.state != pdt_core::ticket::AttemptState::Active);
@@ -443,13 +460,13 @@ fn apply_pickup_holds(
 /// Forgets that auto-start failed to start `ticket_id` (Try again, PDT-381): its next run tries it, and the pickup
 /// watch tells `ticket.startable` for it again on its next pass.
 pub(crate) fn forget_failed_start(st: &AppState, ticket_id: &str) {
-    st.auto_start_failed.lock().unwrap_or_else(|e| e.into_inner()).remove(ticket_id);
-    st.pickup_watch.lock().unwrap_or_else(|e| e.into_inner()).startable.remove(ticket_id);
+    st.pickup.auto_start_failed.lock().unwrap_or_else(|e| e.into_inner()).remove(ticket_id);
+    st.pickup.pickup_watch.lock().unwrap_or_else(|e| e.into_inner()).startable.remove(ticket_id);
 }
 
 /// Forgets the holds of `project_id` (its auto-start is off: nothing picks its tickets up).
 fn drop_pickup_holds(st: &AppState, project_id: &str) {
-    st.pickup_holds.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, h| h.project_id != project_id);
+    st.pickup.pickup_holds.lock().unwrap_or_else(|e| e.into_inner()).retain(|_, h| h.project_id != project_id);
 }
 
 /// Fills in `agent` on tickets of a list.
