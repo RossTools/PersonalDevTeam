@@ -122,8 +122,10 @@ its activity. A long diff keeps its first 16 KB, with a note of how much more th
 changes; **Show older changes** loads more. To undo one in a **Local** document, click **Restore** on it: PDT puts
 the document back as it was before that change, so every change made since goes too, yours as well. The document as
 it was just before is kept first, as a change of yours at the top of the list, so you can **Restore** that in turn;
-the change you went back before is marked with when, and the agent's ticket shows the restore in its activity. For
-another provider's document, use the diff, or the version in its history.
+the change you went back before is marked with when, and the agent's ticket shows the restore in its activity. When
+the document is now too large to keep (over 10 MB), PDT asks again before restoring, since that restore can't be
+undone; if it can't keep the copy for another reason, nothing is restored. For another provider's document, use the
+diff, or the version in its history.
 
 PDT keeps a Local document as it was (up to 10 MB) before each of its last ten such changes, before the first change
 of every agent conversation, so a busy run can't push out what the document was before it, and before each of your

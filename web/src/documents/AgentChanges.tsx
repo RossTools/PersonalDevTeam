@@ -1,6 +1,7 @@
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { Button, Disclosure, RelativeTime, SectionLabel, useConfirm } from '@ui';
 import { api } from '../api/client';
+import { ApiError } from '../api/core';
 import type { DocumentChange } from '../api/gen/DocumentChange';
 import { Markdown } from '../common/Markdown';
 import { TicketKey } from '../common/TicketKey';
@@ -18,7 +19,10 @@ function diffBlock(diff: string): string {
   return `${fence}diff\n${diff.replace(/\n+$/, '')}\n${fence}`;
 }
 
-/** Puts the document back as it was before a change, once the user confirms; open views load it again. */
+/**
+ * Puts the document back as it was before a change, once the user confirms; open views load it again. When the
+ * document as it is now is too large to keep, the user is asked again, told it can't be undone.
+ */
 function useRestore(c: DocumentChange) {
   const qc = useQueryClient();
   const confirm = useConfirm();
@@ -30,7 +34,19 @@ function useRestore(c: DocumentChange) {
       danger: true,
     });
     if (!ok) return;
-    await api.restoreDocumentChange(c.documentId, c.id);
+    try {
+      await api.restoreDocumentChange(c.documentId, c.id);
+    } catch (err) {
+      if (!(err instanceof ApiError && err.code === 'restore_not_kept')) throw err;
+      const again = await confirm({
+        title: 'This restore can’t be undone',
+        body: 'The document is too large to keep a copy of as it is now. Every change made since this one is lost for good.',
+        action: 'Restore anyway',
+        danger: true,
+      });
+      if (!again.ok) return;
+      await api.restoreDocumentChange(c.documentId, c.id, true);
+    }
     void qc.invalidateQueries({ queryKey: documentKeys.content(c.documentId) });
     void qc.invalidateQueries({ queryKey: documentKeys.version(c.documentId) });
     void qc.invalidateQueries({ queryKey: documentKeys.changes(c.documentId) });
