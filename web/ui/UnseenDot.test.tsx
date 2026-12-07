@@ -5,7 +5,7 @@ import { UnseenDot } from './UnseenDot';
 describe('UnseenDot', () => {
   it('is an accent dot named "unseen" by default', () => {
     render(<UnseenDot />);
-    expect(screen.getByRole('img', { name: 'unseen' }).className).toContain('bg-primary');
+    expect(screen.getByRole('img', { name: 'unseen' }).className).toContain('bg-link');
   });
 
   it('takes its own name', () => {
