@@ -8,7 +8,9 @@ use axum::http::StatusCode;
 use pdt_core::project::Project;
 use pdt_core::worktree::{NewWorktree, WORKTREES_DIR, Worktree, worktree_path};
 use serde::Deserialize;
+use std::collections::HashMap;
 use std::path::{Path as FsPath, PathBuf};
+use std::sync::{Arc, LazyLock, Mutex};
 
 /// A remote instance's worktree is never missing here: its folder is on that instance.
 fn mark_missing(mut w: Worktree) -> Worktree {
@@ -212,7 +214,8 @@ pub(crate) fn remove_on_disk(
     force: bool,
     delete_branch: bool,
 ) -> Result<Option<String>, ApiError> {
-    if path.is_dir() {
+    let there = path.is_dir();
+    if there {
         if !force && pdt_git::is_dirty(path)? {
             return Err(ApiError::conflict(
                 codes::WORKTREE_DIRTY,
@@ -220,11 +223,25 @@ pub(crate) fn remove_on_disk(
             ));
         }
         pdt_git::remove_worktree(repo, path, force)?;
-    } else {
+    }
+    // Removals asked for at once (PDT-873): `git branch -D` takes the repository's `packed-refs.lock` and fails when
+    // another holds it longer than git waits, so the repository-wide steps go one at a time. Folders still go at once.
+    let lock = repo_lock(repo);
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if !there {
         pdt_git::prune_worktrees(repo)?;
     }
     // The folder is gone either way; a branch that won't delete is reported, not fatal.
     Ok(if delete_branch { pdt_git::delete_branch(repo, branch).err().map(|e| e.to_string()) } else { None })
+}
+
+/// The lock of `repo`'s branch deletions and prunes ([`remove_on_disk`]).
+fn repo_lock(repo: &FsPath) -> Arc<Mutex<()>> {
+    static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
+    let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
+    // Forget the ones nobody holds or waits for.
+    locks.retain(|_, l| Arc::strong_count(l) > 1);
+    locks.entry(repo.to_path_buf()).or_default().clone()
 }
 
 /// This module's API routes; `routes::router` merges them under `/api`.
