@@ -227,7 +227,7 @@ function Row({ node, branch, expanded }: { node: TreeNode; branch: boolean; expa
   return (
     <>
       {branch ? (
-        <AriaButton slot="chevron" excludeFromTabOrder className="flex size-3 items-center justify-center text-muted-foreground outline-none">
+        <AriaButton slot="chevron" excludeFromTabOrder className="relative touch-hit flex size-3 items-center justify-center text-muted-foreground outline-none">
           <ChevronRight
             size={12}
             aria-hidden
