@@ -502,3 +502,20 @@ async fn the_local_provider_finds_files_in_the_home_the_state_has() {
             .await;
     assert_eq!((s, &d["title"]), (StatusCode::CREATED, &json!("Field notes")), "{d}");
 }
+
+/// A local document that can't be saved is PDT's own failure, said as one, never a 502 blaming a provider with the
+/// OS's text (PDT-831).
+#[cfg(unix)]
+#[tokio::test]
+async fn a_local_doc_that_cant_be_saved_is_pdts_failure_not_the_providers() {
+    use std::os::unix::fs::PermissionsExt;
+    let env = setup().await;
+    let d = create(&env, json!({"title": "Locked", "kind": "doc", "markdown": "# Locked\n"})).await;
+    let id = d["id"].as_str().unwrap();
+    let folder = std::path::PathBuf::from(d["providerRef"].as_str().unwrap()).parent().unwrap().to_path_buf();
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let (s, e) = edit(&env, id, json!([{"op": "append_text", "markdown": "more\n"}])).await;
+    std::fs::set_permissions(&folder, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!((s, &e["code"]), (StatusCode::FORBIDDEN, &json!("permission_denied")), "{e}");
+    assert!(!e["message"].as_str().unwrap().contains(&*env.tmp.path().to_string_lossy()), "{e}");
+}
