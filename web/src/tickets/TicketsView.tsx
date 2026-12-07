@@ -31,6 +31,7 @@ import { useTopBarActions } from '../shell/PhoneTopBar';
 import { AttemptSection, MergedBanner } from './Attempt';
 import { agentLine, Board, PIPELINE_LABEL } from './Board';
 import { BoardViewMenu } from './BoardViewMenu';
+import { FiltersPopover } from './FilterFields';
 import { PhoneToolbar } from './PhoneTickets';
 import { NewFab } from '../common/NewFab';
 import { PhoneTicket } from './PhoneTicket';
@@ -381,7 +382,7 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
       hideTitle
       open={shown}
       // The backlog stays usable beside the peek. A click on the page closes it, except on a backlog
-      // row or a board card or lane, which shows that ticket instead.
+      // row or a board card or lane, which shows that ticket instead, or on the filter row (PDT-848).
       modal={false}
       keepOpenOn={(el) => el.closest('[role="row"][data-key], [data-peek]') !== null}
       onOpenChange={(o) => { if (!o) void onClose(); }}
@@ -756,14 +757,16 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
       />
       {projects.length > 0 && (
         <>
-          <div className="shrink-0 border-b border-border">
+          {/* Sized to the room left of the ticket panel (the same width as TicketPeek's sheet); below 60rem the chips
+              after Stage fold into one Filters popover, and using them leaves the ticket open (PDT-848). */}
+          <div data-peek className={cn('@container shrink-0 border-b border-border', peekRef !== null && 'pr-[min(32rem,90vw)]')}>
             {mode === 'backlog' && selected.length > 0 ? bulkBar : (
               // The Board's columns are the stages: no Stage chip and no view options there.
               <FilterBar
                 search={filters.q}
                 onSearchChange={(q) => backlog.setFilters({ q })}
                 searchLabel="Search tickets"
-                trailing={mode === 'backlog' ? viewOptions : null}
+                trailing={mode === 'backlog' ? <span className="hidden items-center gap-1.5 @min-[60rem]:flex">{viewOptions}</span> : null}
               >
                 {mode === 'backlog' && (
                   <MultiChip<TicketStage>
@@ -774,11 +777,16 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
                     selected={filters.stages} onChange={(stages) => backlog.setFilters({ stages })}
                     footer={<StagePresets stages={filters.stages} onChange={(stages) => backlog.setFilters({ stages })} />} />
                 )}
-                <MultiChip<Priority> label="Priority" options={priorityOptions} selected={filters.priorities} onChange={(priorities) => backlog.setFilters({ priorities })} />
-                <MultiChip<string> label="Label" options={labelOptions} selected={filters.labels} onChange={(l) => backlog.setFilters({ labels: l })} />
-                <ChoiceChip label="Blocked" yes="Blocked" no="Unblocked" value={filters.blocked} onChange={(blocked) => backlog.setFilters({ blocked })} />
-                <ChoiceChip label="Overlap" yes="With overlap" no="No overlap" value={filters.conflicts} onChange={(conflicts) => backlog.setFilters({ conflicts })} />
-                {mode === 'backlog' && <span aria-hidden className="h-4 w-px bg-border" />}
+                <span className="hidden items-center gap-1.5 @min-[60rem]:flex">
+                  <MultiChip<Priority> label="Priority" options={priorityOptions} selected={filters.priorities} onChange={(priorities) => backlog.setFilters({ priorities })} />
+                  <MultiChip<string> label="Label" options={labelOptions} selected={filters.labels} onChange={(l) => backlog.setFilters({ labels: l })} />
+                  <ChoiceChip label="Blocked" yes="Blocked" no="Unblocked" value={filters.blocked} onChange={(blocked) => backlog.setFilters({ blocked })} />
+                  <ChoiceChip label="Overlap" yes="With overlap" no="No overlap" value={filters.conflicts} onChange={(conflicts) => backlog.setFilters({ conflicts })} />
+                  {mode === 'backlog' && <span aria-hidden className="h-4 w-px bg-border" />}
+                </span>
+                <span className="@min-[60rem]:hidden">
+                  <FiltersPopover backlog={backlog} labels={allLabels} />
+                </span>
               </FilterBar>
             )}
           </div>

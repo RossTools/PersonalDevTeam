@@ -51,7 +51,8 @@ export interface FilterBarProps {
 
 /**
  * The filter row above a list: a search box (`/` focuses it, Escape clears then leaves it), filter chips and a trailing
- * slot. Fixed height on desktop (h-10, the same as `BulkActionBar`, which replaces it in place); wraps on phones.
+ * slot. Fixed height on desktop (h-10, the same as `BulkActionBar`, which replaces it in place); wraps on phones. The
+ * search box keeps 12rem on desktop, so its placeholder and `/` hint aren't cut: the chips wrap first.
  */
 export function FilterBar({
   search,
@@ -72,7 +73,7 @@ export function FilterBar({
       data-slot="filter-bar"
       className={cn('flex min-h-10 flex-wrap items-center gap-x-2 gap-y-1.5 px-3 py-1.5', className)}
     >
-      <InputGroup className="w-full shrink-0 md:w-auto md:max-w-56 md:min-w-32 md:shrink md:grow md:basis-32">
+      <InputGroup className="w-full shrink-0 md:w-auto md:max-w-64 md:min-w-48 md:shrink md:grow md:basis-48">
         <InputGroupAddon>
           <Search aria-hidden />
         </InputGroupAddon>

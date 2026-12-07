@@ -67,6 +67,7 @@ export * from './DropZone';
 export * from './ViewHeader';
 export * from './Page';
 export * from './SplitPane';
+export { SidePanel, type SidePanelProps, type SidePanelRail } from './SidePanel';
 export { tabIndexOf, tabListKeyDown } from './tabList';
 // FlowGraph (React Flow) is imported as '@ui/FlowGraph' so it and its styles load only with the workflow builder, and
 // Calendar as '@ui/Calendar' so it and its date library load only with the due-date picker.

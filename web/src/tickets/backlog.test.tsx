@@ -254,6 +254,28 @@ describe('backlog', () => {
     expect(await within(sheet).findByRole('img', { name: 'workspaces.png' })).toHaveAttribute('src', '/api/tickets/t1/attachments/a1');
   });
 
+  it('keeps the filter row left of the peek, its chips after Stage folded into Filters, usable without closing it', async () => {
+    const calls = stub();
+    renderWithQuery(<Harness />);
+    const grid = await screen.findByRole('grid', { name: 'Tickets' });
+    const bar = screen.getByRole('search');
+    expect(bar.parentElement!.className).not.toContain('pr-[min(32rem,90vw)]');
+    await userEvent.click(within(grid).getByRole('row', { name: /ALP-1 / }));
+    await screen.findByRole('dialog', { name: 'ALP-1 · Ticket 1' });
+    expect(bar.parentElement!.className).toContain('pr-[min(32rem,90vw)]');
+    // Under 60rem (CSS) the chips after Stage give way to Filters, whose popover holds them but not the stages.
+    expect(within(bar).getByRole('button', { name: 'Filters' }).parentElement!.className).toContain('@min-[60rem]:hidden');
+    expect(within(bar).getByRole('button', { name: 'Priority filter' }).closest('span')!.className).toMatch(/^hidden .*@min-\[60rem\]:flex/);
+    await userEvent.click(within(bar).getByRole('button', { name: 'Filters' }));
+    const panel = await screen.findByRole('dialog', { name: 'Filters' });
+    expect(within(panel).queryByRole('group', { name: 'Stage' })).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByRole('checkbox', { name: 'High' }));
+    await waitFor(() => expect(lastList(calls).priority).toBe('high'));
+    await userEvent.keyboard('{Escape}');
+    expect(await within(bar).findByRole('button', { name: 'Filters (1)' })).toHaveTextContent('Filters · 1');
+    expect(screen.getByRole('dialog', { name: 'ALP-1 · Ticket 1' })).toBeInTheDocument();
+  });
+
   it('keeps the peek open while its menus are used', async () => {
     const calls = stub({ 'PATCH /api/tickets/t1': ticket(1, { stage: 'todo' }) });
     renderWithQuery(<Harness />);

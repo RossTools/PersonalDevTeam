@@ -87,11 +87,9 @@ describe('design system rules', () => {
 
   it('fills hover with bg-accent, the soft hover fill', () => {
     expectOnly(offenders(/(?<![\w-])hover:bg-(muted|surface-2)(?![\w-])/, outsideUi), [
-      'src/documents/BesidePanel.tsx',
       'src/notes/NotePage.tsx',
       'src/plugins/AllConnectionsPage.tsx',
       'src/plugins/PluginsPage.tsx',
-      'src/shell/RightPanel.tsx',
       'src/todos/TodoRow.tsx',
       'src/workspaces/WorkspaceBar.tsx',
     ]);
@@ -177,7 +175,6 @@ describe('design system rules', () => {
       'src/gallery/sections/overlays.tsx',
       'src/host/StorageSettings.tsx',
       'src/plugins/AllConnectionsPage.tsx',
-      'src/shell/RightPanel.tsx',
       'src/terminal/TerminalView.tsx',
       'src/tickets/Board.tsx',
       'src/tickets/PhoneTicket.tsx',

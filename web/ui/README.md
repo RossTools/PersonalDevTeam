@@ -43,6 +43,8 @@
   `p-gutter` (16px, 24px from `sm`). A view whose content sits on the gutter gives its `ViewHeader` `gutter` (and its
   tab bar `px-gutter`) so header and content line up; terminals, lists and boards keep the header's tight 12px. Reading content is `max-w-3xl`: left-aligned on pages, settings and the Inbox, centred
   in a conversation; a ticket is `max-w-6xl`, centred.
+- Resizable panes: two panes with a divider between them are a `SplitPane` (it sizes the start pane); a panel on the
+  right of the screen that resizes and collapses to a rail (the todo list, documents beside a conversation) is a `SidePanel`.
 - Dimming: disabled controls use `opacity-50`, and nothing else is dimmed with opacity. A state such as cleared, skipped
   or not built shows as muted text, a dashed edge or a badge, so its text keeps 4.5:1 (tokens.test.ts checks the token pairs).
 - Dark mode: `dark:` follows our theme rule; usually no `dark:` is needed because the tokens switch.

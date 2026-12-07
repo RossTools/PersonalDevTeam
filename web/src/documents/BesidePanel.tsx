@@ -2,10 +2,10 @@
 // opened by the user (here, from the Documents view or a ticket's documents) or by the agent's own tool. The tabs and
 // the one shown are PDT's (every device sees them); the panel's width and whether it is collapsed are this browser's,
 // per conversation. On a phone the panel is a pane of its own beside the conversation's.
-import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ExternalLink, FileStack, PanelRightClose, Plus, X } from 'lucide-react';
-import { Badge, ContextMenu, IconButton, SegmentedControl, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
+import { ExternalLink, FileStack, PanelRightClose, Plus, X } from 'lucide-react';
+import { ContextMenu, IconButton, SegmentedControl, SidePanel, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DocumentsBeside } from '../api/gen/DocumentsBeside';
@@ -24,7 +24,6 @@ import { ticketQuery } from '../tickets/queries';
 const DocumentBody = lazy(() => import('./DocumentBody').then((m) => ({ default: m.DocumentBody })));
 
 const BESIDE_WIDTH = { default: 440, min: 280, max: 960 };
-const STEP = 16;
 const DRAG_KIND = 'beside';
 
 /**
@@ -218,26 +217,6 @@ export function DocumentsBesideLayout({ sessionId, phone, children }: { sessionI
     lastActive.current = active;
   }, [data, active, prefs.collapsed, setPrefs]);
 
-  const drag = useRef<{ x: number; width: number } | null>(null);
-  const onKeyDown = (e: KeyboardEvent) => {
-    const by = { ArrowLeft: STEP, ArrowRight: -STEP }[e.key];
-    if (by) setPrefs({ width: prefs.width + by });
-    else if (e.key === 'Home') setPrefs({ width: BESIDE_WIDTH.max });
-    else if (e.key === 'End') setPrefs({ width: BESIDE_WIDTH.min });
-    else return;
-    e.preventDefault();
-  };
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    drag.current = { x: e.clientX, width: prefs.width };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-  };
-  const onPointerMove = (e: PointerEvent) => {
-    if (drag.current) setPrefs({ width: drag.current.width - (e.clientX - drag.current.x) });
-  };
-  const onPointerUp = () => {
-    drag.current = null;
-  };
-
   const tabs = data?.tabs ?? [];
   if (tabs.length === 0) return <>{children}{picker.dialog}</>;
   const count = tabs.length;
@@ -282,43 +261,19 @@ export function DocumentsBesideLayout({ sessionId, phone, children }: { sessionI
   return (
     <div className="flex min-h-0 min-w-0 flex-1">
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
-      {prefs.collapsed ? (
-        <aside aria-label="Documents beside the conversation" className="flex w-10 shrink-0 flex-col border-l border-border bg-card">
-          <button
-            type="button"
-            aria-label={`Show the documents (${count})`}
-            aria-expanded={false}
-            onClick={() => setPrefs({ collapsed: false })}
-            className="flex flex-1 flex-col items-center gap-1 pt-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-          >
-            <FileStack aria-hidden className="size-4" />
-            <Badge aria-hidden size="sm" count={count} />
-            <ChevronLeft aria-hidden className="size-3" />
-          </button>
-        </aside>
-      ) : (
-        <aside aria-label="Documents beside the conversation" className="flex min-h-0 shrink-0 border-l border-border bg-card" style={{ width: prefs.width }}>
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize the documents"
-            aria-valuenow={Math.round(prefs.width)}
-            aria-valuemin={BESIDE_WIDTH.min}
-            aria-valuemax={BESIDE_WIDTH.max}
-            tabIndex={0}
-            onKeyDown={onKeyDown}
-            onPointerDown={onPointerDown}
-            onPointerMove={onPointerMove}
-            onPointerUp={onPointerUp}
-            onPointerCancel={onPointerUp}
-            className="w-1 shrink-0 cursor-col-resize touch-none outline-none hover:bg-accent focus-visible:bg-primary"
-          />
-          <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-            {data && <TabStrip data={data} tabs={act} trailing={actions} />}
-            <Shown id={active} />
-          </div>
-        </aside>
-      )}
+      <SidePanel
+        label="Documents beside the conversation"
+        width={prefs.width}
+        onWidthChange={(width) => setPrefs({ width })}
+        min={BESIDE_WIDTH.min}
+        max={BESIDE_WIDTH.max}
+        resizeLabel="Resize the documents"
+        collapsed={prefs.collapsed}
+        rail={{ icon: <FileStack aria-hidden />, label: `Show the documents (${count})`, count, onExpand: () => setPrefs({ collapsed: false }) }}
+      >
+        {data && <TabStrip data={data} tabs={act} trailing={actions} />}
+        <Shown id={active} />
+      </SidePanel>
       {picker.dialog}
     </div>
   );
