@@ -108,9 +108,12 @@ const menu = [
 				panel.hidden = !open;
 				button.setAttribute('aria-expanded', String(open));
 				label.textContent = open ? 'Close' : 'Menu';
+				// Locking the page's scroll must not move it: keep the reader's place across open and close.
+				const y = window.scrollY;
 				document.documentElement.classList.toggle('menu-open', open);
-				if (open) panel.querySelector<HTMLElement>('a')?.focus();
+				if (open) panel.querySelector<HTMLElement>('a')?.focus({ preventScroll: true });
 				else if (restoreFocus) button.focus({ preventScroll: true });
+				if (window.scrollY !== y) window.scrollTo({ top: y, behavior: 'instant' });
 			}
 
 			nav.dataset.menu = 'ready';
