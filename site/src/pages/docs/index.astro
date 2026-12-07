@@ -14,9 +14,9 @@ const sections = presentSections((p: string) => ids.has(docId(p)));
 <StarlightPage frontmatter={{ title: 'PDT docs', description: 'How to install PDT and get work done with it.' }}>
 	<p>
 		PDT (Personal Dev Team) runs coding agents on your machine. You write tickets; agents build them in their own
-		worktrees, and you review and approve what ships. New here? Start with
-		<a href={page(docId('user/getting-started/what-is-pdt.md'))}>What PDT is</a>, then
-		<a href={page(docId('user/getting-started/install.md'))}>install it</a>.
+		worktrees, and you review and approve what ships. New here?{' '}
+		Start with <a href={page(docId('user/getting-started/what-is-pdt.md'))}>What PDT is</a>,{' '}
+		then <a href={page(docId('user/getting-started/install.md'))}>install it</a>.
 	</p>
 	<CardGrid>
 		{sections.map((s) => (
