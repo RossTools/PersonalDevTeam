@@ -7,7 +7,8 @@ in any order; each ticks itself off when it's done, wherever you do it (here, in
    `.`). Until you pick one it goes by the machine's name. Other instances show it when this one works on their
    projects; see [Remote projects](../your-machine/remote-projects.md). Click **Use this name**; **Settings › This
    host › Remote access › Instance name** changes it later.
-2. **Agents on this machine.** PDT looks for git and for Claude Code, Codex and Devin, and shows where it found each.
+2. **Agents on this machine.** PDT looks for git and for Claude Code, Codex, Devin or an
+   [ACP agent](connect.md#other-agents-acp) such as Grok or Cursor, and shows where it found each.
    It needs git and at least one agent you're logged in to. See [Connect agents and GitHub](connect.md). When git has
    no name and email to commit merges with, it shows the two commands that set them.
 3. **Connect GitHub** (optional), for pull requests, CI and issues. If your projects aren't on GitHub, click **Skip,

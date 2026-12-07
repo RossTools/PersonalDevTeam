@@ -15,7 +15,7 @@ agent. GitHub is optional.
    **Couldn’t check** and still counts; click **Check again** to confirm it.
 
 Using an API key (`ANTHROPIC_API_KEY` or `OPENAI_API_KEY`) instead of a login? PDT removes those keys from agents
-while **Settings › This host › Agents › Credentials** is **Subscription** (the default), so the agent reads as not
+while **Settings › This host › Agents › Credentials** is **Subscription (remove API keys)** (the default), so the agent reads as not
 logged in. Set it to **Pass through**, then **Check again**.
 
 If PDT doesn't find an agent you installed, click **Set a path by hand…**, pick the agent, enter the full path to its

@@ -54,7 +54,7 @@ PDT then runs it whenever its trigger happens. Turning it off stops new runs; ru
 
 1. In **Workflows**, click **＋ New** at the top of the list.
 2. Pick a template: search, or browse **CI & pull requests**, **Tickets**, **Issues**, **Notifications**,
-   **Releases** and **Documents**. **Start from scratch** gives you an empty one; your own templates are under **Yours**, and copies of
+   **Releases** and **Documents**. **Start from scratch** gives you an empty one; your own templates are under **Other**, marked **Yours**, and copies of
    the built-ins under **Built-in**.
 3. Fill in its settings, if it has any. **When** and **What it does** preview its triggers and steps.
 4. Give it a **Name** and a **Project**: one project, **This host (every project)** or **None (personal)**.
@@ -63,7 +63,7 @@ PDT then runs it whenever its trigger happens. Turning it off stops new runs; ru
 A template whose plugin is off is faded; its preview links to the plugin so you can turn it on.
 
 To have an agent write one for you, ask [the PM](the-pm.md) ("Write a workflow that posts merged tickets to
-Discord"). It saves a proposal, which waits in the Inbox under **Workflow proposals** and in a banner on the workflow
+Discord"). It saves a proposal, which waits in the Inbox under **To act on** (a **Workflow proposal**) and in a banner on the workflow
 (**Proposal waiting** in the list): **Review** shows the whole change in **Versions**, then **Accept** or **Discard**
 it, on a phone too. Accepting replaces changes you haven't saved, so PDT asks first.
 
@@ -200,12 +200,12 @@ one back.
 
 ### Share and copy
 
-- **Save as template…** (in the workflow's **⋯**) adds it to **New workflow** under **Yours**.
+- **Save as template…** (in the workflow's **⋯**) adds it to **New workflow** under **Other**, marked **Yours**.
 - **Duplicate** copies it; **Delete…** removes it with its runs.
 - **Export…** and **Import…** (in the **⋯** beside **＋ New**, at the top of the list) move workflows between PDT hosts as a file.
 - Workflows kept in a project's repository, under `.pdt/workflows/`, are added off and marked **In the repo**. Edit
   them in the repository, not in PDT. Once you turn one on, a change to its file doesn't run until you accept it: it
-  waits as a proposal from the repo under **Workflow proposals** in the Inbox. A change you discard stays discarded
+  waits as a proposal from the repo under **To act on** in the Inbox (a **Workflow proposal**). A change you discard stays discarded
   until the file changes again.
 
 ## Read a run
@@ -414,7 +414,7 @@ have open.
 4. **Create workflow** and turn it on.
 
 Each new issue goes to the **Triage** agent, which drafts a ticket, marks the issue a duplicate of one, or leaves it.
-Drafts wait in the Inbox under **Triaged tickets**: **Approve** sends one to **To do**, **Reject** to **Won't do**.
+Drafts wait in the Inbox under **To act on** (a **Triaged ticket**): **Approve** sends one to **To do**, **Reject** to **Won't do**.
 Issues opened before you turned it on aren't triaged. Triage runs locked down: see
 [Outside contributions](outside-contributions.md).
 

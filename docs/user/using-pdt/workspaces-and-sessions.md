@@ -198,12 +198,12 @@ own before running it.
 - When a program in the terminal copies something to your clipboard (Claude Code does when you copy), a toast
   shows the start of what it copied.
 - **Compose** (session menu) writes a long or multi-line prompt and sends it in one go.
-- **Ctrl+]** then a key: **c** new tab, **n** / **p** next and previous tab, **1**–**9** tab by number, **a** next
-  session that needs you, **k** command palette, **?** all shortcuts. **Ctrl+]** twice sends it to the program. On a
+- **Ctrl+]** then a key: **c** new tab, **x** close the tab, **r** rename the tab, **n** / **p** next and previous tab,
+  **1**–**9** tab by number, **a** next session that needs you, **w** switch workspace, **k** command palette, **?** all shortcuts. **Ctrl+]** twice sends it to the program. On a
   Mac, **⌘K** also opens the palette.
 - One-step keys, which work even while a terminal has the focus: **Ctrl+Shift+P** command palette, **Ctrl+Shift+O**
   new tab, **Ctrl+Shift+X** close the tab, **Ctrl+Shift+]** / **Ctrl+Shift+[** next and previous tab, **Ctrl+Shift+A**
-  next session that needs you, **Ctrl+Shift+E** Inbox, **Ctrl+Shift+M** project manager, **Ctrl+Shift+D** todos.
+  next session that needs you, **Ctrl+Shift+E** Inbox, **Ctrl+Shift+M** project manager, **Ctrl+Shift+D** todos, **Ctrl+`** the bottom panel.
   **Ctrl+Tab** and **Ctrl+Shift+Tab** also switch tabs when PDT runs as an installed app (a browser tab keeps them
   for itself). The program in the terminal still gets the plain **Ctrl** key (**Ctrl+P**, **Ctrl+A**…), and
   **Ctrl+Shift+C** / **V** are left alone.
