@@ -89,6 +89,11 @@
           "title": "Close a GitHub pull request"
         },
         {
+          "description": "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s are added. Output: `added` and `dropped`.",
+          "id": "github.pr.label",
+          "title": "Label a GitHub pull request"
+        },
+        {
           "description": "Updates a pull request with its base branch: Dependabot's gets a `@dependabot rebase` comment, any other the forge's update-branch (it merges the base in, where the repository allows it). Once per `key` (the base's fix): asked before, it leaves by `already` and does nothing. `updated` once asked; `moved` when its head isn't `headSha`; `gone` when it isn't open; `refused` (with `reason`) when the forge says no. The forge unreachable or failing is an error (its retry, then `error`).",
           "id": "github.pr.update",
           "title": "Bring a pull request up to date"
