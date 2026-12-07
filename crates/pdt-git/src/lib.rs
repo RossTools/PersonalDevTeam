@@ -124,13 +124,12 @@ pub fn is_commit_id(s: &str) -> bool {
     matches!(s.len(), 40 | 64) && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
-/// Runs `once` again, a few times with a short pause, while git fails on another git process's half-written file
-/// ([`RACES`]) and `untouched` says the failed run changed nothing (PDT-871, PDT-873). Worktrees of one repository are
-/// made and removed at once, hooks and all, so that can happen to any of them. The git PDT starts fails before it
-/// changes anything, but a hook's own git can fail this way after its command changed things (a `worktree add` whose
-/// post-checkout hook failed): `untouched` tells those apart, and may undo what the run made to get there
-/// ([`nothing_made`]).
-fn retry_git_race<T>(
+/// Runs `once` again, a few times with a short pause, while git fails on another git process's change in the same
+/// `.git` ([`is_race`]) and `untouched` says the failed run changed nothing. Worktrees of one repository are made and
+/// removed at once, hooks and all, so that can happen to any of them. The git PDT starts fails before it changes
+/// anything, but a hook's own git can fail this way after its command changed things (a `worktree add` whose
+/// post-checkout hook failed): `untouched` tells those apart.
+fn retry_race<T>(
     untouched: impl Fn() -> bool,
     mut once: impl FnMut() -> Result<Result<T, Failed>, GitError>,
 ) -> Result<Result<T, Failed>, GitError> {
@@ -147,13 +146,16 @@ fn retry_git_race<T>(
     }
 }
 
-/// What git says when it read a file another git process was writing: on Windows `.git/config` while another replaces
-/// it (`git config`, `--track`, a branch deleted); anywhere, a worktree's `commondir` that `git worktree add` has made
-/// but not yet filled, read by a git that looks at every worktree's HEAD (another `worktree add`, `branch -D`).
-const RACES: [&str; 2] = ["unknown error occurred while reading the configuration files", "/commondir"];
+/// What git says when it could not read a configuration file another git process was replacing (on Windows, PDT-871).
+const CONFIG_RACE: &str = "unknown error occurred while reading the configuration files";
 
+/// Whether git failed on another git process's change in the same `.git`: [`CONFIG_RACE`], or (PDT-874) a command
+/// that lists the repository's worktrees (`worktree add`, `worktree remove`, `branch -D`) reading one another process
+/// is making or removing: `failed to read .git/worktrees/<id>/commondir`, `Invalid path '<id>'`.
 fn is_race(stderr: &str) -> bool {
-    stderr.contains(RACES[0]) || (stderr.contains("failed to read") && stderr.contains(RACES[1]))
+    stderr.contains(CONFIG_RACE)
+        || (stderr.contains("failed to read") && stderr.contains("worktrees"))
+        || stderr.contains("Invalid path '")
 }
 
 /// A git invocation that ran but exited non-zero.
@@ -168,7 +170,7 @@ struct Failed {
 /// the sanitising below must neutralise them. Production callers pass none.
 fn git_with_env(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result<Result<String, Failed>, GitError> {
     // What runs here is safe to run again: reads, or writes whose hooks (a checkout, a fast-forward) end where they began.
-    retry_git_race(|| true, || git_once(dir, args, inherited_env))
+    retry_race(|| true, || git_once(dir, args, inherited_env))
 }
 
 /// Runs `git -C dir args…`, its output, or Err with git's stderr when it fails.
@@ -366,36 +368,37 @@ pub fn add_worktree_within(
         return Err(GitError::Command(format!("worktree path already exists: {}", path.display())));
     }
     make_worktree_parent(repo, path)?;
+    // The branch first, then the worktree on it, rather than `worktree add -b`: git makes the branch before it lists
+    // the other worktrees, so a race with another worktree's (`retry_race`) would leave the branch behind and the
+    // retry would find it there (PDT-874).
+    match git_with_env(repo, &["branch", "--end-of-options", branch, &sha], &[])? {
+        Ok(_) => {}
+        // Made between the check above and here (git's message is stable under LC_ALL=C).
+        Err(f) if f.stderr.contains("already exists") => return Err(GitError::BranchExists(branch.to_string())),
+        Err(f) => return Err(command_failed(f.stderr)),
+    }
     let path_str = path.to_string_lossy();
-    let added = match bounded::git_bounded(repo, &["worktree", "add", "-b", branch, &path_str, &sha], timeout, &|| {
-        nothing_made(repo, path, Some(branch))
-    }) {
+    let added = match bounded::git_bounded(repo, &["worktree", "add", &path_str, branch], timeout, &|| !path.exists()) {
         Err(e @ GitError::TimedOut(_)) => {
             bounded::undo_worktree_add(repo, path, Some(branch));
             return Err(e);
         }
-        r => r?,
+        r => r,
     };
-    match added {
-        Ok(_) => {
+    let failure = match added {
+        Ok(Ok(_)) => {
             // PDT-328: a conflict resolved once in a worktree is resolved the same way next time.
             let _ = enable_rerere(repo);
-            Ok(sha)
+            return Ok(sha);
         }
-        // Made between the check above and here (git's message is stable under LC_ALL=C).
-        Err(f) if f.stderr.contains("already exists") && f.stderr.contains("branch") => {
-            Err(GitError::BranchExists(branch.to_string()))
-        }
-        Err(f) => Err(command_failed(f.stderr)),
+        Ok(Err(f)) => command_failed(f.stderr),
+        Err(e) => e,
+    };
+    // Nothing checked out: the branch made above goes again. A worktree whose hook failed stays.
+    if !path.exists() {
+        let _ = delete_branch(repo, branch);
     }
-}
-
-/// Whether a failed `git worktree add` left nothing behind, for [`retry_git_race`]: no folder at `path`, and no
-/// `new_branch` (the branch it was making, which the caller saw wasn't there). `-b` makes the branch before it checks
-/// the other worktrees' HEADs, so one that failed reading a half-made worktree (PDT-873) leaves only the branch; that
-/// is deleted again so the next try can make it.
-fn nothing_made(repo: &Path, path: &Path, new_branch: Option<&str>) -> bool {
-    !path.exists() && new_branch.is_none_or(|b| !branch_exists(repo, b) || delete_branch(repo, b).is_ok())
+    Err(failure)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -506,8 +509,7 @@ pub fn add_worktree_for_branch_within(
         vec!["worktree", "add", "--track", "-b", branch, &path_str, &remote]
     };
     make_worktree_parent(repo, path)?;
-    match bounded::git_bounded(repo, &args, timeout, &|| !path.exists() && (had_branch || !branch_exists(repo, branch)))
-    {
+    match bounded::git_bounded(repo, &args, timeout, &|| !path.exists()) {
         Err(e @ GitError::TimedOut(_)) => {
             bounded::undo_worktree_add(repo, path, (!had_branch).then_some(branch));
             return Err(e);
@@ -959,12 +961,16 @@ mod tests {
     }
 
     #[test]
-    fn a_git_race_is_tried_again_and_other_failures_are_not() {
+    fn a_race_with_another_git_is_tried_again_and_other_failures_are_not() {
+        // Another worktree being made or removed at the same moment (PDT-874).
+        assert!(is_race("fatal: failed to read .git/worktrees/six/commondir: Undefined error: 0"));
+        assert!(is_race("fatal: Invalid path 'six': No such file or directory"));
+        assert!(!is_race("fatal: 'feat' is already checked out at '/tmp/w'"));
         let fail =
             |stderr: &str| Ok::<Result<(), Failed>, GitError>(Err(Failed { code: Some(128), stderr: stderr.into() }));
-        let race = format!("fatal: {}", RACES[0]);
+        let race = format!("fatal: {CONFIG_RACE}");
         let mut tries = 0;
-        let r = retry_git_race(
+        let r = retry_race(
             || true,
             || {
                 tries += 1;
@@ -974,7 +980,7 @@ mod tests {
         assert!(matches!(r, Ok(Ok(()))));
         assert_eq!(tries, 3);
         tries = 0;
-        let r = retry_git_race(
+        let r = retry_race(
             || true,
             || {
                 tries += 1;
@@ -983,19 +989,8 @@ mod tests {
         );
         assert!(matches!(r, Ok(Err(f)) if f.stderr == race));
         assert_eq!(tries, 5, "gives up after a few");
-        // A new worktree's `commondir` read before `worktree add` filled it.
         tries = 0;
-        let r = retry_git_race(
-            || true,
-            || {
-                tries += 1;
-                if tries < 2 { fail("fatal: failed to read /r/.git/worktrees/three/commondir") } else { Ok(Ok(())) }
-            },
-        );
-        assert!(matches!(r, Ok(Ok(()))));
-        assert_eq!(tries, 2);
-        tries = 0;
-        let _ = retry_git_race(
+        let _ = retry_race(
             || true,
             || {
                 tries += 1;
@@ -1005,7 +1000,7 @@ mod tests {
         assert_eq!(tries, 1);
         // A run that made something (a hook's git failed after `worktree add`) is not run again.
         tries = 0;
-        let r = retry_git_race(
+        let r = retry_race(
             || false,
             || {
                 tries += 1;
@@ -1014,24 +1009,6 @@ mod tests {
         );
         assert!(matches!(r, Ok(Err(f)) if f.stderr == race));
         assert_eq!(tries, 1);
-    }
-
-    #[test]
-    fn a_worktree_add_that_made_only_its_branch_is_undone_for_another_try() {
-        let tmp = tempfile::tempdir().unwrap();
-        let repo = tmp.path().join("repo");
-        repo_with_commit(&repo);
-        let path = repo.join(".worktrees").join("feat");
-        git_ok(&repo, &["branch", "feat"]);
-        assert!(nothing_made(&repo, &path, Some("feat")));
-        assert!(!branch_exists(&repo, "feat"), "the branch it made is deleted");
-        // A branch that was there before is not the add's to delete.
-        git_ok(&repo, &["branch", "kept"]);
-        assert!(nothing_made(&repo, &path, None));
-        assert!(branch_exists(&repo, "kept"));
-        // A folder means it got further: not tried again.
-        std::fs::create_dir_all(&path).unwrap();
-        assert!(!nothing_made(&repo, &path, Some("feat")));
     }
 
     #[test]

@@ -133,7 +133,19 @@ async fn what_the_owner_sends_is_checked_before_it_names_a_folder_or_a_command()
         assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
         let (s, v) = signed("/api/link/exec/git", json!({"branch": branch, "op": {"op": "head"}})).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
+        let (s, v) = signed("/api/link/exec/run/config", json!({"branch": branch})).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
+        let (s, v) =
+            signed("/api/link/exec/run/start", run_start(&uuid::Uuid::now_v7().to_string(), Some(branch))).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{branch}: {v}");
     }
+
+    // A run id names `runs/scripts/<id>` and the run's logs: only a UUID or a CI run's id starts a run.
+    for id in ["..\\..\\escaped", "../../escaped", escape.to_str().unwrap()] {
+        let (s, v) = signed("/api/link/exec/run/start", run_start(id, None)).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{id}: {v}");
+    }
+    assert!(p.remote.state.store.list_active_runs().await.unwrap().is_empty());
 
     // A clone can commit `.worktrees -> ../..`: no agent starts, and no worktree is made or removed, where it points.
     #[cfg(unix)]
@@ -169,6 +181,14 @@ async fn what_the_owner_sends_is_checked_before_it_names_a_folder_or_a_command()
     let have: Vec<String> = (0..1000).map(|i| format!("{i:040x}")).collect();
     let (s, v) = signed("/api/link/exec/git/branch", json!({"branch": "main", "have": have})).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+}
+
+/// A `/link/exec/run/start` body for run `id` in `branch`'s worktree (None: the checkout).
+fn run_start(id: &str, branch: Option<&str>) -> serde_json::Value {
+    json!({
+        "runId": id, "proc": "p", "kind": "run", "branch": branch, "runBranch": "main",
+        "def": {"name": "app", "setup": null, "command": "echo hi", "web": false, "data": false, "detach": false, "env": {}},
+    })
 }
 
 /// Each route the owner calls on a remote instance checks the signature before it reads the body: an unsigned

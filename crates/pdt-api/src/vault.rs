@@ -657,7 +657,9 @@ pub(crate) async fn write_file_tool(st: &AppState, s: &Session, a: WriteSecretFi
     write_in(&s.cwd, &a, &values, &names).await
 }
 
-/// Writes a `write_secret_file` under the session's folder `cwd` with `values` (by name as written).
+/// Writes a `write_secret_file` under the session's folder `cwd` with `values` (by name as written). The folders and
+/// the file are made through a handle on the session's folder (cap-std resolves each step of the path beneath it), so
+/// a folder swapped for a symlink between the checks and the write can't lead it outside (PDT-829).
 pub(crate) async fn write_in(
     cwd: &str,
     a: &WriteSecretFile,
@@ -665,41 +667,59 @@ pub(crate) async fn write_in(
     names: &[String],
 ) -> Result<Value, String> {
     let path = session_path(cwd, Some(&a.path))?;
-    let text = secret::fill_template(&a.template, values);
-    if let Some(dir) = path.parent() {
-        tokio::fs::create_dir_all(dir).await.map_err(|e| format!("could not make {}: {e}", dir.display()))?;
-        // Checked again now the folders are there.
-        let root = std::fs::canonicalize(cwd).map_err(|e| format!("this session's folder {cwd}: {e}"))?;
-        inside(&root, dir, &path)?;
+    let rel = path.strip_prefix(cwd).map_err(|_| format!("{} is not in this session's folder", path.display()))?;
+    if rel.as_os_str().is_empty() {
+        return Err("the path names no file".into());
     }
-    write_private(&path, text.as_bytes()).map_err(|e| format!("could not write {}: {e}", path.display()))?;
-    Ok(json!({"path": path.display().to_string(), "bytes": text.len(), "secrets": names}))
+    let text = secret::fill_template(&a.template, values);
+    let (cwd, rel, shown, bytes) = (PathBuf::from(cwd), rel.to_path_buf(), path.clone(), text.len());
+    tokio::task::spawn_blocking(move || {
+        let dir = cap_std::fs::Dir::open_ambient_dir(&cwd, cap_std::ambient_authority())
+            .map_err(|e| format!("this session's folder {}: {e}", cwd.display()))?;
+        if let Some(parent) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
+            dir.create_dir_all(parent).map_err(|e| write_err("could not make", &cwd.join(parent), e))?;
+            // Checked again now the folders are there: a symlink inside the folder may still lead into .git.
+            let root =
+                std::fs::canonicalize(&cwd).map_err(|e| format!("this session's folder {}: {e}", cwd.display()))?;
+            inside(&root, &cwd.join(parent), &shown)?;
+        }
+        write_private(&dir, &rel, text.as_bytes()).map_err(|e| write_err("could not write", &shown, e))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    Ok(json!({"path": path.display().to_string(), "bytes": bytes, "secrets": names}))
 }
 
-fn write_private(path: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+/// cap-std refuses a path that leads out of its folder as `PermissionDenied`.
+fn write_err(what: &str, path: &std::path::Path, e: std::io::Error) -> String {
+    match e.kind() {
+        std::io::ErrorKind::PermissionDenied => {
+            format!("{what} {}: it leads outside this session's folder", path.display())
+        }
+        _ => format!("{what} {}: {e}", path.display()),
+    }
+}
+
+/// Writes `rel` under `dir`, owner-only on macOS and Linux, never through a symlink (PDT-404): it would write wherever
+/// that points.
+fn write_private(dir: &cap_std::fs::Dir, rel: &std::path::Path, bytes: &[u8]) -> std::io::Result<()> {
+    use cap_fs_ext::{FollowSymlinks, OpenOptionsFollowExt};
+    use std::io::Write;
+    let mut options = cap_std::fs::OpenOptions::new();
+    options.write(true).create(true).truncate(true).follow(FollowSymlinks::No);
     #[cfg(unix)]
     {
-        use std::io::Write;
-        use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
-        // Never through a symlink (PDT-404): it would write wherever that points.
-        let mut f = std::fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .mode(0o600)
-            .custom_flags(libc::O_NOFOLLOW)
-            .open(path)?;
-        // An existing file keeps its mode on open: make it owner-only too.
-        f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
-        f.write_all(bytes)
+        use cap_std::fs::OpenOptionsExt;
+        options.mode(0o600);
     }
-    #[cfg(not(unix))]
+    let mut f = dir.open_with(rel, &options)?;
+    // An existing file keeps its mode on open: make it owner-only too.
+    #[cfg(unix)]
     {
-        if std::fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_symlink()) {
-            return Err(std::io::Error::other("it is a symlink"));
-        }
-        std::fs::write(path, bytes)
+        use cap_std::fs::PermissionsExt;
+        f.set_permissions(cap_std::fs::Permissions::from_mode(0o600))?;
     }
+    f.write_all(bytes)
 }
 
 // ---- workflows ----
@@ -764,18 +784,39 @@ mod tests {
         std::fs::canonicalize(&dir).unwrap()
     }
 
+    fn open(dir: &std::path::Path) -> cap_std::fs::Dir {
+        cap_std::fs::Dir::open_ambient_dir(dir, cap_std::ambient_authority()).unwrap()
+    }
+
+    fn write(path: &str) -> WriteSecretFile {
+        serde_json::from_value(json!({"path": path, "template": "k={{secret.k}}\n"})).unwrap()
+    }
+
+    #[tokio::test]
+    async fn write_in_makes_the_folders_and_writes_the_file() {
+        let dir = folder("write-in");
+        let cwd = dir.to_str().unwrap();
+        let values = HashMap::from([("k".to_string(), "v".to_string())]);
+        let out = write_in(cwd, &write("conf/deep/app.env"), &values, &["k".into()]).await.unwrap();
+        assert_eq!(out["bytes"], 4);
+        assert_eq!(std::fs::read_to_string(dir.join("conf/deep/app.env")).unwrap(), "k=v\n");
+        assert!(write_in(cwd, &write("."), &values, &["k".into()]).await.unwrap_err().contains("no file"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[test]
     fn a_written_file_replaces_what_was_there_and_is_owner_only() {
         let dir = folder("write");
+        let handle = open(&dir);
         let path = dir.join("app.env");
-        write_private(&path, b"k=long-old-value\n").unwrap();
+        write_private(&handle, "app.env".as_ref(), b"k=long-old-value\n").unwrap();
         // An existing file someone made readable by all is cut to the new text and made owner-only.
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt;
             std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
         }
-        write_private(&path, b"k=v\n").unwrap();
+        write_private(&handle, "app.env".as_ref(), b"k=v\n").unwrap();
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "k=v\n");
         #[cfg(unix)]
         {
@@ -783,9 +824,11 @@ mod tests {
             let mode = std::fs::metadata(&path).unwrap().permissions().mode() & 0o777;
             assert_eq!(mode, 0o600);
             let new = dir.join("new.env");
-            write_private(&new, b"x").unwrap();
+            write_private(&handle, "new.env".as_ref(), b"x").unwrap();
             assert_eq!(std::fs::metadata(&new).unwrap().permissions().mode() & 0o777, 0o600);
         }
+        // Windows won't remove a folder that is open.
+        drop(handle);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
@@ -796,12 +839,17 @@ mod tests {
         let target = outside.join("target.env");
         std::fs::write(&target, "untouched").unwrap();
         std::os::unix::fs::symlink(&target, dir.join("file.env")).unwrap();
-        assert!(write_private(&dir.join("file.env"), b"k=v").is_err());
+        let handle = open(&dir);
+        assert!(write_private(&handle, "file.env".as_ref(), b"k=v").is_err());
         assert_eq!(std::fs::read_to_string(&target).unwrap(), "untouched");
         // A dangling one neither: it would make the file it points at.
         std::os::unix::fs::symlink(outside.join("new.env"), dir.join("dangling.env")).unwrap();
-        assert!(write_private(&dir.join("dangling.env"), b"k=v").is_err());
+        assert!(write_private(&handle, "dangling.env".as_ref(), b"k=v").is_err());
         assert!(!outside.join("new.env").exists());
+        // Nor a folder on the way that is a symlink out, as one swapped in after the checks would be (PDT-829).
+        std::os::unix::fs::symlink(&outside, dir.join("conf")).unwrap();
+        assert!(write_private(&handle, "conf/x.env".as_ref(), b"k=v").is_err());
+        assert!(!outside.join("x.env").exists());
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();
     }

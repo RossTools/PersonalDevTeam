@@ -317,13 +317,14 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **`git worktree add` has a deadline.** It runs the repository's `post-checkout` hook and LFS filters, so pdt-git
   runs it with no prompts, kills it with its process group (process tree on Windows) after
   `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).
-- **Worktrees of one repository are made at once, not one at a time**, so a slow hook holds up no other Start. git
-  processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails at once,
-  and anywhere one reading a new worktree's `commondir` before `worktree add` has filled it does, so pdt-git's runners
-  try a command again on those failures (`retry_git_race`), a `worktree add` only while neither its folder nor the
-  branch it makes is there (a hook's git can fail that way after the worktree is made), and `ensure_excluded` rewrites
-  `info/exclude` one at a time. Removals run their git one at a time per repository (`worktree remove`, `branch -D`
-  and `prune` share `packed-refs.lock` and `.git/worktrees`); only the dirty check runs at once.
+- **Worktrees of one repository are made and removed at once, not one at a time**, so a slow hook holds up no other
+  Start. git processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails
+  at once, and a command that lists the worktrees (`worktree add`, `worktree remove`, `branch -D`) fails on one another
+  process is making or removing. pdt-git's runners try a command again on those failures (`retry_race`), a
+  `worktree add` only while its folder isn't there (a hook's git can fail that way after the worktree is made) and a
+  `worktree remove` only while it is, and `ensure_excluded` rewrites `info/exclude` one at a time. PDT's own removals
+  still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
+  check runs at once.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
@@ -457,11 +458,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the `shell_environment_policy.exclude` it gets (pdt-agents `mcp.rs`), after the user's own patterns.
 - **The secret tools are no way round the agent's sandbox.** `run_with_secrets` and `write_secret_file` run in pdtd, so
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
-  `.git` and off symlinks (pdt-api `vault.rs` `session_path`). Don't mark them non-asking or let the PM act for them.
+  `.git` and off symlinks (pdt-api `vault.rs` `session_path`; `write_in` writes through a cap-std `Dir` on the
+  session's folder, never by path, or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
-  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), joining refuses a link or project
+  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
+  `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
   id that isn't a UUID (they name `checkouts/<id>` and the link's keychain account), and every route that turns a branch
-  into a worktree folder goes through `exec::remote::worktree_in` (or `worktree_of`, which also needs the folder there):
+  into a worktree folder goes through `exec::checkout::worktree_in` (or `worktree_of`, which also needs the folder there):
   the branch passes `valid_branch` (`worktree_path` only replaces `/`), and `pdt_git::check_worktree_path` refuses a
   folder a symlink the clone committed (`.worktrees -> ../..`) sends outside the checkout. A bundle
   request names at most `MAX_HAVE` commits (one `git cat-file` each), a received bundle stops at `MAX_BUNDLE`, and

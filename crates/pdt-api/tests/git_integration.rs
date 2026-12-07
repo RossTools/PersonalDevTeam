@@ -393,10 +393,10 @@ async fn worktrees_asked_for_at_once_are_all_made() {
     let ids: Vec<String> = made.iter().map(|w| w["id"].as_str().unwrap().to_string()).collect();
     let removed = futures_util::future::join_all(
         ids.iter()
-            .map(async |id| call(&env.app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await.0),
+            .map(async |id| call(&env.app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await),
     )
     .await;
-    assert!(removed.iter().all(|s| *s == StatusCode::NO_CONTENT), "{removed:?}");
+    assert!(removed.iter().all(|(s, _)| *s == StatusCode::NO_CONTENT), "{removed:?}");
     assert!(branches.iter().all(|b| !pdt_git::branch_exists(&env.repo, b)));
 }
 
