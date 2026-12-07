@@ -56,9 +56,12 @@ impl Shell {
 #[schemars(extend("oneOf" = [{"required": ["program"]}, {"required": ["script"]}]))]
 #[ts(export)]
 pub struct CommandConfig {
-    /// The program: a name on PATH or a full path, run without a shell. Or leave it out and write a `script`.
+    /// The program: a name on PATH or a full path, run without a shell. Or leave it out and write a `script`. It can't
+    /// hold `{{…}}` references (only a template's `{{params.*}}`).
     #[serde(default)]
     pub program: String,
+    /// The program's arguments. When they give a shell or interpreter code to run (`sh -c`, `python -c`, `cmd /C`),
+    /// they can't hold `{{…}}` references, as a `script` can't: put them in `env`.
     #[serde(default)]
     pub args: Vec<String>,
     /// A script, run as `<shell> -c <script>` instead of `program`. It can't hold `{{…}}` references (only a
@@ -72,7 +75,7 @@ pub struct CommandConfig {
     #[serde(default)]
     pub shell: Shell,
     /// `scratch` (a fresh folder for the run), `project` (the project's main checkout), `attempt` (the attempt's
-    /// worktree) or a full path.
+    /// worktree) or a full path. It can't hold `{{…}}` references (only a template's `{{params.*}}`).
     #[serde(default = "scratch")]
     pub cwd: String,
     /// Written to stdin as JSON (nothing when absent).
@@ -157,22 +160,18 @@ impl NodeKind for Command {
             (None, true) => return Err("program is empty (set program or script)".into()),
             _ => {}
         }
-        if let Some(script) = &c.script {
-            script_refs_ok(script)?;
-        }
+        refs_ok(&c)?;
         let cwd = c.cwd.trim();
+        // Only a template's parameters are left here, filled in when it is installed.
         if !matches!(cwd, "scratch" | "project" | "attempt") && !cwd.contains("{{") && !Path::new(cwd).is_absolute() {
             return Err(format!("cwd {cwd:?} is not scratch, project, attempt or a full path"));
         }
         Ok(())
     }
 
-    /// A workflow saved before scripts refused references would otherwise still paste outside text into the shell.
+    /// A workflow saved before these rules would otherwise still paste outside text into a shell.
     fn check_at_run(&self, config: &Value) -> Result<(), String> {
-        match config.get("script").and_then(Value::as_str) {
-            Some(script) => script_refs_ok(script),
-            None => Ok(()),
-        }
+        refs_ok(&parse(config)?)
     }
 
     fn run<'a>(&'a self, cx: &'a StepCx<'a>, input: Value) -> BoxFut<'a, Result<Outcome, String>> {
@@ -195,16 +194,47 @@ impl NodeKind for Command {
     }
 }
 
-/// PDT-412: a script can't paste data references into the shell. Outside text (an issue title, a webhook body) would
-/// run as code; in `env` it is only ever a value. A template's parameters are filled in when it is installed, by the
-/// user, so they may stay.
-fn script_refs_ok(script: &str) -> Result<(), String> {
-    let bad: Vec<String> = pdt_core::workflow::refs::refs_in(&Value::String(script.to_string()))
+/// PDT-412, PDT-824: outside text (an issue title, a webhook body) never becomes code or picks what runs. A `script`, the
+/// `program`, the `cwd`, and the `args` of a shell or interpreter told to run code from them (`sh -c`) refuse data
+/// references; in `env` (or a plain program's args) they are only ever values. A template's parameters are filled in
+/// when it is installed, by the user, so they may stay.
+fn refs_ok(c: &CommandConfig) -> Result<(), String> {
+    if let Some(script) = &c.script
+        && let Some(r) = data_refs(script).into_iter().next()
+    {
+        return Err(format!(
+            "script can't use {{{{{r}}}}}: it would be pasted into the shell unquoted. {}",
+            use_env(&r)
+        ));
+    }
+    if let Some(r) = data_refs(&c.program).into_iter().next() {
+        return Err(format!(
+            "program can't use {{{{{r}}}}}: outside text would choose what runs. Name the program itself"
+        ));
+    }
+    if let Some((r, why)) = code_arg_ref(c) {
+        return Err(format!("args can't use {{{{{r}}}}}: {why}, so it would be pasted in unquoted. {}", use_env(&r)));
+    }
+    if let Some(r) = data_refs(&c.cwd).into_iter().next() {
+        return Err(format!(
+            "cwd can't use {{{{{r}}}}}: outside text would choose where the command runs. Use scratch, project, \
+             attempt or a full path"
+        ));
+    }
+    Ok(())
+}
+
+/// The references in `s` other than a template's `{{params.*}}`.
+fn data_refs(s: &str) -> Vec<String> {
+    pdt_core::workflow::refs::refs_in(&Value::String(s.to_string()))
         .into_iter()
         .filter(|r| r.split('.').next() != Some("params"))
-        .collect();
-    let Some(first) = bad.first() else { return Ok(()) };
-    let name = first
+        .collect()
+}
+
+/// How to pass reference `r` safely: through `env`.
+fn use_env(r: &str) -> String {
+    let name = r
         .rsplit('.')
         .next()
         .unwrap_or_default()
@@ -212,10 +242,109 @@ fn script_refs_ok(script: &str) -> Result<(), String> {
         .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
         .collect::<String>();
     let name = if name.is_empty() || name.starts_with(|c: char| c.is_ascii_digit()) { "VALUE".into() } else { name };
-    Err(format!(
-        "script can't use {{{{{first}}}}}: it would be pasted into the shell unquoted. Put it in env \
-         (\"{name}\": \"{{{{{first}}}}}\") and use \"${name}\" in the script"
-    ))
+    format!("Put it in env (\"{name}\": \"{{{{{r}}}}}\") and use \"${name}\" in the code")
+}
+
+/// Shells and interpreters that run code given on their command line.
+const INTERPRETERS: &[&str] = &[
+    "sh",
+    "bash",
+    "zsh",
+    "dash",
+    "ksh",
+    "mksh",
+    "ash",
+    "fish",
+    "csh",
+    "tcsh",
+    "pwsh",
+    "powershell",
+    "cmd",
+    "python",
+    "node",
+    "deno",
+    "bun",
+    "perl",
+    "ruby",
+    "php",
+    "lua",
+    "osascript",
+];
+
+/// A reference in the args that a shell or interpreter (the program, or one it starts: `env sh -c`) could run as code,
+/// and why. With a code flag (`sh -c`, `cmd /C`, `pwsh -Command`) every arg counts; PowerShell runs its args as code
+/// unless `-File` names a script; otherwise any flag, since one can carry its code joined on (`--eval=…`, `-c"…"`).
+fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
+    let names: Vec<String> = std::iter::once(&c.program).chain(&c.args).map(|a| base_name(a)).collect();
+    let all = |why: String| c.args.iter().flat_map(|a| data_refs(a)).next().map(|r| (r, why));
+    // `env -S "sh -c '…'"` splits its string into a command line, which may start any interpreter.
+    if names.iter().any(|n| n == "env")
+        && let Some(flag) = c.args.iter().find(|a| split_string_flag(a))
+    {
+        return all(format!("env {flag} makes them a command line"));
+    }
+    if !names.iter().any(|n| INTERPRETERS.contains(&n.as_str())) {
+        return None;
+    }
+    let powershell = names.iter().any(|n| matches!(n.as_str(), "powershell" | "pwsh"));
+    if let Some(flag) = c.args.iter().find(|a| code_flag(a, powershell)) {
+        return all(format!("with {flag} they are run as code"));
+    }
+    if powershell && !c.args.iter().any(|a| file_flag(a)) {
+        return all("PowerShell runs them as code unless -File names a script".into());
+    }
+    c.args
+        .iter()
+        .filter(|a| a.trim_start().starts_with(['-', '/']))
+        .flat_map(|a| data_refs(a))
+        .next()
+        .map(|r| (r, "a flag of a shell or interpreter can carry code".into()))
+}
+
+/// `/usr/bin/python3.12` → `python`; `C:\\Windows\\cmd.exe` → `cmd`.
+fn base_name(program: &str) -> String {
+    let name = program.trim().rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '.' || c == '-').to_string()
+}
+
+/// A flag that hands an interpreter code to run: `-c`, `-e`, `-r`, `-p` (or a cluster with one, `-lc`, `-euxc`),
+/// `/C`, `/K`, `-Command`, `-EncodedCommand`, `--eval`, `--print`, `--command`, `eval`.
+fn code_flag(arg: &str, powershell: bool) -> bool {
+    let a = arg.trim().to_ascii_lowercase();
+    if matches!(
+        a.as_str(),
+        "/c" | "/k" | "-command" | "-encodedcommand" | "--eval" | "--print" | "--command" | "--exec" | "eval"
+    ) {
+        return true;
+    }
+    // PowerShell takes any prefix of a parameter's name (`-Comm`).
+    if a.len() > 2 && ("-command".starts_with(&a) || "-encodedcommand".starts_with(&a)) {
+        return true;
+    }
+    // A cluster of any length (`bash -euxc`); PowerShell's own word-long parameters (`-NoProfile`) aren't clusters.
+    let Some(cluster) = a.strip_prefix('-') else { return false };
+    !cluster.is_empty()
+        && (!powershell || cluster.len() <= 3)
+        && cluster.chars().all(|c| c.is_ascii_alphabetic())
+        && cluster.chars().any(|c| matches!(c, 'c' | 'e' | 'r' | 'p'))
+}
+
+/// `env`'s `-S` (alone, in a cluster or with its string joined on) or `--split-string`.
+fn split_string_flag(arg: &str) -> bool {
+    let a = arg.trim();
+    if a.starts_with("--split-string") {
+        return true;
+    }
+    a.strip_prefix('-').is_some_and(|rest| {
+        !rest.starts_with('-') && rest.chars().take_while(char::is_ascii_alphabetic).any(|c| c == 'S')
+    })
+}
+
+/// PowerShell's `-File` (or a prefix of it, `-f`): the args after it go to a script, not run as code.
+fn file_flag(arg: &str) -> bool {
+    let a = arg.trim().to_ascii_lowercase();
+    a.len() > 1 && "-file".starts_with(&a)
 }
 
 async fn working_dir(cx: &StepCx<'_>, cwd: &str) -> Result<PathBuf, String> {
@@ -368,5 +497,30 @@ mod tests {
         let input: Vec<u8> = (0..100_000u32).map(|i| (i % 251) as u8).collect();
         assert_eq!(read_tail(&input[..], 1000).await, &input[input.len() - 1000..]);
         assert_eq!(read_tail(&b"short"[..], 1000).await, b"short");
+    }
+
+    #[test]
+    fn names_interpreters_and_their_code_flags() {
+        for (p, want) in
+            [("/usr/bin/python3.12", "python"), ("C:\\Windows\\System32\\CMD.EXE", "cmd"), ("bash", "bash")]
+        {
+            assert_eq!(base_name(p), want);
+        }
+        for f in ["-c", "-lc", "-euxc", "-e", "-ne", "/C", "-Command", "--eval", "-p", "eval"] {
+            assert!(code_flag(f, false), "{f}");
+        }
+        for f in ["-c", "-Command", "-Comm", "-Comma", "-Enc", "-ec"] {
+            assert!(code_flag(f, true), "{f}");
+        }
+        for f in ["--", "-", "--verbose", "script.sh", "-x", "{{trigger.title}}"] {
+            assert!(!code_flag(f, false), "{f}");
+        }
+        assert!(!code_flag("-NoProfile", true));
+        for f in ["-S", "-iS", "-Ssh -c x", "--split-string=sh -c x", "--split-string"] {
+            assert!(split_string_flag(f), "{f}");
+        }
+        for f in ["-s", "-i", "--", "sh", "--unset=S"] {
+            assert!(!split_string_flag(f), "{f}");
+        }
     }
 }

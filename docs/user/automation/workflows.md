@@ -365,8 +365,11 @@ as when outside input starts a run.
 
 A **Run a command** script can't use these directly: text from an issue or a webhook would run as part of the script.
 Put each one in the step's **env** (`"TITLE": "{{trigger.title}}"`) and use `"$TITLE"` in the script (`$env:TITLE` in
-PowerShell); a workflow whose script still uses them fails at that step until you move them. A program's **args**
-take them as they are; put `--` before them when a value could start with `-`.
+PowerShell); a workflow whose script still uses them fails at that step until you move them. The same goes for the
+**args** of a shell or interpreter that could run them as code: all of its args once one hands it code (`sh -c`,
+`python -c`, `node -e`, `cmd /C`, `pwsh -Command`), all of PowerShell's unless `-File` names a script, and any of its
+flags (`--eval=…`). The **program** and **cwd** can't use them at all. Any other program's **args** take them as they
+are; put `--` before them when a value could start with `-`.
 
 A step that can't run as set up (no project to work on, a repository that isn't `owner/name`) fails the run at once
 with that message.
