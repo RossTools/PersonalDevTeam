@@ -5,6 +5,7 @@ import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import type { NotificationTarget } from '../api/gen/NotificationTarget';
 import { EmptyPane } from '../common/EmptyPane';
+import { LoadError } from '../common/QueryStatus';
 import { useOpenTicket } from '../common/open';
 import { after, selectedUpdate, step } from './model';
 import { useClearUpdate, useReadItemNotifications, useReadNotification } from '../notifications/queries';
@@ -33,7 +34,7 @@ function foreign(e: KeyboardEvent): boolean {
  * next item, and `u` undoes the last answer while it is held (PDT-667), showing its item again. An Update (PDT-108) shows what
  * it says and opens what it is about.
  */
-export function InboxView({ items, snoozed = [], updates = [], selectedId, onSelect, onOpenTarget, onSettings, loading, failed }: {
+export function InboxView({ items, snoozed = [], updates = [], selectedId, onSelect, onOpenTarget, onSettings, loading, failed, error, onRetry }: {
   items: InboxItem[];
   /** Snoozed items: one opens read-only, with Unsnooze (PDT-686). */
   snoozed?: InboxItem[];
@@ -41,6 +42,10 @@ export function InboxView({ items, snoozed = [], updates = [], selectedId, onSel
   loading?: boolean;
   /** The Inbox can't be loaded (or the host reached): no item says so rather than that nothing waits. */
   failed?: boolean;
+  /** Why it failed, when the query says; else the host isn't answering. */
+  error?: unknown;
+  /** Loads the Inbox again (Retry on its failure). */
+  onRetry?: () => void;
   updates?: Notification[];
   selectedId: string | null;
   onSelect: (id: string | null) => void;
@@ -81,7 +86,9 @@ export function InboxView({ items, snoozed = [], updates = [], selectedId, onSel
     return update ? <UpdateView update={update} onOpenTarget={onOpenTarget} onCleared={() => onSelect(null)} /> : <EmptyState>This update is gone.</EmptyState>;
   }
   if (!item) {
-    if (items.length === 0 && failed) return <EmptyState>Can't load the Inbox. It shows again once the host answers.</EmptyState>;
+    if (items.length === 0 && failed) {
+      return <LoadError what="The Inbox" error={error || "the host isn't answering; it shows again once it does"} onRetry={onRetry} className="m-4" />;
+    }
     if (items.length === 0 && loading) return <Skeleton lines={6} label="Loading the Inbox" className="p-4" />;
     if (items.length > 0) return <EmptyState>Choose an item.</EmptyState>;
     return (

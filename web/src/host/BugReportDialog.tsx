@@ -5,6 +5,7 @@ import { ApiError, api } from '../api/client';
 import type { BugReportFiled } from '../api/gen/BugReportFiled';
 import type { BugReportPreview } from '../api/gen/BugReportPreview';
 import { copyToClipboard } from '../common/clipboard';
+import { LoadError } from '../common/QueryStatus';
 import { actionError } from '../common/useAction';
 import { OpenTicketContext, openExternal, openPlugin } from '../common/open';
 import { bugFormUrl } from './bugForm';
@@ -135,7 +136,7 @@ export function BugReportDialog({ onClose, onOpenSettings }: BugReportDialogProp
     >
       <form id="bug-report" className="flex flex-col gap-3" onSubmit={(e) => { e.preventDefault(); void send(); }}>
         {preview.isPending && <Skeleton lines={1} label="Loading where reports go" />}
-        {preview.error && <Alert tone="error">Could not load where reports go: {preview.error.message}</Alert>}
+        <LoadError what="Where reports go" error={preview.error} onRetry={() => void preview.refetch()} />
         {p && (
           <Alert
             tone={p.route === 'off' ? 'warning' : 'info'}

@@ -523,7 +523,7 @@ export function PersonaPage({ personaId, onSelect }: { personaId: string | null;
   }
   if (personaId === 'new') return phone ? <EmptyState icon={<UserRound />}>Make personas on a computer.</EmptyState> : <NewPersonaForm onSelect={onSelect} />;
   if (personas.isPending) return <Skeleton lines={6} label="Loading the persona" className="p-6" />;
-  if (personas.isError) return <EmptyState role="alert">Personas could not be loaded: {personas.error.message}</EmptyState>;
+  if (personas.isError) return <LoadError what="Personas" error={personas.error} onRetry={() => void personas.refetch()} className="m-6" />;
   const persona = personas.data.find((p) => p.id === personaId);
   if (!persona) return <EmptyState icon={<UserRound />}>This persona no longer exists.</EmptyState>;
   if (phone) return <PersonaReadOnly key={persona.id} persona={persona} />;

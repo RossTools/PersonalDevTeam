@@ -14,7 +14,7 @@ export function UnseenDot({ label = 'unseen', decorative = false, className }: {
       role={decorative ? undefined : 'img'}
       aria-label={decorative ? undefined : label}
       aria-hidden={decorative || undefined}
-      className={cn('inline-block size-2 shrink-0 rounded-full bg-primary', className)}
+      className={cn('inline-block size-2 shrink-0 rounded-full bg-link', className)}
     />
   );
 }

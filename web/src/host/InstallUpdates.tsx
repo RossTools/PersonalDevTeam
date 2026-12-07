@@ -6,6 +6,7 @@ import type { UpdatePolicy } from '../api/gen/UpdatePolicy';
 import { AutoSaveRow, AutoSaveText } from '../common/AutoSave';
 import { ChatChannelRow, CustomizedNotice, type PutInputs } from '../common/BuiltinSettings';
 import { openWorkflow } from '../common/open';
+import { LoadError } from '../common/QueryStatus';
 import { invalidateWorkflow, workflowKeys } from '../workflows/queries';
 import { plural } from '../common/text';
 
@@ -47,7 +48,7 @@ export function InstallUpdates({ policy }: { policy: UpdatePolicy }) {
         : 'What happens after an update installs. The rest applies once Install updates is set to install automatically when idle.'}
     >
       {!v ? (
-        view.error ? <Alert tone="error">Could not load it: {view.error.message}</Alert> : <Skeleton label="Loading" className="h-24" />
+        view.error ? <LoadError what="These settings" error={view.error} onRetry={() => void view.refetch()} /> : <Skeleton label="Loading" className="h-24" />
       ) : !v.enabled ? (
         <Alert
           tone="info"

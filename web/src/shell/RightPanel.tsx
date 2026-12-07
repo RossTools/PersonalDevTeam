@@ -1,9 +1,9 @@
 // The right panel (PDT-125): the user's todo list beside the work (Todos only since PDT-143; notes have a view of their
 // own). Open, it is ~320px and can be dragged wider; collapsed, a 40px strip with the open todos' count. Desktop only:
 // phones open the same list in a sheet from the top bar.
-import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { ListChecks, PanelRightClose } from 'lucide-react';
-import { IconButton } from '@ui';
+import { IconButton, SidePanel } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { TodoList, type TodoFocus } from '../todos/TodoList';
@@ -12,7 +12,6 @@ import { useOpenTodoCount } from '../todos/useTodos';
 export const RIGHT_PANEL_OPEN_KEY = 'pdt.rightPanel.open';
 export const RIGHT_PANEL_WIDTH_KEY = 'pdt.rightPanel.width';
 export const RIGHT_PANEL_WIDTH = { default: 320, min: 240, max: 640 };
-const STEP = 16;
 
 function read<T>(key: string, parse: (v: string | null) => T): T {
   try {
@@ -87,81 +86,34 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
   // The todo list's key in labels: ⌘. on a Mac, else its one-step key (the user's, from Settings).
   const todosKey = shortcutLabel('todos', useKeymap());
   const [width, setWidth] = useState(readWidth);
-  const drag = useRef<{ x: number; width: number } | null>(null);
   const set = (n: number) => {
-    const v = clamp(n);
-    setWidth(v);
-    write(RIGHT_PANEL_WIDTH_KEY, String(Math.round(v)));
+    setWidth(n);
+    write(RIGHT_PANEL_WIDTH_KEY, String(Math.round(n)));
   };
-  const onKeyDown = (e: KeyboardEvent) => {
-    // The divider is on the panel's left edge: Left widens it.
-    const by = { ArrowLeft: STEP, ArrowRight: -STEP }[e.key];
-    if (by) set(width + by);
-    else if (e.key === 'Home') set(RIGHT_PANEL_WIDTH.max);
-    else if (e.key === 'End') set(RIGHT_PANEL_WIDTH.min);
-    else return;
-    e.preventDefault();
-  };
-  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
-    drag.current = { x: e.clientX, width };
-    e.currentTarget.setPointerCapture?.(e.pointerId);
-  };
-  const onPointerMove = (e: PointerEvent) => {
-    if (drag.current) set(drag.current.width - (e.clientX - drag.current.x));
-  };
-  const onPointerUp = () => {
-    drag.current = null;
-  };
-
-  if (!open) {
-    const label = count > 0 ? `Open the todo list (${count} open)` : 'Open the todo list';
-    return (
-      <aside aria-label="Right panel" className="flex w-10 shrink-0 flex-col border-l border-border bg-card">
-        <button
-          type="button"
-          aria-label={label}
-          aria-expanded={false}
-          title={todosKey ? `${label} (${todosKey})` : label}
-          onClick={() => onOpenChange(true)}
-          className="flex flex-1 flex-col items-center gap-1 pt-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
-        >
-          <ListChecks aria-hidden className="size-4" />
-          {count > 0 && <span aria-hidden className="text-2xs font-medium tabular-nums">{count > 99 ? '99+' : count}</span>}
-        </button>
-      </aside>
-    );
-  }
+  const label = count > 0 ? `Open the todo list (${count} open)` : 'Open the todo list';
   return (
-    <aside aria-label="Right panel" className="flex min-h-0 shrink-0 border-l border-border bg-card" style={{ width }}>
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        aria-label="Resize the right panel"
-        aria-valuenow={Math.round(width)}
-        aria-valuemin={RIGHT_PANEL_WIDTH.min}
-        aria-valuemax={RIGHT_PANEL_WIDTH.max}
-        tabIndex={0}
-        onKeyDown={onKeyDown}
-        onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        onPointerCancel={onPointerUp}
-        className="w-1 shrink-0 cursor-col-resize touch-none outline-none hover:bg-accent focus-visible:bg-primary"
+    <SidePanel
+      label="Right panel"
+      width={width}
+      onWidthChange={set}
+      min={RIGHT_PANEL_WIDTH.min}
+      max={RIGHT_PANEL_WIDTH.max}
+      resizeLabel="Resize the right panel"
+      collapsed={!open}
+      rail={{ icon: <ListChecks aria-hidden />, label, title: todosKey ? `${label} (${todosKey})` : label, count, onExpand: () => onOpenChange(true) }}
+    >
+      <RightPanelContent
+        projectId={projectId}
+        projects={projects}
+        focusTodo={focusTodo}
+        onTodoFocused={onTodoFocused}
+        focusAddSeq={focusAddSeq}
+        trailing={
+          <IconButton label="Collapse the right panel" shortcut={todosKey} aria-expanded size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
+            <PanelRightClose aria-hidden />
+          </IconButton>
+        }
       />
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-        <RightPanelContent
-          projectId={projectId}
-          projects={projects}
-          focusTodo={focusTodo}
-          onTodoFocused={onTodoFocused}
-          focusAddSeq={focusAddSeq}
-          trailing={
-            <IconButton label="Collapse the right panel" shortcut={todosKey} aria-expanded size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
-              <PanelRightClose aria-hidden />
-            </IconButton>
-          }
-        />
-      </div>
-    </aside>
+    </SidePanel>
   );
 }

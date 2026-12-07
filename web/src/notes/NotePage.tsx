@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, FolderGit2, Globe, Pin, Ticket } from 'lucide-react';
-import { Alert, Button, EmptyState, IconButton, Input, MenuButton, shortDate, Skeleton, useConfirm, type MenuEntry } from '@ui';
+import { Button, EmptyState, IconButton, Input, MenuButton, shortDate, Skeleton, useConfirm, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { PmNote } from '../api/gen/PmNote';
@@ -10,6 +10,7 @@ import { EndOfText } from '../common/EndOfText';
 import { PreviewEdit } from '../common/PreviewEdit';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../common/LazyMarkdownEditor';
 import { Markdown } from '../common/Markdown';
+import { LoadError } from '../common/QueryStatus';
 import { useAction } from '../common/useAction';
 import { useRefreshPm } from '../pm/usePm';
 import { useTopBarActions } from '../shell/PhoneTopBar';
@@ -196,7 +197,7 @@ function NotePage({ id, whose, scope, phone, onCreated, onGone, onKind }: NoteSc
     { label: 'Delete…', danger: true, onSelect: () => void remove(), disabled: !created },
   ] : null);
 
-  if (draft.loadError) return <Alert tone="error" className="m-4">The note could not be loaded: {draft.loadError.message}</Alert>;
+  if (draft.loadError) return <LoadError what="The note" error={draft.loadError} className="m-4" />;
   if (server === null) {
     return (
       <EmptyState className="mt-16 border-0" action={<Button size="sm" onClick={onGone}>Back to notes</Button>}>

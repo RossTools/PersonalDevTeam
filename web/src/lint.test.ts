@@ -87,11 +87,9 @@ describe('design system rules', () => {
 
   it('fills hover with bg-accent, the soft hover fill', () => {
     expectOnly(offenders(/(?<![\w-])hover:bg-(muted|surface-2)(?![\w-])/, outsideUi), [
-      'src/documents/BesidePanel.tsx',
       'src/notes/NotePage.tsx',
       'src/plugins/AllConnectionsPage.tsx',
       'src/plugins/PluginsPage.tsx',
-      'src/shell/RightPanel.tsx',
       'src/todos/TodoRow.tsx',
       'src/workspaces/WorkspaceBar.tsx',
     ]);
@@ -179,7 +177,6 @@ describe('design system rules', () => {
       'src/gallery/sections/overlays.tsx',
       'src/host/StorageSettings.tsx',
       'src/plugins/AllConnectionsPage.tsx',
-      'src/shell/RightPanel.tsx',
       'src/terminal/TerminalView.tsx',
       'src/tickets/Board.tsx',
       'src/tickets/PhoneTicket.tsx',
@@ -198,8 +195,14 @@ describe('design system rules', () => {
 
   it("shows a query's failure with QueryStatus or LoadError, not a bare error Alert or a hand-made alert line", () => {
     // In place of the content (an early return, a ternary) it is a load failure: "X could not be loaded: …", with
-    // Retry. A form's or action's error beside its control stays an Alert.
-    expect(offenders(/(\breturn\b|\.(error|isError)\s*\?).*<Alert tone="error"[^>]*>\{\w+\.error\.message\}/, outsideUi)).toEqual([]);
+    // Retry. A form's or action's error beside its control stays an Alert. In place of the content: any element with
+    // the raw message, after any wording.
+    expect(offenders(/(\breturn\b|\.(error|isError)\s*\?).*(?<!\$)\{\w+\.error\.message\}/, outsideUi)).toEqual([]);
+    // Load wording in an error Alert ("Could not load …", "… could not read it") or a full EmptyState (an inline
+    // EmptyState is a list's failed line), and a raw error as an empty state.
+    expect(offenders(/<Alert tone="error"[^>]*>.*\b(could ?n[o']t|can'?t|cannot) (be )?(load|read)/i, outsideUi)).toEqual([]);
+    expect(offenders(/<EmptyState\b(?![^>]*size="inline").*\b(could ?n[o']t|can'?t|cannot) (be )?load/i, outsideUi)).toEqual([]);
+    expect(offenders(/<EmptyState\b.*(?<!\$)\{\w+\.error\.message\}/, outsideUi)).toEqual([]);
     expect(offenders(/<p role="alert"/, outsideUi)).toEqual([]);
   });
 
