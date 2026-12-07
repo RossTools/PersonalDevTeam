@@ -71,7 +71,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
   its own fence); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
-  its job names fenced too), a ticket comment a workflow step wrote, and an agent step's outcome (summary and line
+  its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
+  keeps only runs whose head is the repository's own, never a fork's same-named branch), a ticket comment a workflow
+  step wrote, and an agent step's outcome (summary and line
   comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`), the
   messages of a session `untrusted::triaging` says reads outside input or that runs on a linked remote instance
   (`get_session`), step and run errors in `list_workflow_runs` when the run is outside input or the step's kind reads
@@ -454,11 +456,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   the `shell_environment_policy.exclude` it gets (pdt-agents `mcp.rs`), after the user's own patterns.
 - **The secret tools are no way round the agent's sandbox.** `run_with_secrets` and `write_secret_file` run in pdtd, so
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
-  `.git` and off symlinks (pdt-api `vault.rs` `session_path`). Don't mark them non-asking or let the PM act for them.
+  `.git` and off symlinks (pdt-api `vault.rs` `session_path`; `write_in` writes through a cap-std `Dir` on the
+  session's folder, never by path, or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
-  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), joining refuses a link or project
+  is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
+  `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
   id that isn't a UUID (they name `checkouts/<id>` and the link's keychain account), and every route that turns a branch
-  into a worktree folder goes through `exec::remote::worktree_in` (or `worktree_of`, which also needs the folder there):
+  into a worktree folder goes through `exec::checkout::worktree_in` (or `worktree_of`, which also needs the folder there):
   the branch passes `valid_branch` (`worktree_path` only replaces `/`), and `pdt_git::check_worktree_path` refuses a
   folder a symlink the clone committed (`.worktrees -> ../..`) sends outside the checkout. A bundle
   request names at most `MAX_HAVE` commits (one `git cat-file` each), a received bundle stops at `MAX_BUNDLE`, and

@@ -458,17 +458,18 @@ pub struct RunOut {
     pub provider: String,
     pub id: String,
     pub attempt: u32,
-    /// Its workflow (or pipeline).
+    /// Its workflow (or pipeline); fenced on a branch other than the session's.
     pub name: String,
     pub state: CiState,
     pub url: String,
     pub head_sha: String,
     pub created_at: String,
-    /// The jobs that failed (failed runs only).
+    /// The jobs that failed (failed runs only); fenced on a branch other than the session's.
     pub failed_jobs: Vec<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
 pub struct RunsOutput {
     pub branch: String,
     /// Newest first, each provider's in turn.
@@ -476,6 +477,9 @@ pub struct RunsOutput {
     /// Providers whose runs couldn't be read, and why.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub errors: Vec<String>,
+    /// How to read the fenced blocks (another branch's workflow and job names), when there are any.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outside_text: Option<String>,
 }
 
 pub struct CiRuns;
@@ -513,7 +517,7 @@ impl Action for CiRuns {
             "CI runs",
             "The recent CI runs on the session's branch (or another), from each of the project's CI providers (or \
              one): each run's provider, workflow, state, commit and URL, and the failed jobs of failed runs. \
-             `ci_failed_logs` reads their logs.",
+             Another branch's workflow and job names are fenced as outside input. `ci_failed_logs` reads their logs.",
         )
     }
 
@@ -524,6 +528,7 @@ impl Action for CiRuns {
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, i: RunsInput) -> BoxFut<'a, Result<RunsOutput, String>> {
         Box::pin(async move {
             let h = here(cx).await?;
+            let own = h.branch(None).ok();
             let branch = h.branch(i.branch)?;
             let providers = providers_of(&h, i.provider.as_deref())?;
             let (repo, b) = (h.repo(), branch.clone());
@@ -542,21 +547,26 @@ impl Action for CiRuns {
             if runs.is_empty() && !errors.is_empty() {
                 return Err(errors.join("; "));
             }
+            // Another branch's workflow and job names are whoever pushed its workflow files wrote (PDT-827): fenced.
+            let outside = pdt_core::fence::Outside::new();
+            let fenced = own.as_deref() != Some(branch.as_str());
+            let text = |t: String| if fenced { outside.wrap(&t) } else { t };
             let runs = runs
                 .into_iter()
                 .map(|r| RunOut {
                     provider: r.provider,
                     id: r.id,
                     attempt: r.attempt,
-                    name: r.name,
+                    name: text(r.name),
                     state: r.state,
                     url: r.url,
                     head_sha: r.head_sha,
                     created_at: r.created_at,
-                    failed_jobs: r.failed_jobs,
+                    failed_jobs: r.failed_jobs.into_iter().map(&text).collect(),
                 })
                 .collect();
-            Ok(RunsOutput { branch, runs, errors })
+            let outside_text = outside.note();
+            Ok(RunsOutput { branch, runs, errors, outside_text })
         })
     }
 }

@@ -66,6 +66,16 @@ pub fn parse_job(j: &Value) -> Option<CiJob> {
     })
 }
 
+/// Whether run `r` is of a branch of `repo` itself, not of a fork's (its `head_repository`). A pull request's run
+/// without one is a deleted fork's (one from the repository always names it); another run without one is taken as
+/// the repository's.
+fn own_head(r: &Value, repo: &str) -> bool {
+    match r["head_repository"]["full_name"].as_str() {
+        Some(n) => n.eq_ignore_ascii_case(repo),
+        None => !r["event"].as_str().is_some_and(|e| e.starts_with("pull_request")),
+    }
+}
+
 /// A run's id in an API path: a number (PDT-756).
 fn run_id(id: &str) -> Result<&str, ForgeError> {
     numeric_id("GitHub Actions", "run", id)
@@ -84,10 +94,16 @@ impl CiProvider for GithubActions {
     fn config_paths(&self) -> CiConfig {
         CiConfig::Paths(CI_DIRS)
     }
-    /// The branch's recent runs, whatever their commit (one conditional read, unchanged while no run is).
+    /// The branch's recent runs, whatever their commit (one conditional read, unchanged while no run is). GitHub
+    /// matches `branch` on the head's branch name, a fork's pull request's included (its `main`, or a branch named
+    /// like this one): only runs of the repository's own branch are kept (PDT-827).
     fn runs(&self, repo: &str, branch: &str, _sha: Option<&str>) -> Result<Vec<CiRun>, ForgeError> {
         let path = format!("repos/{repo}/actions/runs?branch={}&per_page={RUN_LIMIT}", encode(branch));
-        Ok(parse_runs(&self.api.get(&path)?)?)
+        let mut v = self.api.get(&path)?;
+        if let Some(list) = v["workflow_runs"].as_array_mut() {
+            list.retain(|r| own_head(r, repo));
+        }
+        Ok(parse_runs(&v)?)
     }
     fn jobs(&self, repo: &str, run: &CiRun) -> Result<Vec<CiJob>, ForgeError> {
         let (id, attempt) = (run_id(&run.id)?, run.attempt);
