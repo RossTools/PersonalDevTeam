@@ -239,7 +239,7 @@ pub(crate) async fn clone(
         }
     };
     let check = parent.clone();
-    tokio::task::spawn_blocking(move || ensure_parent(&check)).await.map_err(ApiError::internal)??;
+    crate::routes::blocking(move || ensure_parent(&check)).await??;
     let dest = parent.join(&repo);
     let running = st.clone_jobs.start(CloneJob {
         id,
@@ -282,7 +282,7 @@ async fn clone_and_add(
     let target = dest.clone();
     let job = running.clone();
     let source = url.clone();
-    let cloned = tokio::task::spawn_blocking(move || {
+    let cloned = crate::routes::blocking(move || {
         let mut progress = |line: &str| line.clone_into(&mut running.job().progress);
         let watch = pdt_git::CloneWatch {
             stall: pdt_git::CLONE_STALL_TIMEOUT,
@@ -291,8 +291,7 @@ async fn clone_and_add(
         };
         pdt_git::clone_watched(&source, &target, &staging, watch)
     })
-    .await
-    .map_err(ApiError::internal)?;
+    .await?;
     cloned.map_err(|e| match e {
         pdt_git::GitError::Command(m) => {
             tracing::warn!(error = %m, "git clone failed");

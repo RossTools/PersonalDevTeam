@@ -83,14 +83,13 @@ async fn serve(st: &AppState, repo: PathBuf, mut req: BundleReq) -> Result<Respo
     }
     let tmp = TempBundle::new(st)?;
     let path = tmp.0.clone();
-    let file = tokio::task::spawn_blocking(move || -> Result<Option<std::fs::File>, ApiError> {
+    let file = crate::routes::blocking(move || -> Result<Option<std::fs::File>, ApiError> {
         if !pdt_git::create_bundle(&repo, &path, &req.branch, &req.have)? {
             return Ok(None);
         }
         Ok(Some(std::fs::File::open(&path)?))
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     // Open, the file outlives its name (on Windows too: Rust opens files to be deleted while open).
     drop(tmp);
     let Some(file) = file else { return Ok(StatusCode::NO_CONTENT.into_response()) };
@@ -212,12 +211,11 @@ pub(crate) async fn branch_route(
 /// there stays as it is (Err).
 pub(super) async fn sync_base(st: &AppState, link: &OwnerLink, repo: &Path, base: &str) -> Result<(), ApiError> {
     let (r, b) = (repo.to_path_buf(), base.to_string());
-    let (exists, tip) = tokio::task::spawn_blocking(move || {
+    let (exists, tip) = crate::routes::blocking(move || {
         let exists = r.join(".git").exists();
         (exists, exists.then(|| pdt_git::rev_parse(&r, &format!("refs/heads/{b}"))).flatten())
     })
-    .await
-    .map_err(ApiError::internal)?;
+    .await?;
     let key = link::load_key(st, &link.link_id).await?;
     let req = BundleReq { branch: base.into(), have: tip.into_iter().collect() };
     let signed = Some((&key, link.link_id.as_str(), link.owner_project_id.as_str()));
@@ -226,15 +224,14 @@ pub(super) async fn sync_base(st: &AppState, link: &OwnerLink, repo: &Path, base
         .map_err(|e: PeerError| e.into_api(&link.owner_name))?;
     let Some(bundle) = receive(st, res).await.map_err(ApiError::internal)? else { return Ok(()) };
     let (r, b) = (repo.to_path_buf(), base.to_string());
-    tokio::task::spawn_blocking(move || {
+    crate::routes::blocking(move || {
         if exists {
             pdt_git::fetch_bundle(&r, &bundle.0, &b, &b, false)
         } else {
             pdt_git::init_from_bundle(&r, &bundle.0, &b)
         }
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     Ok(())
 }
 

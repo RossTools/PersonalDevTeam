@@ -165,7 +165,7 @@ pub(crate) async fn read_for_agent(st: &AppState, session: &Session, given: &str
 /// The Nth newest image pasted into the session's conversation (attachment ids are time-ordered).
 fn pasted(st: &AppState, session: &Session, n: &str) -> Result<PathBuf, String> {
     let n: usize = n.trim().parse().ok().filter(|n| *n >= 1).ok_or("pasted:N needs a number from 1 (the latest)")?;
-    let folder = st.data_dir.join("sessions").join(&session.id).join("attachments");
+    let folder = crate::sessions::session_data_dir(st, &session.id).join("attachments");
     let mut files: Vec<PathBuf> = std::fs::read_dir(&folder)
         .map(|r| r.flatten().map(|e| e.path()).filter(|p| p.is_file()).collect())
         .unwrap_or_default();

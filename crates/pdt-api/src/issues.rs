@@ -157,10 +157,7 @@ pub(crate) async fn file(st: &AppState, project_id: &str, new: NewForgeIssue, by
     let (api, repo) = (f.api.clone(), f.repo.clone());
     let title_filed = title.clone();
     let ask = NewIssue { title, body: new.body, labels };
-    let issue = tokio::task::spawn_blocking(move || api.create_issue(&repo, &ask))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(forge_error)?;
+    let issue = crate::routes::blocking(move || api.create_issue(&repo, &ask)).await?.map_err(forge_error)?;
     let key = issue_key(&f.repo, issue.number);
     let mut ticket_key = None;
     if let Some(t) = ticket {

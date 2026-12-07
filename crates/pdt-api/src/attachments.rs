@@ -24,7 +24,7 @@ const TYPES: [&str; 4] = ["image/png", "image/jpeg", "image/gif", "image/webp"];
 const MAX_SUGGESTIONS: usize = 50;
 
 fn dir(st: &AppState, session_id: &str) -> PathBuf {
-    st.data_dir.join("sessions").join(session_id).join("attachments")
+    crate::sessions::session_data_dir(st, session_id).join("attachments")
 }
 
 #[derive(Debug, Serialize, TS)]
@@ -139,10 +139,7 @@ pub(crate) async fn files(
 ) -> Result<Json<Vec<String>>, ApiError> {
     let session = st.session(&id).await?;
     let cwd = PathBuf::from(&session.cwd);
-    let all = tokio::task::spawn_blocking(move || pdt_git::list_files(&cwd, ""))
-        .await
-        .map_err(|e| ApiError::internal(e.to_string()))?
-        .unwrap_or_default();
+    let all = crate::routes::blocking(move || pdt_git::list_files(&cwd, "")).await?.unwrap_or_default();
     Ok(Json(rank_paths(q.q.trim(), &all, MAX_SUGGESTIONS).into_iter().map(String::from).collect()))
 }
 

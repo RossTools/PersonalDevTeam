@@ -109,8 +109,7 @@ pub(crate) async fn branches(
         return Ok(Json(vec![]));
     }
     let repo = PathBuf::from(p.repo_path);
-    let list =
-        tokio::task::spawn_blocking(move || pdt_git::list_branches(&repo)).await.map_err(ApiError::internal)??;
+    let list = crate::routes::blocking(move || pdt_git::list_branches(&repo)).await??;
     Ok(Json(list.into_iter().map(|b| Branch { name: b.name, local: b.local }).collect()))
 }
 
@@ -154,9 +153,7 @@ async fn config_for(st: &AppState, project: &Project, place: &Place) -> Result<R
         Place::Main => None,
         Place::NewBranch(branch) => {
             let (repo, b) = (PathBuf::from(&project.repo_path), branch.clone());
-            let file = tokio::task::spawn_blocking(move || pdt_git::branch_file(&repo, &b, PROJECT_CONFIG_FILE))
-                .await
-                .map_err(ApiError::internal)??;
+            let file = crate::routes::blocking(move || pdt_git::branch_file(&repo, &b, PROJECT_CONFIG_FILE)).await??;
             return crate::runconfig::effective_for_file(st, &project.id, file.as_deref()).await;
         }
     };
@@ -177,12 +174,11 @@ async fn worktree_for(st: &AppState, project: &Project, branch: &str) -> Result<
     // A worktree made outside PDT (plain `git worktree add`) for this branch is registered as it is.
     let adopted = if path.exists() && !existing.iter().any(|w| w.path == path_str) {
         let (r, p, b) = (repo.clone(), path.clone(), branch.to_string());
-        tokio::task::spawn_blocking(move || {
+        crate::routes::blocking(move || {
             pdt_git::check_worktree_path(&r, &p)?;
             Ok::<_, ApiError>(crate::worktrees::adoptable(&r, &p, &b))
         })
-        .await
-        .map_err(ApiError::internal)??
+        .await??
     } else {
         None
     };
@@ -207,12 +203,11 @@ async fn worktree_for(st: &AppState, project: &Project, branch: &str) -> Result<
         ));
     }
     let (b, target) = (branch.to_string(), path.clone());
-    let base_commit = tokio::task::spawn_blocking(move || {
+    let base_commit = crate::routes::blocking(move || {
         pdt_git::ensure_excluded(&repo, &format!("/{WORKTREES_DIR}/"))?;
         pdt_git::add_worktree_for_branch(&repo, &target, &b)
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     let wt = Worktree {
         id: uuid::Uuid::now_v7().to_string(),
         project_id: project.id.clone(),
@@ -535,7 +530,7 @@ pub(crate) async fn reset_data(State(st): State<AppState>, Path(id): Path<String
         return Err(ApiError::conflict(codes::REMOTE_PROJECT, format!("its data is on {}: reset it there", on.name)));
     }
     if let Some(dir) = run.data_dir.map(PathBuf::from) {
-        tokio::task::spawn_blocking(move || -> std::io::Result<()> {
+        crate::routes::blocking(move || -> std::io::Result<()> {
             match std::fs::remove_dir_all(&dir) {
                 Ok(()) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -543,8 +538,7 @@ pub(crate) async fn reset_data(State(st): State<AppState>, Path(id): Path<String
             }
             std::fs::create_dir_all(&dir)
         })
-        .await
-        .map_err(ApiError::internal)?
+        .await?
         .map_err(ApiError::internal)?;
     }
     Ok(StatusCode::NO_CONTENT)

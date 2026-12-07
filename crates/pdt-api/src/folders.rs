@@ -208,7 +208,7 @@ pub(crate) async fn list(
     let projects = st.store.list_projects().await?;
     let projects_dir = crate::projects::projects_dir(&st, st.store.get_host_settings().await?.projects_dir.as_deref())
         .and_then(|p| host_path::normalize(&p.to_string_lossy(), STYLE));
-    let listing = tokio::task::spawn_blocking(move || -> Result<FolderListing, ApiError> {
+    let listing = crate::routes::blocking(move || -> Result<FolderListing, ApiError> {
         if q.nearest {
             while !Path::new(&path).is_dir() {
                 match host_path::parent(&path, STYLE) {
@@ -239,8 +239,7 @@ pub(crate) async fn list(
             path,
         })
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     Ok(Json(listing))
 }
 
@@ -255,7 +254,7 @@ pub(crate) async fn create(
     let name = host_path::folder_name(&input.name, STYLE)
         .map_err(|e| ApiError::bad_request(codes::INVALID_FOLDER, e.to_string()))?;
     let projects = st.store.list_projects().await?;
-    let made = tokio::task::spawn_blocking(move || -> Result<FolderEntry, ApiError> {
+    let made = crate::routes::blocking(move || -> Result<FolderEntry, ApiError> {
         let parent_display = host_path::tilde(&parent, home.as_deref(), STYLE);
         if !Path::new(&parent).is_dir() {
             let e = std::io::Error::from(match Path::new(&parent).exists() {
@@ -275,8 +274,7 @@ pub(crate) async fn create(
         let hidden = name.starts_with('.');
         Ok(entry(&projects, &parent, name, hidden, home.as_deref()))
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     Ok((StatusCode::CREATED, Json(made)))
 }
 

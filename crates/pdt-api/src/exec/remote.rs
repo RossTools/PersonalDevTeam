@@ -301,7 +301,7 @@ pub(super) async fn open_worktree(st: &AppState, link: &OwnerLink, branch: &str)
 /// be a UUID, so it never names a folder elsewhere.
 pub(super) fn session_dir(st: &AppState, session_id: &str) -> Result<PathBuf, ApiError> {
     let id = uuid::Uuid::try_parse(session_id).map_err(|_| ApiError::invalid("a session id must be a UUID"))?;
-    Ok(st.data_dir.join("sessions").join(id.to_string()))
+    Ok(crate::sessions::session_data_dir(st, &id.to_string()))
 }
 
 /// Where this instance keeps a remote project's checkout: the link's folder, else `checkouts/<owner's project id>`, so
@@ -693,7 +693,7 @@ pub(super) async fn ensure_checkout(st: &AppState, link: &OwnerLink, base: &str)
     let _one = lock.lock().await;
     let dir = checkout_dir(st, link);
     let (d, url, b) = (dir.clone(), link.repo_url.clone(), base.to_string());
-    let from_owner = tokio::task::spawn_blocking(move || -> Result<Option<bool>, ApiError> {
+    let from_owner = crate::routes::blocking(move || -> Result<Option<bool>, ApiError> {
         if has_checkout(&d) {
             if pdt_git::remote_url(&d, "origin").is_none() {
                 return Ok(Some(true));
@@ -718,8 +718,7 @@ pub(super) async fn ensure_checkout(st: &AppState, link: &OwnerLink, base: &str)
         pdt_git::clone_watched(&url, &d, &staging, watch)?;
         Ok(None)
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     match from_owner {
         Some(true) => {
             if let Err(e) = super::git_sync::sync_base(st, link, &dir, base).await {
@@ -744,13 +743,12 @@ pub(crate) async fn worktree_route(
     let repo = ensure_checkout(&st, &link, &req.base).await?;
     let target = worktree_in(&repo, &req.branch)?;
     let (r, t, b, base) = (repo.clone(), target.clone(), req.branch.clone(), req.base.clone());
-    let (base_commit, _) = tokio::task::spawn_blocking(move || {
+    let (base_commit, _) = crate::routes::blocking(move || {
         pdt_git::ensure_excluded(&r, &format!("/{WORKTREES_DIR}/"))?;
         let from = if pdt_git::remote_url(&r, "origin").is_some() { pdt_git::start_point(&r, &base) } else { base };
         crate::worktrees::add_on_disk(&r, &t, &b, &from, req.existing_branch)
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     Ok(Json(WorktreeMade { path: target.to_string_lossy().into_owned(), base_commit }))
 }
 
@@ -777,11 +775,10 @@ pub(crate) async fn remove_worktree_route(
     if busy {
         return Err(ApiError::conflict(codes::WORKTREE_BUSY, "stop this branch's sessions first"));
     }
-    let branch_error = tokio::task::spawn_blocking(move || {
+    let branch_error = crate::routes::blocking(move || {
         crate::worktrees::remove_on_disk(&repo, &path, &req.branch, req.force, req.delete_branch)
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     Ok(Json(Removed { branch_error }))
 }
 
@@ -799,35 +796,33 @@ pub(crate) async fn git_route(
     Ok(Json(match req.op {
         GitOp::HasChanges { base, base_commit } => {
             let branch = req.branch.clone();
-            let changes = tokio::task::spawn_blocking(move || {
+            let changes = crate::routes::blocking(move || {
                 let dirty = worktree.is_dir() && pdt_git::is_dirty(&worktree).unwrap_or(true);
                 let origin = format!("origin/{base}");
                 let own = |head: String| pdt_git::has_own_commits(&repo, &head, &base_commit, &[&base, &origin]);
                 dirty || pdt_git::rev_parse(&repo, &format!("refs/heads/{branch}")).is_none_or(own)
             })
-            .await
-            .map_err(ApiError::internal)?;
+            .await?;
             serde_json::json!({ "changes": changes })
         }
         GitOp::Head => {
             let branch = req.branch.clone();
-            let head = tokio::task::spawn_blocking(move || pdt_git::rev_parse(&repo, &format!("refs/heads/{branch}")))
-                .await
-                .map_err(ApiError::internal)?;
+            let head =
+                crate::routes::blocking(move || pdt_git::rev_parse(&repo, &format!("refs/heads/{branch}"))).await?;
             serde_json::json!({ "head": head })
         }
         GitOp::Changes { base, fallback, known } => {
             let (st, branch) = (st.clone(), req.branch.clone());
-            let reply = crate::files::blocking(move || {
+            let reply = crate::routes::blocking(move || {
                 let wt = super::files::place(&st, &link, Some(&branch))?;
                 super::review::changes_there(&wt, &base, &fallback, known.as_deref())
             })
-            .await?;
+            .await??;
             serde_json::to_value(reply).map_err(ApiError::internal)?
         }
         GitOp::Sides { base, fallback, path, old_path } => {
             let (st, branch) = (st.clone(), req.branch.clone());
-            let sides = crate::files::blocking(move || {
+            let sides = crate::routes::blocking(move || {
                 let wt = super::files::place(&st, &link, Some(&branch))?;
                 let (rel, old) = (crate::files::clean_path(&path)?, crate::files::clean_path(&old_path)?);
                 if rel.is_empty() || old.is_empty() {
@@ -835,33 +830,31 @@ pub(crate) async fn git_route(
                 }
                 crate::review::sides_in(&wt, &base, &fallback, rel, old)
             })
-            .await?;
+            .await??;
             serde_json::to_value(sides).map_err(ApiError::internal)?
         }
         GitOp::ChangedFiles { base, fallback } => {
             let (st, branch) = (st.clone(), req.branch.clone());
-            let files = crate::files::blocking(move || {
+            let files = crate::routes::blocking(move || {
                 let wt = super::files::place(&st, &link, Some(&branch))?;
-                Ok(pdt_git::changed_files(&wt, &base, &fallback)?)
+                Ok::<_, ApiError>(pdt_git::changed_files(&wt, &base, &fallback)?)
             })
-            .await?;
+            .await??;
             serde_json::json!(files)
         }
         GitOp::MergeCheck { base } => {
             let (st, branch) = (st.clone(), req.branch.clone());
-            let check = crate::files::blocking(move || {
+            let check = crate::routes::blocking(move || {
                 let wt = super::files::place(&st, &link, Some(&branch))?;
                 super::review::merge_check_there(&repo, &wt, &branch, &base)
             })
-            .await?;
+            .await??;
             serde_json::to_value(check).map_err(ApiError::internal)?
         }
         GitOp::UpdateBase { base, remote_pr } => {
             // With no `origin` to fetch it from, the base the branch catches up with is the owner's.
             let r = repo.clone();
-            let own = tokio::task::spawn_blocking(move || pdt_git::remote_url(&r, "origin").is_none())
-                .await
-                .map_err(ApiError::internal)?;
+            let own = crate::routes::blocking(move || pdt_git::remote_url(&r, "origin").is_none()).await?;
             if own && let Err(e) = super::git_sync::sync_base(&st, &link, &repo, &base).await {
                 tracing::info!(error = %e.message(), "could not catch up with the owner's base branch");
             }

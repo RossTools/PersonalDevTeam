@@ -123,10 +123,7 @@ async fn save(st: &AppState, conn: &Connection, t: &OAuthTokens) -> Result<(), S
 pub(crate) async fn forget(st: &AppState, id: &str) -> Result<(), ApiError> {
     st.mcp.oauth.refreshing.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     let (secrets, acct) = (st.secrets.clone(), account(id));
-    tokio::task::spawn_blocking(move || secrets.delete(&acct))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)?;
+    crate::routes::blocking(move || secrets.delete(&acct)).await?.map_err(ApiError::keychain)?;
     st.mcp.oauth.tokens.lock().unwrap_or_else(|e| e.into_inner()).insert(id.to_string(), None);
     Ok(())
 }

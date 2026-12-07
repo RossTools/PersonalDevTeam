@@ -84,7 +84,7 @@ pub(crate) async fn open_terminal(
     let (ptys, program, login_path) =
         (st.ptys.clone(), st.platform.codex_program.clone(), st.platform.login_path.clone());
     let (pty, cwd) = (id.clone(), PathBuf::from(&session.cwd));
-    let exit = tokio::task::spawn_blocking(move || {
+    let exit = crate::routes::blocking(move || {
         let resolved = pdt_agents::launch::resolve_launch(&program, &args, login_path.as_deref())?;
         ptys.spawn(pdt_agents::SpawnSpec {
             id: pty,
@@ -98,8 +98,7 @@ pub(crate) async fn open_terminal(
             output_file: None,
         })
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     c.state().terminal_open = true;
     c.push_state();
     let c2 = c.clone();

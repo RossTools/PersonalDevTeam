@@ -390,21 +390,17 @@ fn in_progress(state: UpdateState) -> bool {
 /// This instance's update token, from its own keychain account (see `secrets::update_token_account`).
 pub(crate) async fn read_token(st: &AppState) -> Result<Option<String>, ApiError> {
     let (secrets, account) = (st.secrets.clone(), st.update_token_account.clone());
-    tokio::task::spawn_blocking(move || secrets.get(&account))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)
+    crate::routes::blocking(move || secrets.get(&account)).await?.map_err(ApiError::keychain)
 }
 
 /// Stores (`Some`) or deletes (`None`) this instance's update token.
 async fn write_token(st: &AppState, token: Option<String>) -> Result<(), ApiError> {
     let (secrets, account) = (st.secrets.clone(), st.update_token_account.clone());
-    tokio::task::spawn_blocking(move || match token {
+    crate::routes::blocking(move || match token {
         Some(t) => secrets.set(&account, &t),
         None => secrets.delete(&account),
     })
-    .await
-    .map_err(ApiError::internal)?
+    .await?
     .map_err(ApiError::keychain)
 }
 
@@ -1124,14 +1120,14 @@ pub async fn run_update_loop(st: AppState) {
         }
         let interval = check_interval(&st).await;
         // After a rate limit the next check waits for its reset.
-        let limited = st.update.snapshot().retry_at.map(|t| t - now_ms()).filter(|ms| *ms > 0);
+        let limited = st.update.snapshot().retry_at.map(|t| t.saturating_sub(now_ms())).filter(|ms| *ms > 0);
         let due = last_check.is_none_or(|t| t.elapsed() >= interval) && limited.is_none();
         let policy = refresh_settings(&st).await;
         if due && policy != UpdatePolicy::Manual {
             last_check = Some(tokio::time::Instant::now());
             check(&st).await;
         }
-        let wait = match st.update.snapshot().retry_at.map(|t| t - now_ms()).filter(|ms| *ms > 0) {
+        let wait = match st.update.snapshot().retry_at.map(|t| t.saturating_sub(now_ms())).filter(|ms| *ms > 0) {
             Some(ms) => Duration::from_millis(ms.unsigned_abs()),
             None => last_check.map_or(interval, |t| interval.saturating_sub(t.elapsed())),
         };

@@ -4,7 +4,7 @@
 
 use crate::error::ApiError;
 use crate::extract::ApiQuery;
-use crate::files::{Checkout, FilesQuery, blocking, resolve};
+use crate::files::{Checkout, FilesQuery, resolve};
 use crate::routes::AppState;
 use axum::Json;
 use axum::extract::{Path, State};
@@ -77,7 +77,7 @@ pub(crate) async fn find(
     let found = match resolve(&st, &id, &fq).await? {
         (Checkout::Here { plain: true, .. }, _) => vec![],
         _ if query.is_empty() => vec![],
-        (Checkout::Here { path, .. }, _) => blocking(move || find_in(&path, &query)).await?,
+        (Checkout::Here { path, .. }, _) => crate::routes::blocking(move || find_in(&path, &query)).await??,
         (Checkout::Remote { instance, branch }, _) => {
             crate::exec::files(&st, &instance, branch, crate::exec::FilesOp::Find { q: query }).await?
         }

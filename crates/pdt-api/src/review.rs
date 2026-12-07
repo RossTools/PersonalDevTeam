@@ -113,7 +113,7 @@ pub(crate) async fn changes(State(st): State<AppState>, Path(id): Path<String>) 
         Some(i) => crate::exec::changes(&st, i, &wt, &base, &fallback).await?.summary(),
         None => {
             let (path, base) = (PathBuf::from(&wt.path), base.clone());
-            crate::files::blocking(move || changes_in(&path, &base, &fallback)).await?
+            crate::routes::blocking(move || changes_in(&path, &base, &fallback)).await??
         }
     };
     let approved = match &attempt {
@@ -180,7 +180,7 @@ pub(crate) async fn file(
         Some(i) => crate::exec::file_sides(&st, i, &wt, &base, &fallback, rel, old_rel).await?,
         None => {
             let checkout = PathBuf::from(&wt.path);
-            crate::files::blocking(move || sides_in(&checkout, &base, &fallback, rel, old_rel)).await?
+            crate::routes::blocking(move || sides_in(&checkout, &base, &fallback, rel, old_rel)).await??
         }
     };
     Ok(Json(sides))
@@ -458,7 +458,7 @@ async fn branch_head(st: &AppState, info: &AttemptInfo) -> Result<Option<String>
     }
     let repo = PathBuf::from(&info.repo_path);
     let branch = format!("refs/heads/{}", info.attempt.branch);
-    tokio::task::spawn_blocking(move || pdt_git::rev_parse(&repo, &branch)).await.map_err(ApiError::internal)
+    crate::routes::blocking(move || pdt_git::rev_parse(&repo, &branch)).await
 }
 
 /// Records the user's approval of the attempt at its branch head (Approve, or a gate's `approve` choice; `extra`
@@ -559,7 +559,7 @@ async fn preview(st: &AppState, info: &AttemptInfo) -> Result<MergePreview, ApiE
     let repo = PathBuf::from(&info.repo_path);
     let worktree = info.worktree_path.clone().map(PathBuf::from);
     let (dirty, preview) =
-        crate::files::blocking(move || merge_check_in(&repo, worktree.as_deref(), &branch, &base)).await?;
+        crate::routes::blocking(move || merge_check_in(&repo, worktree.as_deref(), &branch, &base)).await??;
     p.commits = preview.commits;
     p.conflicts = preview.conflicts;
     p.base_checkout = preview.base_checkout.map(|c| c.to_string_lossy().into_owned());
@@ -792,10 +792,7 @@ pub(crate) async fn merge_attempt(
             None => Some(MergeStrategy::Squash),
         };
         let (gh, repo, number) = (forge.api.clone(), forge.repo.clone(), pr.number);
-        match tokio::task::spawn_blocking(move || gh.merge(&repo, number, strategy))
-            .await
-            .map_err(ApiError::internal)?
-        {
+        match crate::routes::blocking(move || gh.merge(&repo, number, strategy)).await? {
             Ok(()) => {}
             // The forge can't hold it for checks it doesn't require (PDT-297): PDT does.
             Err(ForgeError::NotReady(why)) => return Ok(Ok(hold_merge(&st, &info, input, &name, &why).await?)),
@@ -834,9 +831,8 @@ pub(crate) async fn merge_attempt(
     let (branch, base) = (info.attempt.branch.clone(), info.attempt.base_branch.clone());
     let squash = input.style == Some(MergeStyle::Squash);
     let message = if squash { squash_message(&key, &title, &branch) } else { merge_message(&branch, &title) };
-    let outcome = tokio::task::spawn_blocking(move || pdt_git::merge_local(&repo, &branch, &base, &message, squash))
-        .await
-        .map_err(ApiError::internal)?
+    let outcome = crate::routes::blocking(move || pdt_git::merge_local(&repo, &branch, &base, &message, squash))
+        .await?
         .map_err(|e| ApiError::conflict(codes::MERGE_FAILED, ApiError::from(e).to_string()))?;
     let commit = match outcome {
         pdt_git::MergeOutcome::Merged { commit } => commit,
