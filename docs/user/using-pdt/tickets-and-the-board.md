@@ -183,6 +183,9 @@ the list leave the selection; **Clear** or **Esc** clears it.
   not logged in is marked **not logged in**: the dialog says how to log in, **Check again** looks again, and the
   button reads **Start anyway**. When your default agent isn't installed (or is turned off), the dialog picks the
   first agent you have and says so under **Agent**.
+- While the Inbox has a **Not logged in** item for the agent, **Start** (even **Start anyway**) is refused and the
+  dialog says how to log in. PDT checks the login again as you start, so once you've logged in, **Start** works; if
+  it is still refused, press **Check again** on the Inbox item. An agent that isn't installed is refused the same way.
 - **Permissions**: see [Models and permission modes](workspaces-and-sessions.md#models-and-permission-modes).
 - **Open in a new workspace**: give the ticket and session a workspace of their own.
 
