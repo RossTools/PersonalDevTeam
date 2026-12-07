@@ -45,7 +45,7 @@ pub async fn pause(st: &AppState, reason: &str, workflow_id: Option<&str>) -> Re
         return Ok(was.unwrap_or(p));
     }
     let v = serde_json::to_value(&p).map_err(|e| e.to_string())?;
-    st.store.put_host_value(KEY, &v).await.map_err(|e| e.to_string())?;
+    st.store.put_host_value(KEY, &v).await.map_err(crate::workflow::err)?;
     tracing::warn!(reason = %p.reason, "pickup paused: auto-start starts no new tickets");
     Ok(p)
 }
@@ -56,7 +56,7 @@ pub async fn resume(st: &AppState, workflow_id: Option<&str>) -> Result<bool, St
     if workflow_id.is_some_and(|w| p.workflow_id.as_deref() != Some(w)) {
         return Ok(false);
     }
-    st.store.delete_host_value(KEY).await.map_err(|e| e.to_string())?;
+    st.store.delete_host_value(KEY).await.map_err(crate::workflow::err)?;
     tracing::info!("pickup resumed: auto-start goes on");
     Ok(true)
 }

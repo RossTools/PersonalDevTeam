@@ -862,7 +862,7 @@ pub(crate) async fn ask_scope(st: &AppState, target: &AskTarget) -> String {
 /// A project's id from its id or key (not the host project).
 pub(crate) async fn project_id(st: &AppState, given: &str) -> Result<String, String> {
     let g = given.trim();
-    let projects = st.store.list_projects().await.map_err(|e| e.to_string())?;
+    let projects = st.store.list_projects().await.map_err(crate::workflow::err)?;
     projects
         .into_iter()
         .find(|p| p.id == g || p.key.eq_ignore_ascii_case(g) || p.name.eq_ignore_ascii_case(g))

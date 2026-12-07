@@ -243,7 +243,8 @@ impl Action for CreateIssue {
             let (project_id, ticket) = match given(&i.ticket) {
                 Some(t) => {
                     let id = crate::mcp::tools::resolve_ticket(st, t, own_project).await?;
-                    let t = st.store.get_ticket(&id).await.map_err(|e| e.to_string())?.ok_or("the ticket is gone")?;
+                    let t =
+                        st.store.get_ticket(&id).await.map_err(crate::workflow::err)?.ok_or("the ticket is gone")?;
                     (t.summary.project_id.clone(), Some(t))
                 }
                 None => match given(&i.project) {

@@ -82,9 +82,12 @@ async fn put_start_at_login(
     if let Some(why) = login.unavailable() {
         return Err(ApiError::conflict(codes::START_AT_LOGIN_UNAVAILABLE, why));
     }
-    crate::routes::blocking(move || login.set(p.on))
-        .await?
-        .map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, codes::START_AT_LOGIN_FAILED, e))?;
+    crate::routes::blocking(move || login.set(p.on)).await?.map_err(|e| {
+        // pdt-host's text names the files it copied (with the user's home); the log keeps it, the answer is short.
+        tracing::warn!(on = p.on, error = %e, "could not change start PDT at login");
+        let message = crate::error::short_text(&e);
+        ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, codes::START_AT_LOGIN_FAILED, message)
+    })?;
     tracing::info!(on = p.on, "start PDT at login changed");
     Ok(Json(view(&st).await?))
 }
