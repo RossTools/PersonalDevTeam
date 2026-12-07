@@ -192,6 +192,77 @@ async fn a_script_refuses_data_references() {
     }
 }
 
+/// PDT-824: references can't pick the program or the folder, or reach a shell through `sh -c` in `args`.
+#[tokio::test]
+async fn program_cwd_and_shell_args_refuse_data_references() {
+    let env = setup(vec![]).await;
+    let app = &env.app;
+    let problem = |config: Value| {
+        let doc = manual_then(json!({"id": "run", "kind": "command", "version": 1, "config": config}));
+        async move {
+            let (s, v) = call(app, "POST", "/api/workflows/validate", Some(json!({"doc": doc}))).await;
+            assert_eq!(s, StatusCode::OK);
+            v.to_string()
+        }
+    };
+    let got = problem(json!({"program": "{{trigger.tool}}"})).await;
+    assert!(got.contains("program can't use {{trigger.tool}}"), "{got}");
+    let got = problem(json!({"program": "echo", "cwd": "{{trigger.dir}}"})).await;
+    assert!(got.contains("cwd can't use {{trigger.dir}}"), "{got}");
+    for (program, args) in [
+        ("sh", json!(["-c", "notify {{trigger.title}}"])),
+        ("/bin/bash", json!(["-lc", "echo {{steps.fetch.json.name}}"])),
+        ("env", json!(["sh", "-c", "echo {{trigger.title}}"])),
+        ("python3", json!(["-c", "print('{{trigger.title}}')"])),
+        ("node", json!(["-e", "{{trigger.title}}"])),
+        ("cmd.exe", json!(["/C", "echo {{trigger.title}}"])),
+        ("pwsh", json!(["-NoProfile", "-Command", "Write-Output {{state.x}}"])),
+    ] {
+        let got = problem(json!({"program": program, "args": args})).await;
+        assert!(got.contains("args can't use") && got.contains("env"), "{program} {args}: {got}");
+    }
+    for fine in [
+        json!({"program": "echo", "args": ["--", "{{trigger.title}}"]}),
+        json!({"program": "python3", "args": ["notify.py", "{{trigger.title}}"]}),
+        json!({"program": "sh", "args": ["-c", "notify \"$TITLE\""], "env": {"TITLE": "{{trigger.title}}"}}),
+        json!({"program": "sh", "args": ["-c", "notify {{params.channel}}"]}),
+        json!({"program": "{{params.tool}}", "cwd": "{{params.dir}}"}),
+    ] {
+        let got = problem(fine.clone()).await;
+        assert!(!got.contains("can't use"), "{fine}: {got}");
+    }
+}
+
+/// PDT-824: a stored `sh -c` with a reference in its args stops at its step, like a stored script.
+#[cfg(unix)]
+#[tokio::test]
+async fn stored_shell_args_with_a_reference_fail_at_their_step() {
+    let env = setup(vec![]).await;
+    let wf = create(
+        &env,
+        manual_then(json!({"id": "run", "kind": "command", "version": 1,
+        "config": {"program": "echo", "args": ["fine"], "parse": "text"}})),
+    )
+    .await;
+    let marker = std::env::temp_dir().join(format!("pdt-824-{}", std::process::id()));
+    let _ = std::fs::remove_file(&marker);
+    let bad = manual_then(json!({"id": "run", "kind": "command", "version": 1,
+        "config": {"program": "sh", "args": ["-c", "echo {{trigger.title}}"], "parse": "text"}}));
+    let bad: pdt_core::workflow::doc::WorkflowDoc = serde_json::from_value(bad).unwrap();
+    env.state
+        .store
+        .save_workflow_version(&wf, &bad, pdt_core::workflow::api::Author::User, "", 2)
+        .await
+        .unwrap()
+        .unwrap();
+
+    let r = run_now(&env, &wf, json!({"title": format!("$(touch {})", marker.display())})).await;
+    assert_eq!(r["status"], "failed", "{r}");
+    let e = step(&r, "run")["error"].as_str().unwrap_or_default().to_string();
+    assert!(e.contains("args can't use"), "{r}");
+    assert!(!marker.exists(), "the title ran as code");
+}
+
 /// PDT-412: a workflow saved before the rule (its doc written straight to the store) stops at the step instead of
 /// pasting the trigger's text into the shell.
 #[cfg(unix)]
