@@ -106,9 +106,7 @@ async fn one(st: &AppState, id: &str) -> Result<(Project, OwnerLink), ApiError> 
 async fn local_with_repo(st: &AppState, repo_url: &str) -> Result<Option<Project>, ApiError> {
     for p in st.store.list_projects().await?.into_iter().filter(Project::has_repo) {
         let path = std::path::PathBuf::from(&p.repo_path);
-        let origin = tokio::task::spawn_blocking(move || pdt_git::remote_url(&path, "origin"))
-            .await
-            .map_err(ApiError::internal)?;
+        let origin = crate::routes::blocking(move || pdt_git::remote_url(&path, "origin")).await?;
         if origin.is_some_and(|o| pdt_core::link::same_repo(&o, repo_url)) {
             return Ok(Some(p));
         }
@@ -120,9 +118,7 @@ async fn local_with_repo(st: &AppState, repo_url: &str) -> Result<Option<Project
 /// has a project either local or remote, never both.
 pub(crate) async fn refuse_if_remote(st: &AppState, repo: &std::path::Path) -> Result<(), ApiError> {
     let path = repo.to_path_buf();
-    let Some(origin) =
-        tokio::task::spawn_blocking(move || pdt_git::remote_url(&path, "origin")).await.map_err(ApiError::internal)?
-    else {
+    let Some(origin) = crate::routes::blocking(move || pdt_git::remote_url(&path, "origin")).await? else {
         return Ok(());
     };
     refuse_if_remote_url(st, &origin).await
@@ -372,9 +368,8 @@ async fn remove(
         let dir = crate::exec::checkout_dir(&st, &l);
         if crate::exec::has_checkout(&dir) {
             let d = dir.clone();
-            tokio::task::spawn_blocking(move || remove_soon(&d))
-                .await
-                .map_err(ApiError::internal)?
+            crate::routes::blocking(move || remove_soon(&d))
+                .await?
                 .map_err(|e| ApiError::io(&format!("deleting the checkout at {}", dir.display()), e))?;
         }
     }

@@ -230,11 +230,6 @@ impl TagPattern {
         Ok(TagPattern { tokens })
     }
 
-    /// Whether it has `{date}`.
-    pub fn has_date(&self) -> bool {
-        self.tokens.contains(&Token::Date)
-    }
-
     /// None when `tag` doesn't match; else the date `{date}` matched (`20261030`), if the pattern has one.
     pub fn matches(&self, tag: &str) -> Option<Option<u64>> {
         let chars: Vec<char> = tag.chars().collect();
@@ -519,7 +514,6 @@ mod tests {
     fn tag_patterns_match_globs_and_find_the_date() {
         let p = |s: &str| TagPattern::parse(s).unwrap();
         let nightly = p("v*-nightly.{date}*");
-        assert!(nightly.has_date());
         assert_eq!(nightly.matches("v0.2.1-nightly.20261030"), Some(Some(20261030)));
         assert_eq!(nightly.matches("v0.2.1-nightly.20261030.2"), Some(Some(20261030)));
         assert_eq!(nightly.matches("v0.2.1"), None);
@@ -532,7 +526,6 @@ mod tests {
         assert_eq!(dashed.matches("nightly-2026-10-30-b"), None);
 
         let any = p("v*");
-        assert!(!any.has_date());
         assert_eq!(any.matches("v1.0.0"), Some(None));
         assert_eq!(any.matches("x1.0.0"), None);
         assert_eq!(p("v?.?.?").matches("v1.2.3"), Some(None));

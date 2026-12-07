@@ -165,6 +165,11 @@ fn git_with_env(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Re
     retry_config_race(|| true, || git_once(dir, args, inherited_env))
 }
 
+/// Runs `git -C dir args…`, its output, or Err with git's stderr when it fails.
+pub(crate) fn run(dir: &Path, args: &[&str]) -> Result<String, GitError> {
+    git_with_env(dir, args, &[])?.map_err(|f| command_failed(f.stderr))
+}
+
 fn git_once(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result<Result<String, Failed>, GitError> {
     let mut cmd = Command::new("git");
     cmd.envs(inherited_env.iter().copied());

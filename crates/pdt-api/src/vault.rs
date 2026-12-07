@@ -35,18 +35,12 @@ async fn keychain_get(st: &AppState, s: &Secret) -> Result<Option<String>, Strin
 
 async fn keychain_set(st: &AppState, id: &str, value: &str) -> Result<(), ApiError> {
     let (secrets, acct, value) = (st.secrets.clone(), account(id), value.to_string());
-    tokio::task::spawn_blocking(move || secrets.set(&acct, &value))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)
+    crate::routes::blocking(move || secrets.set(&acct, &value)).await?.map_err(ApiError::keychain)
 }
 
 async fn keychain_delete(st: &AppState, id: &str) -> Result<(), ApiError> {
     let (secrets, acct) = (st.secrets.clone(), account(id));
-    tokio::task::spawn_blocking(move || secrets.delete(&acct))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)
+    crate::routes::blocking(move || secrets.delete(&acct)).await?.map_err(ApiError::keychain)
 }
 
 /// Reads every secret's value into the redactor, so they are redacted from the start. pdtd runs it in the background

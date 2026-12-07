@@ -246,7 +246,7 @@ pub(crate) async fn server_for(st: &AppState, s: &Session) -> Option<pdt_agents:
         },
     };
     if s.agent.unwrap_or(AgentKind::Claude) == AgentKind::Claude {
-        let dir: PathBuf = st.data_dir.join("sessions").join(&s.id);
+        let dir: PathBuf = crate::sessions::session_data_dir(st, &s.id);
         match pdt_agents::mcp::write_claude_config(&dir, &m) {
             Ok(path) => m.claude_config = Some(path),
             Err(e) => {

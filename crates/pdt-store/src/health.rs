@@ -183,7 +183,8 @@ impl Store {
     }
 
     /// How many events wait to be logged.
-    pub fn pending_event_count(&self) -> usize {
+    #[cfg(test)]
+    fn pending_event_count(&self) -> usize {
         self.health.pending.lock().unwrap_or_else(|e| e.into_inner()).len()
     }
 

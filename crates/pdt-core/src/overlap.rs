@@ -131,9 +131,9 @@ fn overlaps_of(areas: &AreaSet, active: &[&Participant], t: &Participant) -> Vec
     out
 }
 
-/// The worst level in a list of overlaps.
-pub fn level_of(list: &[OverlapWith]) -> OverlapLevel {
-    list.iter().map(|o| o.level).max().unwrap_or_default()
+/// The worst of these overlap levels (None when there are none).
+pub fn level_of(levels: impl IntoIterator<Item = OverlapLevel>) -> OverlapLevel {
+    levels.into_iter().max().unwrap_or_default()
 }
 
 /// What one ticket's timeline has said about its file overlap with another since the pair last cleared: the files
@@ -253,9 +253,9 @@ mod tests {
         );
         assert_eq!(o["waiting"].len(), 1);
         assert!(!o.contains_key("other"));
-        assert_eq!(level_of(&o["a"]), OverlapLevel::Overlap);
-        assert_eq!(level_of(&o["ready"]), OverlapLevel::Conflict);
-        assert_eq!(level_of(&[]), OverlapLevel::None);
+        assert_eq!(level_of(o["a"].iter().map(|o| o.level)), OverlapLevel::Overlap);
+        assert_eq!(level_of(o["ready"].iter().map(|o| o.level)), OverlapLevel::Conflict);
+        assert_eq!(level_of([]), OverlapLevel::None);
     }
 
     #[test]

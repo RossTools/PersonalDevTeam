@@ -60,13 +60,12 @@ pub(crate) async fn make_worktree(
     let repo = PathBuf::from(&project.repo_path);
     let path = worktree_path(&repo, branch);
     let (b, target, base) = (branch.to_string(), path.clone(), base.to_string());
-    let (base_commit, made) = tokio::task::spawn_blocking(move || -> Result<(String, Made), ApiError> {
+    let (base_commit, made) = crate::routes::blocking(move || -> Result<(String, Made), ApiError> {
         pdt_git::check_worktree_path(&repo, &target)?;
         pdt_git::ensure_excluded(&repo, &format!("/{WORKTREES_DIR}/"))?;
         add_on_disk(&repo, &target, &b, &base, existing_branch)
     })
-    .await
-    .map_err(ApiError::internal)??;
+    .await??;
     let wt = Worktree {
         id: uuid::Uuid::now_v7().to_string(),
         project_id: project.id.clone(),
@@ -188,9 +187,7 @@ pub(crate) async fn remove_worktree(st: &AppState, id: &str, force: bool, delete
         Err(e) => return Err(e),
         Ok(None) => {
             let (repo, path, branch) = (PathBuf::from(&project.repo_path), PathBuf::from(&wt.path), wt.branch.clone());
-            tokio::task::spawn_blocking(move || remove_on_disk(&repo, &path, &branch, force, delete_branch))
-                .await
-                .map_err(ApiError::internal)??
+            crate::routes::blocking(move || remove_on_disk(&repo, &path, &branch, force, delete_branch)).await??
         }
     };
     for s in sessions {

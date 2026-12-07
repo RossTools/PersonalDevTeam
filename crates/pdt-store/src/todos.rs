@@ -197,10 +197,6 @@ impl Store {
         Ok(())
     }
 
-    pub async fn delete_todo(&self, id: &str) -> Result<bool, StoreError> {
-        self.delete_todo_keeping(id, None).await
-    }
-
     /// Deletes a todo; `next` (a repeating one deleted as "only this one") takes its place if it was open and hasn't
     /// made its next one already. False if it was gone.
     pub async fn delete_todo_keeping(&self, id: &str, next: Option<&Todo>) -> Result<bool, StoreError> {
@@ -325,9 +321,9 @@ mod tests {
         let a = store.get_todo("a").await.unwrap().unwrap();
         assert_eq!((a.ticket_id, a.project_id.as_deref()), (None, Some("p")), "deleting the ticket keeps the todo");
 
-        assert!(store.delete_todo("b").await.unwrap());
+        assert!(store.delete_todo_keeping("b", None).await.unwrap());
         assert!(store.dated_open_todos().await.unwrap().is_empty());
-        assert!(!store.delete_todo("b").await.unwrap());
+        assert!(!store.delete_todo_keeping("b", None).await.unwrap());
         assert_eq!(store.get_todo("b").await.unwrap(), None);
 
         // Many at once, skipping those already gone.
