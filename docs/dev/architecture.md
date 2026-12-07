@@ -41,8 +41,9 @@ pdt-host ──starts, watches, updates──▶ pdtd ◀──HTTP + WebSocket�
 - **The web UI** (`web/`, React + Vite) talks only to pdtd's `/api`: JSON over HTTP, polled every 2 s, plus
   WebSockets for terminals and conversation events and an SSE stream for notifications. It reloads itself when pdtd
   reports a new build: a production build names its id in index.html's `web-build` meta, health's `webBuild` reports
-  the same id, and the page asks again whenever it becomes visible (`useReloadOnNewBuild`). While a draft or a dialog
-  holds the reload back, a banner offers it. The first paint loads only the shell: screens and dialogs most visits
+  the same id, and the page asks again whenever it becomes visible (`useReloadOnNewBuild`). The same hook reloads when
+  `/api/host/update` reports a new `current` version (polled fast during an update). While a draft or a dialog holds
+  either reload back, a banner offers it; only the page whose Update button started the update reloads at once. The first paint loads only the shell: screens and dialogs most visits
   never open load on first use (`web/src/shell/screens.tsx`, the `Lazy*` wrappers), and `pnpm --dir web build` fails
   when the first paint's JavaScript grows past its gzip budget (`web/scripts/first-paint.mjs`).
 - **Agents** (Claude Code, Codex, Devin, ACP agents) are child processes of pdtd. They report activity through hooks

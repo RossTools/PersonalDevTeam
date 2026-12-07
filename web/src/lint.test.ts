@@ -85,6 +85,12 @@ describe('design system rules', () => {
     ]);
   });
 
+  it('grows a small button or link on touch screens, with touch-hit or a pointer-coarse size', () => {
+    // A button or link sized 12-20px on the same line as its tag (a chevron, an icon toggle) is too small to tap.
+    const small = /<(AriaButton|button|a)\b(?!.*\b(touch-hit|pointer-coarse:)).*(?<![\w:\]-])(size|h|w)-[345](?![\w.-])/;
+    expect(offenders(small)).toEqual([]);
+  });
+
   it('fills hover with bg-accent, the soft hover fill', () => {
     expectOnly(offenders(/(?<![\w-])hover:bg-(muted|surface-2)(?![\w-])/, outsideUi), [
       'src/notes/NotePage.tsx',

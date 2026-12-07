@@ -21,8 +21,8 @@ const removable =
  * the one before, else the control beside it (the Filter or Add button). With `href` it is a link (http(s) links open in a new tab
  * with `rel=noreferrer` unless `external={false}`). With `onClick` it is a button (a ticket key that opens the ticket,
  * an attachment that opens a viewer); `pressable` makes it a button without an action of its own, the trigger of a
- * `MenuButton` or `Popover`; a button chip has a touch-sized hit area. It forwards its ref and other props
- * (`data-slot`, a hover card's handlers) to the element.
+ * `MenuButton` or `Popover`. A link or button chip's hit area grows on touch screens. It forwards its ref and other
+ * props (`data-slot`, a hover card's handlers) to the element.
  */
 export function Chip({
   children,
@@ -95,7 +95,7 @@ export function Chip({
         aria-label={ariaLabel}
         target={ext ? '_blank' : undefined}
         rel={ext ? 'noreferrer' : undefined}
-        className={cn(base, interactive, className)}
+        className={cn(base, 'relative touch-hit', interactive, className)}
       >
         {content}
       </a>

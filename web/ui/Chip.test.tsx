@@ -23,6 +23,11 @@ describe('Chip', () => {
     expect(link).toHaveAttribute('rel', 'noreferrer');
   });
 
+  it('as a link grows its hit area on touch screens', () => {
+    render(<Chip href="/tickets/PDT-42">PDT-42</Chip>);
+    expect(screen.getByRole('link', { name: 'PDT-42' }).className).toMatch(/\brelative\b.*\btouch-hit\b/);
+  });
+
   it('internal links stay in the tab', () => {
     render(<Chip href="/tickets/PDT-42">PDT-42</Chip>);
     expect(screen.getByRole('link', { name: 'PDT-42' })).not.toHaveAttribute('target');
