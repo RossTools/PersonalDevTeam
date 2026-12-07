@@ -239,7 +239,7 @@ mod tests {
             assert_eq!(event_type(id).unwrap().outside, ["title", "body"], "{id}");
         }
         let schema = serde_json::to_value((event_type(GITHUB_PR_OPENED).unwrap().schema)()).unwrap();
-        for f in ["kind", "fork", "headRepo", "updateType", "changedFiles", "previousHead", "merged"] {
+        for f in ["kind", "fork", "headRepo", "updateType", "semverUpdate", "changedFiles", "previousHead", "merged"] {
             assert!(schema["properties"].get(f).is_some(), "{f}");
         }
     }

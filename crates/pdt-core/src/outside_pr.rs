@@ -80,6 +80,25 @@ pub fn dependabot_update(author: &str, title: &str, body: &str) -> Option<Update
     bump(&words[from + 1..])
 }
 
+/// The part of the version a single Dependabot update changes, by plain semantic versioning (`0.3.1 to 0.4.0` is
+/// minor), as Dependabot reads its `@dependabot ignore this minor version` command. Unlike [`dependabot_update`], a
+/// pre-1.0 bump counts as the part it changes: ignoring "this major version" of a 0.x bump would ignore every later
+/// 0.x release. None for a grouped update, another author or versions it can't compare.
+pub fn dependabot_semver_update(author: &str, title: &str) -> Option<UpdateType> {
+    if !author.eq_ignore_ascii_case(DEPENDABOT) || dependabot_grouped(author, title) {
+        return None;
+    }
+    let lower = title.to_ascii_lowercase();
+    let words: Vec<&str> = lower.split_whitespace().collect();
+    let from = words.iter().position(|w| *w == "from")?;
+    let (old, new) = versions(&words[from + 1..])?;
+    Some(match (0..3).find(|i| old[*i] != new[*i])? {
+        0 => UpdateType::Major,
+        1 => UpdateType::Minor,
+        _ => UpdateType::Patch,
+    })
+}
+
 /// Whether a Dependabot pull request updates a group of dependencies (`Bump the npm group with 3 updates`), from its
 /// title.
 pub fn dependabot_grouped(author: &str, title: &str) -> bool {
@@ -123,14 +142,7 @@ fn group_update(body: &str, n: usize) -> Option<UpdateType> {
 
 /// `1.2 to 1.3` (the words after `from`) as what it bumps.
 fn bump(words: &[&str]) -> Option<UpdateType> {
-    let (old, to, new) = (words.first()?, words.get(1)?, words.get(2)?);
-    if *to != "to" {
-        return None;
-    }
-    let (old, new) = (version(old)?, version(new)?);
-    if old == new {
-        return None;
-    }
+    let (old, new) = versions(words)?;
     let changed = (0..3).find(|i| old[*i] != new[*i])?;
     Some(match (changed, old[0], old[1]) {
         (0, _, _) => UpdateType::Major,
@@ -140,6 +152,16 @@ fn bump(words: &[&str]) -> Option<UpdateType> {
         (_, 0, _) => UpdateType::Minor,
         _ => UpdateType::Patch,
     })
+}
+
+/// `1.2 to 1.3` (the words after `from`) as two different versions.
+fn versions(words: &[&str]) -> Option<([u64; 3], [u64; 3])> {
+    let (old, to, new) = (words.first()?, words.get(1)?, words.get(2)?);
+    if *to != "to" {
+        return None;
+    }
+    let (old, new) = (version(old)?, version(new)?);
+    (old != new).then_some((old, new))
 }
 
 /// `1.2.3` (`v1.2`, `1.2.3-beta`, `1.2.3.`) as three numbers.
@@ -195,6 +217,20 @@ mod tests {
         assert_eq!(d("Bump tokio-x from 0.3.1 to 0.4.0"), Some(UpdateType::Major));
         assert_eq!(d("Bump tokio-x from 0.3.1 to 0.3.2"), Some(UpdateType::Minor));
         assert_eq!(d("Bump tokio-x from 0.0.1 to 0.0.2"), Some(UpdateType::Major));
+    }
+
+    /// Dependabot's ignore command reads versions by plain semver: a 0.x bump ignores only its minor or patch line.
+    #[test]
+    fn the_semver_update_is_the_part_that_changed() {
+        let d = |t: &str| dependabot_semver_update(DEPENDABOT, t);
+        assert_eq!(d("Bump tokio-x from 0.3.1 to 0.4.0"), Some(UpdateType::Minor));
+        assert_eq!(d("Bump tokio-x from 0.3.1 to 0.3.2"), Some(UpdateType::Patch));
+        assert_eq!(d("Bump tokio-x from 0.0.1 to 0.0.2"), Some(UpdateType::Patch));
+        assert_eq!(d("Bump serde from 1.9.1 to 2.0.0"), Some(UpdateType::Major));
+        assert_eq!(d("chore(deps): bump vite from 5.4 to 5.5 in /web"), Some(UpdateType::Minor));
+        assert_eq!(d("Bump x from 1.2.3-beta.1 to 1.2.3"), None, "same release");
+        assert_eq!(d("Bump the cargo group with 3 updates"), None, "grouped");
+        assert_eq!(dependabot_semver_update("al", "Bump serde from 1.0.1 to 1.0.2"), None);
     }
 
     #[test]

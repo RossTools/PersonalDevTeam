@@ -54,6 +54,10 @@ pub struct GithubPullRequest {
     /// For a Dependabot update, what it bumps (`major`, `minor`, `patch`), when its title says (a grouped update: the
     /// largest bump its body lists).
     pub update_type: Option<crate::outside_pr::UpdateType>,
+    /// For a single Dependabot update, the part of the version it changes by plain semver (`0.3.1` to `0.4.0` is
+    /// `minor`, where `updateType` says `major`): what `@dependabot ignore this … version` takes.
+    #[serde(default)]
+    pub semver_update: Option<crate::outside_pr::UpdateType>,
     /// A Dependabot update of a group of dependencies (`Bump the cargo group with 3 updates`), which takes only
     /// per-dependency commands (`@dependabot ignore <name>`).
     #[serde(default)]
