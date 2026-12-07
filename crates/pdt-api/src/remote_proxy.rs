@@ -2,9 +2,11 @@
 //! proxies (a loopback port of pdtd's own), never to the run itself: the proxy refuses requests that pdtd's identity
 //! guard would refuse and passes the rest to the run unchanged (headers included, upgrades such as WebSockets too),
 //! so the run sees what it saw from `tailscale serve`. Dropping the [`RunProxy`] closes its listener, its
-//! connections and its WebSocket tunnels.
+//! connections and its WebSocket tunnels; a tunnel also closes when its caller loses access (the owner changes, or
+//! remote access is turned off), as pdtd's own WebSockets do.
 
 use crate::error::{ApiError, codes};
+use crate::identity_guard::Revoke;
 use crate::routes::AppState;
 use axum::body::Body;
 use axum::response::IntoResponse;
@@ -77,10 +79,14 @@ async fn forward(
     closed: watch::Receiver<()>,
     mut req: Request<Incoming>,
 ) -> Result<Response<Body>, Infallible> {
-    if let Err(denied) = check(&crate::identity_guard::caller(req.headers()), st.owner().as_deref()) {
+    // Subscribed before the check, so a change of owner from here on is not missed (PDT-826).
+    let changed = st.access_changed.subscribe();
+    let caller = crate::identity_guard::caller(req.headers());
+    if let Err(denied) = check(&caller, st.owner().as_deref()) {
         tracing::warn!(reason = %denied, port = target, "refused a remote request to a run");
         return Ok(ApiError::forbidden(codes::FORBIDDEN_IDENTITY, denied.to_string()).into_response());
     }
+    let revoke = Revoke::watch(st, caller, changed);
     let path = req.uri().path_and_query().map_or("/", |p| p.as_str());
     let uri = match format!("http://127.0.0.1:{target}{path}").parse() {
         Ok(u) => u,
@@ -100,12 +106,13 @@ async fn forward(
         && let Some(from_caller) = upgrade
     {
         let to_run = hyper::upgrade::on(&mut resp);
-        tokio::spawn(tunnel(from_caller, to_run, closed));
+        tokio::spawn(revoke.guard(tunnel(from_caller, to_run, closed)));
     }
     Ok(resp.map(Body::new))
 }
 
-/// Copies bytes both ways between an upgraded caller connection and the run's, until either side or the proxy ends.
+/// Copies bytes both ways between an upgraded caller connection and the run's, until either side or the proxy ends
+/// (or, through [`Revoke::guard`], the caller loses access).
 async fn tunnel(
     from_caller: hyper::upgrade::OnUpgrade,
     to_run: hyper::upgrade::OnUpgrade,
@@ -252,5 +259,57 @@ mod tests {
         })
         .await;
         assert!(refused.is_ok(), "the proxy's port is closed");
+    }
+
+    /// Turns remote access on with `owner` as the owner and tells open connections, as the settings route does.
+    async fn set_owner(st: &AppState, owner: &str) {
+        let mut settings = st.store.get_host_settings().await.unwrap();
+        settings.remote_access = true;
+        settings.owner_login = Some(owner.to_string());
+        st.store.put_host_settings(&settings).await.unwrap();
+        st.refresh_owner().await;
+        st.access_changed.send_modify(|g| *g += 1);
+    }
+
+    #[tokio::test]
+    async fn a_websocket_closes_when_its_caller_is_no_longer_the_owner() {
+        let (st, _tmp) = state(None).await;
+        set_owner(&st, "me@example.com").await;
+        let proxy = start(&st, run_server().await).await.unwrap();
+        let connect = |remote: bool| {
+            let mut req = tungstenite::client::IntoClientRequest::into_client_request(format!(
+                "ws://127.0.0.1:{}/ws",
+                proxy.port
+            ))
+            .unwrap();
+            if remote {
+                req.headers_mut().insert("tailscale-user-login", OWNER.1.parse().unwrap());
+                req.headers_mut().insert("x-forwarded-for", FWD.1.parse().unwrap());
+            }
+            tokio_tungstenite::connect_async(req)
+        };
+        let (mut remote, _) = connect(true).await.unwrap();
+        let (mut local, _) = connect(false).await.unwrap();
+        async fn echoes(
+            ws: &mut tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>,
+        ) -> bool {
+            if ws.send(tungstenite::Message::Text("hi".into())).await.is_err() {
+                return false;
+            }
+            let reply = tokio::time::timeout(std::time::Duration::from_secs(5), ws.next()).await;
+            matches!(reply, Ok(Some(Ok(m))) if m.to_text().is_ok_and(|t| t == "echo hi"))
+        }
+
+        set_owner(&st, "me@example.com").await;
+        assert!(echoes(&mut remote).await, "the owner is unchanged: the tunnel stays open");
+
+        set_owner(&st, "someone-else@example.com").await;
+        let ended = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while let Some(Ok(_)) = remote.next().await {}
+        })
+        .await;
+        assert!(ended.is_ok(), "the old owner's tunnel closed");
+        assert!(echoes(&mut local).await, "this machine's tunnel stays open");
+        assert!(connect(true).await.is_err(), "the old owner cannot open another");
     }
 }
