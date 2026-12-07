@@ -14,19 +14,22 @@ export const TODOS_KEY = ['todos'] as const;
 const RECENT_DONE = 200;
 
 /**
- * Every open todo and the `RECENT_DONE` latest done (the list filters on the client), polled like the rest of the UI; those whose delete is held for Undo are
- * left out.
+ * Every open todo and the `RECENT_DONE` latest done (the list filters on the client), polled like the rest of the UI
+ * (or at `poll`); those whose delete is held for Undo are left out.
  */
-export function useTodos() {
+export function useTodos(poll: number = POLL.live) {
   const held = useHeldTodoIds();
-  const q = useQuery({ queryKey: TODOS_KEY, queryFn: () => api.todos.list({ recentDone: RECENT_DONE }), refetchInterval: POLL.live });
+  const q = useQuery({ queryKey: TODOS_KEY, queryFn: () => api.todos.list({ recentDone: RECENT_DONE }), refetchInterval: poll, staleTime: POLL.live });
   const data = useMemo(() => (held.size && q.data ? q.data.filter((t) => !held.has(t.id)) : q.data), [q.data, held]);
   return { ...q, data };
 }
 
-/** How many todos are still open (the collapsed panel's count). */
+/**
+ * How many todos are still open (the collapsed panel's count): polled slowly, since it is only a count; the open list
+ * polls the same query live.
+ */
 export function useOpenTodoCount(): number {
-  return useTodos().data?.filter((t) => !t.done).length ?? 0;
+  return useTodos(POLL.slow).data?.filter((t) => !t.done).length ?? 0;
 }
 
 function refresh(qc: QueryClient) {
@@ -36,21 +39,26 @@ function refresh(qc: QueryClient) {
 /** The list's changes: each shows at once, then the server's answer replaces it (errors toast and refetch). */
 export function useTodoActions() {
   const qc = useQueryClient();
-  const edit = (fn: (list: Todo[]) => Todo[]) => qc.setQueryData<Todo[]>(TODOS_KEY, (old) => (old ? fn(old) : old));
+  // A poll already on its way would land after the edit and put the old list back (a ticked todo unticks) until the
+  // server answers: cancel it first.
+  const edit = async (fn: (list: Todo[]) => Todo[]) => {
+    await qc.cancelQueries({ queryKey: TODOS_KEY });
+    qc.setQueryData<Todo[]>(TODOS_KEY, (old) => (old ? fn(old) : old));
+  };
   return {
     add: (t: NewTodo) =>
       runAction(async () => {
         const made = await api.todos.create(t);
-        edit((list) => [made, ...list]);
+        await edit((list) => [made, ...list]);
         refresh(qc);
         return made;
       }),
-    patch: (id: string, p: TodoPatch) => {
-      edit((list) => list.map((t) => (t.id === id ? local(t, p) : t)));
+    patch: async (id: string, p: TodoPatch) => {
+      await edit((list) => list.map((t) => (t.id === id ? local(t, p) : t)));
       return runAction(async () => {
         try {
           const saved = await api.todos.patch(id, p);
-          edit((list) => list.map((t) => (t.id === id ? saved : t)));
+          await edit((list) => list.map((t) => (t.id === id ? saved : t)));
         } finally {
           refresh(qc);
         }
@@ -70,7 +78,7 @@ export function useTodoActions() {
         send: () => runAction(async () => {
           try {
             await (ids.length === 1 ? api.todos.remove(ids[0]!, series) : api.todos.removeMany(ids));
-            edit((list) => list.filter((t) => !ids.includes(t.id)));
+            await edit((list) => list.filter((t) => !ids.includes(t.id)));
           } finally {
             refresh(qc);
           }

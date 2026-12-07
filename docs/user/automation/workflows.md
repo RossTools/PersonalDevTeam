@@ -187,6 +187,9 @@ run**, and **On error, go to** (a step that takes over instead of failing the ru
 answer in your Inbox, say) gets its whole limit again. Problems show as you edit: a red (error) or amber (warning) dot on the step, and
 listed in full in the step's settings.
 
+**Details** opens the workflow's own settings beside the graph or outline: its **Name**, **Description**, **Steps per
+run** and **Longest run**. **Esc** or **✕** closes the panel, whether it shows a step or the details.
+
 Changes collect in the **Unsaved changes** bar: **Save** (with an optional note) makes a new version, **Discard**
 drops them. **Versions** lists every saved version with who saved it and what changed; **Restore this version** brings
 one back.
