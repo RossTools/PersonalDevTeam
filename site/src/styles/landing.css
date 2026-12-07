@@ -42,7 +42,8 @@ nav .right { margin-left: auto; display: flex; gap: 12px; align-items: center; }
 .menu-panel a { display: flex; align-items: center; min-height: 48px; padding: 0 24px; font-size: 17px; color: var(--muted); border-left: 2px solid transparent; }
 .menu-panel a:hover, .menu-panel a:focus-visible { color: var(--fg); background: var(--surface); }
 .menu-panel a[aria-current] { color: var(--fg); border-left-color: var(--accent-hi); background: var(--accent-soft); }
-html.menu-open, html.menu-open body { overflow: hidden; }
+/* Only the root: hiding body's overflow too makes it the nav's scroll container, which unsticks the nav. */
+html.menu-open { overflow: hidden; }
 
 /* Hero */
 .hero { position: relative; padding: 96px 0 56px; text-align: center; overflow: hidden; }
