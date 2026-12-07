@@ -344,7 +344,7 @@ function StopTicketCard({ call }: { call: PdtCall }) {
 function IssueKey({ issue, url }: { issue: string | null; url: string | null }) {
   if (!issue && !url) return null;
   const text = issue ?? url!;
-  return url ? <Chip href={url} external className="relative touch-hit">{text}</Chip> : <Chip>{text}</Chip>;
+  return url ? <Chip href={url} external>{text}</Chip> : <Chip>{text}</Chip>;
 }
 
 /** `issue_create` / `report_bug`: the issue filed (its title, key and link), and the ticket that links it. */

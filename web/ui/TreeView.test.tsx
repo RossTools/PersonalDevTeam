@@ -177,6 +177,11 @@ describe('TreeView', () => {
     expect(src).toHaveAttribute('aria-expanded', 'false');
     await userEvent.keyboard('{ArrowRight}');
     expect(src).toHaveAttribute('aria-expanded', 'true');
+    // The 12px chevron is the only way to fold a selectable branch by touch, so it grows its hit area there.
+    const chevron = src.querySelector('button')!;
+    expect(chevron.className).toMatch(/\brelative\b.*\btouch-hit\b/);
+    await userEvent.click(chevron);
+    expect(src).toHaveAttribute('aria-expanded', 'false');
     await userEvent.click(screen.getByRole('row', { name: 'group' }));
     expect(onAction).toHaveBeenCalledTimes(1);
     expect(screen.getByRole('row', { name: 'group' })).not.toHaveAttribute('aria-selected', 'true');
