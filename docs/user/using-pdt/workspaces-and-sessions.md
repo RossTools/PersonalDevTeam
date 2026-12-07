@@ -108,6 +108,11 @@ Click **+** at the end of the tab bar, or beside the **Agents** heading (or pres
 
 The picker at the top sets where it starts (project, and main checkout or worktree); it defaults to the current tab's.
 
+A new session of an agent that isn't installed, or whose login the Inbox says has failed (**Not logged in**), is
+refused with how to fix it: install the agent (see
+[An agent isn't found](../troubleshooting/troubleshooting.md#an-agent-isnt-found)), or log in and start it again,
+pressing **Check again** on the Inbox item if it is still refused.
+
 ## Conversation or terminal
 
 An agent session is one of:
