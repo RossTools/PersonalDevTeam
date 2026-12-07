@@ -17,7 +17,6 @@ use axum::extract::{OriginalUri, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pdt_core::link::{OwnerLink, RemoteInstance};
-use pdt_core::worktree::worktree_path;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -101,22 +100,14 @@ pub(crate) async fn download(
 /// A branch name that could lead elsewhere, or a worktree folder that is a link or resolves outside the checkout, is
 /// refused. Blocking.
 pub(super) fn place(st: &AppState, link: &OwnerLink, branch: Option<&str>) -> Result<PathBuf, ApiError> {
-    let repo = checkout_dir(st, link);
-    let Some(branch) = branch else {
-        if !repo.join(".git").exists() {
-            return Err(ApiError::conflict(codes::WORKTREE_MISSING, "the project isn't checked out here yet"));
-        }
-        return Ok(repo);
-    };
-    pdt_core::worktree::NewWorktree { branch: branch.to_string(), base: None }
-        .validate()
-        .map_err(|e| ApiError::invalid(e.to_string()))?;
-    let path = worktree_path(&repo, branch);
-    pdt_git::check_worktree_path(&repo, &path)?;
-    if !path.is_dir() {
-        return Err(crate::review::missing());
+    if let Some(branch) = branch {
+        return super::remote::worktree_of(st, link, branch);
     }
-    Ok(path)
+    let repo = checkout_dir(st, link);
+    if !repo.join(".git").exists() {
+        return Err(ApiError::conflict(codes::WORKTREE_MISSING, "the project isn't checked out here yet"));
+    }
+    Ok(repo)
 }
 
 /// Runs `op` in `checkout` (a remote project's: never a Personal project's plain folder). Blocking.

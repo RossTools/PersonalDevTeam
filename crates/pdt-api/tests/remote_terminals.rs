@@ -243,6 +243,23 @@ async fn a_remote_shell_opens_only_in_the_remote_projects_folders() {
         let (s, v) = call_with(&p.remote.app, "POST", path, Some(body), &h).await;
         assert_eq!(s, why, "{branch}: {v}");
     }
+    // Nor one a symlink the clone committed (`.worktrees -> ../..`) sends outside the checkout.
+    #[cfg(unix)]
+    {
+        let worktrees = p.checkout.join(".worktrees");
+        if worktrees.exists() {
+            std::fs::rename(&worktrees, p.remote.tmp.path().join("worktrees-before")).unwrap();
+        }
+        let out = p.remote.tmp.path().join("out");
+        std::fs::create_dir_all(out.join("evil")).unwrap();
+        std::os::unix::fs::symlink(&out, &worktrees).unwrap();
+        let body = open("evil");
+        let bytes = serde_json::to_vec(&body).unwrap();
+        let headers = pdt_api::link::sign_headers(&key, path, &link, &p.project, &bytes, 1, now_ms());
+        let h: Vec<(&str, &str)> = headers.iter().map(|(k, v)| (*k, v.as_str())).collect();
+        let (s, v) = call_with(&p.remote.app, "POST", path, Some(body), &h).await;
+        assert_eq!((s, v["code"].as_str()), (StatusCode::BAD_REQUEST, Some("worktree_path_unsafe")), "{v}");
+    }
     // The folder the row names is ignored: it runs in the checkout.
     let rows = p.remote.state.store.list_open_exec_sessions(None).await.unwrap();
     assert_eq!(rows.len(), 1, "{rows:?}");

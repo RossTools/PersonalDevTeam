@@ -75,8 +75,8 @@ impl Drop for TempBundle {
 }
 
 /// Answers with the bundle of `req.branch` in `repo` (204 when the other end has its head already).
-async fn serve(st: &AppState, repo: PathBuf, req: BundleReq) -> Result<Response, ApiError> {
-    super::remote::valid_branch(&req.branch)?;
+async fn serve(st: &AppState, repo: PathBuf, mut req: BundleReq) -> Result<Response, ApiError> {
+    req.branch = super::remote::valid_branch(&req.branch)?;
     if req.have.len() > MAX_HAVE {
         return Err(ApiError::invalid(format!("a bundle request names at most {MAX_HAVE} commits")));
     }

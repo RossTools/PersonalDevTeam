@@ -442,7 +442,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
   is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), joining refuses a link or project
   id that isn't a UUID (they name `checkouts/<id>` and the link's keychain account), and every route that turns a branch
-  into a worktree folder checks it first (`exec::remote::valid_branch`: `worktree_path` only replaces `/`). A bundle
+  into a worktree folder goes through `exec::remote::worktree_in` (or `worktree_of`, which also needs the folder there):
+  the branch passes `valid_branch` (`worktree_path` only replaces `/`), and `pdt_git::check_worktree_path` refuses a
+  folder a symlink the clone committed (`.worktrees -> ../..`) sends outside the checkout. A bundle
   request names at most `MAX_HAVE` commits (one `git cat-file` each), a received bundle stops at `MAX_BUNDLE`, and
   pdtd removes the bundle files a previous run left at startup (pdt-api `exec/git_sync.rs`).
 - **On the owner, a remote instance's event reaches a session only through the link it runs on.** `exec::owner::route`
@@ -559,7 +561,7 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   instance; `run_manager::relaunch` and `stop` hand it to `exec`. The remote instance keeps no `runs` row for it.
 - **The owner never names a path on a remote instance's disk.** Files and Changes requests name a branch (or none, for
   the remote project's checkout) and paths inside it; the remote instance finds the folder itself
-  (`exec::files::place`: a valid branch name, `pdt_git::check_worktree_path`, inside its checkout) and cleans and
+  (`exec::files::place`, through `exec::remote::worktree_of`) and cleans and
   checks every path again with the Files view's own checks. A remote worktree's `path` on the owner is for display:
   never read it here, ask `exec::worktree_instance` first.
 - **A remote project's checkout stays where it was made.** Every worktree, session row and run of the link is inside

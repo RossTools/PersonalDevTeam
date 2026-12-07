@@ -18,7 +18,6 @@ use axum::response::Response;
 use base64::Engine;
 use pdt_core::link::OwnerLink;
 use pdt_core::session::{Resume, SessionKind, TerminalSize};
-use pdt_core::worktree::worktree_path;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -69,16 +68,10 @@ pub(super) async fn kill(st: &AppState, link_id: &str, session: &str) {
 /// itself, cloned first when it isn't there. Nowhere else: the branch must be a plain branch name, and the folder
 /// must be there.
 async fn folder(st: &AppState, link: &OwnerLink, branch: Option<&str>, base: &str) -> Result<PathBuf, ApiError> {
-    let Some(branch) = branch else { return ensure_checkout(st, link, base).await };
-    super::remote::valid_branch(branch)?;
-    let path = worktree_path(&super::checkout_dir(st, link), branch);
-    if !path.is_dir() {
-        return Err(ApiError::conflict(
-            codes::REMOTE_PROJECT,
-            format!("{} has no worktree for {branch}", link::instance_name(st).await?),
-        ));
+    match branch {
+        Some(b) => super::remote::open_worktree(st, link, b).await,
+        None => ensure_checkout(st, link, base).await,
     }
-    Ok(path)
 }
 
 /// `/link/exec/pty/open`: starts the owner's terminal session here (or, running already, says which process it is).

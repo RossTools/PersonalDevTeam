@@ -268,8 +268,8 @@ fn tidy(s: &str) -> String {
     out
 }
 
-/// Whether git takes `name` as a branch name (`git check-ref-format --branch`'s rules) and it is at most
-/// [`MAX_BRANCH`] long.
+/// Whether git takes `name` as a branch name (`git check-ref-format --branch`'s rules, and no whitespace or control
+/// character at all) and it is at most [`MAX_BRANCH`] long.
 pub fn valid_branch_name(name: &str) -> bool {
     if name.is_empty() || name.len() > MAX_BRANCH || name == "@" || name.starts_with('-') {
         return false;
@@ -277,7 +277,7 @@ pub fn valid_branch_name(name: &str) -> bool {
     if name.contains("..") || name.contains("@{") || name.ends_with('.') || name.contains("//") {
         return false;
     }
-    if name.chars().any(|c| c.is_ascii_control() || c == ' ' || "~^:?*[\\".contains(c) || c == '\u{7f}') {
+    if name.chars().any(|c| c.is_whitespace() || c.is_control() || "~^:?*[\\".contains(c)) {
         return false;
     }
     name.split('/').all(|c| !c.is_empty() && !c.starts_with('.') && !c.ends_with(".lock"))
