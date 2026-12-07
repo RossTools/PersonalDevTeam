@@ -333,7 +333,7 @@ impl NodeKind for Gate {
             }
             Ok(Outcome::Wait {
                 wait,
-                until: c.timeout_ms.map(|ms| now_ms() + i64::try_from(ms).unwrap_or(i64::MAX / 2)),
+                until: c.timeout_ms.map(|ms| now_ms().saturating_add(i64::try_from(ms).unwrap_or(i64::MAX))),
                 timeout_port: Some(TIMEOUT.into()),
                 output: Value::Null,
             })

@@ -62,12 +62,11 @@ pub struct HostBusy {
 
 async fn view(st: &AppState) -> Result<StartAtLoginView, ApiError> {
     let login = st.start_at_login.clone();
-    tokio::task::spawn_blocking(move || match login.unavailable() {
+    crate::routes::blocking(move || match login.unavailable() {
         Some(why) => StartAtLoginView { on: false, unavailable: Some(why) },
         None => StartAtLoginView { on: login.registered(), unavailable: None },
     })
     .await
-    .map_err(ApiError::internal)
 }
 
 async fn get_start_at_login(State(st): State<AppState>) -> Result<Json<StartAtLoginView>, ApiError> {
@@ -83,9 +82,8 @@ async fn put_start_at_login(
     if let Some(why) = login.unavailable() {
         return Err(ApiError::conflict(codes::START_AT_LOGIN_UNAVAILABLE, why));
     }
-    tokio::task::spawn_blocking(move || login.set(p.on))
-        .await
-        .map_err(ApiError::internal)?
+    crate::routes::blocking(move || login.set(p.on))
+        .await?
         .map_err(|e| ApiError::new(axum::http::StatusCode::INTERNAL_SERVER_ERROR, codes::START_AT_LOGIN_FAILED, e))?;
     tracing::info!(on = p.on, "start PDT at login changed");
     Ok(Json(view(&st).await?))

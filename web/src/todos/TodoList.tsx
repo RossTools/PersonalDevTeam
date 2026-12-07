@@ -3,9 +3,9 @@
 // Move to today, the due picker, and ticked rows that linger before moving to Completed. A todo opens large in place of
 // the list (PDT-227).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronDown, ChevronRight, CircleAlert, CircleArrowRight, Inbox, Sun, Sunrise } from 'lucide-react';
+import { CalendarDays, ChevronDown, CircleAlert, CircleArrowRight, Inbox, Sun, Sunrise } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Button, Checkbox, Dialog, DialogActions, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton } from '@ui';
+import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Recurrence } from '../api/gen/Recurrence';
 import type { RepeatFrom } from '../api/gen/RepeatFrom';
@@ -303,20 +303,23 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
           ))}
           {done.length > 0 && (
             <section aria-label="Completed" className="mt-3.5 flex flex-col">
-              <div className="flex items-center gap-1 px-1">
-                <Button variant="ghost" size="sm" aria-expanded={doneOpen} onClick={() => setDoneOpen((o) => !o)} className="font-medium text-muted-foreground">
-                  {doneOpen ? <ChevronDown aria-hidden className="size-3.5" /> : <ChevronRight aria-hidden className="size-3.5" />}
-                  Completed · {done.length}
-                </Button>
-                <Button variant="ghost" size="sm" className="ml-auto font-normal text-muted-foreground" onClick={() => actions.remove(done.map((t) => t.id), 'Cleared completed')}>
-                  Clear
-                </Button>
-              </div>
-              {doneOpen && (
+              <Disclosure
+                variant="row"
+                title={`Completed · ${done.length}`}
+                open={doneOpen}
+                onOpenChange={setDoneOpen}
+                className="px-1"
+                triggerClassName="flex-1 text-muted-foreground"
+                actions={
+                  <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" onClick={() => actions.remove(done.map((t) => t.id), 'Cleared completed')}>
+                    Clear
+                  </Button>
+                }
+              >
                 <ul aria-label="Completed todos" className="flex flex-col">
                   {done.map((t) => row(t, null))}
                 </ul>
-              )}
+              </Disclosure>
             </section>
           )}
         </div>

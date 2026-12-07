@@ -1,14 +1,7 @@
 //! Cloning, worktree management and reading a checkout's files. Blocking, like the rest.
 
-use crate::{GitError, command_failed, git_with_env, native_separators};
+use crate::{GitError, command_failed, git_with_env, native_separators, run};
 use std::path::{Path, PathBuf};
-
-fn run(dir: &Path, args: &[&str]) -> Result<String, GitError> {
-    match git_with_env(dir, args, &[])? {
-        Ok(s) => Ok(s),
-        Err(f) => Err(command_failed(f.stderr)),
-    }
-}
 
 /// The URL of remote `name`, if it has one.
 pub fn remote_url(repo: &Path, name: &str) -> Option<String> {
@@ -72,8 +65,9 @@ pub struct Unpushed {
     pub unpushed_branch: bool,
 }
 
+#[cfg(test)]
 impl Unpushed {
-    pub fn is_clean(&self) -> bool {
+    fn is_clean(&self) -> bool {
         self.changed.is_empty() && self.ahead == 0 && !self.unpushed_branch
     }
 }

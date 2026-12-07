@@ -618,8 +618,7 @@ pub(crate) async fn clean_worktree(st: &AppState, id: &str) -> Result<CleanResul
     if !path.is_dir() {
         return Ok(CleanResult::default());
     }
-    let r =
-        tokio::task::spawn_blocking(move || clean_checkout(&path, &patterns)).await.map_err(ApiError::internal)??;
+    let r = crate::routes::blocking(move || clean_checkout(&path, &patterns)).await??;
     if !r.removed.is_empty() {
         tracing::info!(branch = %wt.branch, freed = r.freed, removed = ?r.removed, "cleaned a worktree's build output");
     }

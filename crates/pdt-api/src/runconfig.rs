@@ -57,8 +57,7 @@ pub(crate) async fn checkout_dir(
         None => {
             let repo = PathBuf::from(&project.repo_path);
             let r = repo.clone();
-            let info =
-                tokio::task::spawn_blocking(move || pdt_git::resolve_repo(&r)).await.map_err(ApiError::internal)??;
+            let info = crate::routes::blocking(move || pdt_git::resolve_repo(&r)).await??;
             Ok((repo, info.current_branch.unwrap_or_else(|| project.base_branch.clone())))
         }
     }
@@ -97,7 +96,7 @@ impl ConfigCache {
 /// The checkout's file's [`Stamp`], or an error when it can't be looked at (reading it would fail too).
 async fn stamp(checkout: &FsPath) -> Result<Stamp, ApiError> {
     let path = checkout.join(PROJECT_CONFIG_FILE);
-    let meta = tokio::task::spawn_blocking(move || std::fs::metadata(path)).await.map_err(ApiError::internal)?;
+    let meta = crate::routes::blocking(move || std::fs::metadata(path)).await?;
     match meta {
         Ok(m) => Ok(Some((m.modified()?, m.len()))),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
@@ -108,7 +107,7 @@ async fn stamp(checkout: &FsPath) -> Result<Stamp, ApiError> {
 /// The checkout's run configuration file, read on the blocking pool.
 pub(crate) async fn read_file(checkout: &FsPath) -> Result<Option<String>, ApiError> {
     let path = checkout.join(PROJECT_CONFIG_FILE);
-    let read = tokio::task::spawn_blocking(move || std::fs::read_to_string(path)).await.map_err(ApiError::internal)?;
+    let read = crate::routes::blocking(move || std::fs::read_to_string(path)).await?;
     match read {
         Ok(t) => Ok(Some(t)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),

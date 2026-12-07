@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Minus } from 'lucide-react';
 import { useState, type FormEvent, type ReactNode } from 'react';
-import { Alert, Badge, Button, ChoiceCardGroup, CodeCard, Disclosure, Input, Link, Select, Skeleton } from '@ui';
+import { Alert, Badge, Button, ChoiceCardGroup, CodeCard, Disclosure, Input, Link, ProgressBar, Select, Skeleton } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { AgentKind } from '../api/gen/AgentKind';
@@ -182,9 +182,7 @@ function Logo() {
 function Progress({ done }: { done: number }) {
   return (
     <div className="flex items-center gap-3 text-muted-foreground">
-      <div role="progressbar" aria-label="Setup progress" aria-valuemin={0} aria-valuemax={STEPS.length} aria-valuenow={done} className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted">
-        <div className="h-full bg-running transition-[width] motion-reduce:transition-none" style={{ width: `${(done / STEPS.length) * 100}%` }} />
-      </div>
+      <ProgressBar label="Setup progress" value={done} max={STEPS.length} tone="running" className="flex-1" />
       <span>{done} of {STEPS.length}</span>
     </div>
   );

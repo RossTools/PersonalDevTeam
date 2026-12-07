@@ -2,7 +2,7 @@
 // then a line saying what the backlog shows) and the filters' bottom sheet with Save filter.
 import { useEffect, useRef, useState } from 'react';
 import { ChevronRight, Filter, Search } from 'lucide-react';
-import { Button, FilterBar, IconButton, SegmentedControl, Sheet } from '@ui';
+import { Badge, Button, FilterBar, IconButton, SegmentedControl, Sheet } from '@ui';
 import { filterCount, stagesText, type BacklogFilters } from './model';
 import { plural } from '../common/text';
 import { FilterFields } from './FilterFields';
@@ -105,7 +105,7 @@ export function PhoneToolbar({ backlog, labels, total }: {
           onClick={() => setFiltering(true)}
         >
           <Filter aria-hidden />
-          {n > 0 && <span className="tabular-nums">{n}</span>}
+          {n > 0 && <Badge aria-hidden size="sm" count={n} />}
         </Button>
       </div>
       {mode === 'backlog' && (

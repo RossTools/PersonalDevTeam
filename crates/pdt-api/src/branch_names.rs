@@ -100,7 +100,7 @@ pub(crate) async fn start_branch(
         .collect();
     let (repo, name, key) = (PathBuf::from(&project.repo_path), name.to_string(), ticket.summary.key.clone());
     let (locks, project_id) = (st.worktree_locks.clone(), project.id.clone());
-    tokio::task::spawn_blocking(move || {
+    crate::routes::blocking(move || {
         let origin = pdt_git::remote_url(&repo, "origin").is_some();
         unique(&name, |c| {
             if own.iter().any(|o| o == c) || pdt_core::start::is_attempt_branch(c, &key) {
@@ -115,7 +115,6 @@ pub(crate) async fn start_branch(
         })
     })
     .await
-    .map_err(ApiError::internal)
 }
 
 /// A name for a ticket, for Settings' preview.

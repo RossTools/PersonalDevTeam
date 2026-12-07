@@ -2,7 +2,7 @@
 // with its decision fixed at the bottom, in the thumb's reach.
 import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { ChevronDown } from 'lucide-react';
-import { Button, Dialog, DialogActions, DiffStat, EmptyState, Sheet, Skeleton, Textarea } from '@ui';
+import { Button, Dialog, DialogActions, DiffStat, EmptyState, MenuList, Sheet, Skeleton, Textarea } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { InboxAnswer } from '../api/gen/InboxAnswer';
 import type { InboxItem } from '../api/gen/InboxItem';
@@ -63,7 +63,7 @@ function DecisionBar({ decisions, busy, onPick }: { decisions: Decision[]; busy:
             More <ChevronDown aria-hidden />
           </Button>
           <Sheet side="bottom" title="More choices" open={more} onOpenChange={setMore}>
-            <Rows rows={folded} disabled={busy} onPick={(id) => { setMore(false); onPick(id); }} />
+            <Rows label="More choices" rows={folded} disabled={busy} onPick={(id) => { setMore(false); onPick(id); }} />
           </Sheet>
         </>
       )}
@@ -73,24 +73,14 @@ function DecisionBar({ decisions, busy, onPick }: { decisions: Decision[]; busy:
   );
 }
 
-/** Choices as full-width 48px rows (a question's answers, More ▾, Take over's outcomes). */
+/** Choices in a sheet as a menu (More ▾, Take over's outcomes). */
 function Rows({ rows, disabled, onPick, label }: {
   rows: Decision[];
   disabled?: boolean;
   onPick: (id: string) => void;
-  label?: string;
+  label: string;
 }) {
-  return (
-    <div role="group" aria-label={label} className="flex flex-col gap-1.5">
-      {rows.map((r) => (
-        <Button key={r.id} variant="secondary" disabled={disabled || r.disabled}
-          size="lg" className="w-full justify-start px-3"
-          onClick={() => onPick(r.id)}>
-          <span className="truncate">{r.title}</span>
-        </Button>
-      ))}
-    </div>
-  );
+  return <MenuList label={label} entries={rows.map((r) => ({ label: r.title, disabled: disabled || r.disabled, onSelect: () => onPick(r.id) }))} />;
 }
 
 /**
@@ -258,7 +248,7 @@ function TriageItem({ item, busy, className, onAnswer, onApproved, onUndo, onDis
         <p aria-live="polite" className={cn('text-meta text-muted-foreground', !spec.hint && 'sr-only')}>{spec.hint}</p>
         {spec.takeOver && (
           <Sheet side="bottom" title="Take over: the step ends with" open={spec.takeOver.open} onOpenChange={spec.takeOver.setOpen}>
-            <Rows rows={spec.takeOver.outcomes} disabled={busy} onPick={(id) => spec.takeOver!.pick(id)} />
+            <Rows label="Outcomes" rows={spec.takeOver.outcomes} disabled={busy} onPick={(id) => spec.takeOver!.pick(id)} />
           </Sheet>
         )}
       </div>

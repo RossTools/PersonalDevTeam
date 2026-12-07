@@ -536,12 +536,11 @@ async fn part_started(st: &AppState, parent: &TicketParent) {
 /// later hands it to `git merge` and `git merge-base`).
 async fn known_base(repo_path: &str, base: &str) -> Result<(), ApiError> {
     let (repo, b) = (PathBuf::from(repo_path), base.to_string());
-    let known = tokio::task::spawn_blocking(move || {
+    let known = crate::routes::blocking(move || {
         pdt_git::rev_parse(&repo, &b).is_some()
             || pdt_git::rev_parse(&repo, &format!("refs/remotes/origin/{b}")).is_some()
     })
-    .await
-    .map_err(ApiError::internal)?;
+    .await?;
     match known {
         true => Ok(()),
         false => Err(pdt_git::GitError::UnknownRef(base.to_string()).into()),

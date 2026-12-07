@@ -270,18 +270,12 @@ fn key_account(link_id: &str) -> String {
 
 pub(crate) async fn save_key(st: &AppState, link_id: &str, key: &SigningKey) -> Result<(), ApiError> {
     let (secrets, account, value) = (st.secrets.clone(), key_account(link_id), B64.encode(key.to_bytes()));
-    tokio::task::spawn_blocking(move || secrets.set(&account, &value))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)
+    crate::routes::blocking(move || secrets.set(&account, &value)).await?.map_err(ApiError::keychain)
 }
 
 pub(crate) async fn load_key(st: &AppState, link_id: &str) -> Result<SigningKey, ApiError> {
     let (secrets, account) = (st.secrets.clone(), key_account(link_id));
-    let raw = tokio::task::spawn_blocking(move || secrets.get(&account))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)?;
+    let raw = crate::routes::blocking(move || secrets.get(&account)).await?.map_err(ApiError::keychain)?;
     let bytes: Option<[u8; 32]> = raw.and_then(|r| B64.decode(r.trim()).ok()).and_then(|b| b.try_into().ok());
     match bytes {
         Some(b) => Ok(SigningKey::from_bytes(&b)),
@@ -748,9 +742,8 @@ async fn join(
     }
     let repo = std::path::PathBuf::from(&project.repo_path);
     // Without credentials: an `https://user:TOKEN@…` origin's token stays on this machine (PDT-649).
-    let repo_url = tokio::task::spawn_blocking(move || pdt_git::remote_url(&repo, "origin"))
-        .await
-        .map_err(ApiError::internal)?
+    let repo_url = crate::routes::blocking(move || pdt_git::remote_url(&repo, "origin"))
+        .await?
         .map(|u| pdt_core::git_url::without_credentials(&u));
     tracing::info!(project = %project.key, instance = %instance.name, link = %link_id, "a remote instance joined");
     // Heard from soon (once the remote instance has saved the link this answer gives it), so the list shows it

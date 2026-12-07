@@ -365,7 +365,7 @@ async fn reset_session(st: &AppState, old: &Session, row: &PmSessionRow, listed_
     // Written before the session starts, so its first instructions carry it.
     let outside = crate::untrusted::Outside::new();
     let text = outside.with_note(&pm::briefing(&briefing_data(st, &id, Some(&old.id), &outside).await?));
-    let path = st.data_dir.join("sessions").join(&id).join(BRIEFING_FILE);
+    let path = crate::sessions::session_data_dir(st, &id).join(BRIEFING_FILE);
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).map_err(|e| ApiError::io("making the session's folder", e))?;
     }
@@ -873,7 +873,7 @@ pub(crate) async fn project_id(st: &AppState, given: &str) -> Result<String, Str
 /// A PM session's instructions: PDT's PM context, the persona's instructions and the briefing, made once per session
 /// and kept in `<session dir>/briefing.md` so a restart sends the same text.
 pub(crate) async fn instructions(st: &AppState, s: &Session) -> Result<String, ApiError> {
-    let path: PathBuf = st.data_dir.join("sessions").join(&s.id).join(BRIEFING_FILE);
+    let path: PathBuf = crate::sessions::session_data_dir(st, &s.id).join(BRIEFING_FILE);
     let briefing = match std::fs::read_to_string(&path) {
         Ok(t) => t,
         Err(_) => {

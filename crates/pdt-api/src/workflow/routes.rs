@@ -738,10 +738,7 @@ pub(crate) async fn delete_connection(
     }
     let secrets = st.secrets.clone();
     let account = secret_account(&id);
-    tokio::task::spawn_blocking(move || secrets.delete(&account))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)?;
+    crate::routes::blocking(move || secrets.delete(&account)).await?.map_err(ApiError::keychain)?;
     if c.kind == crate::mcp_client::MCP {
         crate::mcp_oauth::forget(&st, &id).await?;
     }
@@ -771,10 +768,7 @@ pub async fn put_secret(
     let mut c = load_connection(&st, &id).await?;
     let secrets = st.secrets.clone();
     let account = secret_account(&id);
-    tokio::task::spawn_blocking(move || secrets.set(&account, &s.secret))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)?;
+    crate::routes::blocking(move || secrets.set(&account, &s.secret)).await?.map_err(ApiError::keychain)?;
     c.has_secret = true;
     c.updated_at = now_ms();
     st.store.update_connection(&c).await?;
@@ -791,10 +785,7 @@ pub(crate) async fn delete_secret(
     let mut c = load_connection(&st, &id).await?;
     let secrets = st.secrets.clone();
     let account = secret_account(&id);
-    tokio::task::spawn_blocking(move || secrets.delete(&account))
-        .await
-        .map_err(ApiError::internal)?
-        .map_err(ApiError::keychain)?;
+    crate::routes::blocking(move || secrets.delete(&account)).await?.map_err(ApiError::keychain)?;
     c.has_secret = false;
     c.updated_at = now_ms();
     st.store.update_connection(&c).await?;

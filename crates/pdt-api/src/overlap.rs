@@ -51,7 +51,7 @@ impl OverlapIndex {
 
     pub(crate) fn apply_summary(&self, s: &mut TicketSummary) {
         let list = self.of(&s.id);
-        s.overlap = list.iter().map(|o| o.level).max().unwrap_or_default();
+        s.overlap = worst(list);
         s.overlap_with = list.iter().map(|o| o.key.clone()).collect();
         s.clear_to_start = s.waiting && s.blocked_by == 0 && s.overlap == OverlapLevel::None;
     }
@@ -255,9 +255,9 @@ pub(crate) fn describe(list: &[TicketOverlap]) -> String {
         .join(", ")
 }
 
-/// The worst level in a list (for Start's event).
+/// The worst level in a list.
 pub(crate) fn worst(list: &[TicketOverlap]) -> OverlapLevel {
-    list.iter().map(|o| o.level).max().unwrap_or_default()
+    pdt_core::overlap::level_of(list.iter().map(|o| o.level))
 }
 
 /// This module's API routes; `routes::router` merges them under `/api`.

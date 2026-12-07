@@ -3,7 +3,7 @@
 // happens when a disk is almost full.
 import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { Alert, Banner, Button, EmptyState, Popover, Section, SectionItem, SectionList, SettingsRow, Skeleton, Switch } from '@ui';
+import { Alert, Banner, Button, EmptyState, Meter, Popover, Section, SectionItem, SectionList, SettingsRow, Skeleton, Switch } from '@ui';
 import { api } from '../api/client';
 import type { BuiltinSettingsView } from '../api/gen/BuiltinSettingsView';
 import type { DiskView } from '../api/gen/DiskView';
@@ -128,7 +128,7 @@ function ProjectWorktrees({ p }: { p: ProjectStorage }) {
   );
 }
 
-const fill = { ok: 'bg-muted-foreground', low: 'bg-waiting', critical: 'bg-failed' } as const;
+const tone = { ok: 'neutral', low: 'waiting', critical: 'failed' } as const;
 
 /**
  * One disk (PDT-693): how full it is as a bar and in words, and what of PDT's is on it by name ("PDT data", the
@@ -164,10 +164,7 @@ function DiskRow({ d }: { d: DiskView }) {
       }
     >
       <span className="flex items-center gap-3">
-        <span role="meter" aria-label="Disk used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(used * 100)}
-          className="h-1.5 w-24 overflow-hidden rounded-full bg-muted max-sm:hidden">
-          <span className={`block h-full ${fill[d.level]}`} style={{ width: `${used * 100}%` }} />
-        </span>
+        <Meter label="Disk used" value={Math.round(used * 100)} max={100} tone={tone[d.level]} className="w-24 max-sm:hidden" />
         <span className="text-sm whitespace-nowrap">{formatBytes(d.space.free)} free of {formatBytes(d.space.total)}</span>
       </span>
     </SettingsRow>

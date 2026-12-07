@@ -1,4 +1,3 @@
-import { cn } from '@ui/lib/utils';
 import { Chip } from '@ui/Chip';
 
 export interface TicketKeyProps {
@@ -22,23 +21,8 @@ export function TicketKey({ ticketKey, onClick, href, title, className }: Ticket
       </Chip>
     );
   }
-  if (onClick) {
-    return (
-      <button
-        type="button"
-        title={title}
-        onClick={onClick}
-        className={cn(
-          'relative touch-hit inline-flex max-w-full min-w-0 shrink-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring hover:[&>span]:bg-accent hover:[&>span]:text-link',
-          className,
-        )}
-      >
-        <Chip>{ticketKey}</Chip>
-      </button>
-    );
-  }
   return (
-    <Chip title={title} className={className}>
+    <Chip onClick={onClick} title={title} className={className}>
       {ticketKey}
     </Chip>
   );
