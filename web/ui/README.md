@@ -66,7 +66,8 @@
   `tabIndexOf(…)` (Left/Right/Home/End, one Tab stop), and a `role="tabpanel"` labelled by the tab's id.
 - **Use the piece that exists.** Something folded away is a `Disclosure` (`inline`: a muted line such as "Show the
   comments"; `row`: a folding section or nav group; `card`: a bordered card whose header folds its body, with
-  `leading`, the summary under the title, and `visible` for what shows open or closed), never `<details>` or a
+  `leading`, the summary under the title, and `visible` for what shows open or closed; `actions` sit beside the
+  trigger, outside it, such as a Clear button), never `<details>` or a
   hand-made chevron button. A list of things to open (notes, documents, versions, runs, sessions) is a `List` of
   `ListRow`s, never raw buttons: `current` marks the one on screen (the accent fill and a bar on its left edge),
   `details` adds wrapping lines under the title. Anything that navigates (opens a page, a ticket, a session) is a
@@ -84,7 +85,11 @@
   several picks). A count is a `Badge count` (`tone="solid"` for what waits on the user,
   `size="sm"` on an icon or in a chip). A state is a `StatusDot`; something new or unread an `UnseenDot` (`label` names
   it, `decorative` where its control already says so), never a hand-made `rounded-full` dot. A chip that can be
-  removed (a link, an active filter) is `Chip` with `onRemove` and `removeLabel`. A phone screen's big bottom buttons are `Button size="lg"` (48px,
+  removed (a link, an active filter) is `Chip` with `onRemove` and `removeLabel`; one that opens something (a ticket
+  key, an attachment) is `Chip onClick`, and a chip that opens a menu is `Chip pressable` inside `MenuButton`, never a
+  `<button>` around a `Chip`. How far a task has got is a `ProgressBar`, how full something is (a disk) a `Meter`,
+  never a hand-made bar or a native `<progress>`. Unsaved changes waiting on Save are an `ActionBar` named "Unsaved
+  changes". A phone screen's big bottom buttons are `Button size="lg"` (48px,
   `h-control-lg`); a touch-sized control written by hand is `h-control-touch`/`size-control-touch`, never `h-11`.
 - **Touch.** Long press opens the same menu as right-click (`MenuTrigger trigger="contextMenu"`). Drag data is
   `text/plain` with a `pdt:<kind>:<id>` value (Android Chrome drops custom types); draggable rows carry a

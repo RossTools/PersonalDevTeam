@@ -35,7 +35,8 @@ describe('Updates → Remote instances', () => {
     expect(section).toHaveTextContent("Each updates on this host's stable channel");
     expect(within(section).getByText('Update win-box to v0.7.3 to link it with studio.')).toBeInTheDocument();
     expect(within(section).getByText('needs an update')).toBeInTheDocument();
-    expect(section).toHaveTextContent('v0.6.9 · VAL');
+    expect(within(section).getByText('v0.6.9')).toBeInTheDocument();
+    expect(within(section).getByText('VAL')).toBeInTheDocument();
 
     await userEvent.click(within(section).getByRole('button', { name: 'Update win-box' }));
     expect(await screen.findByText(/Busy: Claude is working/)).toBeInTheDocument();

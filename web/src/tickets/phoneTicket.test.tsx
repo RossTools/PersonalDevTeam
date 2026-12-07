@@ -179,10 +179,10 @@ describe('phone ticket screen', () => {
     renderWithQuery(<Harness t={t} />);
     await userEvent.click(screen.getByRole('button', { name: 'Stage: Ready' }));
     const sheet = await screen.findByRole('dialog', { name: 'Move to' });
-    const rows = within(within(sheet).getByRole('group', { name: 'Stages' })).getAllByRole('button');
+    const rows = within(within(sheet).getByRole('menu', { name: 'Stages' })).getAllByRole('menuitem');
     expect(rows.map((r) => r.textContent)).toEqual(['Draft', 'Ready', 'To do', 'In progress', 'Done', "Won't do"]);
-    expect(within(sheet).getByRole('button', { name: 'Ready' })).toHaveAttribute('aria-current', 'true');
-    await userEvent.click(within(sheet).getByRole('button', { name: 'To do' }));
+    expect(within(rows[1]).getByLabelText('Chosen')).toBeInTheDocument();
+    await userEvent.click(within(sheet).getByRole('menuitem', { name: 'To do' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PATCH')?.body).toEqual({ stage: 'todo' }));
   });
 

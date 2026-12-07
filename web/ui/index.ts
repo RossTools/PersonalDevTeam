@@ -83,6 +83,7 @@ export * from './CodeCard';
 export * from './ToolCard';
 export * from './PreviewBox';
 export * from './ActionBar';
+export * from './ProgressBar';
 export * from './DiffViewer';
 export * from './ImageThumb';
 export * from './SuggestionList';

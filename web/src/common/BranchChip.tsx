@@ -1,5 +1,4 @@
 import { GitBranch } from 'lucide-react';
-import { cn } from '@ui/lib/utils';
 import { Chip } from '@ui/Chip';
 import { MenuButton, type MenuEntry } from '@ui/Menu';
 import type { ForgeLinks } from '../api/gen/ForgeLinks';
@@ -26,12 +25,13 @@ export function BranchChip({ branch, forge, base, onReview, className }: BranchC
   const tree = forge ? branchUrl(forge, branch) : null;
   const compare = forge && base && base !== branch ? compareUrl(forge, base, branch) : null;
   const menu = !!tree || !!compare || !!onReview;
-  const chip = (
-    <Chip icon={<GitBranch aria-hidden />} title={branch} className={menu ? undefined : className}>
-      {branch}
-    </Chip>
-  );
-  if (!menu) return chip;
+  if (!menu) {
+    return (
+      <Chip icon={<GitBranch aria-hidden />} title={branch} className={className}>
+        {branch}
+      </Chip>
+    );
+  }
   const entries = (): MenuEntry[] => [
     ...(onReview ? [{ label: 'Review changes', onSelect: onReview }] : []),
     ...(tree ? [{ label: `Open on ${forge!.name}`, onSelect: () => open(tree) }] : []),
@@ -40,13 +40,9 @@ export function BranchChip({ branch, forge, base, onReview, className }: BranchC
   ];
   return (
     <MenuButton label={`Branch ${branch}`} entries={entries} placement="bottom start">
-      <button
-        type="button"
-        aria-label={`Branch ${branch}`}
-        className={cn('relative touch-hit inline-flex max-w-full min-w-0 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring hover:[&>span]:bg-accent', className)}
-      >
-        {chip}
-      </button>
+      <Chip pressable icon={<GitBranch aria-hidden />} aria-label={`Branch ${branch}`} className={className}>
+        {branch}
+      </Chip>
     </MenuButton>
   );
 }

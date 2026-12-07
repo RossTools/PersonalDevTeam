@@ -2,7 +2,7 @@
 // of them need updating (an older version, or a link protocol they can't speak with this one), and Update on each.
 // An instance updates on this one's channel unless its remote project there says to use its own.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Section, toast, useConfirm } from '@ui';
+import { Alert, Badge, Button, Section, SectionItem, SectionList, toast, useConfirm } from '@ui';
 import { capitalize } from '../common/text';
 import { api } from '../api/client';
 import { ApiError } from '../api/core';
@@ -34,19 +34,20 @@ function InstanceRow({ i }: { i: InstanceUpdateView }) {
       : `${reply.name} is up to date (v${reply.version}, ${reply.channel}).`);
   });
   return (
-    <li className="flex flex-col gap-1 py-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="font-medium">{i.name}</span>
-        <span className="text-meta text-muted-foreground">v{i.version} · {i.projects.join(', ')}</span>
-        <Badge tone={state.tone}>{state.label}</Badge>
-        <span className="flex-1" />
+    <SectionItem
+      title={i.name}
+      badges={<><Badge tone={state.tone}>{state.label}</Badge><span className="text-meta text-muted-foreground">v{i.version}</span></>}
+      actions={
         <Button size="sm" variant={i.needed ? 'primary' : 'secondary'} pending={updating} onClick={() => void update()}>
           Update {i.name}
         </Button>
-      </div>
-      {i.needed && <Alert tone="warning">{capitalize(i.needed)}.</Alert>}
-      {i.updateFailed && <Alert tone="error" title={`The update didn't install on ${i.name}`}>{i.updateFailed}</Alert>}
-    </li>
+      }
+      notice={(i.needed || i.updateFailed) && <>
+        {i.needed && <Alert tone="warning">{capitalize(i.needed)}.</Alert>}
+        {i.updateFailed && <Alert tone="error" title={`The update didn't install on ${i.name}`}>{i.updateFailed}</Alert>}
+      </>}
+      meta={<span>{i.projects.join(', ')}</span>}
+    />
   );
 }
 
@@ -60,9 +61,9 @@ export function InstanceUpdates() {
       label="Remote instances"
       description={`Instances working on ${v.name}'s projects. Each updates on this host's ${v.channel} channel, unless its remote project there says to use its own.`}
     >
-      <ul data-flush className="flex flex-col divide-y divide-border px-4">
+      <SectionList>
         {v.instances.map((i) => <InstanceRow key={i.instanceId} i={i} />)}
-      </ul>
+      </SectionList>
     </Section>
   );
 }

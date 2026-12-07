@@ -1,11 +1,13 @@
 import { useState, type ReactNode } from 'react';
-import { FolderGit2, GitBranch, Inbox, Tag } from 'lucide-react';
+import { FileText, FolderGit2, GitBranch, Inbox, Tag } from 'lucide-react';
 import { Button } from '@ui/Button';
 import { StatusDot, type Status } from '@ui/StatusDot';
 import { UnseenDot } from '@ui/UnseenDot';
 import { Badge } from '@ui/Badge';
 import { IconTile } from '@ui/IconTile';
 import { Chip } from '@ui/Chip';
+import { MenuButton } from '@ui/Menu';
+import { Meter, ProgressBar } from '@ui/ProgressBar';
 import { OverlapBadge } from '@ui/OverlapBadge';
 import { WatchMark } from '@ui/WatchMark';
 import { Alert } from '@ui/Alert';
@@ -147,6 +149,24 @@ function render() {
           <Chip icon={<GitBranch aria-hidden />} href="https://github.com/">main</Chip>
           <Chip icon={<Tag aria-hidden />}>bug</Chip>
           <Chip href="#PDT-42">PDT-42</Chip>
+        </Row>
+
+        <Row label="Chip onClick / pressable (a MenuButton's trigger)">
+          <Chip onClick={() => {}} title="Fix the login redirect">PDT-42</Chip>
+          <Chip icon={<FileText aria-hidden />} onClick={() => {}}>build.log</Chip>
+          <MenuButton label="Branch feature/login" placement="bottom start" entries={() => [{ label: 'Copy branch name', onSelect: () => {} }]}>
+            <Chip pressable icon={<GitBranch aria-hidden />} aria-label="Branch feature/login">feature/login</Chip>
+          </MenuButton>
+        </Row>
+
+        <Row label="ProgressBar / Meter">
+          <div className="flex w-full max-w-xs flex-col gap-2">
+            <ProgressBar label="Setup progress" value={3} max={5} tone="running" className="w-full" />
+            <ProgressBar label="Uploading build.log" value={0.4} className="w-24" />
+            <Meter label="Disk used" value={62} max={100} tone="neutral" className="w-24" />
+            <Meter label="Disk used (low)" value={91} max={100} tone="waiting" className="w-24" />
+            <Meter label="Disk used (critical)" value={98} max={100} tone="failed" className="w-24" />
+          </div>
         </Row>
 
         <Row label="Chip onRemove">

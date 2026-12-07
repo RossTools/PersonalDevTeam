@@ -3,7 +3,7 @@
 // phones open the same list in a sheet from the top bar.
 import { useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { ListChecks, PanelRightClose } from 'lucide-react';
-import { IconButton } from '@ui';
+import { Badge, IconButton } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { TodoList, type TodoFocus } from '../todos/TodoList';
@@ -126,7 +126,7 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
           className="flex flex-1 flex-col items-center gap-1 pt-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <ListChecks aria-hidden className="size-4" />
-          {count > 0 && <span aria-hidden className="text-2xs font-medium tabular-nums">{count > 99 ? '99+' : count}</span>}
+          {count > 0 && <Badge aria-hidden size="sm" count={count} />}
         </button>
       </aside>
     );

@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ExternalLink, FileStack, PanelRightClose, Plus, X } from 'lucide-react';
-import { ContextMenu, IconButton, SegmentedControl, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
+import { Badge, ContextMenu, IconButton, SegmentedControl, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DocumentsBeside } from '../api/gen/DocumentsBeside';
@@ -292,7 +292,7 @@ export function DocumentsBesideLayout({ sessionId, phone, children }: { sessionI
             className="flex flex-1 flex-col items-center gap-1 pt-2 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
           >
             <FileStack aria-hidden className="size-4" />
-            <span aria-hidden className="text-2xs font-medium tabular-nums">{count}</span>
+            <Badge aria-hidden size="sm" count={count} />
             <ChevronLeft aria-hidden className="size-3" />
           </button>
         </aside>

@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Paperclip, Trash2, X } from 'lucide-react';
-import { Button, EmptyState, IconButton, useConfirm } from '@ui';
+import { Button, EmptyState, IconButton, ProgressBar, useConfirm } from '@ui';
 import { api } from '../api/client';
 import type { TicketAttachment } from '../api/gen/TicketAttachment';
 import { AttachmentImage, AttachmentLink } from '../common/AttachmentViews';
@@ -95,12 +95,7 @@ export function UploadList({ uploads, onDismiss }: { uploads: Upload[]; onDismis
               </IconButton>
             </>
           ) : (
-            <progress
-              aria-label={`Uploading ${u.name}`}
-              value={u.progress}
-              max={1}
-              className="h-1.5 w-24 shrink-0 accent-primary"
-            />
+            <ProgressBar label={`Uploading ${u.name}`} value={u.progress} className="w-24 shrink-0" />
           )}
         </li>
       ))}
