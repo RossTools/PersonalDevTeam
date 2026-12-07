@@ -215,27 +215,27 @@ pub(crate) fn remove_on_disk(
     delete_branch: bool,
 ) -> Result<Option<String>, ApiError> {
     let there = path.is_dir();
-    if there {
-        if !force && pdt_git::is_dirty(path)? {
-            return Err(ApiError::conflict(
-                codes::WORKTREE_DIRTY,
-                "this worktree has uncommitted changes; remove it anyway to discard them",
-            ));
-        }
-        pdt_git::remove_worktree(repo, path, force)?;
+    if there && !force && pdt_git::is_dirty(path)? {
+        return Err(ApiError::conflict(
+            codes::WORKTREE_DIRTY,
+            "this worktree has uncommitted changes; remove it anyway to discard them",
+        ));
     }
-    // Removals asked for at once (PDT-873): `git branch -D` takes the repository's `packed-refs.lock` and fails when
-    // another holds it longer than git waits, so the repository-wide steps go one at a time. Folders still go at once.
+    // Removals asked for at once (PDT-873) go one at a time: `git branch -D` takes the repository's `packed-refs.lock`
+    // and fails when another holds it longer than git waits, and `git worktree remove` fails reading
+    // `.git/worktrees/*` while another deletes its entry there.
     let lock = repo_lock(repo);
     let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
-    if !there {
+    if there {
+        pdt_git::remove_worktree(repo, path, force)?;
+    } else {
         pdt_git::prune_worktrees(repo)?;
     }
     // The folder is gone either way; a branch that won't delete is reported, not fatal.
     Ok(if delete_branch { pdt_git::delete_branch(repo, branch).err().map(|e| e.to_string()) } else { None })
 }
 
-/// The lock of `repo`'s branch deletions and prunes ([`remove_on_disk`]).
+/// The lock of `repo`'s removals ([`remove_on_disk`]).
 fn repo_lock(repo: &FsPath) -> Arc<Mutex<()>> {
     static LOCKS: LazyLock<Mutex<HashMap<PathBuf, Arc<Mutex<()>>>>> = LazyLock::new(Default::default);
     let mut locks = LOCKS.lock().unwrap_or_else(|e| e.into_inner());
