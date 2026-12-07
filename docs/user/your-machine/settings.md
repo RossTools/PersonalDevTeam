@@ -219,11 +219,12 @@ Each project has its own sections. A personal project (one without a repository)
 - **Agents**: **Agent credentials** for this project, and the **Agent permission mode for workflow steps**.
 - **Review**: **Merge through pull requests**: **Merge…** only turns on auto-merge for the pull request, and never
   merges on your machine.
-- **Pipeline and policies**: who may merge, approvals, whether **An automated merge waits for green CI**, **When to
-  resolve conflicts** (at merge time or immediately), how many tickets run at once, auto-start, **Hot areas** (where
-  auto-start runs one ticket at a time), whether the PM acts without asking, whether
+- **Pipeline and policies**, in three groups. **Merging**: who may merge, approvals, whether **An automated merge
+  waits for green CI**, and **When to resolve conflicts** (at merge time or immediately). **Starting work**: how many
+  tickets run at once, auto-start, and **Hot areas** (where auto-start runs one ticket at a time). **Without asking**:
+  whether the PM acts without asking, whether
   [agents change documents without asking](../using-pdt/documents.md#let-agents-change-documents-without-asking), and
-  whether **Triaged tickets** wait in your Inbox for approval. See [Workflows](../automation/workflows.md#pipeline-settings) and
+  whether **Triaged tickets** wait in your Inbox for approval. Open a setting's list to see what each choice does. See [Workflows](../automation/workflows.md#pipeline-settings) and
   [Personas and approvals](../automation/personas-and-approvals.md#approvals-and-merging).
 - **Plugins**: which Jira project, Buildkite pipeline or other service this project's issues and CI live in.
 - **Documents**: the [documents](../using-pdt/documents.md) linked to the project, with **Add**, and its own
