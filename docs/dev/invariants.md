@@ -322,7 +322,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   at once, and a command that lists the worktrees (`worktree add`, `worktree remove`, `branch -D`) fails on one another
   process is making or removing. pdt-git's runners try a command again on those failures (`retry_race`), a
   `worktree add` only while its folder isn't there (a hook's git can fail that way after the worktree is made) and a
-  `worktree remove` only while it is, and `ensure_excluded` rewrites `info/exclude` one at a time.
+  `worktree remove` only while it is, and `ensure_excluded` rewrites `info/exclude` one at a time. PDT's own removals
+  still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
+  check runs at once.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
   drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
