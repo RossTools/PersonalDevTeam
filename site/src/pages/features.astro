@@ -15,6 +15,7 @@ import inboxShot from '../assets/screens/inbox.webp';
 import phoneShot from '../assets/screens/phone.webp';
 import secretsShot from '../assets/screens/secrets.webp';
 import { downloadUrl, siteLinks, STABLE_PORT } from '../links.mjs';
+import { shipped } from '../shipped.mjs';
 
 const links = siteLinks(import.meta.env.BASE_URL);
 // The runs-locally diagram, for screen readers: the boxes say the same.
@@ -81,8 +82,12 @@ const areas = [
 		points: [
 			['Docs and sheets.', 'Markdown docs, and spreadsheets with formulas, formats, sorting, filters and charts, kept as files on your machine; or Google Docs and Sheets with the Google plugin.'],
 			['Linked to tickets.', 'Create a design doc from a ticket, and the agents working on it read it before they start.'],
-			['Agents ask before they write.', 'Reading never asks; a change waits for your Allow in the Inbox, unless the project lets agents change their ticket\'s documents.'],
-			['Comments and watching.', 'Comment on a heading, a selection or cells, and agents answer; watch a document to hear what changed.'],
+			shipped('agentsChangeDocuments')
+				? ['Agents ask before they write.', 'Reading never asks; a change waits for your Allow in the Inbox, unless the project lets agents change their ticket\'s documents.']
+				: ['Agents ask before they write.', 'Reading never asks; a change waits for your Allow in the Inbox.'],
+			shipped('watchDocuments')
+				? ['Comments and watching.', 'Comment on a heading, a selection or cells, and agents answer; watch a document to hear what changed.']
+				: ['Comments.', 'Comment on a heading, a selection or cells, and agents answer.'],
 		],
 		docs: ['Documents', 'using-pdt/documents'],
 		shots: [],
