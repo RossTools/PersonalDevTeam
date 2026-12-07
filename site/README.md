@@ -10,7 +10,7 @@ The project website: a landing page and the docs, built with [Astro](https://ast
   section per area of PDT, each with its screenshots and a link to its user docs; the landing page's feature cards link
   to its sections). Both stand outside Starlight, in `src/layouts/Landing.astro` (head, nav, footer) with the styles in
   `src/styles/landing.css` and their links in `src/links.mjs`. The Features page's wording follows the user docs:
-  claim only what ships, and change it when they change.
+  claim only what the newest release ships ("Which docs the site publishes"), and change it when they change.
 - `src/pages/docs/index.astro` is the docs home: a card per section of the user docs. The docs pages themselves are
   the repository's Markdown, read in place from `../docs`: the user docs in `user/` (the main docs, at
   `/docs/<section>/<page>/`, or `/docs/<section>/` for a page named after its section; their sections and pages, in sidebar order, are `USER_SECTIONS` in `src/docs-pages.mjs`,
@@ -106,6 +106,16 @@ with the release that ships it. `pages.yml` runs `scripts/site-release-docs.sh` 
 files back to the tag's (pages added since are removed), and the release workflow runs `pages.yml` once it publishes
 a stable release. The sidebar and the docs home leave out a page `USER_SECTIONS` lists that the release doesn't have
 yet (`presentSections` in `src/docs-pages.mjs`).
+
+The site's own pages (the landing, Features and Privacy pages, `src/pages/`) and the docs home's section summaries
+deploy from `main` too, but must stay true of the release the Download buttons install. So a claim there about a
+feature that isn't in the newest stable release yet waits for it: name the claim in `CLAIMS` (`src/shipped.mjs`), the
+docs page that describes the feature and, when the page itself is older, a line of it that is new, and show the claim
+only when `shipped('<name>')` is true. The deploy finds the release's docs, so the claim appears with the release that
+ships it; a test fails when main's docs no longer have the page or line. A section summary that names a page the
+release may lack is a function of the pages present (the Your machine one, for remote projects). Once a release has
+the feature, drop its `CLAIMS` entry and the condition. A claim about behaviour that changed since the release (a
+default, say) is worded to be true of both.
 
 So a fix to a page about something already released also waits for the next release. Local builds and CI's `site`
 job build the checkout's docs as they are; to see what the deploy will publish, run `scripts/site-release-docs.sh`
