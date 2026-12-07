@@ -78,14 +78,23 @@ describe('issue links', () => {
     );
   });
 
-  it('unlinks an issue from its menu', async () => {
-    const calls = stub(ticket(1, { external: [manual] }), { 'DELETE /api/tickets/t1/issues': ticket(1) });
+  it('unlinks an issue from its menu, and Undo links it again as it was', async () => {
+    const calls = stub(ticket(1, { external: [manual] }), {
+      'DELETE /api/tickets/t1/issues': ticket(1),
+      'POST /api/tickets/t1/issues/relink': ticket(1, { external: [manual] }),
+    });
     view();
     await userEvent.click(await screen.findByRole('button', { name: 'Issue o/r#12' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Unlink' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'DELETE')?.path).toBe('/api/tickets/t1/issues?system=github&key=o%2Fr%2312'),
     );
+    // The server puts it back as it was (not linking it by hand, which would lose how it was made).
+    await userEvent.click(within((await screen.findByText('Unlinked o/r#12')).closest('li')!).getByRole('button', { name: 'Undo' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/api/tickets/t1/issues/relink')?.body).toEqual({ system: 'github', key: 'o/r#12' }),
+    );
+    expect(calls.some((c) => c.method === 'POST' && c.path === '/api/tickets/t1/issues')).toBe(false);
   });
 
   it("unlinking hands focus to the next issue's menu, then to Link issue… once none are left", async () => {
@@ -145,7 +154,7 @@ describe('issue links', () => {
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove link' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/tickets/t1/web-links/w1')).toBe(true));
     // Undo on the toast adds it back.
-    await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
+    await userEvent.click(within((await screen.findByText('Removed link Docs')).closest('li')!).getByRole('button', { name: 'Undo' }));
     await waitFor(() =>
       expect(calls.find((c) => c.method === 'POST' && c.path === '/api/tickets/t1/web-links')?.body).toEqual({ url: 'https://docs.example.com/x', label: 'Docs' }),
     );

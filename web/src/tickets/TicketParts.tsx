@@ -23,7 +23,7 @@ import { PRIORITIES, PRIORITY_LABEL } from '../common/PriorityIcon';
 import { STAGE_LABEL } from '../common/StageStepper';
 import { TicketKey } from '../common/TicketKey';
 import { useWatches, Watchers } from '../common/Watch';
-import { actionError, useAction, useFormAction } from '../common/useAction';
+import { actionError, runAction, useAction, useFormAction } from '../common/useAction';
 import { moveTicket, patchTicket, useOpenSession, useOpenTicket } from './actions';
 import { ParentField } from './PartsSection';
 import { eventTitle, LINK_ROLE_LABEL, linkCall, linkRole, STAGES, type LinkRole, type TrackerLabel } from './model';
@@ -349,10 +349,16 @@ const ROLES: LinkRole[] = ['blockedBy', 'blocks', 'related'];
 function LinkRow({ ticket, link }: { ticket: Ticket; link: LinkedTicket }) {
   const qc = useQueryClient();
   const open = useOpenTicket();
+  // Removed at once, with Undo on its toast: it links the same ticket again the same way (a blocked-by link blocks again).
   const [remove] = useAction(async () => {
     const c = linkCall(ticket.id, link.id, linkRole(link));
     await api.unlinkTicket(c.from, { to: c.to, kind: c.kind });
     invalidateTickets(qc, [ticket.id, link.id]);
+    const undo = () => void runAction(async () => {
+      await api.linkTicket(c.from, { to: c.to, kind: c.kind });
+      invalidateTickets(qc, [ticket.id, link.id]);
+    });
+    toast.success(`Removed link to ${link.key}`, { action: { label: 'Undo', onClick: undo } });
   });
   const openIt = () => open({ id: link.id, projectId: ticket.projectId });
   return (
