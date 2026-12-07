@@ -774,7 +774,9 @@ update token) through the `secrets::Redacting` store that wraps `AppState::secre
 outside the agent's sandbox and permission mode, so they are asking tools (out of Claude's `--allowedTools`; the
 Inbox for other agents) unless `Session::asks_nothing`, and the PM's "act without asking" never covers them. Each must
 name a secret, and pdt-core `secret::checkout_path` plus the on-disk checks in `vault.rs` keep their folder and file
-inside the session's folder, out of `.git`, and off symlinks (the file is opened `O_NOFOLLOW`). Code: pdt-api
+inside the session's folder, out of `.git`, and off symlinks (`write_secret_file` makes its folders and
+file through a cap-std handle on the session's folder, the file not followed, so a folder swapped for a symlink after
+the checks can't lead it out). Code: pdt-api
 `vault.rs` and `secrets.rs`, pdt-store `secrets.rs`.
 
 **GitHub.** The forge (`crates/pdt-github`) signs in with the OAuth device flow or a pasted token; logins are stored
