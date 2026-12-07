@@ -162,11 +162,11 @@ approvals and failed runs to a chat channel. These set the **Notification rules*
 
 ## Keyboard shortcuts
 
-Every shortcut, grouped (tabs, going places, panels, the Inbox), with a search box. Each row shows its key and how
-it is pressed: after the prefix, anywhere, or in the Inbox.
+Every action, grouped (tabs, going places, panels, the Inbox), with a search box. Each action has one row, with its
+keys in columns: **Anywhere**, **After** the prefix, or **In the Inbox**. An action may have two keys in a column.
 
-- **Record** takes the next key you press; **Esc** cancels. The new key works at once, in every browser that opens
-  PDT, and is kept over a restart.
+- Click a key to change it: the next key you press takes its place; **Esc** cancels. A **+** adds a key where the
+  action has none on. The new key works at once, in every browser that opens PDT, and is kept over a restart.
 - A key another shortcut already has asks first: **Swap** gives that one your old key, **Cancel** keeps both as they
   were. Resetting a shortcut to a default another one has now asks the same.
 - A key the terminal or an agent needs (**Ctrl+C**, **Ctrl+D**, **Ctrl+K**, **Ctrl+R** and the like), or one the
@@ -175,7 +175,7 @@ it is pressed: after the prefix, anywhere, or in the Inbox.
   **⌘K**) warns too.
 - Two shortcuts that share a key (a new default that matches one of yours) are both flagged; only one of them runs
   until you give one another key.
-- **⋯** turns a shortcut off or resets it to its default; **Reset all…** puts every key back.
+- **⋯** turns one of the row's keys off or resets the row to its defaults; **Reset all…** puts every key back.
 - **Prefix** changes **Ctrl+]**, the key the chords start with.
 
 The command palette, the list of shortcuts (**Ctrl+]** then **?**), tooltips and menus show your keys.
