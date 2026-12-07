@@ -1054,7 +1054,7 @@ async fn a_timed_out_steps_question_stays_open_and_its_late_answer_reaches_the_n
     let t = ticket(&env, "Unclear").await;
     let mut doc = review_doc(
         r#"mcp: ask_user {"questions": [{"question": "Which file?", "choices": ["a.txt"]}]}"#,
-        json!({"maxRuntimeMs": 1500}),
+        json!({"maxRuntimeMs": 600_000}),
     );
     doc["nodes"].as_array_mut().unwrap().push(json!({"id": "gave_up", "kind": "end", "version": 1}));
     doc["edges"].as_array_mut().unwrap().push(json!({"from": "review", "port": "timeout", "to": "gave_up"}));
@@ -1064,6 +1064,13 @@ async fn a_timed_out_steps_question_stays_open_and_its_late_answer_reaches_the_n
         tick_until(&env, "the question", || async { inbox(&env).await.into_iter().find(|i| i["kind"] == "question") })
             .await;
     assert_eq!(q["body"]["blocking"], true, "blocking by default: {q}");
+    // The step times out once it has asked, not on a clock the question can lose to on a slow machine (PDT-876): a
+    // question asked after its step ended has no step, and is still the session's to answer.
+    let step_id = q["stepId"].as_str().expect("asked in its step");
+    let mut step = env.state.store.get_step(step_id).await.unwrap().unwrap();
+    step.wake_at = Some(0);
+    env.state.store.put_step(&step).await.unwrap();
+    env.state.store.wake_workflow_run(&id, 0).await.unwrap();
     let r = run_ended(&env, &id).await;
     let step = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "review").unwrap().clone();
     assert_eq!(step["port"], "timeout", "{r:#}");
