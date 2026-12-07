@@ -221,6 +221,17 @@ fn refs_ok(c: &CommandConfig) -> Result<(), String> {
              attempt or a full path"
         ));
     }
+    // PDT-875: `sh` with no script file reads its code from stdin, where `input` goes.
+    if c.script.is_none()
+        && let Some(reader) = stdin_code_reader(c)
+        && let Some(r) =
+            pdt_core::workflow::refs::refs_in(&c.input).into_iter().find(|r| r.split('.').next() != Some("params"))
+    {
+        return Err(format!(
+            "input can't use {{{{{r}}}}}: {reader} reads its code from stdin, so it would run as code. {}",
+            use_env(&r)
+        ));
+    }
     Ok(())
 }
 
@@ -299,6 +310,57 @@ fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
         .flat_map(|a| data_refs(a))
         .next()
         .map(|r| (r, "a flag of a shell or interpreter can carry code".into()))
+}
+
+/// Shells, for which `-s` (alone or in a cluster) means "read the script from stdin".
+const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh"];
+
+/// The shell or interpreter (the program, or one it starts: `env sh`) that reads its code from stdin, if one does:
+/// nothing names a script file or hands it code (no args, options only, `-s`, `-`, `pwsh -Command -`). `env -S` could
+/// start anything.
+fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
+    let names: Vec<String> = std::iter::once(&c.program).chain(&c.args).map(|a| base_name(a)).collect();
+    if names.iter().any(|n| n == "env") && c.args.iter().any(|a| split_string_flag(a)) {
+        return Some("the program env -S starts".into());
+    }
+    let at = names.iter().position(|n| INTERPRETERS.contains(&n.as_str()))?;
+    let name = names[at].as_str();
+    let reads = Some(name.to_string());
+    let powershell = matches!(name, "powershell" | "pwsh");
+    let shell = SHELLS.contains(&name);
+    // The interpreter's own args: all of them for the program, those after it when another program starts it.
+    let mut args = c.args[at..].iter().map(|a| a.trim());
+    while let Some(a) = args.next() {
+        if a == "-" {
+            return reads;
+        }
+        // Flags that take the next arg as their value, not a script file.
+        if matches!(a, "-o" | "+o" | "-O" | "+O" | "-W" | "-X" | "-I") {
+            args.next();
+            continue;
+        }
+        // A shell's cluster (`-eus`): `c` takes code from the args, `s` reads it from stdin, the rest are settings.
+        if shell
+            && let Some(f) = a.strip_prefix('-').filter(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphabetic()))
+        {
+            if f.contains('c') {
+                return None;
+            }
+            if f.contains('s') {
+                return reads;
+            }
+            continue;
+        }
+        // Code or a script given on the command line, unless it is `-` (stdin).
+        if code_flag(a, powershell) || (powershell && file_flag(a)) {
+            return if args.next() == Some("-") { reads } else { None };
+        }
+        let option = a.starts_with(['-', '+']) || (name == "cmd" && a.starts_with('/'));
+        if !option {
+            return None;
+        }
+    }
+    reads
 }
 
 /// `/usr/bin/python3.12` → `python`; `C:\\Windows\\cmd.exe` → `cmd`.

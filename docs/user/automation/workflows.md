@@ -368,7 +368,8 @@ Put each one in the step's **env** (`"TITLE": "{{trigger.title}}"`) and use `"$T
 PowerShell); a workflow whose script still uses them fails at that step until you move them. The same goes for the
 **args** of a shell or interpreter that could run them as code: all of its args once one hands it code (`sh -c`,
 `python -c`, `node -e`, `cmd /C`, `pwsh -Command`), all of PowerShell's unless `-File` names a script, and any of its
-flags (`--eval=…`). The **program** and **cwd** can't use them at all. Any other program's **args** take them as they
+flags (`--eval=…`). Its **input** can't use them either when it reads its code from stdin, with no script file or
+code in its args (`sh`, `bash -s`, `python -`). The **program** and **cwd** can't use them at all. Any other program's **args** take them as they
 are; put `--` before them when a value could start with `-`.
 
 A step that can't run as set up (no project to work on, a repository that isn't `owner/name`) fails the run at once
