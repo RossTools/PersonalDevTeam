@@ -6,7 +6,7 @@ import { branchUrl } from '../projects/forgeLinks';
 import { Button, EmptyState, IconButton, Link, ListHeading, Sheet, Skeleton, toast, useConfirm, useThemePref, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { Place } from '../common/PlacePicker';
-import { buttonNamed } from '../common/focusLost';
+import { buttonNamed } from '@ui/lib/focusLost';
 import { runAction } from '../common/useAction';
 import { useAgentAvailability } from '../common/useAgentAvailability';
 import { EmptyPane } from '../common/EmptyPane';

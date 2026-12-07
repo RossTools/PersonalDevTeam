@@ -389,7 +389,7 @@ export function TicketLinks({ ticket }: { ticket: Ticket }) {
           <Button variant="ghost" size="sm" compact onClick={() => setLinking(true)}>
             <Link2 aria-hidden /> Link ticket…
           </Button>
-          <Button variant="ghost" size="sm" compact onClick={() => setLinkingIssue(true)}>
+          <Button variant="ghost" size="sm" compact data-link-issue onClick={() => setLinkingIssue(true)}>
             Link issue…
           </Button>
         </span>

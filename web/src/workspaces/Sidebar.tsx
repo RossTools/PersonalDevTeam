@@ -6,7 +6,7 @@ import type { Workspace } from '../api/gen/Workspace';
 import { AgentDot, AgentLabel, itemState, rollup } from '../common/AgentState';
 import { SessionKindIcon } from '../common/SessionKindIcon';
 import { ProjectKey } from '../common/BranchChip';
-import { listRows } from '../common/focusLost';
+import { listRows } from '@ui/lib/focusLost';
 import { InlineRename } from '../common/InlineRename';
 import { runAction } from '../common/useAction';
 import { DROP_KINDS, droppedOf } from './dnd';

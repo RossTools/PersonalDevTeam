@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { listRows } from '../common/focusLost';
+import { listRows } from '@ui/lib/focusLost';
 import { Plus } from 'lucide-react';
 import { IconButton, List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, UnseenDot, WatchMark, useMenuAt } from '@ui';
 import { useAllWatches } from '../common/Watch';

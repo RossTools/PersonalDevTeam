@@ -456,4 +456,22 @@ describe('backlog', () => {
     expect(await within(saved).findByRole('row', { name: /Mine/ })).toBeInTheDocument();
     expect(JSON.parse(localStorage.getItem('pdt.tickets.savedFilters')!).map((f: { id: string }) => f.id)).toEqual(['fa', 'fb']);
   });
+
+  it('deleting a saved filter hands focus to the next one, else the one before', async () => {
+    localStorage.setItem('pdt.tickets.savedFilters', JSON.stringify([
+      { id: 'fa', name: 'Mine', projectId: null, filters: {} },
+      { id: 'fb', name: 'Hot', projectId: null, filters: {} },
+    ]));
+    stub();
+    renderWithQuery(<Harness />);
+    const saved = await screen.findByRole('grid', { name: 'Saved filters' });
+    const del = async (name: string) => {
+      await userEvent.pointer({ keys: '[MouseRight]', target: within(saved).getByRole('row', { name: new RegExp(name) }) });
+      await userEvent.click(within(await screen.findByRole('menu', { name: `Saved filter ${name}` })).getByRole('menuitem', { name: 'Delete' }));
+    };
+    await del('Mine');
+    await waitFor(() => expect(within(saved).getByRole('row', { name: /Hot/ })).toHaveFocus());
+    await del('Hot');
+    await waitFor(() => expect(within(saved).getByRole('row', { name: /Ready to start/ })).toHaveFocus());
+  });
 });

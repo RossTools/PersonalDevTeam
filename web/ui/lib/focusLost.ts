@@ -42,9 +42,22 @@ export function useKeepFocus(): (from: Element | null | undefined, to: Refocus['
   }, []);
 }
 
-/** The rows of the List (React Aria's grid) under `root`, in order. */
+/** The rows of the List or TreeView (React Aria's grid or treegrid) under `root`, in order. */
 export function listRows(root: ParentNode | null | undefined): HTMLElement[] {
   return root ? [...root.querySelectorAll<HTMLElement>('[role="row"][data-key]')] : [];
+}
+
+/**
+ * For `useKeepFocus`: the row that takes a removed row's place in its List or TreeView (the one before, when it was
+ * the last), else what `fallback` finds (the whole list went).
+ */
+export function rowInPlaceOf(from: Element, fallback?: () => HTMLElement | null | undefined): () => HTMLElement | null | undefined {
+  const list = from.closest('[role="grid"], [role="treegrid"]');
+  const at = Math.max(0, listRows(list).findIndex((r) => r.contains(from)));
+  return () => {
+    const rows = list?.isConnected ? listRows(list) : [];
+    return rows[Math.min(at, rows.length - 1)] ?? fallback?.();
+  };
 }
 
 /**

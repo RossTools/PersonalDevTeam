@@ -12,7 +12,7 @@ import type { MessageSource } from '../api/gen/MessageSource';
 import type { PdtMessage } from '../api/gen/PdtMessage';
 import type { PendingMessage } from '../api/gen/PendingMessage';
 import { downloadUrl } from '../common/download';
-import { focusLost } from '../common/focusLost';
+import { focusLost } from '@ui/lib/focusLost';
 import { Markdown } from '../common/Markdown';
 import { formatBytes } from '../common/text';
 import { readViewState, useViewKey, writeViewState } from '../common/viewState';

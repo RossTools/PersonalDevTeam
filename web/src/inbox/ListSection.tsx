@@ -2,7 +2,7 @@
 // shows as it goes away (PDT-547). Needs you's sections, Snoozed and Recently answered all use it.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, List, ListHeading } from '@ui';
-import { listRows } from '../common/focusLost';
+import { listRows } from '@ui/lib/focusLost';
 
 export function CollapsibleListSection<T>({ label, heading, items, rowId, limit, open = false, onAction, children }: {
   label: string;
@@ -60,17 +60,4 @@ export function CollapsibleListSection<T>({ label, heading, items, rowId, limit,
       )}
     </section>
   );
-}
-
-/**
- * For `useKeepFocus`: the row that takes a removed row's place in its List (the one before, when it was the last),
- * else what `fallback` finds (the whole section went).
- */
-export function rowInPlaceOf(from: Element, fallback?: () => HTMLElement | null | undefined): () => HTMLElement | null | undefined {
-  const list = from.closest('[role="grid"]');
-  const at = Math.max(0, listRows(list).findIndex((r) => r.contains(from)));
-  return () => {
-    const rows = list?.isConnected ? listRows(list) : [];
-    return rows[Math.min(at, rows.length - 1)] ?? fallback?.();
-  };
 }

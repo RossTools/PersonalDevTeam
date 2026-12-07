@@ -72,7 +72,8 @@ describe('documents', () => {
     expect(screen.getByRole('button', { name: 'Filter · 1' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Clear the filter Sheets' }));
     expect(await within(list).findByText('Plan')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Filter' })).toBeInTheDocument();
+    // The chip went with its × in it: focus goes back to Filter.
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Filter' })).toHaveFocus());
     await userEvent.type(screen.getByRole('searchbox', { name: 'Search documents' }), 'zzz');
     expect(await screen.findByText('No document matches.')).toBeInTheDocument();
   });
@@ -197,6 +198,32 @@ describe('documents', () => {
     await userEvent.click(within(confirm).getByRole('button', { name: 'Remove from PDT' }));
     await waitFor(() => expect(gone).toHaveBeenCalled());
     expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/documents/d1')).toBe(true);
+  });
+
+  it("unlinking a chip on a document page hands focus to the next chip's ×, then to + Project", async () => {
+    let current = doc('d1', 'Plan', {
+      tickets: [
+        { id: 't1', key: 'PDT-1', title: 'Faster', projectId: 'p1' },
+        { id: 't2', key: 'PDT-2', title: 'Smaller', projectId: 'p1' },
+      ],
+    });
+    stubApi({
+      'GET /api/documents/d1': () => current,
+      'GET /api/documents/d1/content': { content: { kind: 'doc', markdown: 'Ship it.', version: '1' }, embedUrl: null },
+      'GET /api/documents/providers': providers,
+      'GET /api/projects': [project],
+      'DELETE /api/documents/d1/links': (c) => {
+        const { ticketId } = c.body as { ticketId: string };
+        current = { ...current, tickets: current.tickets.filter((t) => t.id !== ticketId) };
+        return current;
+      },
+    });
+    renderWithQuery(<DocumentPage id="d1" phone={false} onGone={() => {}} />);
+    const links = await screen.findByRole('group', { name: 'Links' });
+    await userEvent.click(within(links).getByRole('button', { name: 'Unlink PDT-1' }));
+    await waitFor(() => expect(within(links).getByRole('button', { name: 'Unlink PDT-2' })).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(within(links).getByRole('button', { name: 'Link a project' })).toHaveFocus());
   });
 
   it('shows the changes agents made without asking, with their diff (PDT-618)', async () => {

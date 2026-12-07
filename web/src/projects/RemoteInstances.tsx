@@ -10,7 +10,7 @@ import type { RemoteInstancesView } from '../api/gen/RemoteInstancesView';
 import { AutoSaveText } from '../common/AutoSave';
 import { copyToClipboard } from '../common/clipboard';
 import { LoadError } from '../common/QueryStatus';
-import { itemInPlaceOf, useKeepFocus } from '../common/focusLost';
+import { itemInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { formatBytes } from '../common/text';
 import { useAction } from '../common/useAction';
 import type { PlacementSettings } from '../api/gen/PlacementSettings';

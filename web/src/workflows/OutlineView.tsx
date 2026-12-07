@@ -1,12 +1,13 @@
 // The outline view: the document as a tree of steps with a branch per port (TreeView: Up/Down move, Left/Right
 // close and open, Enter opens a step's panel). Each step's ⋯ menu (or right-click, Shift+F10) adds, moves and removes.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { CornerDownRight, Plus } from 'lucide-react';
 import {
   Button, EmptyState, MenuButton, Popover, SectionLabel, StatusDot, TreeView, useMenuAt, type MenuEntry, type Status,
   type TreeNode,
 } from '@ui';
 import type { FlowStatus } from '@ui/FlowGraph';
+import { rowInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import type { KindSpec } from '../api/gen/KindSpec';
 import type { WorkflowCheck } from '../api/gen/WorkflowCheck';
 import type { WorkflowDoc } from '../api/gen/WorkflowDoc';
@@ -40,7 +41,7 @@ function AddStep({ catalog, onPick, label = 'Add step', triggers = false }: { ca
     <Popover
       label={label}
       className="w-80 p-0"
-      trigger={<Button size="sm" variant="ghost" className="text-muted-foreground"><Plus aria-hidden /> {label}</Button>}
+      trigger={<Button size="sm" variant="ghost" className="text-muted-foreground" data-add-trigger={triggers || undefined}><Plus aria-hidden /> {label}</Button>}
     >
       {({ close }) => <KindList catalog={catalog} triggers={triggers} onPick={(k) => { close(); onPick(k); }} />}
     </Popover>
@@ -63,6 +64,15 @@ export function OutlineView({ doc, onChange, catalog, check, selected, onSelect,
   const { openMenu, menu: menuAt } = useMenuAt();
   // Every branch starts open; the user's closed ones are kept by key, so a step added later shows open.
   const [closed, setClosed] = useState<ReadonlySet<string>>(new Set());
+  // Remove takes the step's row (and its menu's button) away: focus goes to the row in its place, else Add trigger.
+  const keep = useKeepFocus();
+  const box = useRef<HTMLDivElement>(null);
+  const remove = (id: string) => {
+    const row = box.current?.querySelector(`[role="row"][data-key="${CSS.escape(stepKey(id))}"]`);
+    if (row) keep(row, rowInPlaceOf(row, () => box.current?.querySelector<HTMLElement>('[data-add-trigger]')));
+    edit!(removeNode(doc, id));
+    if (selected === id) onSelect(null);
+  };
   const firstPort = (id: string) => portsOf(doc.nodes.find((n) => n.id === id)!, catalog, check)[0]?.id ?? 'out';
 
   const insert = (kind: KindSpec, after?: { node: string; port: string }) => {
@@ -89,7 +99,7 @@ export function OutlineView({ doc, onChange, catalog, check, selected, onSelect,
       { label: 'Move up', disabled: !canMove(doc, catalog, id, 'up'), onSelect: () => edit(moveInChain(doc, catalog, id, 'up', firstPort)) },
       { label: 'Move down', disabled: !canMove(doc, catalog, id, 'down'), onSelect: () => edit(moveInChain(doc, catalog, id, 'down', firstPort)) },
       { separator: true },
-      { label: 'Remove', danger: true, onSelect: () => { edit(removeNode(doc, id)); if (selected === id) onSelect(null); } },
+      { label: 'Remove', danger: true, onSelect: () => remove(id) },
     );
     return entries;
   };
@@ -167,7 +177,7 @@ export function OutlineView({ doc, onChange, catalog, check, selected, onSelect,
 
   const loose = tree.loose.flatMap(item);
   return (
-    <div className="min-h-0 flex-1 overflow-auto p-3">
+    <div ref={box} className="min-h-0 flex-1 overflow-auto p-3">
       {view('Steps', tree.roots.flatMap(item), doc.nodes.length === 0)}
       {edit && <AddStep catalog={catalog} triggers label="Add trigger" onPick={(k) => insert(k)} />}
       {loose.length > 0 && (
