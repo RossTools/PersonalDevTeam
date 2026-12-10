@@ -4,7 +4,7 @@
 //! node's id, title and ports beside the tool's name and flags, and how each one shapes the output.
 
 use super::tool_info;
-use crate::mcp::tools::{Cx, confirmable};
+use crate::mcp::tools::{Cx, confirm_each_time, confirmable};
 use crate::routes::AppState;
 use crate::workflow::catalog::{BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, parse, ports, schema_of};
 use pdt_core::integration::ToolDecl;
@@ -57,6 +57,18 @@ pub struct ActionCx<'a> {
     pub session: Option<&'a pdt_core::session::Session>,
 }
 
+/// How an asking or public-posting tool's call is put to the user ([`Action::approval`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Approval {
+    /// As the tool's flags and the project's policy say (a workflow step runs a public-posting call unasked).
+    Policy,
+    /// The user's yes to this very call, in a step or not, whatever the policy: it acts on someone else's pull request
+    /// or issue (PDT-879). Never "always allow".
+    EachTime,
+    /// Not at all: this call only reads.
+    Never,
+}
+
 /// One capability: a workflow node kind and a pdt-mcp tool from one definition. Its input is the node's config and the
 /// tool's arguments (one JSON Schema, from `Input`); its output is what both give back unless [`Action::node_output`]
 /// or [`Action::tool_output`] shape it.
@@ -101,6 +113,12 @@ pub trait Action: Send + Sync + 'static {
             },
             None => AskTarget::Always,
         }
+    }
+
+    /// How a tool call is put to the user (only for a tool that asks or posts publicly): [`Approval::Policy`] unless
+    /// what it acts on says otherwise. Err refuses the call.
+    fn approval<'a>(&'a self, _cx: &'a ActionCx<'a>, _input: &'a Self::Input) -> BoxFut<'a, Result<Approval, String>> {
+        Box::pin(async { Ok(Approval::Policy) })
     }
 
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, input: Self::Input) -> BoxFut<'a, Result<Self::Output, String>>;
@@ -163,6 +181,9 @@ pub trait AnyAction: Send + Sync {
 
     /// What an asking call acts on ([`Action::ask_target`]).
     fn ask_target(&self, args: &Value) -> AskTarget;
+
+    /// A call's approval title ([`Action::approval_title`]), when its arguments fit the tool.
+    fn call_title(&self, args: &Value) -> Option<String>;
 }
 
 impl<A: Action> AnyAction for A {
@@ -192,19 +213,28 @@ impl<A: Action> AnyAction for A {
                 a.insert("connection".into(), json!(conn.name));
             }
             let input: A::Input = crate::mcp::tools::args(args)?;
+            let acx = ActionCx { st: cx.st, via: Via::Tool, session: Some(cx.session) };
             if decl.asks || decl.public {
                 // A call that can't run isn't put to the user.
                 self.check(&input)?;
-                confirmable(cx, decl.name, &target).await?;
+                match self.approval(&acx, &input).await? {
+                    Approval::Policy => confirmable(cx, decl.name, &target).await?,
+                    Approval::EachTime => confirm_each_time(cx, decl.name).await?,
+                    Approval::Never => {}
+                }
             }
-            let cx = ActionCx { st: cx.st, via: Via::Tool, session: Some(cx.session) };
-            let out = as_agent(self.run(&cx, input)).await?;
+            let out = as_agent(self.run(&acx, input)).await?;
             self.tool_output(out)
         })
     }
 
     fn ask_target(&self, args: &Value) -> AskTarget {
         Action::ask_target(self, args)
+    }
+
+    fn call_title(&self, args: &Value) -> Option<String> {
+        let input: A::Input = crate::mcp::tools::args(args.clone()).ok()?;
+        Some(self.approval_title(&input))
     }
 }
 

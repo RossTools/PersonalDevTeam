@@ -73,6 +73,13 @@ fn the_tools_are_where_they_were() {
             "ci_retry",
             "issue_view",
             "issue_comment",
+            "change_request_edit",
+            "change_request_labels",
+            "change_request_reviewers",
+            "change_request_threads",
+            "change_request_update_branch",
+            "change_request_close",
+            "issue_edit",
             "documents_list",
             "document_get",
             "doc_read",
@@ -189,6 +196,13 @@ fn the_tools_are_where_they_were() {
         "issue_view",
         "issue_comment",
         "issue_create",
+        "change_request_edit",
+        "change_request_labels",
+        "change_request_reviewers",
+        "change_request_threads",
+        "change_request_update_branch",
+        "change_request_close",
+        "issue_edit",
     ];
     assert!(open.iter().all(|n| n.starts_with("discord_")
         || n.starts_with("jira_")
@@ -196,9 +210,9 @@ fn the_tools_are_where_they_were() {
         || *n == "report_bug"
         || *n == "link_issue"
         || forge.contains(n)));
-    assert_eq!(open.len(), 38);
+    assert_eq!(open.len(), 45);
     let pm = pdt_core::persona::builtin_persona("pm").unwrap().setup(t);
-    assert_eq!(pm.tool_set(t).len(), 77);
+    assert_eq!(pm.tool_set(t).len(), 84);
 }
 
 #[test]

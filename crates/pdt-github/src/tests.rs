@@ -1253,3 +1253,119 @@ fn reads_and_writes_a_file_on_a_new_branch() {
         json!({"message": "thing 1.0.0", "content": "Y2FzayAidGhpbmci", "branch": "thing-1.0.0", "sha": "blob1"})
     );
 }
+
+/// PDT-879: a pull request's description, base, draft state, labels, reviewers and threads, and an issue's edits.
+#[test]
+fn edits_a_pull_request_and_its_threads_and_an_issue() {
+    let (g, t) = forge();
+    let pr = format!("{API}/repos/o/r/pulls/7");
+    t.ok("GET", &pr, r#"{"number":7,"body":"Theirs."}"#);
+    assert_eq!(g.change_request_body("o/r", 7).unwrap(), "Theirs.");
+    t.ok("PATCH", &pr, "{}");
+    let edit = ChangeRequestEdit { title: Some("New".into()), body: Some("Body".into()), base: None };
+    g.edit_change_request("o/r", 7, &edit).unwrap();
+    assert_eq!(body_of(t.sent().last().unwrap()), json!({"title": "New", "body": "Body"}), "only what changes");
+    t.on("PATCH", &pr, Response::new(422, r#"{"message":"Validation Failed","errors":[{"message":"no base"}]}"#));
+    let e = g.edit_change_request("o/r", 7, &ChangeRequestEdit { base: Some("gone".into()), ..Default::default() });
+    assert!(matches!(&e, Err(ForgeError::Refused(m)) if m.contains("no base")), "{e:?}");
+    t.ok("PATCH", &pr, "{}");
+    g.reopen_change_request("o/r", 7).unwrap();
+    assert_eq!(body_of(t.sent().last().unwrap()), json!({"state": "open"}));
+
+    let id = r#"{"data":{"repository":{"autoMergeAllowed":true,"pullRequest":{"id":"PR_7"}}}}"#;
+    t.ok("POST", GQL, id);
+    t.ok("POST", GQL, r#"{"data":{"convertPullRequestToDraft":{"clientMutationId":null}}}"#);
+    g.set_change_request_draft("o/r", 7, true).unwrap();
+    t.ok("POST", GQL, id);
+    t.ok("POST", GQL, r#"{"data":{"markPullRequestReadyForReview":{"clientMutationId":null}}}"#);
+    g.set_change_request_draft("o/r", 7, false).unwrap();
+    let sent = t.sent();
+    let n = sent.len();
+    assert!(body_of(&sent[n - 3])["query"].as_str().unwrap().contains("convertPullRequestToDraft"));
+    assert!(body_of(&sent[n - 1])["query"].as_str().unwrap().contains("markPullRequestReadyForReview"));
+    assert_eq!(body_of(&sent[n - 1])["variables"], json!({"id": "PR_7"}));
+
+    let labels = format!("{API}/repos/o/r/issues/7/labels");
+    t.ok("POST", &labels, "[]");
+    t.ok("DELETE", &format!("{labels}/needs%20work"), "[]");
+    t.on("DELETE", &format!("{labels}/gone"), Response::new(404, r#"{"message":"Label does not exist"}"#));
+    t.ok("GET", &format!("{labels}?per_page=100"), r#"[{"name":"bug"},{"name":"ready"}]"#);
+    let now = g.label_change_request("o/r", 7, &["ready".into()], &["needs work".into(), "gone".into()]).unwrap();
+    assert_eq!(now, ["bug", "ready"], "a label it didn't have is no error");
+
+    let reviewers = format!("{API}/repos/o/r/pulls/7/requested_reviewers");
+    t.ok("POST", &reviewers, "{}");
+    t.ok("DELETE", &reviewers, "{}");
+    let al = Reviewer { name: "@al".into(), team: false };
+    let team = Reviewer { name: "o/core".into(), team: true };
+    g.request_reviewers("o/r", 7, &[al.clone(), team], &[Reviewer { name: "bo".into(), team: false }]).unwrap();
+    let sent = t.sent();
+    let n = sent.len();
+    assert_eq!(body_of(&sent[n - 2]), json!({"reviewers": ["al"], "team_reviewers": ["core"]}));
+    assert_eq!(
+        (sent[n - 1].method, body_of(&sent[n - 1])),
+        ("DELETE", json!({"reviewers": ["bo"], "team_reviewers": []}))
+    );
+    t.on("POST", &reviewers, Response::new(422, r#"{"message":"Reviews may only be requested from collaborators."}"#));
+    let e = g.request_reviewers("o/r", 7, &[al], &[]);
+    assert!(matches!(&e, Err(ForgeError::Refused(m)) if m.contains("collaborators")), "{e:?}");
+
+    t.ok(
+        "POST",
+        GQL,
+        r#"{"data":{"repository":{"pullRequest":{"reviewThreads":{"nodes":[
+            {"id":"RT_1","isResolved":false,"isOutdated":true,"path":"a.rs","line":3,"comments":{"nodes":[
+              {"databaseId":55,"url":"u","body":"nit","authorAssociation":"MEMBER","author":{"__typename":"User","login":"al"}},
+              {"databaseId":56,"url":"u2","body":"ok","authorAssociation":"NONE","author":{"__typename":"Bot","login":"ci"}}]}}]}}}}}"#,
+    );
+    let threads = g.review_threads("o/r", 7).unwrap();
+    assert_eq!(threads.len(), 1);
+    let th = &threads[0];
+    assert_eq!(
+        (th.id.as_str(), th.resolved, th.outdated, th.path.as_deref(), th.line),
+        ("RT_1", false, true, Some("a.rs"), Some(3))
+    );
+    assert_eq!((th.comments[0].id, th.comments[0].collaborator, th.comments[0].in_review), (55, true, true));
+    assert!(th.comments[1].is_bot && !th.comments[1].collaborator);
+    t.ok("POST", GQL, r#"{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}"#);
+    g.resolve_review_thread("o/r", 7, "RT_1", true).unwrap();
+    t.ok("POST", GQL, r#"{"data":{"unresolveReviewThread":{"thread":{"isResolved":false}}}}"#);
+    g.resolve_review_thread("o/r", 7, "RT_1", false).unwrap();
+    let sent = t.sent();
+    let n = sent.len();
+    assert!(body_of(&sent[n - 2])["query"].as_str().unwrap().contains("resolveReviewThread"));
+    assert!(body_of(&sent[n - 1])["query"].as_str().unwrap().contains("unresolveReviewThread"));
+
+    let issue = format!("{API}/repos/o/r/issues/12");
+    t.ok("PATCH", &issue, "{}");
+    t.ok("POST", &format!("{issue}/labels"), "[]");
+    t.ok("DELETE", &format!("{issue}/labels/triage"), "[]");
+    t.ok("POST", &format!("{issue}/assignees"), "{}");
+    t.ok("DELETE", &format!("{issue}/assignees"), "{}");
+    let edit = IssueEdit {
+        title: Some("Crash on start".into()),
+        add_labels: vec!["bug".into()],
+        remove_labels: vec!["triage".into()],
+        add_assignees: vec!["al".into()],
+        remove_assignees: vec!["bo".into()],
+        state: Some(IssueStateChange::Close(CloseReason::NotPlanned)),
+        ..Default::default()
+    };
+    g.edit_issue("o/r", 12, &edit).unwrap();
+    let sent = t.sent();
+    let n = sent.len();
+    assert_eq!(
+        body_of(&sent[n - 5]),
+        json!({"title": "Crash on start", "state": "closed", "state_reason": "not_planned"})
+    );
+    assert_eq!(body_of(&sent[n - 4]), json!({"labels": ["bug"]}));
+    assert_eq!((sent[n - 3].method, sent[n - 3].body.as_deref()), ("DELETE", None));
+    assert_eq!(body_of(&sent[n - 2]), json!({"assignees": ["al"]}));
+    assert_eq!(body_of(&sent[n - 1]), json!({"assignees": ["bo"]}));
+    t.ok("PATCH", &issue, "{}");
+    g.edit_issue("o/r", 12, &IssueEdit { state: Some(IssueStateChange::Reopen), ..Default::default() }).unwrap();
+    assert_eq!(body_of(t.sent().last().unwrap()), json!({"state": "open", "state_reason": "reopened"}));
+    let before = t.sent().len();
+    g.edit_issue("o/r", 12, &IssueEdit::default()).unwrap();
+    assert_eq!(t.sent().len(), before, "nothing to change sends nothing");
+}

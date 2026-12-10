@@ -213,6 +213,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   than the agent's timeout: the Inbox item takes `answer_confirm`'s old way, and a conversation's card is marked
   detached, so a turn's end keeps it, and its answer runs the call and messages the session (`held::answered_late`).
   A `ToolDecl::public` tool (posts on the forge) asks in the Inbox outside an active agent step. A new path that runs an asking or public tool goes through `confirmable` (`AnyAction::call` does for actions).
+  An action's `Action::approval` can make one call ask each time instead (`Approval::EachTime`, `confirm_each_time`:
+  in a step too, never "always", whatever the policy): the pull request tools do for anyone else's pull request and
+  for the PM, `issue_edit` for the PM (and refuses other sessions an issue not linked to their ticket). Who owns a
+  pull request is decided by its head branch (`Here::target`), never by the agent's word.
 - **Claude's prompt for an asking tool can't be switched off by a settings file** (pdt-agents `mcp::claude_permissions`):
   `confirmable` trusts Claude to have asked, so every Claude session not launched in Bypass gets an ask rule for each of
   its asking tools (`mcp__pdt__<tool>`) in the `--settings` file PDT passes (a terminal's hook settings file, a

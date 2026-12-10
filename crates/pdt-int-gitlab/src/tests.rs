@@ -3,15 +3,15 @@
 
 use crate::api::{GitlabApi, GlError, parse_project};
 use crate::ci::{GITLAB_CI, GitlabCi, log_tail, state_of};
-use crate::forge::{car_on_train, parse_diff, parse_mr, pick_mr, train_ref, train_removal};
+use crate::forge::{car_on_train, draft_title, parse_diff, parse_mr, pick_mr, train_ref, train_removal, without_draft};
 use crate::plugin::{GITLAB, GitlabPlugin, project_of};
 use pdt_core::pr::{CiState, Mergeable, PrState, QueueRemovalReason};
 use pdt_forge::login::Refresh;
 use pdt_forge::transport::Response;
 use pdt_forge::transport::testing::Recorded;
 use pdt_forge::{
-    CiProvider, CloseReason, Forge, ForgeAccount, ForgeError, ForgePlugin, ForgeRegistry, MergeStrategy,
-    NewChangeRequest, NewIssue, ReviewVerdict,
+    ChangeRequestEdit, CiProvider, CloseReason, Forge, ForgeAccount, ForgeError, ForgePlugin, ForgeRegistry, IssueEdit,
+    IssueStateChange, MergeStrategy, NewChangeRequest, NewIssue, ReviewVerdict, Reviewer,
 };
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -676,4 +676,110 @@ fn issue_pages_parse_with_any_depth_of_groups() {
     assert_eq!(crate::issue_url("https://gitlab.com/app/-/issues/12"), None, "a project is in a group");
     assert_eq!(crate::issue_url("https://gitlab.com/team/app/-/issues/0"), None);
     assert_eq!(crate::issue_url("https://github.com/o/r/issues/1"), None);
+}
+
+#[test]
+fn draft_titles_carry_one_prefix() {
+    assert_eq!(without_draft("Draft: [Draft] WIP: Fix it"), "Fix it");
+    assert_eq!(without_draft("draft - Fix it"), "Fix it");
+    assert_eq!(without_draft("Drafting the fix"), "Drafting the fix", "only a prefix GitLab reads as one");
+    assert_eq!(draft_title("(Draft) Fix it", true), "Draft: Fix it");
+    assert_eq!(draft_title("Draft: Fix it", false), "Fix it");
+}
+
+/// PDT-879: a merge request's description, draft state, labels, reviewers, discussions and rebase, and an issue's edits.
+#[test]
+fn edits_a_merge_request_its_discussions_and_an_issue() {
+    let t = Arc::new(Recorded::new());
+    let g = api(&t);
+    let m = format!("{P}/merge_requests/7");
+    let mut draft = mr(7, "opened", "abc");
+    draft["draft"] = json!(true);
+    draft["title"] = json!("Draft: Old");
+    draft["reviewers"] = json!([{"id": 3, "username": "bo"}, {"id": 4, "username": "cy"}]);
+    t.ok("GET", &m, &draft.to_string());
+    assert_eq!(g.change_request_body("team/app", 7).unwrap(), "Body");
+
+    // A new title keeps the draft a draft.
+    t.ok("GET", &m, &draft.to_string()).ok("PUT", &m, "{}");
+    let edit = ChangeRequestEdit { title: Some("New".into()), body: Some("Text".into()), base: Some("dev".into()) };
+    g.edit_change_request("team/app", 7, &edit).unwrap();
+    let body =
+        |r: &pdt_forge::transport::Request| -> Value { serde_json::from_str(r.body.as_deref().unwrap()).unwrap() };
+    assert_eq!(
+        body(t.sent().last().unwrap()),
+        json!({"title": "Draft: New", "description": "Text", "target_branch": "dev"})
+    );
+    t.ok("GET", &m, &draft.to_string()).ok("PUT", &m, "{}");
+    g.set_change_request_draft("team/app", 7, false).unwrap();
+    assert_eq!(body(t.sent().last().unwrap()), json!({"title": "Old"}));
+
+    let mut labelled = mr(7, "opened", "abc");
+    labelled["labels"] = json!(["pdt", "ready"]);
+    t.ok("PUT", &m, &labelled.to_string());
+    let now = g.label_change_request("team/app", 7, &["ready".into()], &["wip".into()]).unwrap();
+    assert_eq!(now, ["pdt", "ready"]);
+    assert_eq!(body(t.sent().last().unwrap()), json!({"add_labels": "ready", "remove_labels": "wip"}));
+
+    t.ok("GET", &m, &draft.to_string())
+        .ok("GET", &format!("{API}/users?username=al"), r#"[{"id":11}]"#)
+        .ok("PUT", &m, "{}");
+    let person = |n: &str| Reviewer { name: n.into(), team: false };
+    g.request_reviewers("team/app", 7, &[person("@al")], &[person("bo")]).unwrap();
+    assert_eq!(body(t.sent().last().unwrap()), json!({"reviewer_ids": [4, 11]}));
+    let team = Reviewer { name: "team/core".into(), team: true };
+    assert!(matches!(g.request_reviewers("team/app", 7, &[team], &[]), Err(ForgeError::Unsupported(_))));
+    t.ok("GET", &m, &draft.to_string()).ok("GET", &format!("{API}/users?username=nobody"), "[]");
+    let e = g.request_reviewers("team/app", 7, &[person("nobody")], &[]).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("no user nobody")), "{e:?}");
+
+    let discussions = json!([
+        {"id": "d1", "notes": [
+            {"id": 50, "type": "DiffNote", "body": "nit", "author": {"username": "al"}, "resolvable": true,
+             "resolved": false, "position": {"new_path": "a.rs", "new_line": 4}},
+            {"id": 51, "type": "DiffNote", "body": "done", "author": {"username": "alexk"}, "resolvable": true,
+             "resolved": false, "position": {"new_path": "a.rs", "new_line": 4}}]},
+        {"id": "d2", "notes": [{"id": 60, "body": "LGTM", "author": {"username": "al"}, "resolvable": false}]},
+    ]);
+    t.ok("GET", &format!("{m}/discussions"), &discussions.to_string());
+    let threads = g.review_threads("team/app", 7).unwrap();
+    assert_eq!(threads.len(), 1, "a plain comment is no thread");
+    let th = &threads[0];
+    assert_eq!((th.id.as_str(), th.resolved, th.path.as_deref(), th.line), ("d1", false, Some("a.rs"), Some(4)));
+    assert_eq!(th.comments.iter().map(|c| c.id).collect::<Vec<_>>(), [50, 51]);
+    t.ok("PUT", &format!("{m}/discussions/d1"), "{}");
+    g.resolve_review_thread("team/app", 7, "d1", true).unwrap();
+    assert_eq!(body(t.sent().last().unwrap()), json!({"resolved": true}));
+
+    t.ok("GET", &m, &mr(7, "opened", "abc").to_string()).on("PUT", &format!("{m}/rebase"), Response::new(202, "{}"));
+    g.update_change_request_branch("team/app", 7, Some("abc")).unwrap();
+    t.ok("GET", &m, &mr(7, "opened", "def").to_string());
+    let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("moved")), "{e:?}");
+    t.ok("PUT", &m, "{}");
+    g.reopen_change_request("team/app", 7).unwrap();
+    assert_eq!(body(t.sent().last().unwrap()), json!({"state_event": "reopen"}));
+
+    let issue = format!("{P}/issues/3");
+    t.ok("GET", &issue, r#"{"iid":3,"assignees":[{"id":3,"username":"bo"}]}"#)
+        .ok("GET", &format!("{API}/users?username=al"), r#"[{"id":11}]"#)
+        .ok("PUT", &issue, "{}");
+    let edit = IssueEdit {
+        title: Some("Crash".into()),
+        add_labels: vec!["bug".into(), "p1".into()],
+        remove_labels: vec!["triage".into()],
+        add_assignees: vec!["al".into()],
+        remove_assignees: vec!["bo".into()],
+        state: Some(IssueStateChange::Close(CloseReason::NotPlanned)),
+        ..Default::default()
+    };
+    g.edit_issue("team/app", 3, &edit).unwrap();
+    assert_eq!(
+        body(t.sent().last().unwrap()),
+        json!({"title": "Crash", "add_labels": "bug,p1", "remove_labels": "triage", "state_event": "close",
+               "assignee_ids": [11]})
+    );
+    let before = t.sent().len();
+    g.edit_issue("team/app", 3, &IssueEdit::default()).unwrap();
+    assert_eq!(t.sent().len(), before, "nothing to change sends nothing");
 }

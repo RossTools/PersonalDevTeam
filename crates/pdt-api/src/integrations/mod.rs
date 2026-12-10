@@ -15,11 +15,13 @@
 
 pub mod action;
 mod bug_reports;
+mod change_request_edit;
 mod ci_jobs;
 mod core;
 mod forge;
 mod github;
 mod http;
+mod issue_edit;
 mod issues;
 mod mcp;
 mod webhook;

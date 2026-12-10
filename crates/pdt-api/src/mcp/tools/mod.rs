@@ -14,7 +14,7 @@ mod update_ticket;
 mod watches;
 mod workflows;
 
-pub(crate) use asking::{Answered, said, tool_title};
+pub(crate) use asking::{Answered, call_title, said};
 pub(crate) use step::{SubmitOutcome, add_review_comment};
 
 use crate::error::ApiError;
@@ -160,6 +160,16 @@ pub(crate) async fn confirmable(cx: &Cx<'_>, tool: &str, target: &pdt_core::pm::
         }
     }
     ask_the_user(cx, tool, target, in_inbox).await
+}
+
+/// A call the user answers each time (PDT-879: one on someone else's pull request or issue): in a workflow step too,
+/// whatever the project lets the PM do, and never "always allow". A call the user already allowed in the Inbox runs.
+pub(crate) async fn confirm_each_time(cx: &Cx<'_>, tool: &str) -> Result<(), String> {
+    if cx.confirmed {
+        return Ok(());
+    }
+    let ask = Ask { inline: true, always: None, grant: false, rows: None, unchanged: "nothing changed" };
+    ask_for_call(cx, tool, ask).await.map(|_| ())
 }
 
 /// The PM's comment on a ticket that is being worked on (PDT-537): "Ticket comments to the agent" sends it to the

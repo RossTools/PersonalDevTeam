@@ -280,6 +280,59 @@ pub struct ChangeReview {
     pub collaborator: bool,
 }
 
+/// A change to a change request ([`Forge::edit_change_request`]): what is None stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChangeRequestEdit {
+    pub title: Option<String>,
+    /// Markdown: the whole description.
+    pub body: Option<String>,
+    /// The branch it merges into.
+    pub base: Option<String>,
+}
+
+/// Someone asked to review a change request ([`Forge::request_reviewers`]): a person by login, or a team (GitHub's
+/// `org/team`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reviewer {
+    pub name: String,
+    pub team: bool,
+}
+
+/// A review thread on a change request ([`Forge::review_threads`]): a line comment and its replies.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReviewThread {
+    /// The forge's id for it (GitHub's node id, GitLab's discussion id): what resolving it names.
+    pub id: String,
+    pub resolved: bool,
+    /// The lines it is on changed since.
+    pub outdated: bool,
+    pub path: Option<String>,
+    pub line: Option<u32>,
+    /// Oldest first.
+    pub comments: Vec<ChangeComment>,
+}
+
+/// Closing or reopening an issue ([`IssueEdit::state`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum IssueStateChange {
+    Close(CloseReason),
+    Reopen,
+}
+
+/// A change to an issue ([`Forge::edit_issue`]): what is None or empty stays as it is.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct IssueEdit {
+    pub title: Option<String>,
+    /// Markdown: the whole description.
+    pub body: Option<String>,
+    pub add_labels: Vec<String>,
+    pub remove_labels: Vec<String>,
+    /// Logins.
+    pub add_assignees: Vec<String>,
+    pub remove_assignees: Vec<String>,
+    pub state: Option<IssueStateChange>,
+}
+
 /// A text file in a repository ([`Forge::file`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RepoFile {
@@ -476,6 +529,60 @@ pub trait Forge: Send + Sync {
     /// Closes change request `number` without merging it.
     fn close_change_request(&self, _repo: &str, _number: u32) -> Result<(), ForgeError> {
         unsupported(self.name(), "change requests to close")
+    }
+    /// Reopens closed (not merged) change request `number`.
+    fn reopen_change_request(&self, _repo: &str, _number: u32) -> Result<(), ForgeError> {
+        unsupported(self.name(), "change requests to reopen")
+    }
+    /// Change request `number`'s description (Markdown; empty when it has none).
+    fn change_request_body(&self, _repo: &str, _number: u32) -> Result<String, ForgeError> {
+        unsupported(self.name(), "change request descriptions")
+    }
+    /// Changes change request `number`'s title, description or base branch.
+    fn edit_change_request(&self, _repo: &str, _number: u32, _edit: &ChangeRequestEdit) -> Result<(), ForgeError> {
+        unsupported(self.name(), "change requests to edit")
+    }
+    /// Makes change request `number` a draft, or marks it ready for review.
+    fn set_change_request_draft(&self, _repo: &str, _number: u32, _draft: bool) -> Result<(), ForgeError> {
+        unsupported(self.name(), "draft change requests")
+    }
+    /// Adds and removes labels on change request `number` (removing one it doesn't have is no error); its labels after.
+    fn label_change_request(
+        &self,
+        _repo: &str,
+        _number: u32,
+        _add: &[String],
+        _remove: &[String],
+    ) -> Result<Vec<String>, ForgeError> {
+        unsupported(self.name(), "change request labels")
+    }
+    /// Requests reviews of change request `number` from `add`, and takes back the requests of `remove`.
+    fn request_reviewers(
+        &self,
+        _repo: &str,
+        _number: u32,
+        _add: &[Reviewer],
+        _remove: &[Reviewer],
+    ) -> Result<(), ForgeError> {
+        unsupported(self.name(), "reviewers to request")
+    }
+    /// Change request `number`'s review threads ([`Capabilities::reviews`]).
+    fn review_threads(&self, _repo: &str, _number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
+        unsupported(self.name(), "review threads")
+    }
+    /// Resolves (or unresolves) review thread `thread` ([`ReviewThread::id`]) of change request `number`.
+    fn resolve_review_thread(
+        &self,
+        _repo: &str,
+        _number: u32,
+        _thread: &str,
+        _resolved: bool,
+    ) -> Result<(), ForgeError> {
+        unsupported(self.name(), "review threads")
+    }
+    /// Changes issue `number`: its title, description, labels and assignees, and closes or reopens it.
+    fn edit_issue(&self, _repo: &str, _number: u64, _edit: &IssueEdit) -> Result<(), ForgeError> {
+        unsupported(self.name(), "issues to edit")
     }
     /// Issue `number`; None when there is none (or the forge can't see it).
     fn issue(&self, _repo: &str, _number: u64) -> Result<Option<IssueDetail>, ForgeError> {
@@ -716,6 +823,48 @@ mod tests {
         let new = NewIssue { title: "Crash".into(), body: String::new(), labels: vec![] };
         assert!(matches!(f.create_issue("o/r", &new), Err(ForgeError::Unsupported(_))));
         assert!(f.change_request("o/r", "b").is_ok(), "change requests are every forge's");
+    }
+
+    /// A forge with only what every forge must have.
+    struct Stub;
+
+    impl Forge for Stub {
+        fn name(&self) -> &'static str {
+            "Stub"
+        }
+        fn capabilities(&self) -> Capabilities {
+            Capabilities::NONE
+        }
+        fn change_request(&self, _: &str, _: &str) -> Result<Option<ChangeRequest>, ForgeError> {
+            Ok(None)
+        }
+        fn merge_settings(&self, _: &str, _: &str) -> Result<MergeSettings, ForgeError> {
+            Err(ForgeError::Unsupported("no".into()))
+        }
+        fn merge(&self, _: &str, _: u32, _: Option<MergeStrategy>) -> Result<(), ForgeError> {
+            Ok(())
+        }
+    }
+
+    /// PDT-879: a forge that doesn't edit change requests or issues says so, by name.
+    #[test]
+    fn a_forge_without_the_edit_calls_says_it_has_none() {
+        let f = Stub;
+        let no = |r: Result<(), ForgeError>, what: &str| match r {
+            Err(ForgeError::Unsupported(m)) => assert_eq!(m, format!("Stub has no {what}")),
+            other => panic!("{what}: {other:?}"),
+        };
+        no(f.edit_change_request("o/r", 1, &ChangeRequestEdit::default()), "change requests to edit");
+        no(f.change_request_body("o/r", 1).map(drop), "change request descriptions");
+        no(f.set_change_request_draft("o/r", 1, true), "draft change requests");
+        no(f.label_change_request("o/r", 1, &[], &[]).map(drop), "change request labels");
+        no(f.request_reviewers("o/r", 1, &[], &[]), "reviewers to request");
+        no(f.review_threads("o/r", 1).map(drop), "review threads");
+        no(f.resolve_review_thread("o/r", 1, "t", true), "review threads");
+        no(f.update_change_request_branch("o/r", 1, None), "change request branches to update");
+        no(f.close_change_request("o/r", 1), "change requests to close");
+        no(f.reopen_change_request("o/r", 1), "change requests to reopen");
+        no(f.edit_issue("o/r", 1, &IssueEdit::default()), "issues to edit");
     }
 
     #[test]

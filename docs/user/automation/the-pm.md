@@ -105,6 +105,8 @@ These always ask, whatever the setting:
 
 - moving a ticket that came from outside PDT (an issue, say) onto the board, or labelling it `agentic`;
 - reporting a bug in PDT;
+- changing a pull request or an issue on a project's GitHub or GitLab: editing, labelling, assigning, requesting
+  reviewers, resolving review threads, closing or reopening (each time, with no **Always allow**);
 - deciding Inbox items for you (below).
 
 ## Decide Inbox items

@@ -320,3 +320,37 @@ async fn the_pm_links_and_unlinks_issues_with_the_users_yes() {
     assert!(said.contains("no issue"), "{said}");
     assert_eq!(ticket_titles(&env).await.len(), n);
 }
+
+/// PDT-879: the PM edits any issue of a project it names, each call with the user's yes (never "always"), even where
+/// the project lets it act.
+#[tokio::test]
+async fn the_pm_edits_an_issue_with_the_users_yes_each_time() {
+    let env = setup_github().await;
+    let (s, v) =
+        call(&env.app, "PUT", &format!("/api/projects/{}/settings", env.project), Some(json!({"pmActs": true}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let id = start_pm(&env, "hi").await;
+    wait_said(&env, &id, 1).await;
+    let n = agent_says(&env, &id).await.len();
+    send(
+        &env,
+        &id,
+        r#"mcp: issue_edit {"project": "PX", "number": 2, "close": "not_planned", "comment": "Won't do."}"#,
+    )
+    .await;
+    let req = open_request(&env, &id).await;
+    let all = events(&env, &id).await;
+    let card = &all.iter().find(|e| e["event"]["id"] == req.as_str()).unwrap()["event"];
+    assert_eq!(
+        (card["title"].as_str(), card["canAlways"].as_bool()),
+        (Some("close issue #2 as not planned"), Some(false))
+    );
+    assert_eq!(closed(&env, "o/r", 2), None, "nothing before the user's yes");
+    let url = format!("/api/sessions/{id}/requests/{req}");
+    let (s, v) = call_as_ui(&env.app, "POST", &url, Some(json!({"answer": {"type": "approve"}}))).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    let said = wait_said(&env, &id, n + 1).await.pop().unwrap();
+    assert!(said.contains("\"closed\": true"), "{said}");
+    assert_eq!(closed(&env, "o/r", 2), Some(CloseReason::NotPlanned));
+    assert_eq!(env.gh.comments_on("o/r", 2), ["Won't do."]);
+}

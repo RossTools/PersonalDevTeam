@@ -12,8 +12,9 @@ use ts_rs::TS;
 /// agent can use the secrets the user lets it; each secret says which projects and personas may. The forge tools
 /// (PDT-177) read the session's pull request, CI and issues and comment on them, open its pull request and ask for its
 /// merge again after a merge queue drop (PDT-185), instead of a forge's CLI; `issue_create` (PDT-221) files an issue,
-/// asking the user first.
-pub const DEFAULT_TOOLS: [&str; 32] = [
+/// asking the user first. PDT-879: they edit, label, request reviews of, update and close the session's pull request,
+/// resolve its threads, and edit its ticket's issues.
+pub const DEFAULT_TOOLS: [&str; 39] = [
     "get_ticket",
     "submit_outcome",
     "ask_user",
@@ -33,6 +34,13 @@ pub const DEFAULT_TOOLS: [&str; 32] = [
     "ci_retry",
     "issue_view",
     "issue_comment",
+    "change_request_edit",
+    "change_request_labels",
+    "change_request_reviewers",
+    "change_request_threads",
+    "change_request_update_branch",
+    "change_request_close",
+    "issue_edit",
     "documents_list",
     "document_get",
     "doc_read",

@@ -77,6 +77,19 @@ pub struct FakeForge {
     pub default_branches: Mutex<HashMap<String, String>>,
     /// Files written, in order: repo and the write.
     pub written: Mutex<Vec<(String, FileWrite)>>,
+    /// Change requests' descriptions by number ([`Forge::change_request_body`]; empty when unset).
+    pub bodies: Mutex<HashMap<u32, String>>,
+    /// Edits of change requests, in order (each also applied to [`FakeForge::prs`] and [`FakeForge::bodies`]).
+    pub edits: Mutex<Vec<(u32, ChangeRequestEdit)>>,
+    /// Change requests' labels by number.
+    pub pr_labels: Mutex<HashMap<u32, Vec<String>>>,
+    /// Requested reviewers by change request number.
+    pub reviewers: Mutex<HashMap<u32, Vec<Reviewer>>>,
+    /// Review threads by change request number ([`Forge::resolve_review_thread`] changes them).
+    pub threads: Mutex<HashMap<u32, Vec<ReviewThread>>>,
+    /// Edits of issues, in order: repo, number and the edit (also applied to [`FakeForge::issues`] and
+    /// [`FakeForge::closed`]).
+    pub issue_edits: Mutex<Vec<(String, u64, IssueEdit)>>,
     pub calls: Mutex<Vec<String>>,
 }
 
@@ -119,6 +132,12 @@ impl Default for FakeForge {
             branches: Default::default(),
             default_branches: Default::default(),
             written: Default::default(),
+            bodies: Default::default(),
+            edits: Default::default(),
+            pr_labels: Default::default(),
+            reviewers: Default::default(),
+            threads: Default::default(),
+            issue_edits: Default::default(),
             calls: Default::default(),
         }
     }
@@ -423,6 +442,134 @@ impl Forge for FakeForge {
         self.closed_changes.lock().unwrap().push((repo.into(), number));
         for p in self.prs.lock().unwrap().values_mut().filter(|p| p.number == number) {
             p.state = PrState::Closed;
+        }
+        Ok(())
+    }
+    fn reopen_change_request(&self, repo: &str, number: u32) -> Result<(), ForgeError> {
+        self.call(format!("reopen-pr {repo} {number}"));
+        self.failing()?;
+        for p in self.prs.lock().unwrap().values_mut().filter(|p| p.number == number) {
+            p.state = PrState::Open;
+        }
+        Ok(())
+    }
+    fn change_request_body(&self, repo: &str, number: u32) -> Result<String, ForgeError> {
+        self.call(format!("pr-body {repo} {number}"));
+        self.failing()?;
+        Ok(self.bodies.lock().unwrap().get(&number).cloned().unwrap_or_default())
+    }
+    fn edit_change_request(&self, repo: &str, number: u32, edit: &ChangeRequestEdit) -> Result<(), ForgeError> {
+        self.call(format!("edit-pr {repo} {number}"));
+        self.failing()?;
+        self.edits.lock().unwrap().push((number, edit.clone()));
+        if let Some(b) = &edit.body {
+            self.bodies.lock().unwrap().insert(number, b.clone());
+        }
+        for p in self.prs.lock().unwrap().values_mut().filter(|p| p.number == number) {
+            if let Some(t) = &edit.title {
+                p.title = t.clone();
+            }
+            if let Some(b) = &edit.base {
+                p.base_branch = b.clone();
+            }
+        }
+        Ok(())
+    }
+    fn set_change_request_draft(&self, repo: &str, number: u32, draft: bool) -> Result<(), ForgeError> {
+        self.call(format!("draft {repo} {number} {draft}"));
+        self.failing()?;
+        for p in self.prs.lock().unwrap().values_mut().filter(|p| p.number == number) {
+            p.draft = draft;
+        }
+        Ok(())
+    }
+    fn label_change_request(
+        &self,
+        repo: &str,
+        number: u32,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<Vec<String>, ForgeError> {
+        self.call(format!("pr-labels {repo} {number} +{} -{}", add.join(","), remove.join(",")));
+        self.failing()?;
+        let mut all = self.pr_labels.lock().unwrap();
+        let labels = all.entry(number).or_default();
+        labels.retain(|l| !remove.contains(l));
+        for l in add {
+            if !labels.contains(l) {
+                labels.push(l.clone());
+            }
+        }
+        Ok(labels.clone())
+    }
+    fn request_reviewers(
+        &self,
+        repo: &str,
+        number: u32,
+        add: &[Reviewer],
+        remove: &[Reviewer],
+    ) -> Result<(), ForgeError> {
+        self.call(format!("reviewers {repo} {number}"));
+        self.can(|c| c.reviews, "reviews")?;
+        self.failing()?;
+        let mut all = self.reviewers.lock().unwrap();
+        let now = all.entry(number).or_default();
+        now.retain(|r| !remove.contains(r));
+        for r in add {
+            if !now.contains(r) {
+                now.push(r.clone());
+            }
+        }
+        Ok(())
+    }
+    fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
+        self.call(format!("threads {repo} {number}"));
+        self.can(|c| c.reviews, "review threads")?;
+        self.failing()?;
+        Ok(self.threads.lock().unwrap().get(&number).cloned().unwrap_or_default())
+    }
+    fn resolve_review_thread(&self, repo: &str, number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
+        self.call(format!("resolve {repo} {number} {thread} {resolved}"));
+        self.can(|c| c.reviews, "review threads")?;
+        self.failing()?;
+        let mut all = self.threads.lock().unwrap();
+        let t = all
+            .get_mut(&number)
+            .and_then(|l| l.iter_mut().find(|t| t.id == thread))
+            .ok_or_else(|| ForgeError::Refused(format!("#{number} has no thread {thread}")))?;
+        t.resolved = resolved;
+        Ok(())
+    }
+    fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
+        self.call(format!("edit-issue {repo} {number}"));
+        self.can(|c| c.issues, "issues")?;
+        self.failing()?;
+        self.issue_edits.lock().unwrap().push((repo.into(), number, edit.clone()));
+        if let Some(i) =
+            self.issues.lock().unwrap().get_mut(repo).and_then(|l| l.iter_mut().find(|i| i.number == number))
+        {
+            if let Some(t) = &edit.title {
+                i.title = t.clone();
+            }
+            if let Some(b) = &edit.body {
+                i.body = b.clone();
+            }
+            i.labels.retain(|l| !edit.remove_labels.contains(l));
+            for l in &edit.add_labels {
+                if !i.labels.contains(l) {
+                    i.labels.push(l.clone());
+                }
+            }
+        }
+        let mut closed = self.closed.lock().unwrap();
+        match edit.state {
+            Some(IssueStateChange::Close(r)) => {
+                closed.insert((repo.into(), number), (r, None));
+            }
+            Some(IssueStateChange::Reopen) => {
+                closed.remove(&(repo.to_string(), number));
+            }
+            None => {}
         }
         Ok(())
     }

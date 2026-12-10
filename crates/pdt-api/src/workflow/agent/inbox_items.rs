@@ -39,7 +39,7 @@ pub(crate) async fn ask_confirm(
     input: &Value,
     rows: Value,
 ) -> R<(InboxItem, super::confirm_wait::Registered)> {
-    let title = crate::mcp::tools::tool_title(st, tool);
+    let title = crate::mcp::tools::call_title(st, tool, input);
     let agent = s.agent.map(|a| a.label());
     let shown = st.store.redactor().json(input);
     // The item shows a secret's value by its name, and says so (PDT-539): only the waiting call has the value.

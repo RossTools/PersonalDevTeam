@@ -16,6 +16,7 @@ use pdt_forge::{ChangeComment, ChangeRequest, CiProvider, Forge, ForgeError, New
 use pdt_store::AttemptInfo;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use std::sync::Arc;
 
 pub struct ForgeTools;
@@ -38,9 +39,36 @@ impl Integration for ForgeTools {
             Arc::new(super::ci_jobs::CiRetry),
             Arc::new(super::issues::IssueView),
             Arc::new(super::issues::IssueComment),
+            Arc::new(super::change_request_edit::ChangeRequestEdit),
+            Arc::new(super::change_request_edit::ChangeRequestLabels),
+            Arc::new(super::change_request_edit::ChangeRequestReviewers),
+            Arc::new(super::change_request_edit::ChangeRequestThreads),
+            Arc::new(super::change_request_edit::ChangeRequestUpdateBranch),
+            Arc::new(super::change_request_edit::ChangeRequestClose),
+            Arc::new(super::issue_edit::IssueEdit),
         ]
     }
+
+    /// PDT-879: a call that changes a pull request or an issue is titled with what it changes and on which ("edit the
+    /// description of #812"), on its approval card, Inbox item and in the transcript.
+    fn approval_title(&self, tool: &str, input: &Value) -> Option<String> {
+        if !EDIT_TOOLS.contains(&tool) {
+            return None;
+        }
+        self.actions().into_iter().find(|a| a.decl().name == tool)?.call_title(input)
+    }
 }
+
+/// The tools that change a pull request or an issue (PDT-879), titled by each call.
+const EDIT_TOOLS: [&str; 7] = [
+    "change_request_edit",
+    "change_request_labels",
+    "change_request_reviewers",
+    "change_request_threads",
+    "change_request_update_branch",
+    "change_request_close",
+    "issue_edit",
+];
 
 /// The calling session's project forge and branch, and its own ticket attempt (not a workflow step's: a Reviewer's
 /// session reads that attempt's CI but opens and merges nothing).
@@ -55,13 +83,27 @@ pub(super) struct Here {
 }
 
 pub(super) async fn here(cx: &ActionCx<'_>) -> Result<Here, String> {
+    here_in(cx, None).await
+}
+
+/// [`here`], or project `project`'s forge (its key or id; PDT-879: the PM names one, as it works in none) with no
+/// branch of the session's.
+pub(super) async fn here_in(cx: &ActionCx<'_>, project: Option<&str>) -> Result<Here, String> {
     let s = cx.session.ok_or("only an agent session can use this tool")?;
     let st = cx.st;
-    let project =
-        st.store.get_project(&s.project_id).await.map_err(crate::workflow::err)?.ok_or("the project is gone")?;
+    let other = match project.map(str::trim).filter(|p| !p.is_empty()) {
+        Some(p) => Some(crate::pm::project_id(st, p).await?).filter(|id| *id != s.project_id),
+        None => None,
+    };
+    let id = other.as_deref().unwrap_or(&s.project_id);
+    let project = st.store.get_project(id).await.map_err(crate::workflow::err)?.ok_or("the project is gone")?;
     let forge = crate::forge::project_forge(st, &project.id, &project.repo_path)
         .await
-        .ok_or("this project has no forge: its .pdt/project.toml says `forge = \"none\"`, or its origin is on no forge PDT knows")?;
+        .ok_or("this project has no forge: its .pdt/project.toml says `forge = \"none\"`, or its origin is on no forge PDT knows (the PM names a `project`)")?;
+    if other.is_some() {
+        let ci = crate::ci::project_ci(st, &project.id, &project.repo_path, Some(&forge)).await;
+        return Ok(Here { forge, ci, branch: None, own_branch: false, attempt: None });
+    }
     let attempt = match &s.attempt_id {
         Some(a) => st.store.get_attempt(a).await.ok().flatten(),
         None => None,
@@ -99,14 +141,39 @@ impl Here {
         f: impl FnOnce(&dyn Forge, &str) -> Result<T, ForgeError> + Send + 'static,
     ) -> Result<T, String> {
         let (api, repo) = (self.forge.api.clone(), self.forge.repo.clone());
-        tokio::task::spawn_blocking(move || f(api.as_ref(), &repo))
-            .await
-            .map_err(crate::workflow::err)?
-            .map_err(|e| e.to_string())
+        tokio::task::spawn_blocking(move || f(api.as_ref(), &repo)).await.map_err(crate::workflow::err)?.map_err(|e| {
+            match e {
+                // PDT-879: a forge that can't do it says so in a way the agent can tell apart from a failure.
+                ForgeError::Unsupported(m) => format!("not_supported: {m}"),
+                e => e.to_string(),
+            }
+        })
+    }
+
+    /// The pull request a call acts on (`number`, else the session's branch's), and whether it is the session's own:
+    /// its branch's (its attempt's, its worktree's or its workflow step's attempt's).
+    pub(super) async fn target(&self, number: Option<u32>) -> Result<(ChangeRequest, bool), String> {
+        let own = match self.branch.clone() {
+            Some(b) => self.call(move |f, r| f.change_request(r, &b)).await?,
+            None => None,
+        };
+        match (number, own) {
+            (None, Some(pr)) => Ok((pr, true)),
+            (Some(n), Some(pr)) if pr.number == n => Ok((pr, true)),
+            (Some(n), _) => Ok((self.change_request(Some(n), None).await?, false)),
+            (None, None) => Err(match &self.branch {
+                Some(b) => format!("{b} has no pull request yet"),
+                None => "this session has no branch: name the pull request's `number`".into(),
+            }),
+        }
     }
 
     /// Change request `number`, else the branch's.
-    async fn change_request(&self, number: Option<u32>, branch: Option<String>) -> Result<ChangeRequest, String> {
+    pub(super) async fn change_request(
+        &self,
+        number: Option<u32>,
+        branch: Option<String>,
+    ) -> Result<ChangeRequest, String> {
         match number {
             Some(n) => self.call(move |f, r| f.change_request_number(r, n)).await?.ok_or(format!("there is no #{n}")),
             None => {

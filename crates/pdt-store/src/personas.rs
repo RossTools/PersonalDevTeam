@@ -315,8 +315,19 @@ mod tests {
             .execute(&store.pool)
             .await
             .unwrap();
-        // The default set as the migration has it: the CI job tools came later (PDT-629).
-        let later = ["ci_jobs", "ci_retry"];
+        // The default set as the migration has it: the CI job tools (PDT-629) and the pull request and issue edits
+        // (PDT-879) came later.
+        let later = [
+            "ci_jobs",
+            "ci_retry",
+            "change_request_edit",
+            "change_request_labels",
+            "change_request_reviewers",
+            "change_request_threads",
+            "change_request_update_branch",
+            "change_request_close",
+            "issue_edit",
+        ];
         let defaults: Vec<String> =
             pdt_core::persona::DEFAULT_TOOLS.iter().filter(|t| !later.contains(t)).map(|t| t.to_string()).collect();
         assert_eq!(store.get_persona("p1").await.unwrap().unwrap().setup.tools, defaults);

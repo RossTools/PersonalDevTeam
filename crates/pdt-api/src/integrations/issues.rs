@@ -2,7 +2,7 @@
 //! comments on one (`issue_comment`) through the project's forge, like the change request tools ([`super::forge`]).
 
 use super::action::{Action, ActionCx, ToolFace};
-use super::forge::{CommentOut, Posted, here, tool};
+use super::forge::{CommentOut, Posted, here, here_in, tool};
 use crate::workflow::catalog::BoxFut;
 use pdt_core::integration::ToolDecl;
 use schemars::JsonSchema;
@@ -15,6 +15,9 @@ use serde::{Deserialize, Serialize};
 pub struct IssueInput {
     /// The issue's number.
     pub number: u64,
+    /// The project (key or id) whose repository it is in; the session's when left out (the PM names one).
+    #[serde(default)]
+    pub project: Option<String>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -54,7 +57,7 @@ impl Action for IssueView {
 
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, i: IssueInput) -> BoxFut<'a, Result<IssueOutput, String>> {
         Box::pin(async move {
-            let h = here(cx).await?;
+            let h = here_in(cx, i.project.as_deref()).await?;
             let n = i.number;
             let d = h.call(move |f, r| f.issue(r, n)).await?.ok_or(format!("there is no issue #{n}"))?;
             let comments = h.call(move |f, r| f.issue_comments(r, n)).await?;
