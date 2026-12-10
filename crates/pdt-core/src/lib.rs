@@ -53,6 +53,7 @@ pub mod placement;
 pub mod pm;
 pub mod policy;
 pub mod pr;
+pub mod pr_section;
 pub mod project;
 pub mod rank;
 pub mod release;

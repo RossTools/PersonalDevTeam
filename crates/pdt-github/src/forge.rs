@@ -183,6 +183,130 @@ impl Forge for GithubApi {
         self.send_json("PATCH", &format!("repos/{repo}/pulls/{number}"), json!({"state": "closed"}))?;
         Ok(())
     }
+    fn reopen_change_request(&self, repo: &str, number: u32) -> Result<(), ForgeError> {
+        self.send_json("PATCH", &format!("repos/{repo}/pulls/{number}"), json!({"state": "open"}))?;
+        Ok(())
+    }
+    fn change_request_body(&self, repo: &str, number: u32) -> Result<String, ForgeError> {
+        Ok(s(&self.get(&format!("repos/{repo}/pulls/{number}"))?, "body"))
+    }
+    /// 422 when GitHub won't: a base branch it doesn't have, say.
+    fn edit_change_request(&self, repo: &str, number: u32, edit: &ChangeRequestEdit) -> Result<(), ForgeError> {
+        let mut body = json!({});
+        if let Some(t) = &edit.title {
+            body["title"] = json!(t);
+        }
+        if let Some(b) = &edit.body {
+            body["body"] = json!(comment_body(b));
+        }
+        if let Some(b) = &edit.base {
+            body["base"] = json!(b);
+        }
+        match self.send_json("PATCH", &format!("repos/{repo}/pulls/{number}"), body) {
+            Ok(_) => Ok(()),
+            Err(GhError::Status(422, m)) => {
+                Err(ForgeError::Refused(format!("GitHub refused the edit of #{number}: {m}")))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn set_change_request_draft(&self, repo: &str, number: u32, draft: bool) -> Result<(), ForgeError> {
+        let (id, _) = self.pr_node_id(repo, number)?;
+        self.graphql(if draft { TO_DRAFT } else { TO_READY }, json!({"id": id}))?;
+        Ok(())
+    }
+    /// A pull request's labels are its issue's: added with a POST, removed one by one (one it doesn't have is a 404).
+    fn label_change_request(
+        &self,
+        repo: &str,
+        number: u32,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<Vec<String>, ForgeError> {
+        let path = format!("repos/{repo}/issues/{number}/labels");
+        if !add.is_empty() {
+            self.send_json("POST", &path, json!({"labels": add}))?;
+        }
+        for l in remove {
+            match self.delete(&format!("{path}/{}", encode(l))) {
+                Ok(_) | Err(GhError::Status(404, _)) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        let now = self.get_pages(&format!("{path}?per_page=100"))?;
+        Ok(now.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
+    }
+    /// 422 for someone who can't review (not a collaborator, the author).
+    fn request_reviewers(
+        &self,
+        repo: &str,
+        number: u32,
+        add: &[Reviewer],
+        remove: &[Reviewer],
+    ) -> Result<(), ForgeError> {
+        let path = format!("repos/{repo}/pulls/{number}/requested_reviewers");
+        for (method, who) in [("POST", add), ("DELETE", remove)] {
+            if who.is_empty() {
+                continue;
+            }
+            match self.send_json(method, &path, reviewers_body(who)) {
+                Ok(_) => {}
+                Err(GhError::Status(422, m)) => {
+                    return Err(ForgeError::Refused(format!("GitHub refused the reviewers of #{number}: {m}")));
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+        Ok(())
+    }
+    /// The first 100 threads, each with its first 100 comments.
+    fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
+        let (owner, name) = owner_name(repo)?;
+        Ok(parse_threads(&self.graphql(THREADS_QUERY, json!({"owner": owner, "name": name, "number": number}))?))
+    }
+    fn resolve_review_thread(&self, _repo: &str, _number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
+        self.graphql(if resolved { RESOLVE } else { UNRESOLVE }, json!({"id": thread}))?;
+        Ok(())
+    }
+    /// The title, description and state with one PATCH; labels and assignees added and removed with their own calls, so
+    /// the others' stay.
+    fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
+        let mut body = json!({});
+        if let Some(t) = &edit.title {
+            body["title"] = json!(t);
+        }
+        if let Some(b) = &edit.body {
+            body["body"] = json!(comment_body(b));
+        }
+        match edit.state {
+            Some(IssueStateChange::Close(r)) => {
+                body["state"] = json!("closed");
+                body["state_reason"] = json!(r.as_str());
+            }
+            Some(IssueStateChange::Reopen) => {
+                body["state"] = json!("open");
+                body["state_reason"] = json!("reopened");
+            }
+            None => {}
+        }
+        let issue = format!("repos/{repo}/issues/{number}");
+        if body.as_object().is_some_and(|o| !o.is_empty()) {
+            self.send_json("PATCH", &issue, body)?;
+        }
+        self.add_labels(repo, number, &edit.add_labels)?;
+        for l in &edit.remove_labels {
+            match self.delete(&format!("{issue}/labels/{}", encode(l))) {
+                Ok(_) | Err(GhError::Status(404, _)) => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
+        for (method, who) in [("POST", &edit.add_assignees), ("DELETE", &edit.remove_assignees)] {
+            if !who.is_empty() {
+                self.send_json(method, &format!("{issue}/assignees"), json!({"assignees": who}))?;
+            }
+        }
+        Ok(())
+    }
     fn issue(&self, repo: &str, number: u64) -> Result<Option<IssueDetail>, ForgeError> {
         match self.get(&format!("repos/{repo}/issues/{number}")) {
             Ok(v) => Ok(Some(parse_issue(&v)?)),

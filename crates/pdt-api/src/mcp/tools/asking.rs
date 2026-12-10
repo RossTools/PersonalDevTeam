@@ -86,8 +86,14 @@ pub(crate) fn still_waiting(tool: &str) -> String {
     )
 }
 
-/// The title the user sees for `tool` on its card or Inbox item: its own, else its name.
-pub(crate) fn tool_title(st: &AppState, tool: &str) -> String {
+/// The title the user sees for a call of `tool` on its card or Inbox item: its integration's for this call
+/// ([`crate::Registry::approval_title`], "edit the description of #812"), else the tool's.
+pub(crate) fn call_title(st: &AppState, tool: &str, input: &serde_json::Value) -> String {
+    st.registry().approval_title(tool, input).unwrap_or_else(|| tool_title(st, tool))
+}
+
+/// The tool's own title, else its name.
+fn tool_title(st: &AppState, tool: &str) -> String {
     st.registry()
         .tool_infos()
         .into_iter()

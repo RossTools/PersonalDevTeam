@@ -18,9 +18,10 @@ use pdt_forge::oauth::OAuthApp;
 pub use pdt_forge::rest::{CallRecord, LoginCheck, RenewedHook, next_link};
 use pdt_forge::rest::{Flavor, RestClient, RestError};
 pub use pdt_forge::{
-    Capabilities, ChangeComment, ChangeFile, ChangeRequest, ChangeReview, ChangeStats, CloseReason, FileWrite, Forge,
-    ForgeError, ForgeNotes, Issue, IssueDetail, MAX_COMMENT, MergeSettings, MergeStrategy, NewChangeRequest, NewIssue,
-    OpenedChangeRequest, Release, ReleaseAsset, RepoChangeRequest, RepoFile, ReviewVerdict,
+    Capabilities, ChangeComment, ChangeFile, ChangeRequest, ChangeRequestEdit, ChangeReview, ChangeStats, CloseReason,
+    FileWrite, Forge, ForgeError, ForgeNotes, Issue, IssueDetail, IssueEdit, IssueStateChange, MAX_COMMENT,
+    MergeSettings, MergeStrategy, NewChangeRequest, NewIssue, OpenedChangeRequest, Release, ReleaseAsset,
+    RepoChangeRequest, RepoFile, ReviewThread, ReviewVerdict, Reviewer,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -54,6 +55,19 @@ name:$name){squashMergeAllowed mergeCommitAllowed rebaseMergeAllowed autoMergeAl
 /// A pull request's node id, and whether its repository allows auto-merge (PDT-297: many don't).
 const PR_ID_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){\
 autoMergeAllowed pullRequest(number:$number){id}}}";
+
+const TO_DRAFT: &str = "mutation($id:ID!){convertPullRequestToDraft(input:{pullRequestId:$id}){clientMutationId}}";
+
+const TO_READY: &str = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){clientMutationId}}";
+
+/// A pull request's review threads (PDT-879), with each one's comments.
+const THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){\
+pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line \
+comments(first:100){nodes{databaseId url body authorAssociation author{__typename login}}}}}}}}";
+
+const RESOLVE: &str = "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}";
+
+const UNRESOLVE: &str = "mutation($id:ID!){unresolveReviewThread(input:{threadId:$id}){thread{isResolved}}}";
 
 const AUTO_MERGE: &str = "mutation($id:ID!,$method:PullRequestMergeMethod){enablePullRequestAutoMerge(input:\
 {pullRequestId:$id,mergeMethod:$method}){clientMutationId}}";
@@ -527,6 +541,60 @@ pub fn parse_comments(items: &[Value], in_review: bool) -> Vec<ChangeComment> {
             })
         })
         .collect()
+}
+
+/// A pull request's review threads (`reviewThreads` in GraphQL, [`THREADS_QUERY`]).
+pub fn parse_threads(d: &Value) -> Vec<ReviewThread> {
+    let nodes = d["repository"]["pullRequest"]["reviewThreads"]["nodes"].as_array().cloned().unwrap_or_default();
+    nodes
+        .iter()
+        .filter_map(|t| {
+            let path = t["path"].as_str().map(String::from);
+            let line = t["line"].as_u64().and_then(|l| u32::try_from(l).ok());
+            let comments = t["comments"]["nodes"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|c| {
+                    let a = &c["author"];
+                    Some(ChangeComment {
+                        id: c["databaseId"].as_u64()?,
+                        author: s(a, "login"),
+                        is_bot: a["__typename"] == "Bot" || a["login"].as_str().is_some_and(|l| l.ends_with("[bot]")),
+                        body: s(c, "body"),
+                        url: s(c, "url"),
+                        path: path.clone(),
+                        line,
+                        in_review: true,
+                        collaborator: matches!(
+                            c["authorAssociation"].as_str(),
+                            Some("OWNER" | "MEMBER" | "COLLABORATOR")
+                        ),
+                    })
+                })
+                .collect();
+            Some(ReviewThread {
+                id: t["id"].as_str()?.to_string(),
+                resolved: t["isResolved"].as_bool().unwrap_or(false),
+                outdated: t["isOutdated"].as_bool().unwrap_or(false),
+                path,
+                line,
+                comments,
+            })
+        })
+        .collect()
+}
+
+/// A team reviewer's slug: GitHub's `team_reviewers` take it without the organization (`org/team` → `team`).
+fn team_slug(name: &str) -> &str {
+    name.trim().trim_start_matches('@').rsplit('/').next().unwrap_or_default()
+}
+
+/// The body of a `requested_reviewers` call: people and teams.
+fn reviewers_body(r: &[Reviewer]) -> Value {
+    let people: Vec<&str> = r.iter().filter(|r| !r.team).map(|r| r.name.trim().trim_start_matches('@')).collect();
+    let teams: Vec<&str> = r.iter().filter(|r| r.team).map(|r| team_slug(&r.name)).collect();
+    json!({"reviewers": people, "team_reviewers": teams})
 }
 
 /// A pull request's files (`GET …/pulls/{n}/files`).

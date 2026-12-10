@@ -585,6 +585,12 @@ impl<F: Flavor> RestClient<F> {
         if res.body.trim().is_empty() { Ok(Value::Null) } else { json(&res.body) }
     }
 
+    /// A DELETE without a body; its JSON answer (Null when empty).
+    pub fn delete(&self, path: &str) -> Result<Value, RestError<F>> {
+        let res = self.call("DELETE", path, None, false)?;
+        if res.body.trim().is_empty() { Ok(Value::Null) } else { json(&res.body) }
+    }
+
     /// Every item of a list, following its `Link: next` pages (at most [`MAX_PAGES`]) on the API's own host.
     pub fn get_pages(&self, path: &str) -> Result<Vec<Value>, RestError<F>> {
         Ok(self.pages(path)?.0)

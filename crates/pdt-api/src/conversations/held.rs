@@ -118,7 +118,7 @@ pub(crate) async fn ask(
         .unwrap_or_else(|e| e.into_inner())
         .insert((s.id.clone(), id.clone()), Waiting { n, rows: count, tx, detached: false });
     let keys: Vec<String> = rows.iter().flatten().map(|r| r.ticket_key.clone()).collect();
-    let title = crate::mcp::tools::tool_title(st, tool);
+    let title = crate::mcp::tools::call_title(st, tool, input);
     // In the turn that made the call, so the card shows with its tools.
     let turn =
         st.store.session_events_of_kind(&s.id, "turn").await.ok().and_then(|t| {

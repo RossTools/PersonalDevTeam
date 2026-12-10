@@ -9,9 +9,10 @@ use pdt_core::pr::{Mergeable, PrState, QueueRemoval, QueueRemovalReason};
 pub use pdt_forge::MAX_COMMENT;
 use pdt_forge::transport::encode;
 use pdt_forge::{
-    Capabilities, ChangeComment, ChangeFile, ChangeRequest, ChangeReview, ChangeStats, CloseReason, Forge, ForgeError,
-    ForgeNotes, Issue, IssueDetail, MergeSettings, MergeStrategy, NewChangeRequest, NewIssue, OpenedChangeRequest,
-    Release, ReleaseAsset, RepoChangeRequest, ReviewVerdict, comment_body,
+    Capabilities, ChangeComment, ChangeFile, ChangeRequest, ChangeRequestEdit, ChangeReview, ChangeStats, CloseReason,
+    Forge, ForgeError, ForgeNotes, Issue, IssueDetail, IssueEdit, IssueStateChange, MergeSettings, MergeStrategy,
+    NewChangeRequest, NewIssue, OpenedChangeRequest, Release, ReleaseAsset, RepoChangeRequest, ReviewThread,
+    ReviewVerdict, Reviewer, comment_body,
 };
 use serde_json::{Value, json};
 
@@ -61,6 +62,48 @@ pub fn is_bot(user: &Value) -> bool {
         || ((name.starts_with("project_") || name.starts_with("group_")) && name.contains("_bot"))
         || name.ends_with("-bot")
         || name.ends_with("[bot]")
+}
+
+/// The prefixes GitLab reads as a draft's (`Draft:`, `[Draft]`, `(Draft)`, `Draft -`, and the old `WIP:`).
+const DRAFT_PREFIXES: [&str; 5] = ["draft:", "[draft]", "(draft)", "draft -", "wip:"];
+
+/// A merge request's title without its draft prefixes.
+pub fn without_draft(title: &str) -> &str {
+    let mut t = title.trim_start();
+    while let Some(p) = DRAFT_PREFIXES.iter().find(|p| t.get(..p.len()).is_some_and(|h| h.eq_ignore_ascii_case(p))) {
+        t = t[p.len()..].trim_start();
+    }
+    t
+}
+
+/// `title` as a draft's (`Draft: …`) or not.
+pub fn draft_title(title: &str, draft: bool) -> String {
+    let bare = without_draft(title);
+    if draft { format!("Draft: {bare}") } else { bare.to_string() }
+}
+
+/// The review threads of a merge request's discussions: those with resolvable notes, with their path and line from the
+/// first note.
+pub fn parse_threads(discussions: &[Value], comments: impl Fn(&Value) -> Vec<ChangeComment>) -> Vec<ReviewThread> {
+    discussions
+        .iter()
+        .filter_map(|d| {
+            let notes = d["notes"].as_array()?;
+            let resolvable: Vec<&Value> = notes.iter().filter(|n| n["resolvable"].as_bool() == Some(true)).collect();
+            if resolvable.is_empty() {
+                return None;
+            }
+            let first = &notes[0]["position"];
+            Some(ReviewThread {
+                id: d["id"].as_str()?.to_string(),
+                resolved: resolvable.iter().all(|n| n["resolved"].as_bool() == Some(true)),
+                outdated: false,
+                path: first["new_path"].as_str().or(first["old_path"].as_str()).map(String::from),
+                line: u32_of(&first["new_line"]).or_else(|| u32_of(&first["old_line"])),
+                comments: comments(d),
+            })
+        })
+        .collect()
 }
 
 /// One merge request (a list's item, or `GET …/merge_requests/:iid`).
@@ -313,6 +356,37 @@ impl GitlabApi {
         if let Ok(Value::Array(notes)) = self.get(&notes) {
             cr.queue_removal = train_removal(&notes);
         }
+    }
+
+    /// The id of the user called `username` (reviewers and assignees are set by id).
+    fn user_id(&self, username: &str) -> Result<u64, ForgeError> {
+        let name = username.trim().trim_start_matches('@');
+        let found = self.get(&format!("users?username={}", encode(name)))?;
+        found
+            .as_array()
+            .and_then(|a| a.first())
+            .and_then(|u| u["id"].as_u64())
+            .ok_or_else(|| ForgeError::Refused(format!("GitLab has no user {name}")))
+    }
+
+    /// The ids of `current` (users: `id` and `username`) without `remove`'s and with `add`'s.
+    fn user_ids(&self, current: &Value, add: &[String], remove: &[String]) -> Result<Vec<u64>, ForgeError> {
+        let bare = |n: &String| n.trim().trim_start_matches('@').to_lowercase();
+        let remove: Vec<String> = remove.iter().map(bare).collect();
+        let mut ids: Vec<u64> = current
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|u| !remove.contains(&s(u, "username").to_lowercase()))
+            .filter_map(|u| u["id"].as_u64())
+            .collect();
+        for a in add {
+            let id = self.user_id(a)?;
+            if !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        Ok(ids)
     }
 
     fn merge_now(
@@ -595,6 +669,131 @@ impl Forge for GitlabApi {
     }
     fn close_change_request(&self, repo: &str, number: u32) -> Result<(), ForgeError> {
         self.send_json("PUT", &Self::mr_path(repo, number), json!({"state_event": "close"}))?;
+        Ok(())
+    }
+    fn reopen_change_request(&self, repo: &str, number: u32) -> Result<(), ForgeError> {
+        self.send_json("PUT", &Self::mr_path(repo, number), json!({"state_event": "reopen"}))?;
+        Ok(())
+    }
+    /// A rebase onto the target branch (GitLab has no merge of the base into the source branch); only while the head is
+    /// `head`, read first, when given.
+    fn update_change_request_branch(&self, repo: &str, number: u32, head: Option<&str>) -> Result<(), ForgeError> {
+        let mr = Self::mr_path(repo, number);
+        if let Some(h) = head {
+            let now = s(&self.get(&mr)?, "sha");
+            if now != h {
+                return Err(ForgeError::Refused(format!("the head of !{number} moved from {h} to {now}")));
+            }
+        }
+        match self.send_json("PUT", &format!("{mr}/rebase"), json!({})) {
+            Ok(_) => Ok(()),
+            Err(GlError::Status(code @ (403 | 405 | 409), m)) => {
+                Err(ForgeError::Refused(format!("GitLab can't rebase !{number} ({code}: {m})")))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn change_request_body(&self, repo: &str, number: u32) -> Result<String, ForgeError> {
+        Ok(s(&self.get(&Self::mr_path(repo, number))?, "description"))
+    }
+    /// A new title keeps a draft a draft (GitLab's draft is the title's prefix).
+    fn edit_change_request(&self, repo: &str, number: u32, edit: &ChangeRequestEdit) -> Result<(), ForgeError> {
+        let mr = Self::mr_path(repo, number);
+        let mut body = json!({});
+        if let Some(t) = &edit.title {
+            let draft = parse_mr(&self.get(&mr)?).draft;
+            body["title"] = json!(draft_title(t, draft));
+        }
+        if let Some(b) = &edit.body {
+            body["description"] = json!(comment_body(b));
+        }
+        if let Some(b) = &edit.base {
+            body["target_branch"] = json!(b);
+        }
+        match self.send_json("PUT", &mr, body) {
+            Ok(_) => Ok(()),
+            Err(GlError::Status(code @ (400 | 409 | 422), m)) => {
+                Err(ForgeError::Refused(format!("GitLab refused the edit of !{number} ({code}: {m})")))
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn set_change_request_draft(&self, repo: &str, number: u32, draft: bool) -> Result<(), ForgeError> {
+        let mr = Self::mr_path(repo, number);
+        let title = s(&self.get(&mr)?, "title");
+        self.send_json("PUT", &mr, json!({"title": draft_title(&title, draft)}))?;
+        Ok(())
+    }
+    fn label_change_request(
+        &self,
+        repo: &str,
+        number: u32,
+        add: &[String],
+        remove: &[String],
+    ) -> Result<Vec<String>, ForgeError> {
+        let v = self.send_json(
+            "PUT",
+            &Self::mr_path(repo, number),
+            json!({"add_labels": add.join(","), "remove_labels": remove.join(",")}),
+        )?;
+        Ok(labels(&v))
+    }
+    /// People only: GitLab has no team reviewers.
+    fn request_reviewers(
+        &self,
+        repo: &str,
+        number: u32,
+        add: &[Reviewer],
+        remove: &[Reviewer],
+    ) -> Result<(), ForgeError> {
+        if add.iter().chain(remove).any(|r| r.team) {
+            return Err(ForgeError::Unsupported("GitLab has no team reviewers: name people".into()));
+        }
+        let mr = Self::mr_path(repo, number);
+        let names = |r: &[Reviewer]| r.iter().map(|r| r.name.clone()).collect::<Vec<_>>();
+        let ids = self.user_ids(&self.get(&mr)?["reviewers"], &names(add), &names(remove))?;
+        self.send_json("PUT", &mr, json!({"reviewer_ids": ids}))?;
+        Ok(())
+    }
+    /// The discussions with resolvable notes.
+    fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
+        let d = self.get_pages(&format!("{}/discussions?per_page=100", Self::mr_path(repo, number)))?;
+        Ok(parse_threads(&d, |one| self.discussion_comments(repo, number, std::slice::from_ref(one))))
+    }
+    fn resolve_review_thread(&self, repo: &str, number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
+        let path = format!("{}/discussions/{}", Self::mr_path(repo, number), encode(thread));
+        self.send_json("PUT", &path, json!({"resolved": resolved}))?;
+        Ok(())
+    }
+    /// One PUT; GitLab keeps no reason for a close. Assignees are set by id, so the issue's are read first.
+    fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
+        let path = format!("{}/issues/{number}", project_path(repo));
+        let mut body = json!({});
+        if let Some(t) = &edit.title {
+            body["title"] = json!(t);
+        }
+        if let Some(b) = &edit.body {
+            body["description"] = json!(comment_body(b));
+        }
+        if !edit.add_labels.is_empty() {
+            body["add_labels"] = json!(edit.add_labels.join(","));
+        }
+        if !edit.remove_labels.is_empty() {
+            body["remove_labels"] = json!(edit.remove_labels.join(","));
+        }
+        match edit.state {
+            Some(IssueStateChange::Close(_)) => body["state_event"] = json!("close"),
+            Some(IssueStateChange::Reopen) => body["state_event"] = json!("reopen"),
+            None => {}
+        }
+        if !(edit.add_assignees.is_empty() && edit.remove_assignees.is_empty()) {
+            let now = self.get(&path)?;
+            body["assignee_ids"] =
+                json!(self.user_ids(&now["assignees"], &edit.add_assignees, &edit.remove_assignees)?);
+        }
+        if body.as_object().is_some_and(|o| !o.is_empty()) {
+            self.send_json("PUT", &path, body)?;
+        }
         Ok(())
     }
     /// The issue's id is its `iid`: what `/duplicate #<iid>` names.

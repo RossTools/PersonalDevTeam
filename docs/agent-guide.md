@@ -33,7 +33,7 @@ for what they cover, and the API for the rest. Which tools a session has depends
 | `add_review_comment` | `{file, line, endLine?, body}`: a line comment on the attempt's changes |
 | `update_ticket` | `{title?, description?}`: rewrites this session's own ticket |
 | `list_secrets`, `request_secret`, `run_with_secrets`, `write_secret_file` | secrets (below) |
-| `ci_runs`, `ci_failed_logs`, `ci_jobs`, `ci_retry`, `change_request_view`, `change_request_diff`, `change_request_comment`, `change_request_open`, `change_request_merge`, `issue_view`, `issue_comment`, `issue_create` | the project's forge and CI (see "CI and pull requests") |
+| `ci_runs`, `ci_failed_logs`, `ci_jobs`, `ci_retry`, `change_request_view`, `change_request_diff`, `change_request_comment`, `change_request_open`, `change_request_merge`, `change_request_edit`, `change_request_labels`, `change_request_reviewers`, `change_request_threads`, `change_request_update_branch`, `change_request_close`, `issue_view`, `issue_comment`, `issue_edit`, `issue_create` | the project's forge and CI (see "CI and pull requests") |
 | `catalog_search`, `catalog_get`, `workflow_get`, `workflow_validate`, `workflow_dry_run`, `workflow_save`, `workflow_run`, `workflow_export`, `workflow_import` | workflows: the node catalog (each MCP server's tools are in it as `mcp:<server>/<tool>`), documents, runs and transfer. `workflow_save` proposes a new version for the person to accept, or saves a new workflow, which starts disabled |
 | `get_overview`, `search_tickets`, `get_session`, `list_workflow_runs`, `list_todos` | the PM's view: every project's open tickets, work in flight with PR and CI, the Inbox and running sessions; ticket search; a session's state and last messages (fenced for a session that reads outside input); workflow runs; the person's todo list (read-only) |
 | `search_notes`, `save_note`, `delete_note`, `write_journal` | the PM's memory: notes (pinned ones go in every briefing) and each PM conversation's journal entry |
@@ -227,8 +227,28 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
   PDT re-runs a head whose CI was cancelled once by itself, then puts the ticket in the Inbox as stalled.
 - `change_request_merge`: asks for the merge again after it dropped out (the merge queue, failed CI) and you pushed
   the fix; only for a pull request that was already set to merge. The project's merge policy applies.
+- Changing a pull request (your own when you leave out `number`):
+  - `change_request_edit`: its `title`, `base` branch, `draft` (true: a draft, false: ready for review) and
+    description: `body` replaces it whole, or with `section` only the text between `<!-- <section>:start -->` and
+    `<!-- <section>:end -->` (added at the end when missing), so what others wrote stays.
+  - `change_request_labels` (`add`, `remove`) and `change_request_reviewers` (`add`, `remove`: logins, or teams as
+    `org/team` on GitHub).
+  - `change_request_threads`: its review threads with their resolved state and comments (outsiders' left out, bots'
+    fenced, as in `change_request_view`); `resolve` and `unresolve` (thread ids) change them first. Resolve the
+    threads you answered with `change_request_comment`'s `replyTo`.
+  - `change_request_update_branch`: the forge brings the base branch in (GitHub merges it, GitLab rebases); pull
+    before you push again. On a conflict it refuses: merge the base yourself.
+  - `change_request_close`: closes it without merging, after posting `comment` saying why ("Replaced by #812");
+    `reopen: true` opens a closed one again.
+  - On your own pull request these run in a workflow step and ask the person elsewhere, like a comment. On anyone
+    else's, every call asks the person first. Approving, requesting changes and merging are the person's (or the
+    merge policy's): there is no tool for them.
 - `issue_view`, `issue_comment`: read and comment on issues. `issue_create`: files one (with `ticket`, from that
-  ticket, which then links it).
+  ticket, which then links it). `issue_edit`: an issue's `title`, `body`, labels and assignees (`addLabels`,
+  `removeLabels`, `addAssignees`, `removeAssignees`), `close` (`completed` or `not_planned`) or `reopen`, with an
+  optional `comment` posted first. A session on a ticket edits only the issues linked to it; the PM edits any (naming
+  its `project`), each call with the person's yes.
+- A forge that can't do one of these answers `not_supported: …`.
 
 ## Worktrees
 

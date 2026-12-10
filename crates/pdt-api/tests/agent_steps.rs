@@ -270,7 +270,9 @@ async fn pdt_mcp_needs_the_session_token_and_lists_its_tools() {
         said.last().unwrap(),
         "mcp tools: get_ticket,submit_outcome,ask_user,add_ticket_comment,add_review_comment,list_secrets,\
          request_secret,run_with_secrets,write_secret_file,change_request_view,change_request_comment,\
-         change_request_open,change_request_merge,ci_runs,ci_failed_logs,ci_jobs,ci_retry,issue_view,issue_comment,documents_list,\
+         change_request_open,change_request_merge,ci_runs,ci_failed_logs,ci_jobs,ci_retry,issue_view,issue_comment,\
+         change_request_edit,change_request_labels,change_request_reviewers,change_request_threads,\
+         change_request_update_branch,change_request_close,issue_edit,documents_list,\
          document_get,doc_read,doc_edit,sheet_read,sheet_edit,document_create,document_link,comments_list,\
          comment_reply,comment_resolve,document_open_beside,issue_create"
     );
@@ -401,6 +403,89 @@ async fn public_posting_tools_run_in_a_step_and_ask_outside_one() {
     let (said, ()) = tokio::join!(answered, asking);
     assert!(said.contains("denied"), "{said}");
     assert_eq!(gh.issue_comments.lock().unwrap().len(), 1, "nothing posted after a Deny");
+}
+
+/// PDT-879: in a workflow step, a change to the ticket's own pull request runs as the step expects; one to anyone else's
+/// asks the user each time (a card with no "always"), titled with what it changes.
+#[tokio::test]
+async fn a_step_changes_its_own_pull_request_and_asks_for_anyone_elses() {
+    let gh = std::sync::Arc::new(pdt_forge::testing::FakeForge::default());
+    let fake = gh.clone();
+    let env = setup_with(move |st| {
+        st.forges = pdt_forge::ForgeRegistry::new(vec![std::sync::Arc::new(pdt_forge::testing::fake_github(&fake))]);
+    })
+    .await;
+    git(&env._tmp.path().join("repo"), &["remote", "add", "origin", "https://github.com/o/r.git"]);
+    let t = ticket(&env, "Mine").await;
+    let (s, started) = call(
+        &env.app,
+        "POST",
+        &format!("/api/tickets/{t}/start"),
+        Some(json!({"agent": "claude", "sessionMode": "conversation"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{started}");
+    let branch = started["attempt"]["branch"].as_str().unwrap().to_string();
+    let pr = |number: u32| pdt_forge::ChangeRequest {
+        number,
+        url: format!("https://github.com/o/r/pull/{number}"),
+        title: "A change".into(),
+        state: pdt_core::pr::PrState::Open,
+        draft: false,
+        head_sha: "abc".into(),
+        base_branch: "main".into(),
+        mergeable: pdt_core::pr::Mergeable::Mergeable,
+        behind: false,
+        auto_merge: false,
+        in_merge_queue: false,
+        queue_position: None,
+        queue_removal: None,
+        created_at: None,
+    };
+    gh.set_pr(&branch, Some(pr(12)));
+    gh.set_pr("someone-else", Some(pr(99)));
+    let wf = create_workflow(&env, review_doc("Label it.", json!({}))).await;
+    let run_id = run_now(&env, &wf, json!({"ticketId": t})).await;
+    let session = step_session(&env, &run_id).await;
+    let say = |text: &'static str| {
+        let (env, session) = (&env, session.clone());
+        async move {
+            let before = agent_says(env, &session).await.len();
+            let (s, v) =
+                call(&env.app, "POST", &format!("/api/sessions/{session}/messages"), Some(json!({"text": text}))).await;
+            assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+            tick_until(env, "the agent's answer", || async {
+                agent_says(env, &session)
+                    .await
+                    .into_iter()
+                    .skip(before)
+                    .find(|m| m.starts_with("mcp "))
+                    .map(|m| json!(m))
+            })
+            .await
+            .as_str()
+            .unwrap()
+            .to_string()
+        }
+    };
+    // Its own: no card.
+    let said = say(r#"mcp: change_request_labels {"add": ["ready"]}"#).await;
+    assert!(said.contains("\"number\": 12") && said.contains("ready"), "{said}");
+    assert_eq!(gh.pr_labels.lock().unwrap().get(&12).cloned(), Some(vec!["ready".to_string()]));
+
+    // Someone else's: a card each time, never "always", until the user answers.
+    let answered = say(r#"mcp: change_request_labels {"number": 99, "add": ["ready"]}"#);
+    let asking = async {
+        let card = open_card(&env, &session).await;
+        let (_, v) = call(&env.app, "GET", &format!("/api/sessions/{session}/events?after=0"), None).await;
+        let ev = v.as_array().unwrap().iter().find(|e| e["event"]["id"] == card.as_str()).unwrap()["event"].clone();
+        assert_eq!((ev["title"].as_str(), ev["canAlways"].as_bool()), (Some("label #99 ready"), Some(false)), "{ev}");
+        assert!(gh.pr_labels.lock().unwrap().get(&99).is_none(), "nothing before the user's yes");
+        answer_card(&env, &session, &card, json!({"type": "deny"})).await;
+    };
+    let (said, ()) = tokio::join!(answered, asking);
+    assert!(said.contains("denied"), "{said}");
+    assert!(gh.pr_labels.lock().unwrap().get(&99).is_none(), "nothing after a Deny");
 }
 
 /// PDT-495: a turn's end that is stored late (a slow or failing write) expires only PDT's requests that were open when
