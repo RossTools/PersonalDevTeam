@@ -26,3 +26,10 @@ auditConfig:
     # (astro > unstorage > anymatch), on globs in the repository, never untrusted input. Remove it
     # and override picomatch to the patched version once one is published.
     - GHSA-fc5q-39xc-vjpf
+# Versions forced past a dependency's own range, each with why and when to remove it.
+overrides:
+  # css-what < 8.1.0 has three moderate advisories (GHSA-4x64-245j-54h4, GHSA-2xp8-p559-r942, GHSA-9j36-46c5-8qff).
+  # Only the website's build reaches it (astro > svgo 4.1.0, which still asks for css-what ^7). Remove it once svgo
+  # depends on css-what 8.1 or later.
+  'svgo>css-what': ^8.1.0
+  'css-select@6>css-what': ^8.1.0
