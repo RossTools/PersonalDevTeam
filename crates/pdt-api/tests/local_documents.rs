@@ -519,3 +519,17 @@ async fn a_local_doc_that_cant_be_saved_is_pdts_failure_not_the_providers() {
     assert_eq!((s, &e["code"]), (StatusCode::FORBIDDEN, &json!("permission_denied")), "{e}");
     assert!(!e["message"].as_str().unwrap().contains(&*env.tmp.path().to_string_lossy()), "{e}");
 }
+
+/// A document past axum's 2 MB default body limit saves: the editor sends the whole of it as one edit (PDT-895).
+#[tokio::test]
+async fn a_doc_past_two_megabytes_saves() {
+    let env = setup().await;
+    let d = create(&env, json!({"title": "Big", "kind": "doc", "markdown": "# Big\n"})).await;
+    let id = d["id"].as_str().unwrap();
+    let markdown = "A \"quoted\" line of prose.\n\n".repeat(120_000);
+    assert!(markdown.len() > 3 * 1024 * 1024);
+    let (s, e) = edit(&env, id, json!([{"op": "replace_text", "markdown": markdown}])).await;
+    assert_eq!(s, StatusCode::OK, "{e}");
+    let saved = std::fs::read_to_string(d["providerRef"].as_str().unwrap()).unwrap();
+    assert!(saved.len() > 3 * 1024 * 1024, "{}", saved.len());
+}
