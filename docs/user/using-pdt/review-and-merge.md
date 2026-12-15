@@ -61,6 +61,10 @@ way.
 
 If the branch has no pull request yet, the dialog says **No pull request yet**; **Ask the agent to open one**.
 
+A ticket's pull request is always one from its branch in your repository: a pull request from a fork whose branch has
+the same name is never taken for it. Merge also refuses when the pull request's newest commit isn't the branch's
+(local or pushed): push the branch, or check that the pull request is the ticket's.
+
 **Without a pull request** (a project not on GitHub), PDT merges into the base branch on your machine, with your git
 identity: **Merge commit** or **Squash** (remembered per project), plus **Remove the worktree** and **Delete the
 branch**.

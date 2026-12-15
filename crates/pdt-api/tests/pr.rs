@@ -105,6 +105,16 @@ fn pr() -> ChangeRequest {
     }
 }
 
+/// [`pr`] at the branch's head: Merge merges a pull request only there (PDT-882).
+fn pr_at(env: &Env) -> ChangeRequest {
+    ChangeRequest { head_sha: pdt_git::rev_parse(&env.repo, BRANCH).unwrap(), ..pr() }
+}
+
+/// [`run`] on the branch's head.
+fn run_at(env: &Env, id: u64, state: CiState) -> CiRun {
+    CiRun { head_sha: pdt_git::rev_parse(&env.repo, BRANCH).unwrap(), ..run(id, state) }
+}
+
 fn run(id: u64, state: CiState) -> CiRun {
     CiRun {
         provider: "github_actions".into(),
@@ -811,13 +821,44 @@ async fn comments(env: &Env) -> Vec<String> {
     items.iter().filter(|e| e["kind"] == "comment").map(|e| e["body"].as_str().unwrap_or("").to_string()).collect()
 }
 
+/// PDT-882: Merge merges the pull request only at the branch's own head, and only while it is still there: one whose
+/// head is another commit (someone else's pull request from a branch of the same name) is refused.
+#[tokio::test]
+async fn merge_refuses_a_pr_whose_head_is_not_the_branchs() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    let attempt = ticket(&env).await["attempt"]["id"].as_str().unwrap().to_string();
+    let wt = env.repo.join(".worktrees").join(BRANCH);
+    std::fs::write(wt.join("a.txt"), "two\n").unwrap();
+    git(&wt, &["commit", "-q", "-am", "ship"]);
+    let head = rev_parse(&wt, "HEAD");
+    let mut theirs = pr();
+    theirs.head_sha = "0123456789abcdef".into();
+    env.gh.set_pr(BRANCH, Some(theirs));
+    pdt_api::refresh_prs(&env.state).await;
+    let (s, v) = call(&env.app, "POST", &format!("/api/attempts/{attempt}/merge"), Some(json!({"by": "user"}))).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("merge_blocked")), "{v}");
+    let message = v["message"].as_str().unwrap();
+    assert!(message.contains("PR #12's head (0123456)") && message.contains(&head[..7]), "{message}");
+    assert_eq!(merges(&env), 0, "nothing merged");
+
+    let mut ours = pr();
+    ours.head_sha = head.clone();
+    env.gh.set_pr(BRANCH, Some(ours));
+    pdt_api::refresh_prs(&env.state).await;
+    let (s, v) = call(&env.app, "POST", &format!("/api/attempts/{attempt}/merge"), Some(json!({"by": "user"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(merges(&env), 1);
+    env.state.ptys.shutdown().await;
+}
+
 /// A merge the forge failed is GitHub's failure (502), not a conflict in PDT's state (PDT-656).
 #[tokio::test]
 async fn a_merge_the_forge_fails_is_a_bad_gateway() {
     let tmp = tempfile::tempdir().unwrap();
     let env = setup(tmp.path()).await;
     let attempt = ticket(&env).await["attempt"]["id"].as_str().unwrap().to_string();
-    env.gh.set_pr(BRANCH, Some(pr()));
+    env.gh.set_pr(BRANCH, Some(pr_at(&env)));
     env.gh.set_runs(BRANCH, vec![run(7, CiState::Passed)]);
     pdt_api::refresh_prs(&env.state).await;
     *env.gh.merge_error.lock().unwrap() = Some("the request timed out".into());
@@ -838,8 +879,8 @@ async fn a_pr_set_to_merge_is_fixed_and_merges_again() {
     common::mark_pushed(&env.repo.join(".worktrees").join(BRANCH));
 
     // The user merges it (auto-merge on, finish once it merges), then CI fails: the Coder session gets a step.
-    env.gh.set_pr(BRANCH, Some(pr()));
-    env.gh.set_runs(BRANCH, vec![run(7, CiState::Running)]);
+    env.gh.set_pr(BRANCH, Some(pr_at(&env)));
+    env.gh.set_runs(BRANCH, vec![run_at(&env, 7, CiState::Running)]);
     pdt_api::refresh_prs(&env.state).await;
     let (s, v) = call(
         &env.app,
@@ -850,10 +891,10 @@ async fn a_pr_set_to_merge_is_fixed_and_merges_again() {
     .await;
     assert_eq!((s, v["outcome"].as_str()), (StatusCode::OK, Some("queued")), "{v}");
     assert_eq!(merges(&env), 1);
-    let mut merging = pr();
+    let mut merging = pr_at(&env);
     merging.auto_merge = true;
     env.gh.set_pr(BRANCH, Some(merging.clone()));
-    env.gh.set_runs(BRANCH, vec![run(7, CiState::Failed)]);
+    env.gh.set_runs(BRANCH, vec![run_at(&env, 7, CiState::Failed)]);
     pdt_api::refresh_prs(&env.state).await;
     assert_eq!(step_of(&env, "fix").await, env.session, "the attempt's own session");
     let said = tick_until(&env, "the fix step reaching the agent", || async {
@@ -870,7 +911,7 @@ async fn a_pr_set_to_merge_is_fixed_and_merges_again() {
     assert!(pr_events(&env).await.is_empty(), "the step, not a second notice");
 
     // The merge queue drops it; the agent calls its fix large: a Reviewer first, then the push, then auto-merge on.
-    let mut dropped = pr();
+    let mut dropped = pr_at(&env);
     dropped.queue_removal =
         Some(QueueRemoval { id: "Q1".into(), reason: QueueRemovalReason::FailedChecks, by_queue: true });
     env.gh.set_pr(BRANCH, Some(dropped));
@@ -883,7 +924,7 @@ async fn a_pr_set_to_merge_is_fixed_and_merges_again() {
     assert_eq!(step_of(&env, "push").await, env.session);
     assert_eq!(merges(&env), 1, "not before the push");
     // The push's CI is still running (PDT-151): set to merge, it merges once CI passes, not before.
-    env.gh.set_runs(BRANCH, vec![run(8, CiState::Running)]);
+    env.gh.set_runs(BRANCH, vec![run_at(&env, 8, CiState::Running)]);
     submit(&env, &env.session, "submitted").await;
     let r = finished_run(&env, 2).await;
     assert_eq!(r["status"], "quiet", "{r}");
@@ -905,15 +946,15 @@ async fn a_pr_set_to_merge_is_fixed_and_merges_again() {
     assert_eq!(merges(&env), 1, "not while CI runs");
     let info = env.state.store.get_attempt(&attempt).await.unwrap().unwrap();
     assert!(info.finish_on_merge && info.merge_requested, "the first merge's choice stays");
-    env.gh.set_runs(BRANCH, vec![run(8, CiState::Passed)]);
+    env.gh.set_runs(BRANCH, vec![run_at(&env, 8, CiState::Passed)]);
     pdt_api::refresh_prs(&env.state).await;
     let r = finished_run(&env, 3).await;
     assert_eq!(path(&r), ["passed:out", "remerge:queued", "merging:-"], "{r}");
     assert_eq!(merges(&env), 2, "auto-merge on again");
 
     // Fixed by hand: CI passes with auto-merge off, and PR notices turns it back on.
-    env.gh.set_pr(BRANCH, Some(pr()));
-    env.gh.set_runs(BRANCH, vec![run(10, CiState::Passed)]);
+    env.gh.set_pr(BRANCH, Some(pr_at(&env)));
+    env.gh.set_runs(BRANCH, vec![run_at(&env, 10, CiState::Passed)]);
     pdt_api::refresh_prs(&env.state).await;
     let r = finished_run(&env, 4).await;
     assert_eq!(path(&r), ["passed:out", "remerge:queued", "merging:-"], "{r}");
@@ -924,7 +965,7 @@ async fn a_pr_set_to_merge_is_fixed_and_merges_again() {
     let body = json!({"agentCredentials": null, "runOverrides": null, "mergeBy": "user"});
     let (s, v) = call(&env.app, "PUT", &format!("/api/projects/{pid}/settings"), Some(body)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    env.gh.set_runs(BRANCH, vec![run(11, CiState::Passed)]);
+    env.gh.set_runs(BRANCH, vec![run_at(&env, 11, CiState::Passed)]);
     pdt_api::refresh_prs(&env.state).await;
     let r = finished_run(&env, 5).await;
     assert_eq!(path(&r)[1], "remerge:refused", "{r}");

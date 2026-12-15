@@ -1030,8 +1030,17 @@ async fn start_with_a_commit(env: &Env, t: &str, file: &str) -> Value {
         call(&env.app, "POST", &format!("/api/tickets/{t}/start"), Some(json!({"agent": "claude", "noSession": true})))
             .await;
     assert_eq!(s, StatusCode::CREATED, "{started}");
-    commit_file(&env.repo.join(".worktrees").join(started["attempt"]["branch"].as_str().unwrap()), file);
-    started["attempt"].clone()
+    let worktree = env.repo.join(".worktrees").join(started["attempt"]["branch"].as_str().unwrap());
+    commit_file(&worktree, file);
+    let mut attempt = started["attempt"].clone();
+    // The branch's head, for its pull request's: Merge merges a pull request only at its branch's head (PDT-882).
+    attempt["head"] = json!(git_out(&worktree, &["rev-parse", "HEAD"]));
+    attempt
+}
+
+fn git_out(dir: &Path, args: &[&str]) -> String {
+    let out = std::process::Command::new("git").current_dir(dir).args(args).output().unwrap();
+    String::from_utf8_lossy(&out.stdout).trim().to_string()
 }
 
 async fn until_done(env: &Env, t: &str) -> Value {
@@ -1557,6 +1566,7 @@ async fn a_conflict_before_the_merge_step_waits_for_merge_time_unless_the_projec
     pipeline(&env, json!({}), &[]).await;
     let t = ticket(&env, "Long work").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let branch = attempt["branch"].as_str().unwrap().to_string();
     let coder = step_session(&env, "code").await;
     let notices = |run: &Value| -> Vec<String> {
@@ -1567,7 +1577,7 @@ async fn a_conflict_before_the_merge_step_waits_for_merge_time_unless_the_projec
             .map(|s| format!("{}:{}", s["nodeId"].as_str().unwrap(), s["port"].as_str().unwrap_or("-")))
             .collect()
     };
-    let notice_run = |head: &'static str| {
+    let notice_run = |head: String| {
         let env = &env;
         let t = t.clone();
         async move {
@@ -1580,10 +1590,10 @@ async fn a_conflict_before_the_merge_step_waits_for_merge_time_unless_the_projec
             .await
         }
     };
-    let mut conflicting = pull_request(Mergeable::Conflicting);
+    let mut conflicting = pull_request(Mergeable::Conflicting, &head);
     gh.set_pr(&branch, Some(conflicting.clone()));
     pdt_api::refresh_prs(&env.state).await;
-    let run = notice_run("abcdef1234").await;
+    let run = notice_run(head.clone()).await;
     assert_eq!(notices(&run), ["conflict:out", "defer:deferred", "later:-"], "{run}");
     let v = get_ticket(&env, &t).await;
     assert_eq!(
@@ -1597,7 +1607,7 @@ async fn a_conflict_before_the_merge_step_waits_for_merge_time_unless_the_projec
     assert!(agent_says(&env, &coder).await.iter().all(|m| !m.contains("conflicts with main")));
 
     // No longer conflicting: the ticket shows nothing.
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
     pdt_api::refresh_prs(&env.state).await;
     assert_eq!(get_ticket(&env, &t).await["attempts"][0]["mergeUpdate"], Value::Null);
 
@@ -1606,20 +1616,20 @@ async fn a_conflict_before_the_merge_step_waits_for_merge_time_unless_the_projec
     conflicting.head_sha = "fedcba9876".into();
     gh.set_pr(&branch, Some(conflicting));
     pdt_api::refresh_prs(&env.state).await;
-    let run = notice_run("fedcba9876").await;
+    let run = notice_run("fedcba9876".into()).await;
     assert_eq!(notices(&run)[..3], ["conflict:out", "defer:now", "asked:false"], "{run}");
     let told = timeline(&env, &t).await["events"].as_array().unwrap().iter().filter(|e| e["kind"] == "pr").count();
     assert_eq!(told, 1, "the agent was told");
 }
 
-fn pull_request(mergeable: Mergeable) -> ChangeRequest {
+fn pull_request(mergeable: Mergeable, head: &str) -> ChangeRequest {
     ChangeRequest {
         number: 12,
         url: "https://github.com/o/r/pull/12".into(),
         title: "Change it".into(),
         state: PrState::Open,
         draft: false,
-        head_sha: "abcdef1234".into(),
+        head_sha: head.into(),
         base_branch: "main".into(),
         mergeable,
         behind: false,
@@ -1658,8 +1668,9 @@ async fn conflicting_pr(abandon: bool) {
     .await;
     let t = labelled(&env, "Change it", &["agentic"]).await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Conflicting)));
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Conflicting, &head)));
     pdt_api::refresh_prs(&env.state).await;
     let merges = || gh.calls.lock().unwrap().iter().filter(|c| c.starts_with("merge o/r 12")).count();
 
@@ -1686,7 +1697,7 @@ async fn conflicting_pr(abandon: bool) {
     .await;
     assert!(said.as_str().unwrap().contains("conflicts with its base"), "{said}");
     // Fixed and pushed: GitHub can merge it now.
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
     pdt_api::refresh_prs(&env.state).await;
     let submit = |session: String, outcome: &'static str| {
         let env = &env;
@@ -1719,7 +1730,7 @@ async fn conflicting_pr(abandon: bool) {
             name: "ci".into(),
             state: CiState::Passed,
             url: "https://github.com/o/r/actions/runs/8".into(),
-            head_sha: "abcdef1234".into(),
+            head_sha: head.clone(),
             branch: branch.clone(),
             created_at: "2026-10-23T00:00:00Z".into(),
             failed_jobs: vec![],
@@ -1734,7 +1745,7 @@ async fn conflicting_pr(abandon: bool) {
         assert!(!requested().await);
         // The refused merge still counts (PDT-139): when the PR conflicts again, PR notices puts the Coder on it.
         assert!(env.state.store.get_attempt(&id).await.unwrap().unwrap().merge_refused);
-        let mut again = pull_request(Mergeable::Conflicting);
+        let mut again = pull_request(Mergeable::Conflicting, &head);
         again.head_sha = "fedcba9876".into();
         gh.set_pr(&branch, Some(again));
         pdt_api::refresh_prs(&env.state).await;
@@ -1766,7 +1777,7 @@ async fn conflicting_pr(abandon: bool) {
     assert!(inbox(&env).await.iter().all(|i| i["ticketId"] != t.as_str()), "nobody was asked");
 }
 
-fn ci_run(id: u64, branch: &str, state: CiState) -> CiRun {
+fn ci_run(id: u64, branch: &str, state: CiState, head: &str) -> CiRun {
     CiRun {
         provider: "github_actions".into(),
         id: id.to_string(),
@@ -1774,7 +1785,7 @@ fn ci_run(id: u64, branch: &str, state: CiState) -> CiRun {
         name: "ci".into(),
         state,
         url: format!("https://github.com/o/r/actions/runs/{id}"),
-        head_sha: "abcdef1234".into(),
+        head_sha: head.into(),
         branch: branch.into(),
         created_at: format!("2026-10-25T00:00:{id:02}Z"),
         failed_jobs: vec![],
@@ -1825,9 +1836,10 @@ async fn a_pipeline_merge_waits_for_pending_ci_and_sends_red_ci_back_to_the_code
     .await;
     let t = labelled(&env, "Change it", &["agentic"]).await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let branch = attempt["branch"].as_str().unwrap().to_string();
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let merges = || gh.calls.lock().unwrap().iter().filter(|c| c.starts_with("merge o/r 12")).count();
 
@@ -1854,7 +1866,7 @@ async fn a_pipeline_merge_waits_for_pending_ci_and_sends_red_ci_back_to_the_code
     assert!(env.state.store.attempt_merge_waits_for_ci(attempt["id"].as_str().unwrap()).await.unwrap());
 
     // Red: the waiting merge takes it to the Coder; PR notices doesn't also tell it.
-    let mut red = ci_run(2, &branch, CiState::Failed);
+    let mut red = ci_run(2, &branch, CiState::Failed, &head);
     red.failed_jobs = vec!["test (linux)".into()];
     gh.set_runs(&branch, vec![red]);
     gh.set_jobs(2, &["test (linux)"]);
@@ -1864,12 +1876,15 @@ async fn a_pipeline_merge_waits_for_pending_ci_and_sends_red_ci_back_to_the_code
         agent_says(&env, &fix).await.into_iter().find(|m| m.contains("merge was refused")).map(Value::from)
     })
     .await;
-    assert!(said.as_str().unwrap().contains("CI failed on PR #12 at abcdef1 (test (linux))"), "{said}");
+    assert!(
+        said.as_str().unwrap().contains(&format!("CI failed on PR #12 at {} (test (linux))", &head[..7])),
+        "{said}"
+    );
     assert_eq!(merges(), 0);
     assert!(runs_of(&env, &t, "PR notices").await.is_empty(), "the waiting merge handles the failure");
 
     // Fixed, reviewed, green: it merges.
-    gh.set_runs(&branch, vec![ci_run(3, &branch, CiState::Passed)]);
+    gh.set_runs(&branch, vec![ci_run(3, &branch, CiState::Passed, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     submit_in(&env, &fix, "submitted").await;
     let reviewer = step_session(&env, "fix_review").await;
@@ -1890,8 +1905,9 @@ async fn a_repository_without_ci_merges_and_says_so() {
     .await;
     let t = labelled(&env, "Change it", &["agentic"]).await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let branch = attempt["branch"].as_str().unwrap().to_string();
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
     pdt_api::refresh_prs(&env.state).await;
     let merges = || gh.calls.lock().unwrap().iter().filter(|c| c.starts_with("merge o/r 12")).count();
     tick_until(&env, "auto-merge on", || async { (merges() == 1).then_some(Value::Null) }).await;
@@ -1924,9 +1940,10 @@ async fn a_project_can_merge_without_waiting_for_ci() {
     .await;
     let t = labelled(&env, "Change it", &["agentic"]).await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let branch = attempt["branch"].as_str().unwrap().to_string();
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let merges = || gh.calls.lock().unwrap().iter().filter(|c| c.starts_with("merge o/r 12")).count();
     tick_until(&env, "auto-merge on", || async { (merges() == 1).then_some(Value::Null) }).await;
@@ -1938,10 +1955,8 @@ async fn merged_then_pushed(env: &Env, gh: &FakeForge, title: &str) -> (String, 
     let attempt = start_with_a_commit(env, &t, &format!("{title}.txt")).await;
     let branch = attempt["branch"].as_str().unwrap().to_string();
     let worktree = env.repo.join(".worktrees").join(&branch);
-    let mut pr = pull_request(Mergeable::Mergeable);
+    let mut pr = pull_request(Mergeable::Mergeable, attempt["head"].as_str().unwrap());
     pr.state = PrState::Merged;
-    let head = std::process::Command::new("git").current_dir(&worktree).args(["rev-parse", "HEAD"]).output().unwrap();
-    pr.head_sha = String::from_utf8_lossy(&head.stdout).trim().to_string();
     gh.set_pr(&branch, Some(pr));
     commit_file(&worktree, &format!("{title}-late.txt"));
     pdt_api::refresh_prs(&env.state).await;
@@ -2030,17 +2045,18 @@ async fn a_ci_event_logged_before_the_wait_still_ends_it() {
     .await;
     let t = labelled(&env, "Change it", &["agentic"]).await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let branch = attempt["branch"].as_str().unwrap().to_string();
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
     // The run has started (it looks back only to its start) and waits at Code, the user's.
     let code = inbox_item(&env, "manual", &t).await;
     // CI passed and was logged (no merge waiting then); a re-run is going when the merge reads it.
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed)]);
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let (_, logged) = call(&env.app, "GET", "/api/events?type=ci.run_passed", None).await;
     let early = logged.as_array().unwrap()[0].clone();
     assert_eq!(early["payload"]["mergeWaiting"], false, "{early}");
-    let mut rerun = ci_run(1, &branch, CiState::Running);
+    let mut rerun = ci_run(1, &branch, CiState::Running, &head);
     rerun.attempt = 2;
     gh.set_runs(&branch, vec![rerun]);
     answer(&env, &code, json!({"choice": "outcome:submitted"})).await;
@@ -2072,9 +2088,10 @@ async fn a_ci_integration_not_yet_on_the_head_and_an_unreadable_github_hold_the_
     settings(&env, json!({"integrations": {"fakeci": {"connection": "ci"}}})).await;
     let t = ticket(&env, "Change it").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let (s, v) = call(&env.app, "POST", &format!("/api/attempts/{id}/merge"), Some(json!({"by": "agent"}))).await;
     assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("ci_pending")), "{v}");
@@ -2106,9 +2123,10 @@ async fn ci_providers_listed_in_the_project_file_are_the_ones_the_merge_waits_fo
     std::fs::write(&toml, "[ci]\nproviders = [\"github_actions\"]\n").unwrap();
     let t = ticket(&env, "Change it").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
     std::fs::write(&toml, "[ci]\nproviders = [\"fakeci\", \"github_actions\"]\n").unwrap();
     let (s, v) = call(&env.app, "POST", &format!("/api/attempts/{id}/merge"), Some(json!({"by": "agent"}))).await;
     assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("ci_pending")), "both listed: {v}");
@@ -2132,9 +2150,10 @@ async fn a_forge_without_required_checks_or_queues_still_merges_safely() {
     settings(&env, json!({"requireGreenCi": false})).await;
     let t = ticket(&env, "Change it").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let (s, v) = call(&env.app, "GET", &format!("/api/attempts/{id}/merge"), None).await;
     assert_eq!((s, &v["pr"]["queue"]), (StatusCode::OK, &json!(false)), "no merge queue on this forge: {v}");
@@ -2144,7 +2163,7 @@ async fn a_forge_without_required_checks_or_queues_still_merges_safely() {
     assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("ci_pending")), "{v}");
     assert!(merges().is_empty(), "nothing merged while CI runs");
 
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed)]);
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
     let (s, v) = call(&env.app, "POST", &format!("/api/attempts/{id}/merge"), Some(json!({"by": "agent"}))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(merges(), ["merge o/r 12 squash"], "the strategy is named: no queue picks it");
@@ -2249,8 +2268,9 @@ async fn a_ci_failure_during_a_qa_fail_pass_comes_after_qas_findings_in_its_mess
     pipeline(&env, json!({"qaBy": "user"}), &[("code", "submitted"), ("review", "approved")]).await;
     let t = ticket(&env, "Make it fast").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let branch = attempt["branch"].as_str().unwrap().to_string();
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
     let qa = inbox_item(&env, "manual", &t).await;
     let sessions = get_ticket(&env, &t).await["sessions"].as_array().unwrap().clone();
     let coder = sessions.iter().find(|s| s["persona"] == "Coder").unwrap()["id"].as_str().unwrap().to_string();
@@ -2267,7 +2287,7 @@ async fn a_ci_failure_during_a_qa_fail_pass_comes_after_qas_findings_in_its_mess
     })
     .await;
     answer(&env, &qa, json!({"choice": "outcome:fail", "text": "p95 is 900 ms; the target is 200 ms."})).await;
-    let mut red = ci_run(1, &branch, CiState::Failed);
+    let mut red = ci_run(1, &branch, CiState::Failed, &head);
     red.failed_jobs = vec!["test (linux)".into()];
     gh.set_runs(&branch, vec![red]);
     gh.set_jobs(1, &["test (linux)"]);
@@ -2383,9 +2403,10 @@ async fn without_auto_merge_a_green_pull_request_merges_at_once() {
     let env = setup_with(Some(gh.clone())).await;
     let t = ticket(&env, "Change it").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let (s, p) = call(&env.app, "GET", &format!("/api/attempts/{id}/merge"), None).await;
     assert_eq!((s, &p["pr"]["autoMerge"], &p["pr"]["queue"]), (StatusCode::OK, &json!(false), &json!(false)), "{p}");
@@ -2409,9 +2430,10 @@ async fn without_auto_merge_pdt_merges_a_pull_request_once_its_ci_passes() {
     settings(&env, json!({"mergeBy": "user"})).await;
     let t = ticket(&env, "Change it").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let merges = || gh.calls.lock().unwrap().iter().filter(|c| c.starts_with("merge o/r 12")).count();
 
@@ -2431,7 +2453,7 @@ async fn without_auto_merge_pdt_merges_a_pull_request_once_its_ci_passes() {
     // Still running: nothing. Green: PDT merges it.
     pdt_api::refresh_prs(&env.state).await;
     assert_eq!(merges(), 0);
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed)]);
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     tick_until(&env, "PDT merging the pull request", || async {
         pdt_api::refresh_prs(&env.state).await;
@@ -2452,16 +2474,17 @@ async fn without_auto_merge_a_workflow_merge_waits_for_ci_then_merges() {
     settings(&env, json!({"requireGreenCi": false})).await;
     let t = ticket(&env, "Change it").await;
     let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running)]);
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &head)));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     // Even without requireGreenCi: the repository can't hold the merge, so it waits.
     let (s, v) = call(&env.app, "POST", &format!("/api/attempts/{id}/merge"), Some(json!({"by": "agent"}))).await;
     assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("ci_pending")), "{v}");
     assert!(!gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge o/r 12")));
 
-    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed)]);
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
     pdt_api::refresh_prs(&env.state).await;
     let (s, r) = call(&env.app, "POST", &format!("/api/attempts/{id}/merge"), Some(json!({"by": "agent"}))).await;
     assert_eq!((s, r["outcome"].as_str()), (StatusCode::OK, Some("merged")), "{r}");
@@ -2514,7 +2537,7 @@ async fn wont_do_stops_the_work_closes_the_pr_and_removes_the_worktree_and_branc
     git(&worktree, &["add", "."]);
     git(&worktree, &["commit", "-q", "-m", "work"]);
     git(&worktree, &["push", "-q", "-u", "origin", &branch]);
-    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable)));
+    gh.set_pr(&branch, Some(pull_request(Mergeable::Mergeable, &git_out(&worktree, &["rev-parse", "HEAD"]))));
 
     let v = move_to(&env, &t, "wont_do").await;
     assert_eq!(v["attempts"][0]["state"], "abandoned", "{v}");
@@ -2589,10 +2612,11 @@ async fn wont_do_keeps_a_dirty_worktree_until_clean_up_and_leaves_a_merged_pr() 
     let env = setup_with(Some(gh.clone())).await;
     let t = ticket(&env, "Half done").await;
     let attempt = start_with_a_commit(&env, &t, "half.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
     let branch = attempt["branch"].as_str().unwrap().to_string();
     let worktree = env.repo.join(".worktrees").join(&branch);
     std::fs::write(worktree.join("half.txt"), "changed\n").unwrap();
-    let mut merged = pull_request(Mergeable::Mergeable);
+    let mut merged = pull_request(Mergeable::Mergeable, &head);
     merged.state = PrState::Merged;
     gh.set_pr(&branch, Some(merged));
 
@@ -2698,7 +2722,10 @@ async fn abandon_closes_the_pr_saying_the_attempt_was_abandoned() {
     let t = ticket(&env, "Give up").await;
     let attempt = start_with_a_commit(&env, &t, "g.txt").await;
     step_session(&env, "code").await;
-    gh.set_pr(attempt["branch"].as_str().unwrap(), Some(pull_request(Mergeable::Mergeable)));
+    gh.set_pr(
+        attempt["branch"].as_str().unwrap(),
+        Some(pull_request(Mergeable::Mergeable, attempt["head"].as_str().unwrap())),
+    );
     let id = attempt["id"].as_str().unwrap();
     let (s, v) = call(&env.app, "POST", &format!("/api/attempts/{id}/abandon"), None).await;
     assert_eq!(s, StatusCode::OK, "{v}");
