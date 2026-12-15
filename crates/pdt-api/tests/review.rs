@@ -401,7 +401,8 @@ async fn with_an_open_pr_merge_turns_on_auto_merge() {
         title: "Ship it".into(),
         state: PrState::Open,
         draft: false,
-        head_sha: "abc".into(),
+        // The branch's head: Merge merges a pull request only there (PDT-882).
+        head_sha: pdt_git::rev_parse(&env.repo, &env.branch).unwrap(),
         base_branch: "main".into(),
         mergeable: Mergeable::Mergeable,
         behind: false,

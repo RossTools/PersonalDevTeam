@@ -72,7 +72,7 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   its own fence); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
   its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
-  keeps only runs whose head is the repository's own, never a fork's same-named branch), a ticket comment a workflow
+  keeps only runs whose head is the repository's own, never a fork's same-named branch; `Forge::change_request` likewise never answers a fork's PR, and Merge merges the PR only at the branch's own head, pinned with `Forge::merge_head`: `review::pr_at_branch_head`), a ticket comment a workflow
   step wrote, and an agent step's outcome (summary and line
   comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`), the
   messages of a session `untrusted::triaging` says reads outside input or that runs on a linked remote instance
@@ -106,8 +106,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `untrusted::untrusted_run` / `run_source`, never the run's own trigger alone.
 - **An outside pull request merges only on the user's approval of its own diff, or the Dependabot rule.** In "Review
   outside pull requests" (`workflow/outside_prs.rs`) every `github.pr.merge` and `github.pr.update` is reached only
-  through a gate's Approve & merge or Run full CI, then merge (which adds only the labels the template's `ciLabels`
-  allows, then records the approval as Approve does), the Dependabot condition, or `github.pr.approval` `kept`, which holds only when the
+  through a gate's Approve & merge or Run full CI, then merge (which records the approval as Approve does, in its own
+  `approved_full`, then adds only the labels the template's `ciLabels` allows; the CI wait reads their `at` from `pass`,
+  so a later Approve & merge isn't held by them), the Dependabot condition, or `github.pr.approval` `kept`, which holds only when the
   new head's own diff id (`base_ci::diff_id`: per-file patches without hunk positions; None for no files or a file
   without a patch, or for a file list the forge cut off: `Forge::change_request_files_whole`) equals the one recorded at the approval (the test `merges_and_posts_are_gated` checks the paths).
   `record` saves a diff only while the PR's head is the approved one (read before and after its files), and Request
@@ -317,7 +318,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
   lock every local-forge project shares, and lets `step` go before a merge's push to `[push] remote` and a refused
   push's catching up (the fetch, and merging the base in on a remote instance), which run under the branch's lock
-  and its project's push lock.
+  and its project's push lock. Stop and Re-run of a local CI run (`stop_run`, `rerun_run`) take `step` too, so a
+  read can't start a queued run they end, or start a second run beside one they queue.
 - **`git worktree add` has a deadline.** It runs the repository's `post-checkout` hook and LFS filters, so pdt-git
   runs it with no prompts, kills it with its process group (process tree on Windows) after
   `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).

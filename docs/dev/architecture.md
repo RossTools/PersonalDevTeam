@@ -193,7 +193,11 @@ branch into the owner's checkout (`exec::pull_branch`: its head there, then `/li
 forced), so opening, merging and pushing work on the owner's refs as for any branch. Its CI runs there as a test
 (`/link/exec/run/start` under the run id `local-ci-<id>`, no run row on the owner): `exec::ci` appends its output to the
 local CI log and hands its end to the local forge's `RemoteCi` task; the poller keeps reading while one runs, and
-one the remote no longer drives ends cancelled, which runs again (as one cut short by the owner's restart). A refused
+one the remote no longer drives ends cancelled, which runs again (as one cut short by the owner's restart). Local CI's
+Stop (`POST /api/local-ci/runs/{id}/stop`) signals the run's stop handle (`Stop::by_user`), and the run ends failed,
+not cancelled, so neither the next read nor "When CI is cancelled" starts it again. Re-run (`.../rerun`, and
+`LocalCi::retry` for agents' `ci_retry` and `ci.rerun_head`) queues a run on the change request's head, which the
+next read starts with the current `[ci]` command; a queued run on an older head is cancelled. A refused
 push's catch-up merges the base into the branch there (`exec::update_base`). While the instance can't be asked, the
 branch stays as last brought and CI waits.
 

@@ -23,11 +23,11 @@
 //! lock every project's change requests share is taken, and a merge's push and catching up run after it is let go, so
 //! an instance or a git remote that is slow or hangs holds up only that branch (and its project's other merges).
 
-use crate::error::{ApiError, OrNotFound, short_text};
+use crate::error::{ApiError, OrNotFound, codes, short_text};
 use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::extract::State;
-use axum::http::header;
+use axum::http::{StatusCode, header};
 use axum::response::IntoResponse;
 use pdt_agents::log_file::{self, LOG_CAP};
 use pdt_core::brand::SHORT_NAME;
@@ -41,9 +41,10 @@ use pdt_core::ticket::Actor;
 use pdt_forge::{
     Capabilities, ChangeRequest, CiCapabilities, CiConfig, CiProvider, Forge, ForgeError, MergeSettings, MergeStrategy,
 };
-use pdt_store::{AttemptInfo, LocalChange, Store};
+use pdt_store::{AttemptInfo, LocalChange, LocalCiRun, Store};
 use std::collections::HashMap;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -59,10 +60,38 @@ const MAX_RECOVERIES: u32 = 3;
 /// One branch's lock ([`LocalCiState::branch`]).
 type BranchLock = Arc<tokio::sync::Mutex<()>>;
 
+/// How a running CI process is stopped: by a newer commit on its branch, or by the user (PDT-921).
+#[derive(Default)]
+struct Stop {
+    notify: tokio::sync::Notify,
+    by_user: AtomicBool,
+}
+
+impl Stop {
+    fn newer_commit(&self) {
+        self.notify.notify_one();
+    }
+
+    fn by_user(&self) {
+        self.by_user.store(true, Ordering::SeqCst);
+        self.notify.notify_one();
+    }
+
+    /// How a stopped run ends, and what its log says. One the user stopped fails (it doesn't pass, and isn't started
+    /// again as a run cut short would be); Re-run starts it again.
+    fn ended(&self) -> (CiState, &'static str) {
+        if self.by_user.load(Ordering::SeqCst) {
+            (CiState::Failed, "stopped by the user")
+        } else {
+            (CiState::Cancelled, "stopped, the branch has a newer commit")
+        }
+    }
+}
+
 /// What every local-forge project shares: the CI runs going on in this pdtd, and the wake-up when one ends.
 pub(crate) struct LocalCiState {
     /// Each running CI process by run id, with the signal that stops it.
-    live: Mutex<HashMap<i64, Arc<tokio::sync::Notify>>>,
+    live: Mutex<HashMap<i64, Arc<Stop>>>,
     /// One change request moves on at a time (two reads at once would open two, or start CI twice). Never held across
     /// git's remote or a call to a remote instance: a remote attempt's branch is brought here under its branch's lock
     /// first, and a merge pushed to `[push] remote` (with a refused push's catching up) runs after it is let go, under
@@ -96,7 +125,7 @@ impl Default for LocalCiState {
 }
 
 impl LocalCiState {
-    fn live(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Arc<tokio::sync::Notify>>> {
+    fn live(&self) -> std::sync::MutexGuard<'_, HashMap<i64, Arc<Stop>>> {
         self.live.lock().unwrap_or_else(|e| e.into_inner())
     }
 
@@ -599,14 +628,18 @@ impl LocalForge {
     }
 
     /// CI on the change request's head: stops runs of older heads, starts one on the head unless it has one (a run
-    /// this pdtd isn't running any more was cut short by a restart: it is cancelled and run again). Its state.
+    /// this pdtd isn't running any more was cut short by a restart: it is cancelled and run again; a queued one, a
+    /// re-run, starts). Its state.
     async fn run_ci(&self, change: &LocalChange, command: &str, at: CiAt) -> Result<Option<CiState>, ForgeError> {
         let runs = self.store.local_ci_runs(change.id).await.map_err(failed)?;
         let head = &change.head_sha;
+        for r in runs.iter().filter(|r| r.state == CiState::Queued && &r.head_sha != head) {
+            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(failed)?;
+        }
         for r in runs.iter().filter(|r| r.state == CiState::Running) {
             let stop = self.ci.live().get(&r.id).cloned();
             match stop {
-                Some(stop) if &r.head_sha != head => stop.notify_one(),
+                Some(stop) if &r.head_sha != head => stop.newer_commit(),
                 Some(_) => {}
                 None => {
                     self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(failed)?;
@@ -620,21 +653,25 @@ impl LocalForge {
         }
         let on_head = runs.iter().rfind(|r| &r.head_sha == head);
         // A run on the head that was cut short (a restart here or there, a remote start that failed) runs again.
-        match on_head {
+        let queued = match on_head {
             Some(r) if self.ci.live().contains_key(&r.id) => return Ok(Some(r.state)),
+            Some(r) if r.state == CiState::Queued => Some(r.id),
             Some(r) if r.state != CiState::Running && r.state != CiState::Cancelled => return Ok(Some(r.state)),
-            _ => {}
-        }
-        let run = self.store.add_local_ci_run(change.id, head, command, now_ms()).await.map_err(failed)?;
-        let stop = Arc::new(tokio::sync::Notify::new());
-        self.ci.live().insert(run.id, stop.clone());
-        let log = log_path(&self.logs, run.id);
+            _ => None,
+        };
+        let id = match queued {
+            Some(id) if self.store.start_local_ci_run(id, command).await.map_err(failed)? => id,
+            _ => self.store.add_local_ci_run(change.id, head, command, now_ms()).await.map_err(failed)?.id,
+        };
+        let stop = Arc::new(Stop::default());
+        self.ci.live().insert(id, stop.clone());
+        let log = log_path(&self.logs, id);
         match at {
             CiAt::Local(worktree) => {
                 let job = CiProcess {
                     store: self.store.clone(),
                     ci: self.ci.clone(),
-                    id: run.id,
+                    id,
                     command: command.to_string(),
                     dir: worktree,
                     log,
@@ -649,7 +686,7 @@ impl LocalForge {
                     st: self.st.clone(),
                     ci: self.ci.clone(),
                     instance: *instance,
-                    id: run.id,
+                    id,
                     command: command.to_string(),
                     log,
                     branch: change.branch.clone(),
@@ -759,7 +796,7 @@ struct RemoteCi {
 }
 
 impl RemoteCi {
-    async fn run(self, stop: Arc<tokio::sync::Notify>) {
+    async fn run(self, stop: Arc<Stop>) {
         let (state, code, ran) = self.execute(&stop).await;
         if let Err(e) = self.st.store.finish_local_ci_run(self.id, state, code, now_ms()).await {
             tracing::warn!(run = self.id, error = %e, "could not record the end of a local CI run");
@@ -772,7 +809,7 @@ impl RemoteCi {
     }
 
     /// Runs the command there, its output in the log: how it ended, and whether it started.
-    async fn execute(&self, stop: &tokio::sync::Notify) -> (CiState, Option<i64>, bool) {
+    async fn execute(&self, stop: &Stop) -> (CiState, Option<i64>, bool) {
         let name = &self.instance.name;
         if let Some(dir) = self.log.parent()
             && let Err(e) = tokio::fs::create_dir_all(dir).await
@@ -813,10 +850,11 @@ impl RemoteCi {
                 // Stopped from here meanwhile.
                 Err(_) => (CiState::Cancelled, None, true),
             },
-            _ = stop.notified() => {
+            _ = stop.notify.notified() => {
                 crate::exec::stop_remote_ci(&self.st, &self.instance, self.id).await;
-                note(&self.log, &format!("\n{SHORT_NAME}: stopped, the branch has a newer commit\n")).await;
-                (CiState::Cancelled, None, true)
+                let (state, why) = stop.ended();
+                note(&self.log, &format!("\n{SHORT_NAME}: {why}\n")).await;
+                (state, None, true)
             }
             _ = tokio::time::sleep(CI_LIMIT) => {
                 crate::exec::stop_remote_ci(&self.st, &self.instance, self.id).await;
@@ -841,7 +879,7 @@ struct CiProcess {
 }
 
 impl CiProcess {
-    async fn run(self, stop: Arc<tokio::sync::Notify>) {
+    async fn run(self, stop: Arc<Stop>) {
         let (state, code) = self.execute(&stop).await;
         if let Err(e) = self.store.finish_local_ci_run(self.id, state, code, now_ms()).await {
             tracing::warn!(run = self.id, error = %e, "could not record the end of a local CI run");
@@ -851,7 +889,7 @@ impl CiProcess {
     }
 
     /// Runs the command with its output in the log; how it ended.
-    async fn execute(&self, stop: &tokio::sync::Notify) -> (CiState, Option<i64>) {
+    async fn execute(&self, stop: &Stop) -> (CiState, Option<i64>) {
         use std::io::Write;
         // The log's folder and file are made on the blocking pool, like the process itself.
         let (folder, file, header) =
@@ -905,7 +943,7 @@ impl CiProcess {
             }
         };
         let mut guard = crate::workflow::nodes::command::TreeGuard(child.id());
-        let (wait, stopped, limit) = (child.wait(), stop.notified(), tokio::time::sleep(CI_LIMIT));
+        let (wait, stopped, limit) = (child.wait(), stop.notify.notified(), tokio::time::sleep(CI_LIMIT));
         tokio::pin!(wait, stopped, limit);
         let mut cap = tokio::time::interval(CAP_EVERY);
         loop {
@@ -926,8 +964,9 @@ impl CiProcess {
                 }
                 // Dropping the guard stops the process tree.
                 _ = &mut stopped => {
-                    let _ = writeln!(log, "\n{SHORT_NAME}: stopped, the branch has a newer commit");
-                    return (CiState::Cancelled, None);
+                    let (state, why) = stop.ended();
+                    let _ = writeln!(log, "\n{SHORT_NAME}: {why}");
+                    return (state, None);
                 }
                 _ = &mut limit => {
                     let _ = writeln!(log, "\n{SHORT_NAME}: stopped after {} minutes", CI_LIMIT.as_secs() / 60);
@@ -959,7 +998,7 @@ impl Forge for LocalForge {
         if let Some(push) = &self.push {
             let ci = match &self.command {
                 Some(c) => format!(
-                    " runs its CI (`{c}`) in this worktree on each new commit (a run's log is at `GET {api}/local-ci/runs/<id>/log`) and, once it passes,"
+                    " runs its CI (`{c}`) in this worktree on each new commit (a run's log is at `GET {api}/local-ci/runs/<id>/log`; `POST {api}/local-ci/runs/<id>/rerun` runs a flaky one again) and, once it passes,"
                 ),
                 None => String::new(),
             };
@@ -974,7 +1013,8 @@ impl Forge for LocalForge {
             Some(c) => format!(
                 "This project has no remote: commit on `{{branch}}`, don't push. {SHORT_NAME} runs its CI (`{c}`) in \
                  this worktree on each new commit and merges the branch into its base itself once CI passes; a run's \
-                 log is at `GET {api}/local-ci/runs/<id>/log`."
+                 log is at `GET {api}/local-ci/runs/<id>/log`, and `POST {api}/local-ci/runs/<id>/rerun` runs a \
+                 flaky one again."
             ),
             None => format!(
                 "This project has no remote: commit on `{{branch}}`, don't push. {SHORT_NAME} merges the branch into \
@@ -1025,6 +1065,7 @@ impl Forge for LocalForge {
 /// starts as it moves the change request on. Each run has one job, the command, whose log is PDT's.
 pub(crate) struct LocalCi {
     store: Store,
+    ci: Arc<LocalCiState>,
     rt: tokio::runtime::Handle,
     project_id: String,
     logs: PathBuf,
@@ -1035,6 +1076,7 @@ impl LocalCi {
     pub(crate) fn new(st: &AppState, project_id: &str) -> Self {
         LocalCi {
             store: st.store.clone(),
+            ci: st.local_ci.clone(),
             rt: tokio::runtime::Handle::current(),
             project_id: project_id.to_string(),
             logs: st.data_dir.join("local-ci"),
@@ -1057,7 +1099,7 @@ impl CiProvider for LocalCi {
     }
 
     fn capabilities(&self) -> CiCapabilities {
-        CiCapabilities { logs: true, ..CiCapabilities::NONE }
+        CiCapabilities { logs: true, retry: true, ..CiCapabilities::NONE }
     }
 
     /// It is the project's `[ci]` command: there when there is one.
@@ -1101,7 +1143,7 @@ impl CiProvider for LocalCi {
                     state: r.state,
                     url: log_url(self.port, r.id),
                     key: None,
-                    retryable: false,
+                    retryable: true,
                 }]
             })
             .unwrap_or_default())
@@ -1118,6 +1160,14 @@ impl CiProvider for LocalCi {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
             Err(e) => Err(failed(e)),
         }
+    }
+
+    /// Runs CI on the head again ([`rerun_run`]): the run has one job, so `failed_only` changes nothing.
+    fn retry(&self, _repo: &str, run: &CiRun, _failed_only: bool) -> Result<(), ForgeError> {
+        let id = run.id.parse::<i64>().map_err(|_| ForgeError::Failed(format!("{} is not a local CI run", run.id)))?;
+        self.block(async {
+            rerun_run(&self.store, &self.ci, id).await.map(|_| ()).map_err(|e| ForgeError::Failed(e.message().into()))
+        })
     }
 }
 
@@ -1154,6 +1204,81 @@ pub(crate) async fn run_log(
         Err(e) => return Err(ApiError::from(e)),
     };
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text))
+}
+
+/// Wakes the local CI watch for the change request of run `id`: it reads the attempt again at once.
+async fn wake(store: &Store, ci: &LocalCiState, change_id: i64) {
+    if let Ok(Some(c)) = store.local_change_by_id(change_id).await {
+        let _ = ci.ended.send((c.project_id, c.branch));
+    }
+}
+
+/// Stops CI run `id` (PDT-921): it fails, its log saying the user stopped it, so it doesn't merge and isn't started
+/// again until Re-run. A queued run (or one a restart cut short) ends without running.
+async fn stop_run(store: &Store, ci: &LocalCiState, logs: &std::path::Path, id: i64) -> Result<(), ApiError> {
+    let run = store.local_ci_run(id).await?.or_404("CI run")?;
+    // `step` keeps a read from starting a queued run meanwhile.
+    let step = ci.step.lock().await;
+    if let Some(stop) = ci.live().get(&id).cloned() {
+        // It ends (and wakes the watch) as its process stops.
+        stop.by_user();
+        return Ok(());
+    }
+    if !store.finish_local_ci_run(id, CiState::Failed, None, now_ms()).await? {
+        return Err(ApiError::conflict(codes::ALREADY_FINISHED, format!("CI run {id} has already ended")));
+    }
+    drop(step);
+    note(&log_path(logs, id), &format!("\n{SHORT_NAME}: stopped by the user\n")).await;
+    wake(store, ci, run.change_id).await;
+    Ok(())
+}
+
+/// Runs CI again on the head of run `id`'s change request (PDT-921): a run queued with its command, which the local
+/// forge starts as it reads the change request (at once: the watch is woken). Only for the change request's head, and
+/// not while CI runs there.
+async fn rerun_run(store: &Store, ci: &LocalCiState, id: i64) -> Result<LocalCiRun, ApiError> {
+    let run = store.local_ci_run(id).await?.or_404("CI run")?;
+    let change = store.local_change_by_id(run.change_id).await?.or_404("change request")?;
+    if change.state != PrState::Open {
+        return Err(ApiError::conflict(codes::CHANGE_CLOSED, format!("change request #{} is not open", change.number)));
+    }
+    let head = &change.head_sha;
+    if &run.head_sha != head {
+        return Err(ApiError::conflict(
+            codes::NOT_HEAD,
+            format!(
+                "CI run {id} is of an older commit ({}): CI runs on the head, {}",
+                short_sha(&run.head_sha),
+                short_sha(head)
+            ),
+        ));
+    }
+    let step = ci.step.lock().await;
+    let runs = store.local_ci_runs(change.id).await?;
+    if let Some(r) = runs.iter().rfind(|r| &r.head_sha == head)
+        && matches!(r.state, CiState::Running | CiState::Queued)
+    {
+        return Err(ApiError::conflict(
+            codes::ALREADY_RUNNING,
+            format!("CI on {} is running: stop it first", short_sha(head)),
+        ));
+    }
+    let queued = store.queue_local_ci_run(change.id, head, &run.command, now_ms()).await?;
+    drop(step);
+    let _ = ci.ended.send((change.project_id, change.branch));
+    Ok(queued)
+}
+
+/// `POST /api/local-ci/runs/{id}/stop`: stops a running or queued CI run ([`stop_run`]).
+pub(crate) async fn stop(State(st): State<AppState>, ApiPath(id): ApiPath<i64>) -> Result<StatusCode, ApiError> {
+    stop_run(&st.store, &st.local_ci, &st.data_dir.join("local-ci"), id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// `POST /api/local-ci/runs/{id}/rerun`: runs CI again on the head ([`rerun_run`]).
+pub(crate) async fn rerun(State(st): State<AppState>, ApiPath(id): ApiPath<i64>) -> Result<StatusCode, ApiError> {
+    rerun_run(&st.store, &st.local_ci, id).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// How many CI logs each change request keeps (its newest runs').
@@ -1202,8 +1327,11 @@ pub async fn prune_local_ci_logs(st: &AppState) {
 
 /// This module's API routes; `routes::router` merges them under `/api`.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
-    use axum::routing::get;
-    axum::Router::new().route("/local-ci/runs/{id}/log", get(run_log))
+    use axum::routing::{get, post};
+    axum::Router::new()
+        .route("/local-ci/runs/{id}/log", get(run_log))
+        .route("/local-ci/runs/{id}/stop", post(stop))
+        .route("/local-ci/runs/{id}/rerun", post(rerun))
 }
 
 #[cfg(test)]

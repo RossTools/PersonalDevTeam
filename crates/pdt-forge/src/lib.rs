@@ -422,7 +422,8 @@ pub trait Forge: Send + Sync {
     fn login_rejected_at(&self) -> Option<i64> {
         None
     }
-    /// The change request whose head is `branch`: the newest open one, else the newest.
+    /// The change request whose head is `branch` of `repo` itself, never a fork's branch of the same name (PDT-882):
+    /// the newest open one, else the newest.
     fn change_request(&self, repo: &str, branch: &str) -> Result<Option<ChangeRequest>, ForgeError>;
     /// Change request `number`; None when there is none.
     fn change_request_number(&self, _repo: &str, _number: u32) -> Result<Option<ChangeRequest>, ForgeError> {

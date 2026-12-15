@@ -352,7 +352,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         },
         // Run full CI, then merge: CI counts only once a run started after a label went on, so the head's earlier
         // green run doesn't merge it before the checks it turns on have run. Labels it had already set no `at`: its
-        // CI ran with them.
+        // CI ran with them. The labels of this approval's pass only: an Approve & merge since has none (PDT-914).
         {
             let mut n = node(
                 "since_labels",
@@ -361,8 +361,8 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 -360,
                 "CI since the labels?",
                 json!({"match": "any", "conditions": [
-                {"left": "{{steps.labels.at}}", "op": "falsy"},
-                {"left": "{{steps.check_ci.ciSince}}", "op": "gt", "right": "{{steps.labels.at}}"},
+                {"left": "{{pass.labels.at}}", "op": "falsy"},
+                {"left": "{{steps.check_ci.ciSince}}", "op": "gt", "right": "{{pass.labels.at}}"},
                 // A dry run reads no CI.
                 {"left": "{{run.dryRun}}", "op": "truthy"}]}),
             );
@@ -377,7 +377,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 1450,
                 -490,
                 "Wait for CI since the labels",
-                json!({"ms": CI_POLL_MS, "note": "Waiting for CI to start after adding {{steps.labels.names}}"}),
+                json!({"ms": CI_POLL_MS, "note": "Waiting for CI to start after adding {{pass.labels.names}}"}),
             );
             n["maxVisits"] = json!(LABEL_POLLS);
             n
@@ -387,7 +387,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
             1580,
             -490,
             "No CI since the labels",
-            "No CI run started within an hour of adding {{steps.labels.names}}: the label may start no CI.",
+            "No CI run started within an hour of adding {{pass.labels.names}}: the label may start no CI.",
         ),
         // The approval read again just before the merge: one retargeted since it was given (an edit, no push) is
         // reviewed and asked about again, and the merge goes only into the base it was approved into (PDT-775).
@@ -491,13 +491,28 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
             n
         },
         // Each Approve & merge starts the loop limits over: CI is waited for, and the merge watched, as long as the
-        // first time (PDT-708).
+        // first time (PDT-708). Run full CI, then merge has its own, before its labels, so they are in its pass
+        // (`pass.labels`) and in no later Approve & merge's (PDT-914).
         {
             let mut n = node(
                 "approved",
                 "github.pr.approval",
                 1060,
                 -230,
+                "Remember the approval",
+                with_pr(json!({"headSha": "{{trigger.headSha}}", "action": "record"})),
+            );
+            n["maxVisits"] = json!(10);
+            n["retry"] = json!({"max": 5, "backoffMs": 60_000});
+            n["resetsVisits"] = json!(true);
+            n
+        },
+        {
+            let mut n = node(
+                "approved_full",
+                "github.pr.approval",
+                1840,
+                760,
                 "Remember the approval",
                 with_pr(json!({"headSha": "{{trigger.headSha}}", "action": "record"})),
             );
@@ -740,8 +755,9 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
         close("decide_close", 2100, 360, "decide"),
         node("wont_do", "ticket.move", 2620, 360, "Won't do", json!({"ticket": ticket, "stage": "wont_do"})),
         end("closed_pr", 2880, 360, "Closed", false),
-        // Run full CI, then merge: the labels that run more CI (the review's, else all of them), then the approval
-        // and CI's wait as for Approve & merge.
+        // Run full CI, then merge: after the approval, the labels that run more CI (the review's, else all of them),
+        // then CI's wait as for Approve & merge. Those its last Run full CI added, still on, keep their `at`
+        // (PDT-914).
         {
             let mut n = node(
                 "labels",
@@ -750,7 +766,8 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
                 760,
                 "Add the CI labels",
                 with_pr(json!({"labels": "{{steps.review.data.labels}}", "allowed": "{{params.ciLabels}}",
-                               "fallback": "{{params.ciLabels}}", "has": "{{trigger.labels}}"})),
+                               "fallback": "{{params.ciLabels}}", "has": "{{trigger.labels}}",
+                               "previous": "{{steps.labels}}"})),
             );
             n["maxVisits"] = json!(10);
             n["retry"] = json!({"max": 5, "backoffMs": 60_000});
@@ -1025,7 +1042,10 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
     let after_review = if tickets { "note" } else { "ci_now" };
     edges.extend(OUTCOMES.iter().map(|o| json!({"from": "review", "port": o, "to": after_review})));
     edges.extend([
-        json!({"from": "labels", "port": "out", "to": "approved"}),
+        json!({"from": "approved_full", "port": "out", "to": "labels"}),
+        json!({"from": "approved_full", "port": "moved", "to": "superseded"}),
+        json!({"from": "approved_full", "port": "error", "to": "labels"}),
+        json!({"from": "labels", "port": "out", "to": "wait_ci"}),
         json!({"from": "labels", "port": "error", "to": "why"}),
         json!({"from": "fix_ticket", "port": "out", "to": "forget_handed"}),
         json!({"from": "forget_handed", "port": "out", "to": "handed"}),
@@ -1038,7 +1058,7 @@ pub fn doc_with(trigger: Value, tickets: bool) -> WorkflowDoc {
     {
         edges.extend([
             json!({"from": gate, "port": "approve_merge", "to": "approved"}),
-            json!({"from": gate, "port": "full_ci_merge", "to": "labels"}),
+            json!({"from": gate, "port": "full_ci_merge", "to": "approved_full"}),
             json!({"from": gate, "port": "hand_to_coder", "to": "fix_ticket"}),
             json!({"from": gate, "port": "ignore_version", "to": "ignore"}),
             json!({"from": gate, "port": "recreate", "to": "recreate"}),
@@ -1260,7 +1280,10 @@ mod tests {
             assert_eq!(alias["ignore"], json!(["ignore_version", "close"]));
             // The Coder's ticket is let in only by the user's answer to one of the questions.
             assert_eq!(d.node("fix_ticket").unwrap().config["admit"], json!(["decide", "blocked"]));
-            assert_eq!(d.next("labels", "out"), ["approved"], "full CI goes through the approval");
+            assert_eq!(d.next("decide", "full_ci_merge"), ["approved_full"], "full CI goes through the approval");
+            assert_eq!(d.next("approved_full", "out"), ["labels"]);
+            assert_eq!(d.next("approved_full", "error"), ["labels"]);
+            assert_eq!(d.next("labels", "out"), ["wait_ci"]);
             assert_eq!(d.next("labels", "error"), ["why"]);
             assert_eq!(d.next("ignore", "out"), ["forget_close"]);
         }
@@ -1297,7 +1320,7 @@ mod tests {
             }
             // PDT-708: each Approve & merge gets the whole CI wait and watch again, and nothing else starts them over.
             let resets: Vec<_> = d.nodes.iter().filter(|n| n.resets_visits).map(|n| n.id.as_str()).collect();
-            assert_eq!(resets, ["approved"]);
+            assert_eq!(resets, ["approved", "approved_full"]);
             assert_eq!(next("blocked", "approve_merge"), ["approved"]);
             // PDT-700: the forge or CI down past the retries asks the user, or merges without recording the
             // approval; it never fails the run.
@@ -1322,6 +1345,7 @@ mod tests {
             for n in [
                 "approval",
                 "approved",
+                "approved_full",
                 "still_approved",
                 "base",
                 "base_now",

@@ -535,6 +535,11 @@ pub struct PrLabelConfig {
     #[serde(default)]
     #[ts(type = "Array<string> | string | null")]
     pub has: Value,
+    /// The output of this step's last visit in the run (`{{steps.<this node>}}`): when every label is on already,
+    /// those it added keep its `at` (as `kept`), so a CI run from before them still doesn't count (PDT-914).
+    #[serde(default)]
+    #[ts(type = "unknown")]
+    pub previous: Value,
 }
 
 /// How far `at` is set back, for a clock a little ahead of the forge's.
@@ -579,9 +584,10 @@ impl NodeKind for PrLabel {
             "Adds labels to a pull request, keeping those it has (a label can turn on more CI, such as `windows`). \
              With `allowed`, only those: the rest are left out (`dropped`). When `labels` comes to none, `fallback`'s \
              are added. Those it has already (GitHub's, and `has`) aren't added again (`already`). Output: `added`, \
-             `dropped`, `already`, `names` (those added, as text), and `at` (ms, a minute early for clocks apart) \
+             `dropped`, `already`, `names` (those added or kept, as text), and `at` (ms, a minute early for clocks apart) \
              when one was new, to tell CI runs since. Run again after it saved what it adds (a retry, a restart), it \
-             keeps that `at`, and puts back any of them taken off since.",
+             keeps that `at`, and puts back any of them taken off since. With `previous` (its last visit's output), \
+             labels that visit added and still on keep its `at` (`kept`).",
             &[("out", "Then")],
             false,
         )
@@ -627,7 +633,13 @@ impl NodeKind for PrLabel {
                     let has = now.clone().unwrap_or_else(|| label_list(&c.has));
                     let (already, add): (Vec<String>, Vec<String>) = add.into_iter().partition(|l| on(&has, l));
                     if add.is_empty() {
-                        return Ok(Outcome::next("out", json!({"added": add, "dropped": dropped, "already": already})));
+                        let mut out = json!({"added": add, "dropped": dropped, "already": already});
+                        if let Some((at, kept)) = carried(&c.previous, &already) {
+                            out["at"] = json!(at);
+                            out["names"] = json!(kept.join(", "));
+                            out["kept"] = json!(kept);
+                        }
+                        return Ok(Outcome::next("out", out));
                     }
                     LabelProgress { added: add, already, at: 0 }
                 }
@@ -655,6 +667,17 @@ impl NodeKind for PrLabel {
     }
 }
 
+/// The `at` of a last visit that added (or kept) some of `already` (those on now), and those labels: still on, so CI
+/// counts only from then, as it did for that visit. None when it added none of them (they were on before it).
+fn carried(previous: &Value, already: &[String]) -> Option<(i64, Vec<String>)> {
+    let at = previous["at"].as_i64().filter(|at| *at > 0)?;
+    let mut theirs = label_list(&previous["added"]);
+    theirs.extend(label_list(&previous["kept"]));
+    let kept: Vec<String> =
+        already.iter().filter(|a| theirs.iter().any(|l| l.eq_ignore_ascii_case(a))).cloned().collect();
+    (!kept.is_empty()).then_some((at, kept))
+}
+
 /// What a label step saved before adding its labels ([`StepCx::save_progress`]), for its next attempt.
 #[derive(Deserialize)]
 struct LabelProgress {
@@ -677,6 +700,7 @@ mod tests {
             allowed,
             fallback,
             has: Value::Null,
+            previous: Value::Null,
         };
         let known = json!(["windows", "macos"]);
         assert_eq!(
@@ -689,6 +713,19 @@ mod tests {
         assert_eq!(labels_to_add(&c(json!("{{steps.review.data.labels}}"), json!([]), Value::Null)).0, [] as [&str; 0]);
         assert_eq!(labels_to_add(&c(json!(["any"]), Value::Null, Value::Null)).0, ["any"]);
         assert!(PrLabel.check(&json!({"repo": "{{trigger.repo}}", "number": "{{trigger.number}}"})).is_ok());
+    }
+
+    /// PDT-914: labels a last visit added, still on, keep its `at`; those on before it, or none added, carry nothing.
+    #[test]
+    fn a_last_visits_labels_keep_its_at() {
+        let prev = json!({"added": ["windows"], "already": ["macos"], "at": 5});
+        assert_eq!(carried(&prev, &["Windows".into(), "macos".into()]), Some((5, vec!["Windows".into()])));
+        let again = json!({"added": [], "already": ["windows"], "kept": ["windows"], "at": 5});
+        assert_eq!(carried(&again, &["windows".into()]), Some((5, vec!["windows".into()])), "a third visit");
+        assert_eq!(carried(&prev, &["macos".into()]), None, "on before that visit");
+        assert_eq!(carried(&json!({"added": [], "already": ["windows"]}), &["windows".into()]), None);
+        assert_eq!(carried(&Value::Null, &["windows".into()]), None, "no visit before");
+        assert_eq!(carried(&json!("{{steps.labels}}"), &["windows".into()]), None);
     }
 
     #[test]
