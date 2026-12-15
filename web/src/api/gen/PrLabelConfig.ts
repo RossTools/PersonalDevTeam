@@ -25,4 +25,9 @@ fallback: Array<string> | string | null,
  * Labels it is known to have (`{{trigger.labels}}`), besides those GitHub says it has now: left out, as adding
  * one again starts nothing.
  */
-has: Array<string> | string | null, };
+has: Array<string> | string | null, 
+/**
+ * The output of this step's last visit in the run (`{{steps.<this node>}}`): when every label is on already,
+ * those it added keep its `at` (as `kept`), so a CI run from before them still doesn't count (PDT-914).
+ */
+previous: unknown, };
