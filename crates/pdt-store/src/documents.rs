@@ -569,14 +569,33 @@ impl Store {
         c: &DocumentChange,
         backup: Option<&DocumentBackup>,
     ) -> Result<bool, StoreError> {
-        self.add_change(c, backup, BACKUP_BUDGET).await
+        self.add_change(c, backup, Some(BACKUP_BUDGET)).await
+    }
+
+    /// Records a change as [`Store::add_document_change`] does, but lets go of no older copies: a restore records the
+    /// copy of the document as it is now before it writes, and lets older ones go only once the write succeeded
+    /// ([`Store::prune_document_backups`], PDT-918), so a failed restore loses nothing.
+    pub async fn add_document_change_unpruned(
+        &self,
+        c: &DocumentChange,
+        backup: Option<&DocumentBackup>,
+    ) -> Result<bool, StoreError> {
+        self.add_change(c, backup, None).await
+    }
+
+    /// Lets go of the copies past what [`Store::add_document_change`] keeps, never change `keep`'s.
+    pub async fn prune_document_backups(&self, document_id: &str, keep: &str) -> Result<(), StoreError> {
+        let mut tx = self.write_tx().await?;
+        prune_backups(&mut tx, document_id, keep, BACKUP_BUDGET).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn add_change(
         &self,
         c: &DocumentChange,
         backup: Option<&DocumentBackup>,
-        budget: i64,
+        budget: Option<i64>,
     ) -> Result<bool, StoreError> {
         let summary = self.redactor.string(&c.summary);
         let diff = c.diff.as_deref().map(|d| self.redactor.string(d));
@@ -600,43 +619,10 @@ impl Store {
         .bind(&c.document_id)
         .execute(&mut *tx)
         .await?;
-        if backup.is_some() {
-            // A session's first copy is the one from before its run; the user's restores each count as their own.
-            sqlx::query(
-                "UPDATE document_changes SET backup = NULL, backup_charts = NULL \
-                 WHERE document_id = ? AND backup IS NOT NULL \
-                   AND id NOT IN ( \
-                     SELECT id FROM document_changes WHERE document_id = ? AND backup IS NOT NULL \
-                     ORDER BY at DESC, rowid DESC LIMIT ?) \
-                   AND id NOT IN ( \
-                     SELECT id FROM ( \
-                       SELECT id, ROW_NUMBER() OVER ( \
-                         PARTITION BY COALESCE(json_extract(agent, '$.sessionId'), id) ORDER BY at, rowid) AS n \
-                       FROM document_changes WHERE document_id = ? AND backup IS NOT NULL) \
-                     WHERE n = 1)",
-            )
-            .bind(&c.document_id)
-            .bind(&c.document_id)
-            .bind(KEPT_BACKUPS)
-            .bind(&c.document_id)
-            .execute(&mut *tx)
-            .await?;
-            let kept: Vec<(String, i64)> = sqlx::query_as(
-                "SELECT id, length(backup) FROM document_changes WHERE backup IS NOT NULL ORDER BY at, rowid",
-            )
-            .fetch_all(&mut *tx)
-            .await?;
-            let mut over = kept.iter().map(|(_, n)| n).sum::<i64>() - budget;
-            for (id, n) in kept.iter().filter(|(id, _)| *id != c.id) {
-                if over <= 0 {
-                    break;
-                }
-                sqlx::query("UPDATE document_changes SET backup = NULL, backup_charts = NULL WHERE id = ?")
-                    .bind(id)
-                    .execute(&mut *tx)
-                    .await?;
-                over -= n;
-            }
+        if backup.is_some()
+            && let Some(budget) = budget
+        {
+            prune_backups(&mut tx, &c.document_id, &c.id, budget).await?;
         }
         tx.commit().await?;
         Ok(r.rows_affected() > 0)
@@ -771,6 +757,52 @@ impl Store {
         tx.commit().await?;
         Ok(())
     }
+}
+
+/// Lets go of a document's copies past its newest [`KEPT_BACKUPS`] (each session's first stays: it is the one from
+/// before its run; the user's restores each count as their own), then the oldest across all documents past `budget`,
+/// never change `keep`'s.
+async fn prune_backups(
+    tx: &mut sqlx::Transaction<'static, sqlx::Sqlite>,
+    document_id: &str,
+    keep: &str,
+    budget: i64,
+) -> Result<(), StoreError> {
+    sqlx::query(
+        "UPDATE document_changes SET backup = NULL, backup_charts = NULL \
+         WHERE document_id = ? AND backup IS NOT NULL \
+           AND id NOT IN ( \
+             SELECT id FROM document_changes WHERE document_id = ? AND backup IS NOT NULL \
+             ORDER BY at DESC, rowid DESC LIMIT ?) \
+           AND id NOT IN ( \
+             SELECT id FROM ( \
+               SELECT id, ROW_NUMBER() OVER ( \
+                 PARTITION BY COALESCE(json_extract(agent, '$.sessionId'), id) ORDER BY at, rowid) AS n \
+               FROM document_changes WHERE document_id = ? AND backup IS NOT NULL) \
+             WHERE n = 1)",
+    )
+    .bind(document_id)
+    .bind(document_id)
+    .bind(KEPT_BACKUPS)
+    .bind(document_id)
+    .execute(&mut **tx)
+    .await?;
+    let kept: Vec<(String, i64)> =
+        sqlx::query_as("SELECT id, length(backup) FROM document_changes WHERE backup IS NOT NULL ORDER BY at, rowid")
+            .fetch_all(&mut **tx)
+            .await?;
+    let mut over = kept.iter().map(|(_, n)| n).sum::<i64>() - budget;
+    for (id, n) in kept.iter().filter(|(id, _)| id != keep) {
+        if over <= 0 {
+            break;
+        }
+        sqlx::query("UPDATE document_changes SET backup = NULL, backup_charts = NULL WHERE id = ?")
+            .bind(id)
+            .execute(&mut **tx)
+            .await?;
+        over -= n;
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -1048,11 +1080,31 @@ mod tests {
         let store = store_with_ticket(dir.path()).await;
         store.add_document(&doc("d1", "Plan", DocumentKind::Sheet, "local", 1)).await.unwrap();
         for (n, s) in [(1, "s1"), (2, "s2"), (3, "s3")] {
-            store.add_change(&sheet_change(n, Some(s)), Some(&backup(n)), 7).await.unwrap();
+            store.add_change(&sheet_change(n, Some(s)), Some(&backup(n)), Some(7)).await.unwrap();
         }
         assert_eq!(kept(&store).await, ["c2", "c3"], "3 bytes each, 7 at most");
-        store.add_change(&sheet_change(4, Some("s4")), Some(&backup(4)), 2).await.unwrap();
+        store.add_change(&sheet_change(4, Some("s4")), Some(&backup(4)), Some(2)).await.unwrap();
         assert_eq!(kept(&store).await, ["c4"], "the newest, even over the budget");
+    }
+
+    /// PDT-918: a restore's record lets no older copy go until its write succeeded, so a failed one loses nothing.
+    #[tokio::test]
+    async fn a_change_recorded_unpruned_keeps_older_copies_until_pruned() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store_with_ticket(dir.path()).await;
+        store.add_document(&doc("d1", "Plan", DocumentKind::Sheet, "local", 1)).await.unwrap();
+        for n in 1..=KEPT_BACKUPS + 1 {
+            store.add_document_change(&sheet_change(n, Some("s1")), Some(&backup(n))).await.unwrap();
+        }
+        let all: Vec<String> = (1..=KEPT_BACKUPS + 1).map(|n| format!("c{n}")).collect();
+        assert_eq!(kept(&store).await, all, "the session's first and the newest");
+        let restore = sheet_change(KEPT_BACKUPS + 2, None);
+        store.add_document_change_unpruned(&restore, Some(&backup(0))).await.unwrap();
+        assert_eq!(kept(&store).await.len(), all.len() + 1, "nothing let go yet");
+        store.prune_document_backups("d1", &restore.id).await.unwrap();
+        let kept = kept(&store).await;
+        assert_eq!(kept.len(), all.len(), "{kept:?}");
+        assert!(!kept.contains(&"c2".to_string()) && kept.contains(&restore.id), "{kept:?}");
     }
 
     #[tokio::test]

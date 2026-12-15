@@ -64,10 +64,11 @@ const TOUCH_ROW = 'min-h-14 pointer-coarse:min-h-14';
 
 /**
  * herdr's left panel: workspaces on top, every agent below with its state and where it is. `touch` is the phone's
- * full-screen version (`/sessions`): taller rows, no dragging. `adding`/`onAddingChange` control the New workspace
- * field from outside (the column header's New, the phone's ⋯); `newButton` is where focus goes back when it closes.
+ * full-screen version (`/sessions`): taller rows, no dragging, and New workspace under the top bar's ⋯ rather than the
+ * "+" on the Workspaces heading. `adding`/`onAddingChange` control the New workspace field from outside (the phone's ⋯);
+ * `newButton` is the heading's "+", where focus goes back when the field closes.
  */
-export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSettings, onChoose, touch = false, adding: addingProp, onAddingChange, newButton, onNewTab }: {
+export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSettings, onChoose, touch = false, adding: addingProp, onAddingChange, newButton }: {
   ws: WorkspacesApi;
   onRenameTab: (tabId: string) => void;
   /** Opens a project's page in Settings. */
@@ -78,8 +79,6 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
   adding?: boolean;
   onAddingChange?: (adding: boolean) => void;
   newButton?: RefObject<HTMLButtonElement | null>;
-  /** Opens the new-tab chooser for the current workspace (the "+" on the Agents heading). */
-  onNewTab?: () => void;
 }) {
   const { openMenu, menu } = useMenuAt();
   const [addingState, setAddingState] = useState(false);
@@ -124,7 +123,16 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
   return (
     <div className="flex flex-col">
       <section aria-label="Workspaces">
-        <ListHeading className="px-2">Workspaces</ListHeading>
+        <ListHeading
+          className="px-2"
+          trailing={!touch && (
+            <IconButton ref={newButton} label="New workspace" size="xs" onClick={() => setAdding(true)}>
+              <Plus aria-hidden />
+            </IconButton>
+          )}
+        >
+          Workspaces
+        </ListHeading>
         <div onDoubleClick={onWorkspaceDoubleClick}>
           <List
             id="workspace-list"
@@ -207,22 +215,20 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
           </div>
         </section>
       )}
-      <AgentsSection ws={ws} onRenameTab={onRenameTab} onChoose={onChoose} touch={touch} onNewTab={onNewTab} />
+      <AgentsSection ws={ws} onRenameTab={onRenameTab} onChoose={onChoose} touch={touch} />
       {menu}
     </div>
   );
 });
 
 /** Every agent session the user started, with its state and where it is (the Sessions sidebar, the phone drawer). */
-export function AgentsSection({ ws, onRenameTab, onChoose, touch = false, onNewTab }: {
+export function AgentsSection({ ws, onRenameTab, onChoose, touch = false }: {
   ws: WorkspacesApi;
   onRenameTab: (tabId: string) => void;
   /** Called after an agent is chosen (the phone drawer closes). */
   onChoose?: () => void;
   /** 56px rows (the phone's `/sessions`). */
   touch?: boolean;
-  /** Adds a "+" to the heading that opens the new-tab chooser. */
-  onNewTab?: () => void;
 }) {
   const { openMenu, menu } = useMenuAt();
   // The user's own conversations: a workflow step's session never, even in a tab (PDT-299).
@@ -258,16 +264,7 @@ export function AgentsSection({ ws, onRenameTab, onChoose, touch = false, onNewT
   return (
     <>
       <section aria-label="Agents">
-        <ListHeading
-          className="px-2"
-          trailing={onNewTab && (
-            <IconButton label="Start a new tab" size="xs" noTooltip disabled={!ws.workspace} onClick={onNewTab}>
-              <Plus aria-hidden />
-            </IconButton>
-          )}
-        >
-          Agents
-        </ListHeading>
+        <ListHeading className="px-2">Agents</ListHeading>
         <List
           aria-label="Agents"
           onAction={(id) => {

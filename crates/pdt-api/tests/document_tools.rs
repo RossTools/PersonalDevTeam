@@ -697,6 +697,51 @@ async fn a_restore_that_cant_be_recorded_writes_nothing() {
     assert_eq!(c[0]["restoredAt"], Value::Null, "{c:?}");
 }
 
+/// PDT-918: a sheet's restore whose file is written but whose charts can't be put back fails, and keeps its record:
+/// that holds the only copy of what the file was.
+#[tokio::test]
+async fn a_sheet_restore_whose_charts_fail_keeps_the_copy_it_overwrote() {
+    let env = setup().await;
+    let id = start_ticket_agent(&env).await;
+    agent_documents(&env, "own_ticket").await;
+    let made = tool(&env, &id, "document_create", json!({"title": "Costs", "kind": "sheet"})).await;
+    let sheet = made["id"].as_str().unwrap_or_else(|| panic!("{made}")).to_string();
+    let first = json!({"document": sheet, "edits": [
+        {"op": "set_cells", "sheet": "Sheet1", "cell": "A1", "values": [["Rent"], ["12"]]},
+        {"op": "add_chart", "sheet": "Sheet1", "chart": {"kind": "bar", "data": "A1:B2"}},
+    ]});
+    let first = tool(&env, &id, "sheet_edit", first).await;
+    let chart = first["charts"][0].as_str().unwrap_or_else(|| panic!("{first}")).to_string();
+    let second = json!({"document": sheet, "edits": [
+        {"op": "set_cells", "sheet": "Sheet1", "cell": "A2", "values": [["99"]]},
+        {"op": "delete_chart", "id": chart},
+    ]});
+    tool(&env, &id, "sheet_edit", second).await;
+    call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
+    {
+        use sqlx::Connection;
+        let opts = sqlx::sqlite::SqliteConnectOptions::new().filename(env._tmp.path().join("pdt.db"));
+        let mut c = sqlx::SqliteConnection::connect_with(&opts).await.unwrap();
+        let full = "CREATE TRIGGER test_full BEFORE INSERT ON document_charts \
+                    BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END";
+        sqlx::query(full).execute(&mut c).await.unwrap();
+        c.close().await.unwrap();
+    }
+
+    let c = changes(&env, &sheet).await;
+    let url = format!("/api/documents/{sheet}/changes/{}/restore", c[0]["id"].as_str().unwrap());
+    let (s, v) = call(&env.app, "POST", &url, None).await;
+    assert!(s.is_server_error(), "{s} {v}");
+    let (_, read) = call(&env.app, "GET", &format!("/api/documents/{sheet}/content"), None).await;
+    assert_eq!(read["content"]["sheets"][0]["rows"][1][0]["value"], "12", "the file is restored: {read}");
+    let after = changes(&env, &sheet).await;
+    assert_eq!(after.len(), c.len() + 1, "{after:?}");
+    assert_eq!(after[0]["tool"], "restore");
+    assert_eq!(after[0]["restorable"], true, "what it overwrote is kept: {after:?}");
+    assert!(after[0]["version"].is_string(), "{after:?}");
+    assert!(after[1]["restoredAt"].is_i64(), "{after:?}");
+}
+
 /// PDT-709: a provider with its own history (the fake here) keeps no copy, so its changes have no Restore.
 #[tokio::test]
 async fn another_providers_unasked_change_keeps_no_copy() {
