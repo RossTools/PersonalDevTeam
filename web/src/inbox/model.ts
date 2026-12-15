@@ -307,14 +307,21 @@ export function merges(item: InboxItem, choice: string): boolean {
  * Whether the action `action` of `item` asks again before it acts (PDT-623): Always allow (a grant for the rest of the
  * session, which can't be taken back), and a choice the server marks as acting outside PDT (PDT-625): a gate's choice
  * that leads to a step posting a review or closing a pull request, Allow on a tool that posts on a forge or a tracker,
- * and Approve on a command waiting on the user's approval. Plain Allow and Deny stay one press.
+ * and Approve on a command waiting on the user's approval, and a gate's choice that always asks (PDT-884: Hand to a
+ * Coder runs a pull request's code here), even when recommended. Plain Allow and Deny stay one press.
  */
 export function needsConfirm(item: InboxItem, action: string): boolean {
   if (action === 'always' || action === 'allow_always') return true;
   // Approving a run-config command trusts it for every branch of the project (PDT-705).
   if (action === 'approve' && commandNoticeOf(item)) return true;
   if (againstRecommendation(item, action)) return true;
+  if (confirmReason(item, action)) return true;
   return item.choices.some((c) => c.id === action && c.outward === true);
+}
+
+/** Why a gate's choice always asks again before it acts (its `confirm`, PDT-884), if it does. */
+export function confirmReason(item: InboxItem, action: string): string | null {
+  return item.choices.find((c) => c.id === action)?.confirm?.trim() || null;
 }
 
 /** What a gate's earlier step recommends (PDT-640: the PR Reviewer's decision): its choice, the choice's title, and who. */

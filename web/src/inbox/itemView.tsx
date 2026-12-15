@@ -22,7 +22,7 @@ import { STORAGE_PATH, useCleanFinished } from '../projects/worktreeStorage';
 import type { ItemLink } from './ItemLinks';
 import {
   CHECKS_PATH, commandNoticeOf, confirmOf, CONNECT_PATH, decideRowsOf, dismissable, gateQuestion, MCP_SERVERS_PATH, noticeText, outcomeTone, passesOf, proposalOf,
-  againstRecommendation, gateCiOf, holdsTicket, inboxTargets, loginStepsOf, longTitle, needsConfirm, proposalPath, recommendationOf, recommendationTone, questionsOf, resends, ticketProposalOf, triageOf,
+  againstRecommendation, confirmReason, gateCiOf, holdsTicket, inboxTargets, loginStepsOf, longTitle, needsConfirm, proposalPath, recommendationOf, recommendationTone, questionsOf, resends, ticketProposalOf, triageOf,
 } from './model';
 import { useAnswersHeld } from '../common/answerGuard';
 import { answerApproval, approveCommand } from './approval';
@@ -678,8 +678,11 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
     return { ...a, title: `Confirm ${a.title.charAt(0).toLowerCase()}${a.title.slice(1)}`, short: 'Confirm', danger: true, confirming: true, disabled, run };
   });
   const rec = recommendationOf(item);
+  const reason = armed ? confirmReason(item, armed) : null;
   const hint = !armed
     ? lapsed ? 'Not confirmed: nothing was sent.' : spec.hint
+    : reason
+      ? `Press again to confirm: ${capitalize(reason)}`
     : rec && againstRecommendation(item, armed)
       ? `Press again to confirm: ${rec.by} recommends ${rec.title}.`
       : waitingCommand
