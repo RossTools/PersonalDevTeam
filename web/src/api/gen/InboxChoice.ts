@@ -17,4 +17,9 @@ outward?: boolean,
  * What the step before recommends (a gate's `recommend`, PDT-640: the PR Reviewer's decision). When one choice
  * is, the Inbox asks again before it takes any other.
  */
-recommended?: boolean, };
+recommended?: boolean, 
+/**
+ * Why the Inbox asks again before it takes this choice, even when it is the one recommended (a gate's
+ * `confirm`, PDT-884: Hand to a Coder runs a pull request's code on this computer).
+ */
+confirm?: string, };

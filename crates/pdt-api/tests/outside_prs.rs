@@ -2307,6 +2307,12 @@ async fn hand_to_a_coder_makes_a_ticket_in_to_do() {
     let (run_id, step) = review_with(&env, &session, "fix", json!({"fix": "Port the calls to the new API."})).await;
     let gate = gates(&env).await.into_iter().next().expect("asked");
     assert_eq!(offered(&gate).1, "hand_to_coder", "{gate}");
+    // PDT-884: recommended, it still asks again (never one Enter), and the card says the Coder runs its code here.
+    let hand = gate["choices"].as_array().unwrap().iter().find(|c| c["id"] == "hand_to_coder").cloned().unwrap();
+    let why = hand["confirm"].as_str().unwrap_or_default();
+    assert!(why.contains("on this computer"), "{gate}");
+    let q = gate["body"]["question"].as_str().unwrap();
+    assert!(q.contains("build and test the pull request's code on this computer"), "{q}");
     answer(&env, &run_id, &step, "hand_to_coder", Some("Keep it small.")).await;
     // PDT-917: the run waits for the fix, linked to the pull request.
     assert_eq!(waiting(&env, &run_id).await.0, "wait_fix");

@@ -47,7 +47,9 @@ didn't open (from outside contributors and bots):
      changed API, a lockfile to tidy), with the review and your note, linked to the pull request. It says to build on
      the pull request's branch when the fix needs its changes, and on its own otherwise. Once that ticket is Done or
      Won't do, your Inbox asks about the pull request again (**Didn't merge: ask me**), so you can close it or merge
-     it; a push to it before then has it reviewed again instead;
+     it; a push to it before then has it reviewed again instead. Its agent may merge the pull request's branch and
+     build and test its code on your computer, as you, so it always asks you to confirm, even when the reviewer
+     suggests it;
    - **Request changes** posts your note (or the reviewer's suggested feedback) on the pull request as a review;
    - **Close** closes it, with your note as a comment.
 

@@ -246,6 +246,28 @@ describe('a gate’s recommendation', () => {
   });
 });
 
+describe('a choice that always asks again (PDT-884)', () => {
+  const handToCoder = item('fix', {
+    title: '#705: Bump windows-sys', createdAt: 0,
+    body: { question: 'The review', recommendation: { choice: 'hand_to_coder', title: 'Hand to a Coder', by: 'Reviewer' } },
+    choices: [
+      { id: 'approve_merge', title: 'Approve merge', primary: false },
+      { id: 'hand_to_coder', title: 'Hand to a Coder', primary: true, recommended: true, confirm: 'its Coder may build and test its code on this computer, as you.' },
+    ],
+  });
+
+  it('takes two presses even when recommended, and says why', async () => {
+    expect(needsConfirm(handToCoder, 'hand_to_coder')).toBe(true);
+    const calls = stubApi({ 'POST /api/inbox/fix/answer': {}, 'GET /api/inbox': { items: [], total: 0 } });
+    renderWithQuery(<Inbox items={[handToCoder]} />);
+    fireEvent.keyDown(window, { key: 'Enter' });
+    expect(answers(calls)).toEqual([]);
+    expect(await screen.findByText('Press again to confirm: Its Coder may build and test its code on this computer, as you.')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm hand to a Coder' }));
+    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'hand_to_coder' }]));
+  });
+});
+
 describe('Undo', () => {
   it('cancels a review before it is posted: the answer never goes out and the item comes back', async () => {
     holdTiming.undoMs = 1500;
