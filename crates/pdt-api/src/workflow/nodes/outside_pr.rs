@@ -5,7 +5,9 @@
 //! as an issue ([`pdt_core::github_issue`]: they share numbers); linking is the dedupe.
 
 use crate::routes::now_ms;
-use crate::workflow::catalog::{BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, nonblank, parse, spec};
+use crate::workflow::catalog::{
+    BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, nonblank, parse, setup_error, spec,
+};
 use pdt_core::forge::ForgeKind;
 use pdt_core::github_issue::{GITHUB, issue_key, repo_id, valid_repo};
 use pdt_core::issue_link::LinkOrigin;
@@ -587,7 +589,8 @@ impl NodeKind for PrLabel {
              `dropped`, `already`, `names` (those added or kept, as text), and `at` (ms, a minute early for clocks apart) \
              when one was new, to tell CI runs since. Run again after it saved what it adds (a retry, a restart), it \
              keeps that `at`, and puts back any of them taken off since. With `previous` (its last visit's output), \
-             labels that visit added and still on keep its `at` (`kept`).",
+             labels that visit added and still on keep its `at` (`kept`). A label the repository doesn't have is never made: \
+             nothing is added and the step fails, naming it.",
             &[("out", "Then")],
             false,
         )
@@ -632,6 +635,15 @@ impl NodeKind for PrLabel {
                 None => {
                     let has = now.clone().unwrap_or_else(|| label_list(&c.has));
                     let (already, add): (Vec<String>, Vec<String>) = add.into_iter().partition(|l| on(&has, l));
+                    // One the repository lacks would be made, and CI that runs on it would skip its jobs (PDT-916):
+                    // the template is wrong, so no retry. Those it has go on as it spells them.
+                    let (r, l) = (repo.clone(), add);
+                    let add = gh(cx, move |f| match f.known_labels(&r, &l) {
+                        Err(ForgeError::Refused(m)) => Ok(Err(m)),
+                        other => other.map(Ok),
+                    })
+                    .await?
+                    .map_err(setup_error)?;
                     if add.is_empty() {
                         let mut out = json!({"added": add, "dropped": dropped, "already": already});
                         if let Some((at, kept)) = carried(&c.previous, &already) {

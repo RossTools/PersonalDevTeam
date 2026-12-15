@@ -51,6 +51,9 @@ pub struct FakeForge {
     pub created_issues: Mutex<Vec<(String, NewIssue)>>,
     /// Labels added to issues: repo, number, labels (also put on the issue, when [`FakeForge::issues`] has it).
     pub added_labels: Mutex<Vec<(String, u64, Vec<String>)>>,
+    /// The repository's labels ([`Forge::repo_labels`]): labels to add are checked against them, as a real forge's
+    /// are ([`Forge::known_labels`]). Any label is one it has when unset.
+    pub repo_labels: Mutex<Option<Vec<String>>>,
     /// `add_labels` adds them, then fails with this (a timeout after GitHub applied them).
     pub label_error: Mutex<Option<String>>,
     /// Change requests opened, in order (each is also set as its head branch's, numbered from 100).
@@ -119,6 +122,7 @@ impl Default for FakeForge {
             issue_comments: Default::default(),
             created_issues: Default::default(),
             added_labels: Default::default(),
+            repo_labels: Default::default(),
             label_error: Default::default(),
             opened: Default::default(),
             releases: Default::default(),
@@ -483,6 +487,19 @@ impl Forge for FakeForge {
         }
         Ok(())
     }
+    fn repo_labels(&self, _repo: &str) -> Result<Vec<String>, ForgeError> {
+        self.failing()?;
+        Ok(self.repo_labels.lock().unwrap().clone().unwrap_or_default())
+    }
+    /// As a real forge's, when [`FakeForge::repo_labels`] is set; else any label is one it has.
+    fn known_labels(&self, repo: &str, labels: &[String]) -> Result<Vec<String>, ForgeError> {
+        if labels.is_empty() || self.repo_labels.lock().unwrap().is_none() {
+            return Ok(labels.to_vec());
+        }
+        let have = self.repo_labels(repo)?;
+        pdt_core::repo_labels::resolve(&have, labels)
+            .map_err(|unknown| ForgeError::Refused(pdt_core::repo_labels::refusal(repo, &unknown)))
+    }
     fn label_change_request(
         &self,
         repo: &str,
@@ -492,6 +509,7 @@ impl Forge for FakeForge {
     ) -> Result<Vec<String>, ForgeError> {
         self.call(format!("pr-labels {repo} {number} +{} -{}", add.join(","), remove.join(",")));
         self.failing()?;
+        let add = &self.known_labels(repo, add)?;
         let mut all = self.pr_labels.lock().unwrap();
         let labels = all.entry(number).or_default();
         labels.retain(|l| !remove.contains(l));
@@ -544,6 +562,8 @@ impl Forge for FakeForge {
         self.call(format!("edit-issue {repo} {number}"));
         self.can(|c| c.issues, "issues")?;
         self.failing()?;
+        let add_labels = self.known_labels(repo, &edit.add_labels)?;
+        let edit = &IssueEdit { add_labels, ..edit.clone() };
         self.issue_edits.lock().unwrap().push((repo.into(), number, edit.clone()));
         if let Some(i) =
             self.issues.lock().unwrap().get_mut(repo).and_then(|l| l.iter_mut().find(|i| i.number == number))
@@ -621,6 +641,7 @@ impl Forge for FakeForge {
         self.call(format!("labels {repo} {number} {}", labels.join(",")));
         self.can(|c| c.issues, "issues")?;
         self.failing()?;
+        let labels = &self.known_labels(repo, labels)?;
         self.added_labels.lock().unwrap().push((repo.into(), number, labels.to_vec()));
         if let Some(i) =
             self.issues.lock().unwrap().get_mut(repo).and_then(|l| l.iter_mut().find(|i| i.number == number))

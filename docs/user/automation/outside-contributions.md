@@ -41,7 +41,8 @@ didn't open (from outside contributors and bots):
      CI as it is). If no CI run starts within an hour of adding them, it asks you, saying so: **Approve & merge** then
      merges on the CI it has, and **Run full CI, then merge** again still waits for a run that started after the
      labels went on. It's offered when the
-     workflow lists those labels (**Labels that run more CI**);
+     workflow lists those labels (**Labels that run more CI**). A listed label the repository doesn't have is never
+     made: nothing is added, and it asks you, naming the label and the repository's labels close to it;
    - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
      changed API, a lockfile to tidy), with the review and your note. It says to build on the pull request's branch
      when the fix needs its changes, and on its own otherwise;
