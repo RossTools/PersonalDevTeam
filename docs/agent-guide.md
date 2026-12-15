@@ -152,7 +152,9 @@ saying so, and the rest after it don't run:
 
 A `local` document is a file PDT keeps (a `.md`, or a `.xlsx` computed by a real spreadsheet engine: formats,
 conditional formats, borders, column widths, frozen panes, sort and filter all work; `validate` doesn't yet, and
-`sort`/`filter` with `range` `""` take the sheet's used cells). Change it through PDT, so a person with it open sees
+`sort`/`filter` with `range` `""` take the sheet's used cells; a range much bigger than the used cells, like whole
+columns, is cut to them, and one that still covers more than a million used cells, or a filter over more than 50,000
+used rows, is refused). Change it through PDT, so a person with it open sees
 your change at once; a sheet's list of edits is all or none.
 
 | Call | Does |
