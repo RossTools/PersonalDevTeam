@@ -21,7 +21,7 @@ pub fn terminate_group(pid: u32, grace: Duration) {
     #[cfg(windows)]
     {
         let _ = grace;
-        std::thread::spawn(move || crate::pty::kill_tree(pid));
+        kill_tree_soon(pid);
     }
 }
 
@@ -35,7 +35,54 @@ pub fn kill_group(pid: u32) {
         }
     }
     #[cfg(windows)]
-    std::thread::spawn(move || crate::pty::kill_tree(pid));
+    kill_tree_soon(pid);
+}
+
+/// [`kill_group`], returning once the group or tree is ended: call it while the caller still holds the process (an
+/// unwaited child), so it is still there for `taskkill /T` to find what it started. Blocking.
+pub fn kill_group_now(pid: u32) {
+    #[cfg(unix)]
+    kill_group(pid);
+    #[cfg(windows)]
+    crate::pty::kill_tree(pid);
+}
+
+/// `taskkill /T /F` of `pid` on a thread of its own, holding a handle to `pid` until it is done: callers usually let go
+/// of their own handle at once (a dropped `Child`), and Windows soon gives a free id to a new process, which taskkill
+/// would end instead (PDT-930: a new CI run on the same worktree).
+#[cfg(windows)]
+fn kill_tree_soon(pid: u32) {
+    let held = Held::open(pid);
+    std::thread::spawn(move || {
+        crate::pty::kill_tree(pid);
+        drop(held);
+    });
+}
+
+/// An open handle to a process, which keeps its id from being reused while it is held.
+#[cfg(windows)]
+struct Held(windows_sys::Win32::Foundation::HANDLE);
+
+// A process handle may be closed from any thread.
+#[cfg(windows)]
+unsafe impl Send for Held {}
+
+#[cfg(windows)]
+impl Held {
+    fn open(pid: u32) -> Option<Held> {
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        (!h.is_null()).then_some(Held(h))
+    }
+}
+
+#[cfg(windows)]
+impl Drop for Held {
+    fn drop(&mut self) {
+        unsafe {
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
 }
 
 /// `pid` as a process group id to signal: never 0 or 1 (`kill(-1)` signals every process the user owns).
