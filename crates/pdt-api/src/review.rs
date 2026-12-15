@@ -485,6 +485,36 @@ async fn approved_at_head(st: &AppState, info: &AttemptInfo) -> Result<bool, Api
         .is_some_and(|d| d["attemptId"] == json!(info.attempt.id) && d["head"] == json!(head)))
 }
 
+/// The head the attempt's pull request merges at (PDT-882): its head, when that is the branch's (the local branch's,
+/// or the pushed one's), else why it doesn't merge. None for the local forge's change requests, which PDT makes from
+/// the branch itself.
+async fn pr_at_branch_head(
+    st: &AppState,
+    info: &AttemptInfo,
+    local: bool,
+) -> Result<Result<Option<String>, String>, ApiError> {
+    let Some(pr) = crate::github::watched_pr(st, &info.attempt.id) else { return Ok(Ok(None)) };
+    if local {
+        return Ok(Ok(None));
+    }
+    let mut heads = vec![branch_head(st, info).await?];
+    if crate::exec::attempt_instance(st, info).await?.is_none() {
+        heads.push(crate::github::branch_head(info).await);
+    }
+    if !pr.head_sha.is_empty() && heads.iter().flatten().any(|h| *h == pr.head_sha) {
+        return Ok(Ok(Some(pr.head_sha)));
+    }
+    let short = |h: &str| h.chars().take(7).collect::<String>();
+    let ours = heads.iter().flatten().next().map_or_else(|| "nothing".to_string(), |h| short(h));
+    Ok(Err(format!(
+        "PR #{}'s head ({}) is not the head of {} ({ours}): push the branch, or check that the pull request is this \
+         ticket's",
+        pr.number,
+        short(&pr.head_sha),
+        info.attempt.branch
+    )))
+}
+
 /// What Merge would do for the attempt now.
 async fn preview(st: &AppState, info: &AttemptInfo) -> Result<MergePreview, ApiError> {
     let (branch, base) = (info.attempt.branch.clone(), info.attempt.base_branch.clone());
@@ -753,6 +783,12 @@ pub(crate) async fn merge_attempt(
         let forge = crate::forge::project_forge(&st, &info.project_id, &info.repo_path).await.ok_or_else(|| {
             ApiError::conflict(codes::MERGE_FAILED, "the project no longer has a forge to merge the pull request")
         })?;
+        // The pull request merges only at the branch's own head (PDT-882): one whose head is another commit may be
+        // someone else's from a branch of the same name. The forge merges it only while its head is still that one.
+        let merge_head = match pr_at_branch_head(&st, &info, pr.local).await? {
+            Ok(head) => head,
+            Err(reason) => return Ok(Err(Refusal { code: codes::MERGE_BLOCKED, reason, fixable: false })),
+        };
         // A workflow's or an agent's merge waits for green CI (PDT-151), whatever the repository's branch protection
         // asks: a forge's auto-merge (GitHub's) merges at once where nothing is required. On a forge that doesn't hold merges for
         // required checks, it always waits (PDT-176), for every CI provider (PDT-242).
@@ -790,7 +826,8 @@ pub(crate) async fn merge_attempt(
             None => Some(MergeStrategy::Squash),
         };
         let (gh, repo, number) = (forge.api.clone(), forge.repo.clone(), pr.number);
-        match crate::routes::blocking(move || gh.merge(&repo, number, strategy)).await? {
+        let head = merge_head.clone();
+        match crate::routes::blocking(move || gh.merge_head(&repo, number, strategy, head.as_deref())).await? {
             Ok(()) => {}
             // The forge can't hold it for checks it doesn't require (PDT-297): PDT does.
             Err(ForgeError::NotReady(why)) => return Ok(Ok(hold_merge(&st, &info, input, &name, &why).await?)),

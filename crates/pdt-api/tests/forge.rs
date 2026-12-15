@@ -951,8 +951,11 @@ async fn an_agent_opens_its_pr_and_asks_for_the_merge_again_after_a_queue_drop()
     assert!(said.contains("was never set to merge"), "{said}");
     assert!(!gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "nothing merged");
 
-    // The merge queue dropped it: asking again sets it to merge.
+    // The merge queue dropped it: asking again sets it to merge (at the branch's head: PDT-882).
     let mut p = pr(100);
+    let repo = env._tmp.path().join("repo");
+    let head = std::process::Command::new("git").current_dir(&repo).args(["rev-parse", &branch]).output().unwrap();
+    p.head_sha = String::from_utf8_lossy(&head.stdout).trim().to_string();
     p.queue_removal = Some(pdt_core::pr::QueueRemoval {
         id: "RFMQE_1".into(),
         reason: pdt_core::pr::QueueRemovalReason::FailedChecks,

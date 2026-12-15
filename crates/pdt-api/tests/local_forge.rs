@@ -169,6 +169,61 @@ async fn a_ticket_goes_through_local_ci_to_a_local_merge() {
     assert!(merged[0]["payload"]["notice"]["text"].as_str().unwrap().contains("change request #1 (pdt-"));
 }
 
+/// The id of the change request's newest CI run, from its log's URL.
+fn run_id(t: &Value) -> i64 {
+    let url = t["attempt"]["pr"]["ci"]["url"].as_str().unwrap();
+    url.trim_end_matches("/log").rsplit('/').next().unwrap().parse().unwrap()
+}
+
+async fn post_run(env: &Env, id: i64, what: &str) -> (StatusCode, Value) {
+    call(&env.app, "POST", &format!("/api/local-ci/runs/{id}/{what}"), None).await
+}
+
+/// PDT-921: the user stops a hung CI run (it fails and isn't started again), and Re-run runs CI on the head again.
+#[tokio::test]
+async fn a_ci_run_is_stopped_and_run_again() {
+    let tmp = tempfile::tempdir().unwrap();
+    let hang =
+        format!("forge = \"local\"\n\n[ci]\ncommand = '\"{}\" sleep 600000'\n", env!("CARGO_BIN_EXE_fake-command"));
+    let env = setup(tmp.path(), &hang).await;
+    commit(&env.worktree, "work.txt", "work");
+    pdt_api::refresh_prs(&env.state).await;
+    let t = wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "running").await;
+    let first = run_id(&t);
+    assert_eq!(post_run(&env, first, "rerun").await.0, StatusCode::CONFLICT, "not while it runs");
+
+    let (s, r) = post_run(&env, first, "stop").await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+    let (_, _, log) = common::call_raw(&env.app, "GET", &format!("/api/local-ci/runs/{first}/log"), vec![]).await;
+    assert!(String::from_utf8_lossy(&log).contains("stopped by the user"), "{}", String::from_utf8_lossy(&log));
+    assert_eq!(post_run(&env, first, "stop").await.0, StatusCode::CONFLICT, "it has ended");
+    // A run the user stopped isn't started again as one cut short would be.
+    pdt_api::refresh_prs(&env.state).await;
+    assert_eq!(env.state.store.local_ci_runs(1).await.unwrap().len(), 1);
+    assert_eq!(ticket(&env).await["attempt"]["pr"]["ci"]["state"], "failed");
+
+    // Re-run: a new run on the head, started at once.
+    let (s, r) = post_run(&env, first, "rerun").await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    let t = wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "running").await;
+    let second = run_id(&t);
+    assert_ne!(second, first);
+    let runs = env.state.store.local_ci_runs(1).await.unwrap();
+    assert_eq!(runs.len(), 2, "{runs:?}");
+    assert_eq!(runs[1].head_sha, runs[0].head_sha, "on the same head");
+
+    // A newer commit stops it; the older commit's run is not run again.
+    commit(&env.worktree, "more.txt", "more");
+    pdt_api::refresh_prs(&env.state).await;
+    let t = wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "running" && run_id(t) != second).await;
+    let (s, r) = post_run(&env, second, "rerun").await;
+    assert_eq!((s, r["code"].as_str()), (StatusCode::CONFLICT, Some("not_head")), "{r}");
+    assert_eq!(post_run(&env, run_id(&t), "stop").await.0, StatusCode::NO_CONTENT);
+    wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+    assert_eq!(post_run(&env, 999, "stop").await.0, StatusCode::NOT_FOUND);
+}
+
 /// PDT-855: old CI logs are pruned, and removing the project removes its runs' logs.
 #[tokio::test]
 async fn ci_logs_are_pruned_and_go_with_their_project() {

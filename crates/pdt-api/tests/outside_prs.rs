@@ -2129,11 +2129,9 @@ async fn a_label_taken_off_since_the_run_started_is_added_again() {
     assert!(!merged(&env, 713));
 }
 
-/// A label that starts no CI: once its own wait runs out (cut to two polls here), the user is asked, told so, not
-/// that CI hadn't finished.
-#[tokio::test]
-async fn a_label_that_starts_no_ci_asks_saying_so() {
-    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+/// #`n` set to Run full CI with a label that starts no CI: its own wait runs out (cut to two polls here) and the user
+/// is asked "Didn't merge"; returns the run and the question's step.
+async fn label_starts_no_ci(env: &Env, n: u32) -> (String, String) {
     let (_, w) = call(&env.app, "GET", &format!("/api/workflows/{}", env.wf), None).await;
     let mut doc = w["doc"].clone();
     for n in doc["nodes"].as_array_mut().unwrap().iter_mut().filter(|n| n["id"] == "wait_labels") {
@@ -2141,18 +2139,65 @@ async fn a_label_that_starts_no_ci_asks_saying_so() {
     }
     let (s, v) = call(&env.app, "PUT", &format!("/api/workflows/{}", env.wf), Some(json!({"doc": doc}))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
-    let (id, step) = full_ci(&env, 714, &[], &[]).await;
-    answer(&env, &id, &step, "full_ci_merge", None).await;
-    time_passes(&env, &id).await;
-    assert_eq!(waiting(&env, &id).await.0, "wait_labels");
-    time_passes(&env, &id).await;
-    assert_eq!(waiting(&env, &id).await.0, "wait_labels", "its second poll");
-    time_passes(&env, &id).await;
-    assert_eq!(waiting(&env, &id).await.0, "blocked");
+    let (id, step) = full_ci(env, n, &[], &[]).await;
+    answer(env, &id, &step, "full_ci_merge", None).await;
+    time_passes(env, &id).await;
+    assert_eq!(waiting(env, &id).await.0, "wait_labels");
+    time_passes(env, &id).await;
+    assert_eq!(waiting(env, &id).await.0, "wait_labels", "its second poll");
+    time_passes(env, &id).await;
+    let (node, step) = waiting(env, &id).await;
+    assert_eq!(node, "blocked");
+    (id, step)
+}
+
+/// A label that starts no CI: once its own wait runs out, the user is asked, told so, not that CI hadn't finished.
+#[tokio::test]
+async fn a_label_that_starts_no_ci_asks_saying_so() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    label_starts_no_ci(&env, 714).await;
     let q = gates(&env).await[0]["body"]["question"].as_str().unwrap().to_string();
     assert!(q.contains("No CI run started within an hour of adding windows"), "{q}");
     assert!(!q.contains("hadn't finished"), "{q}");
     assert!(!merged(&env, 714));
+}
+
+/// PDT-914: Approve & merge after a label that started no CI merges on the CI it has: the earlier Run full CI's
+/// labels don't hold it.
+#[tokio::test]
+async fn approve_and_merge_after_a_label_that_starts_no_ci_merges_on_its_ci() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let (id, step) = label_starts_no_ci(&env, 715).await;
+    answer(&env, &id, &step, "approve_merge", None).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_ci");
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "watch_wait", "set to merge, not waiting on the labels again");
+    assert!(merged(&env, 715));
+}
+
+/// PDT-914: Run full CI again after a label that started no CI finds the label on already, and still waits for CI
+/// started since it went on, not the head's run from before.
+#[tokio::test]
+async fn run_full_ci_again_after_a_label_that_starts_no_ci_still_waits_for_new_ci() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    let (id, step) = label_starts_no_ci(&env, 716).await;
+    let first = step_output(&env, &id, "labels").await;
+    answer(&env, &id, &step, "full_ci_merge", None).await;
+    assert_eq!(env.gh.added_labels.lock().unwrap().len(), 1, "on already: not added again");
+    let out = step_output(&env, &id, "labels").await;
+    assert_eq!((out["at"].clone(), out["names"].clone()), (first["at"].clone(), json!("windows")), "{out}");
+    assert_eq!(waiting(&env, &id).await.0, "wait_ci");
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_labels", "not on the run from before the label");
+    assert!(!merged(&env, 716));
+    let labelled = CiRun {
+        id: "2".into(),
+        created_at: "2999-01-01T00:00:00Z".into(),
+        ..ci("patch-716", "sha-716", CiState::Passed)
+    };
+    env.gh.set_runs("patch-716", vec![labelled]);
+    time_passes(&env, &id).await;
+    assert!(merged(&env, 716), "on the labelled run");
 }
 
 /// Without labels that run more CI, the choice isn't offered, and Enter doesn't take a merge the review held back.

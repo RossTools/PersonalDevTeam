@@ -22,6 +22,10 @@ export const forgesApi = {
   forgeLoginDevice: (kind: string, b: { apiUrl?: string; clientId?: string }) =>
     request<ForgeLoginView>(`/api/forges/${kind}/login/device`, { method: 'POST', body: JSON.stringify(b) }),
   forgeCancelDevice: (kind: string) => request<ForgeLoginView>(`/api/forges/${kind}/login/device`, { method: 'DELETE' }),
+  /** Stops a local CI run (the local forge's): it fails, and isn't run again until Re-run. */
+  stopLocalCi: (runId: string) => request<void>(`/api/local-ci/runs/${enc(runId)}/stop`, { method: 'POST' }, { asUser: true }),
+  /** Runs local CI again on the change request's head. */
+  rerunLocalCi: (runId: string) => request<void>(`/api/local-ci/runs/${enc(runId)}/rerun`, { method: 'POST' }, { asUser: true }),
   forgeDisconnect: (kind: string, host: string) =>
     request<ForgeLoginView>(`/api/forges/${kind}/login/accounts/${encodeURIComponent(host)}`, { method: 'DELETE' }),
 };
