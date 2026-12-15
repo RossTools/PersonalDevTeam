@@ -125,9 +125,12 @@ describe('workflow page', () => {
     await userEvent.click(name);
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('complementary', { name: 'Panel' })).not.toBeInTheDocument();
+    // Focus goes back to Details, not the page.
+    await waitFor(() => expect(document.activeElement).toBe(details));
     await userEvent.click(details);
     await userEvent.click(within(screen.getByRole('region', { name: 'Workflow details' })).getByRole('button', { name: 'Close the panel' }));
     expect(screen.queryByRole('complementary', { name: 'Panel' })).not.toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(details));
     // Details again closes it too.
     await userEvent.click(details);
     await userEvent.click(details);
@@ -146,6 +149,17 @@ describe('workflow page', () => {
     await waitFor(() => expect(within(steps).getAllByRole('row')).toContain(document.activeElement));
     await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
     expect(within(steps).getByText('Tell the agent')).toBeInTheDocument();
+  });
+
+  it("closing a step's panel hands focus back to its row in the outline", async () => {
+    page();
+    await userEvent.click(await screen.findByRole('radio', { name: 'Outline' }));
+    const steps = screen.getByRole('treegrid', { name: 'Steps' });
+    await userEvent.click(within(steps).getByText('Tell the agent'));
+    const panel = await screen.findByRole('complementary', { name: 'Panel' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Close the panel' }));
+    expect(screen.queryByRole('complementary', { name: 'Panel' })).not.toBeInTheDocument();
+    await waitFor(() => expect(document.activeElement).toBe(within(steps).getByRole('row', { name: /^Tell the agent/ })));
   });
 
   it('says quietly in the outline where a run ends, with the outcome\'s label', async () => {
@@ -238,7 +252,8 @@ describe('workflow page on a phone', () => {
     // A step opens read-only.
     await userEvent.click(within(steps).getByText('Tell the agent'));
     const sheet = await screen.findByRole('dialog');
-    for (const box of within(sheet).queryAllByRole('textbox')) expect(box).toHaveAttribute('readonly');
+    // A plain field, or the code editor once an earlier test has loaded it (read-only by aria-readonly).
+    for (const box of within(sheet).queryAllByRole('textbox')) expect(box.hasAttribute('readonly') || box.getAttribute('aria-readonly') === 'true', box.outerHTML).toBe(true);
     await userEvent.keyboard('{Escape}');
     // ⋯ has Enable…, which asks first (without a dry run on the phone).
     await waitFor(() => expect(actions).not.toBeNull());
