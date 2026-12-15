@@ -30,7 +30,7 @@ use transport::{Response, Transport, encode};
 /// How many recent runs are read per branch (and of merge-queue runs per repo).
 const RUN_LIMIT: u32 = 30;
 
-const PR_FIELDS: &str = "number url title state createdAt isDraft headRefOid baseRefName mergeable \
+const PR_FIELDS: &str = "number url title state createdAt isDraft headRefOid isCrossRepository baseRefName mergeable \
 mergeStateStatus isInMergeQueue mergeQueueEntry{position} autoMergeRequest{enabledAt} \
 timelineItems(itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT],last:1){nodes{__typename \
 ...on RemovedFromMergeQueueEvent{id reason actor{login}}}}";
@@ -257,12 +257,14 @@ fn is_bot(user: &Value) -> bool {
     user["type"] == "Bot" || user["login"].as_str().is_some_and(|l| l.ends_with("[bot]"))
 }
 
-/// The newest open PR of a `pullRequests` list, else the newest one.
+/// The newest open PR of a `pullRequests` list, else the newest one, from the repository itself: `headRefName` also
+/// matches a fork's PR from a branch of the same name (PDT-882), which is never the branch's.
 fn pick_pr(nodes: &[Value]) -> Option<&Value> {
-    nodes.iter().find(|n| n["state"] == "OPEN").or_else(|| nodes.first())
+    let own: Vec<&Value> = nodes.iter().filter(|n| n["isCrossRepository"] != true).collect();
+    own.iter().find(|n| n["state"] == "OPEN").or_else(|| own.first()).copied()
 }
 
-/// The `pr_query` answer's `data`: the newest open PR, else the newest one.
+/// The `pr_query` answer's `data`: the newest open PR, else the newest one, from the repository itself.
 pub fn parse_pull_requests(data: &Value) -> Result<Option<ChangeRequest>, GhError> {
     let nodes = data["repository"]["pullRequests"]["nodes"]
         .as_array()

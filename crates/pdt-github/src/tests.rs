@@ -254,6 +254,26 @@ fn reads_the_branch_pr_preferring_an_open_one() {
     assert!(matches!(g.change_request("o/r", "b"), Err(ForgeError::Failed(m)) if m.contains("Could not resolve")));
 }
 
+/// A fork's pull request from a branch of the same name is not the branch's: GitHub's `headRefName` filter returns it
+/// too.
+#[test]
+fn a_forks_pr_on_the_same_branch_name_is_not_the_branchs() {
+    let (g, t) = forge();
+    let node = |n: u32, state: &str, cross: bool| {
+        json!({"number":n,"url":format!("u{n}"),"title":"t","state":state,"isDraft":false,"headRefOid":format!("h{n}"),
+            "baseRefName":"main","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","isInMergeQueue":false,
+            "mergeQueueEntry":null,"autoMergeRequest":null,"isCrossRepository":cross})
+    };
+    let answer = |nodes: Value| json!({"data":{"repository":{"pullRequests":{"nodes":nodes}}}}).to_string();
+    t.ok("POST", GQL, &answer(json!([node(9, "OPEN", true), node(8, "CLOSED", false), node(7, "OPEN", false)])));
+    assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap().unwrap().number, 7);
+    assert!(body_of(&t.sent()[0])["query"].as_str().unwrap().contains("isCrossRepository"));
+    t.ok("POST", GQL, &answer(json!([node(9, "OPEN", true), node(8, "CLOSED", false)])));
+    assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap().unwrap().number, 8, "its own closed one, not the fork's");
+    t.ok("POST", GQL, &answer(json!([node(9, "OPEN", true)])));
+    assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap(), None);
+}
+
 #[test]
 fn pr_nodes_parse_merged_and_queue_removals() {
     let merged = json!({"number":3,"url":"u","title":"t","createdAt":"2026-10-18T00:00:01Z","state":"MERGED",

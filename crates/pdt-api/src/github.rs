@@ -964,7 +964,8 @@ fn fill_jobs(
 /// The PR of the branch for the attempt started at `since` (ms), and each CI provider's runs on its head (on the
 /// branch's head without a PR, from providers that build branches), failed jobs filled in. A closed or merged PR
 /// opened before the attempt started is an earlier attempt's on the same branch name, not this one's; an open one is
-/// the branch's, whoever opened it. Merge-queue runs are read only while the PR is queued, just left the queue
+/// the branch's, whoever opened it in the repository (a fork's PR from a branch of the same name is never the forge's
+/// answer: PDT-882). Merge-queue runs are read only while the PR is queued, just left the queue
 /// (`was_queued`) or was removed from it for failed checks and not handled yet, once per repo, and only from a forge
 /// with merge queues and a provider that runs them. A provider's failed read is its own (`ci`); so is the forge's
 /// (`forge_error`), which leaves the providers that build branches to read. Only a failed merge-queue read fails it.
