@@ -515,13 +515,15 @@ async fn pr_at_branch_head(
     )))
 }
 
-/// What Merge would do for the attempt now.
-async fn preview(st: &AppState, info: &AttemptInfo) -> Result<MergePreview, ApiError> {
+/// What Merge would do for the attempt now. `confirmed`: the base a person's Merge… confirmed, which a pull request
+/// retargeted from the attempt's base (PDT-883) may merge into.
+async fn preview(st: &AppState, info: &AttemptInfo, confirmed: Option<&str>) -> Result<MergePreview, ApiError> {
     let (branch, base) = (info.attempt.branch.clone(), info.attempt.base_branch.clone());
     let mut p = MergePreview {
         method: MergeMethod::Local,
         branch: branch.clone(),
         base: base.clone(),
+        attempt_base: base.clone(),
         commits: 0,
         problem: None,
         conflicts: vec![],
@@ -553,7 +555,11 @@ async fn preview(st: &AppState, info: &AttemptInfo) -> Result<MergePreview, ApiE
             local: pr.local,
             auto_merge: settings.is_none_or(|s| s.auto_merge),
         });
-        p.problem = if pr.draft || pr.mergeable == Mergeable::Conflicting {
+        // Reviewed against the attempt's base: one an agent (or anyone) retargeted since merges only once the user
+        // confirms the new base (PDT-883), as an outside pull request's approval is pinned to its base (PDT-775).
+        p.problem = if pr.base_branch != info.attempt.base_branch && confirmed != Some(pr.base_branch.as_str()) {
+            Some(MergeProblem::Retargeted)
+        } else if pr.draft || pr.mergeable == Mergeable::Conflicting {
             Some(MergeProblem::PrNotMergeable)
         } else if pr.auto_merge || pr.in_merge_queue || pr.merge_held {
             Some(MergeProblem::PrQueued)
@@ -625,7 +631,7 @@ pub(crate) async fn merge_preview(
     Path(id): Path<String>,
 ) -> Result<Json<MergePreview>, ApiError> {
     let info = load_attempt(&st, &id).await?;
-    Ok(Json(preview(&st, &info).await?))
+    Ok(Json(preview(&st, &info, None).await?))
 }
 
 fn why_blocked(problem: MergeProblem) -> &'static str {
@@ -638,6 +644,9 @@ fn why_blocked(problem: MergeProblem) -> &'static str {
         MergeProblem::PrNotMergeable => "the forge can't merge the pull request (a draft, or it conflicts)",
         MergeProblem::PrQueued => "the pull request is already set to merge",
         MergeProblem::NoPr => "this project merges through pull requests, and the branch has no open one yet",
+        MergeProblem::Retargeted => {
+            "the pull request now merges into another branch than the one the work started from"
+        }
     }
 }
 
@@ -753,9 +762,19 @@ pub(crate) async fn merge_attempt(
         let reason = format!("{reason}. Answer it in the Inbox, or merge it yourself");
         return Ok(Err(Refusal { code: codes::QUESTION_OPEN, reason, fixable: false }));
     }
-    let p = preview(&st, &info).await?;
+    let confirmed = input.base.as_deref().filter(|_| merger == Merger::User);
+    let p = preview(&st, &info, confirmed).await?;
     match p.problem {
         None => {}
+        Some(MergeProblem::Retargeted) => {
+            let n = p.pr.as_ref().map_or(0, |pr| pr.number);
+            let reason = format!(
+                "PR #{n} now merges into {}, not {} (the branch this work started from and was reviewed against): \
+                 the user merges it into {} with Merge…, or it is retargeted back to {}",
+                p.base, p.attempt_base, p.base, p.attempt_base
+            );
+            return Ok(Err(Refusal { code: codes::RETARGETED, reason, fixable: false }));
+        }
         // Held by PDT (PDT-297): an automated merge is what merges it.
         Some(MergeProblem::PrQueued) if automated && held => {}
         // Already set to merge (a person, or PR notices, got there first): for a workflow that is what it asked.
@@ -1080,7 +1099,7 @@ pub(crate) async fn ask_agent(
     Path(id): Path<String>,
 ) -> Result<Json<FeedbackResult>, ApiError> {
     let info = load_attempt(&st, &id).await?;
-    let p = preview(&st, &info).await?;
+    let p = preview(&st, &info, None).await?;
     let text = match p.problem {
         Some(MergeProblem::Conflict) => conflict_message(&p.branch, &p.base, &p.conflicts),
         Some(MergeProblem::NoPr) => open_pr_message(&p.branch, &p.base),

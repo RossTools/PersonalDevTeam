@@ -193,7 +193,8 @@ With the Pipeline and these rules, PDT asks you, in the [Inbox](../using-pdt/the
   opening a pull request, or changing its own pull request's description, labels, reviewers or draft state, its
   review threads, or its ticket's issues). Workflow steps that do this, such as the Coder opening its pull request,
   don't ask;
-- every time an agent wants to change someone else's pull request, in a workflow step too, and every time the PM wants
+- every time an agent wants to change someone else's pull request, or the branch any pull request merges into (or
+  open its own into another branch than its ticket's base), in a workflow step too, and every time the PM wants
   to change a pull request or an issue, whatever you let it do. "Always allow" isn't offered for these. Agents other
   than the PM change only the issues linked to their ticket;
 - before the PM changes tickets or messages agents, unless you let it act without asking (see

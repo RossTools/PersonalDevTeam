@@ -233,6 +233,9 @@ pub enum MergeProblem {
     PrQueued,
     /// The project merges through pull requests and the attempt has no open one yet.
     NoPr,
+    /// The pull request now merges into another branch than the attempt's base, the one its work started from and was
+    /// reviewed against (PDT-883): only the user's Merge… that confirms the new base (`base`) merges it.
+    Retargeted,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -263,7 +266,10 @@ pub struct MergePr {
 pub struct MergePreview {
     pub method: MergeMethod,
     pub branch: String,
+    /// The branch it merges into: the pull request's base when it has one.
     pub base: String,
+    /// The attempt's base branch (with `retargeted`, the one the pull request no longer merges into).
+    pub attempt_base: String,
     /// Commits on the branch the base lacks.
     pub commits: u32,
     pub problem: Option<MergeProblem>,
@@ -333,6 +339,11 @@ pub struct MergeRequest {
     #[serde(default)]
     #[ts(optional)]
     pub by: Option<String>,
+    /// A person's Merge… confirming the branch the pull request merges into when it is not the attempt's base
+    /// (PDT-883); a merge into another one is refused.
+    #[serde(default)]
+    #[ts(optional)]
+    pub base: Option<String>,
 }
 
 /// The local merge commit's message.

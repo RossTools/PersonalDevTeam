@@ -423,6 +423,36 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     assert!(said.contains("not_supported: the fake forge has no review threads"), "{said}");
 }
 
+/// PDT-883: a new base changes what Merge merges into, so the user answers each one, on the agent's own pull request
+/// too and after "Always allow"; so does opening one into another base than the attempt's.
+#[tokio::test]
+async fn a_base_change_asks_every_time() {
+    let gh = Arc::new(FakeForge::default());
+    let env = setup(Some(gh.clone()), None).await;
+    let (s, branch) = session(&env).await;
+    wait_said(&env, &s, 1).await;
+    gh.set_pr(&branch, Some(pr(12)));
+    let title = r#"mcp: change_request_edit {"title": "Fix CI for good"}"#;
+    say_answered(&env, &s, title, json!({"type": "approve", "always": true})).await;
+
+    let base = r#"mcp: change_request_edit {"base": "release"}"#;
+    let (card, said) = say_answered(&env, &s, base, json!({"type": "deny"})).await;
+    let asked = (card["title"].as_str(), card["canAlways"].as_bool());
+    assert_eq!(asked, (Some("edit the base branch of the pull request"), Some(false)), "{card}");
+    assert!(said.contains("denied"), "{said}");
+    assert_eq!(gh.prs.lock().unwrap()[&branch].base_branch, "main", "nothing after a Deny");
+    let (_, said) = say_answered(&env, &s, base, json!({"type": "approve"})).await;
+    assert!(said.contains("#12: base (release)"), "{said}");
+    assert_eq!(gh.prs.lock().unwrap()[&branch].base_branch, "release");
+
+    gh.set_pr(&branch, None);
+    let open = r#"mcp: change_request_open {"title": "Fix CI", "base": "release"}"#;
+    let (card, said) = say_answered(&env, &s, open, json!({"type": "deny"})).await;
+    assert_eq!(card["canAlways"], false, "{card}");
+    assert!(said.contains("denied"), "{said}");
+    assert!(gh.prs.lock().unwrap().get(&branch).is_none(), "nothing opened");
+}
+
 /// PDT-879: "Always allow" covers the session's own pull request, never anyone else's: each call on one asks, with no
 /// "always", and a Deny changes nothing.
 #[tokio::test]

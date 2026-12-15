@@ -173,6 +173,9 @@ pub mod codes {
     pub const REFINE_RUNNING: &str = "refine_running";
     /// 409: needs this instance's remote access on (its tailnet address), e.g. to join a remote project.
     pub const REMOTE_ACCESS_OFF: &str = "remote_access_off";
+    /// 409: Merge on a pull request that now merges into another branch than the attempt's base, not confirmed by the
+    /// user (PDT-883).
+    pub const RETARGETED: &str = "retargeted";
     /// 409: a remote project where only this instance's own will do, or a project this instance can't have both local
     /// and remote.
     pub const REMOTE_PROJECT: &str = "remote_project";

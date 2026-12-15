@@ -5,7 +5,7 @@
 //! in [`super::ci_jobs`], the issue tools in [`super::issues`]; [`ForgeTools`] lists them all.
 
 use super::Integration;
-use super::action::{Action, ActionCx, AnyAction, ToolFace};
+use super::action::{Action, ActionCx, AnyAction, Approval, ToolFace};
 use crate::forge::ProjectForge;
 use crate::workflow::catalog::BoxFut;
 use pdt_core::integration::ToolDecl;
@@ -598,8 +598,9 @@ impl Action for ChangeRequestOpen {
             ToolDecl::new("change_request_open", "Open a pull request for the session's branch").open_world().public(),
             "Open a pull request",
             "Opens a pull request from the session's branch (push it first) into the ticket attempt's base branch, or \
-             `base`, with a title and a Markdown body; `draft` opens it as a draft. A branch that already has an open \
-             one gets that one back. It is opened as the user's GitHub login.",
+             `base` (another base than the attempt's asks the user first), with a title and a Markdown body; `draft` \
+             opens it as a draft. A branch that already has an open one gets that one back. It is opened as the user's \
+             GitHub login.",
         )
     }
 
@@ -608,7 +609,24 @@ impl Action for ChangeRequestOpen {
     }
 
     fn approval_title(&self, i: &OpenInput) -> String {
-        format!("open a pull request: {}", i.title.trim())
+        match i.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            Some(b) => format!("open a pull request into {b}: {}", i.title.trim()),
+            None => format!("open a pull request: {}", i.title.trim()),
+        }
+    }
+
+    /// A base other than the ticket attempt's asks the user each time (PDT-883): Merge would merge into it.
+    fn approval<'a>(&'a self, cx: &'a ActionCx<'a>, i: &'a OpenInput) -> BoxFut<'a, Result<Approval, String>> {
+        Box::pin(async move {
+            let Some(base) = i.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) else {
+                return Ok(Approval::Policy);
+            };
+            let h = here(cx).await?;
+            Ok(match &h.attempt {
+                Some(a) if a.attempt.base_branch != base => Approval::EachTime,
+                _ => Approval::Policy,
+            })
+        })
     }
 
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, i: OpenInput) -> BoxFut<'a, Result<OpenOutput, String>> {

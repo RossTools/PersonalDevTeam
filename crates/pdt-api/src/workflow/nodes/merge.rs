@@ -130,6 +130,7 @@ impl NodeKind for Merge {
                 finish_on_merge: (!c.again).then(|| c.finish_on_merge.or(true)),
                 delete_branch: (!c.again).then(|| c.delete_branch.or(false)),
                 by: None,
+                base: None,
             };
             match crate::review::merge_attempt(cx.st, &c.attempt, &req, Merger::Automated).await {
                 Ok(Ok(r)) => {
