@@ -781,7 +781,6 @@ impl Workbook {
     }
 }
 
-/// The separator a CSV file uses: whichever of `,`, `;` and tab its first line has most of.
 /// Sorted rows as runs of consecutive ones (first, last).
 fn runs(rows: &[i32]) -> Vec<(i32, i32)> {
     let mut out: Vec<(i32, i32)> = Vec::new();
@@ -794,6 +793,7 @@ fn runs(rows: &[i32]) -> Vec<(i32, i32)> {
     out
 }
 
+/// The separator a CSV file uses: whichever of `,`, `;` and tab its first line has most of.
 fn sniff_delimiter(text: &str) -> u8 {
     let first = text.lines().next().unwrap_or("");
     b",;\t".iter().copied().max_by_key(|d| first.bytes().filter(|b| b == d).count()).unwrap_or(b',')
