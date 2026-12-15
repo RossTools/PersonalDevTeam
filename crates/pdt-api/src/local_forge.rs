@@ -945,12 +945,12 @@ impl CiProcess {
             }
         };
         let mut guard = crate::workflow::nodes::command::TreeGuard(child.id());
-        let (wait, stopped, limit) = (child.wait(), stop.notify.notified(), tokio::time::sleep(CI_LIMIT));
-        tokio::pin!(wait, stopped, limit);
+        let (stopped, limit) = (stop.notify.notified(), tokio::time::sleep(CI_LIMIT));
+        tokio::pin!(stopped, limit);
         let mut cap = tokio::time::interval(CAP_EVERY);
         loop {
             tokio::select! {
-                status = &mut wait => {
+                status = child.wait() => {
                     guard.0 = None;
                     return match status {
                         Ok(s) if s.success() => (CiState::Passed, s.code().map(i64::from)),
@@ -964,13 +964,14 @@ impl CiProcess {
                         }
                     };
                 }
-                // Dropping the guard stops the process tree.
                 _ = &mut stopped => {
+                    end_tree(&mut child, &mut guard).await;
                     let (state, why) = stop.ended();
                     let _ = writeln!(log, "\n{SHORT_NAME}: {why}");
                     return (state, None);
                 }
                 _ = &mut limit => {
+                    end_tree(&mut child, &mut guard).await;
                     let _ = writeln!(log, "\n{SHORT_NAME}: stopped after {} minutes", CI_LIMIT.as_secs() / 60);
                     return (CiState::Failed, None);
                 }
@@ -983,6 +984,18 @@ impl CiProcess {
             }
         }
     }
+}
+
+/// Ends a CI command's process tree and waits for it, before the run is recorded as ended (and the next one starts).
+/// The child is held meanwhile, so on Windows its pid can't go to the next run's process before taskkill has ended
+/// this tree (PDT-928). Should this be cut short, dropping the guard still ends the tree.
+async fn end_tree(child: &mut tokio::process::Child, guard: &mut crate::workflow::nodes::command::TreeGuard) {
+    if let Some(pid) = guard.0 {
+        pdt_agents::proc::kill_group_now(pid).await;
+    }
+    let _ = child.start_kill();
+    let _ = child.wait().await;
+    guard.0 = None;
 }
 
 impl Forge for LocalForge {

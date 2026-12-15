@@ -653,7 +653,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `TokioChildProcess` for stdio MCP servers) is spawned inside `spawn_blocking` and handed over. Search-path lookups
   go through `launch::find_launch` or `spawn_blocking`, and so do `PtyManager::spawn`/`remove`/`kill`
   (`AppState::kill_pty`/`remove_pty`). Killing a tree from async code or a `Drop` uses `proc::kill_group` (Windows'
-  `taskkill` starts on a thread of its own). The same goes for folders that grow with use: Claude's transcript is
+  `taskkill` starts on a thread of its own, holding a handle to the pid until it has run: Windows hands a freed pid to
+  the next process at once, so a late `taskkill /T` would otherwise end whatever started next). Call it while the
+  child is still held (a guard declared after the child drops first), and where the caller can wait, end the tree
+  with `proc::kill_group_now` before letting the child go, as local CI does: `taskkill /T` finds the children only
+  through a live root, and `kill_on_drop` ends the root first. The same goes for folders that grow with use: Claude's transcript is
   looked up in its working folder's project first (`launch::claude_transcript`), then where a scan found it before,
   and only scanned for on a miss, on the blocking pool. `PtyManager` holds its map lock only to look
   up, reserve an id or insert, never while a PTY opens, a process starts or one is killed, so attaching, writing and
