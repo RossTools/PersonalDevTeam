@@ -208,6 +208,8 @@ own before running it.
   **Ctrl+Tab** and **Ctrl+Shift+Tab** also switch tabs when PDT runs as an installed app (a browser tab keeps them
   for itself). The program in the terminal still gets the plain **Ctrl** key (**Ctrl+P**, **Ctrl+A**…), and
   **Ctrl+Shift+C** / **V** are left alone.
+- In a tab strip, the arrow keys move between tabs and **Delete** (or **Backspace**) closes the focused tab,
+  asking first as its × does. Tab moves on past the strip in one press.
 - These are the defaults: change any of them, or the prefix, in Settings › **Keyboard shortcuts** (see
   [Settings](../your-machine/settings.md#keyboard-shortcuts)).
 
