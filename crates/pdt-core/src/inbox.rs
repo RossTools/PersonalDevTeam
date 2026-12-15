@@ -349,11 +349,16 @@ pub struct InboxChoice {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub recommended: bool,
+    /// Why the Inbox asks again before it takes this choice, even when it is the one recommended (a gate's
+    /// `confirm`, PDT-884: Hand to a Coder runs a pull request's code on this computer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub confirm: Option<String>,
 }
 
 impl InboxChoice {
     pub fn new(id: impl Into<String>, title: impl Into<String>, primary: bool) -> Self {
-        Self { id: id.into(), title: title.into(), primary, outward: false, recommended: false }
+        Self { id: id.into(), title: title.into(), primary, outward: false, recommended: false, confirm: None }
     }
 
     /// The choice, marked as acting outside PDT when `outward`.
@@ -364,6 +369,11 @@ impl InboxChoice {
     /// The choice, marked as the one recommended when `recommended`.
     pub fn recommended(self, recommended: bool) -> Self {
         Self { recommended, ..self }
+    }
+
+    /// The choice, asking again before it is taken when `confirm` says why.
+    pub fn confirm(self, confirm: Option<String>) -> Self {
+        Self { confirm: confirm.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()), ..self }
     }
 }
 

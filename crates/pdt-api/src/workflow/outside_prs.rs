@@ -154,11 +154,16 @@ const DECIDE_TITLE: &str = "#{{trigger.number}}: {{trigger.title}}";
 /// What each choice does, after either question.
 const CHOICES_SAY: &str = "Approve & merge sets it to merge once CI passes. Run full CI, then merge adds the labels \
 that run more CI first. Hand to a Coder makes a ticket to fix it, linked to this pull request, and asks you again \
-once the fix is finished. Request changes posts your note (or the review's feedback) on it as a \
+once the fix is finished; its Coder may merge the pull request's branch, then build and test the pull request's code \
+on this computer, as you, so it always asks you to confirm. Request changes posts your note (or the review's feedback) on it as a \
 review; it is reviewed again when its author pushes. For Dependabot's updates, Ignore this major, minor or patch \
 version comments `@dependabot` and the button's words (`@dependabot ignore this minor version`), so Dependabot skips \
 that line of versions and closes it, and Recreate asks it to make the update again; if Dependabot does neither within \
 two hours, you're asked again. Close closes it, with your note as a comment.";
+
+/// Why Hand to a Coder always asks again (PDT-884): an outside pull request's text can steer the reviewer to `fix`.
+const HAND_TO_CODER_CONFIRM: &str = "its Coder may merge this pull request's branch and build and test its code on \
+this computer, as you.";
 
 /// The Inbox question after a review: its CI is shown as it is when the user looks (the gate's `ci`; the read before
 /// asking only says why it failed, PDT-737), the reviewer's checks by hand under the review.
@@ -277,6 +282,8 @@ pub fn doc_with(trigger: Value, tickets: bool, full_ci: bool) -> WorkflowDoc {
         let mut n = gate_of(id, x, y, title, &format!("{question}{CHOICES_SAY}"), json!(CHOICES));
         n["config"]["titles"] = json!({"full_ci_merge": "Run full CI, then merge", "hand_to_coder": "Hand to a Coder",
                                        "ignore_version": IGNORE_TITLE});
+        // PDT-884: the Coder may run the pull request's code here, so even the reviewer's `fix` is never one Enter.
+        n["config"]["confirm"] = json!({"hand_to_coder": HAND_TO_CODER_CONFIRM});
         n["config"]["when"] = json!({
             "full_ci_merge": [{"left": "{{params.ciLabels}}", "op": "truthy"}],
             // Dependabot never answers a review: it is asked to skip the version or make it again instead.
@@ -1425,6 +1432,8 @@ mod tests {
                 assert_eq!(when["recreate"][0]["right"], DEPENDABOT);
                 let ci_labels = if labels { json!(["windows"]) } else { json!([]) };
                 assert_eq!(when["full_ci_merge"][0]["left"], ci_labels, "no labels, no choice");
+                // PDT-884: Hand to a Coder runs the pull request's code here: always asked again, even recommended.
+                assert_eq!(c["confirm"], json!({"hand_to_coder": HAND_TO_CODER_CONFIRM}), "{gate}");
             }
             // A suggestion this pull request isn't offered falls back to the nearest choice that is, never a merge.
             let alias = &d.node("decide").unwrap().config["recommend"]["as"];

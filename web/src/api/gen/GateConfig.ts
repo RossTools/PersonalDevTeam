@@ -58,6 +58,11 @@ when: { [key in string]: Array<Condition> },
  */
 titles: { [key in string]: string }, 
 /**
+ * Choices the Inbox always asks again about before it takes them, even the recommended one (so never a single
+ * Enter), each with why, as the Inbox says it (`{"hand_to_coder": "Its Coder runs the pull request's code"}`).
+ */
+confirm: { [key in string]: string }, 
+/**
  * A pull request whose CI the Inbox shows as it is when the user looks, not as it was when asked.
  */
 ci?: GateCi, };
