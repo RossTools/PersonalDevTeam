@@ -25,6 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
+mod fanout;
 mod held;
 mod live;
 mod routes;
@@ -146,7 +147,8 @@ pub(crate) struct Conv {
     id: String,
     /// Its agent, whose errors say whether it is logged in (PDT-604).
     agent: AgentKind,
-    tx: broadcast::Sender<ConversationServerMessage>,
+    /// Frames for its viewers; no channel while nobody watches.
+    tx: fanout::Fanout<ConversationServerMessage>,
     /// The live process; held across opening and closing so they never interleave.
     live: tokio::sync::Mutex<LiveSlot>,
     state: Mutex<ConvState>,
@@ -228,7 +230,7 @@ impl Conv {
 
     fn push_state(&self) {
         let state = self.state().snapshot();
-        let _ = self.tx.send(ConversationServerMessage::State { state });
+        self.tx.send(ConversationServerMessage::State { state });
     }
 
     async fn current_live(&self) -> Option<Arc<dyn LiveConversation>> {
