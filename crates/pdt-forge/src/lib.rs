@@ -587,7 +587,8 @@ pub trait Forge: Send + Sync {
     fn review_threads(&self, _repo: &str, _number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
         unsupported(self.name(), "review threads")
     }
-    /// Resolves (or unresolves) review thread `thread` ([`ReviewThread::id`]) of change request `number`.
+    /// Resolves (or unresolves) review thread `thread` ([`ReviewThread::id`]) of change request `number`. GitHub finds
+    /// the thread by id alone, on any pull request: callers check it is one of [`Forge::review_threads`] first.
     fn resolve_review_thread(
         &self,
         _repo: &str,
