@@ -23,8 +23,8 @@ ticket removes its worktree for you.
 
 A **workspace** is a row of tabs; each tab shows an agent session, a shell, a run, a ticket or a branch's changes.
 
-- Every project has its own workspace. A started ticket can get one (**Open in a new workspace**), and **New
-  workspace** in the sidebar makes a free-form one.
+- Every project has its own workspace. A started ticket can get one (**Open in a new workspace**), and **+** beside
+  the **Workspaces** heading makes a free-form one (on a phone, **New workspace** under **⋯**).
 - The sidebar lists the workspaces, the **Tickets** that have a workspace of their own (with pull request and agent
   state; the heading shows only when one does), and your **Agents** sessions. Right-click (or long-press) anything for rename, move and close.
 - A new conversation is named after your first message to it; its second line in the sidebar says where it runs (the
@@ -98,7 +98,8 @@ project; with no project open, in every project. **Enter** opens the file in **F
 
 ## Start something new
 
-Click **+** at the end of the tab bar, or beside the **Agents** heading (or press **Ctrl+Shift+O**, or **Ctrl+]** then **c**). The **New tab** chooser offers:
+Click **+ New** at the top of the Sessions list or **+** at the end of the tab bar (or press **Ctrl+Shift+O**, or
+**Ctrl+]** then **c**); on a phone, tap the round **+** at the bottom of the Sessions list. The **New tab** chooser offers:
 
 - each installed, switched-on agent (**Claude**, **Codex**, **Devin** and any you've added) as a conversation, and the
   first three also as a terminal (**Claude (terminal)**); keys **c**, **t**, **x**, **o**, **d**, **e** start them;
