@@ -223,6 +223,7 @@ impl Forge for GithubApi {
         add: &[String],
         remove: &[String],
     ) -> Result<Vec<String>, ForgeError> {
+        let add = self.known_labels(repo, add)?;
         let path = format!("repos/{repo}/issues/{number}/labels");
         if !add.is_empty() {
             self.send_json("POST", &path, json!({"labels": add}))?;
@@ -271,6 +272,7 @@ impl Forge for GithubApi {
     /// The title, description and state with one PATCH; labels and assignees added and removed with their own calls, so
     /// the others' stay.
     fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
+        let add = self.known_labels(repo, &edit.add_labels)?;
         let mut body = json!({});
         if let Some(t) = &edit.title {
             body["title"] = json!(t);
@@ -293,7 +295,9 @@ impl Forge for GithubApi {
         if body.as_object().is_some_and(|o| !o.is_empty()) {
             self.send_json("PATCH", &issue, body)?;
         }
-        self.add_labels(repo, number, &edit.add_labels)?;
+        if !add.is_empty() {
+            self.send_json("POST", &format!("{issue}/labels"), json!({"labels": add}))?;
+        }
         for l in &edit.remove_labels {
             match self.delete(&format!("{issue}/labels/{}", encode(l))) {
                 Ok(_) | Err(GhError::Status(404, _)) => {}
@@ -306,6 +310,10 @@ impl Forge for GithubApi {
             }
         }
         Ok(())
+    }
+    fn repo_labels(&self, repo: &str) -> Result<Vec<String>, ForgeError> {
+        let all = self.get_pages(&format!("repos/{repo}/labels?per_page=100"))?;
+        Ok(all.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
     }
     fn issue(&self, repo: &str, number: u64) -> Result<Option<IssueDetail>, ForgeError> {
         match self.get(&format!("repos/{repo}/issues/{number}")) {
@@ -330,6 +338,7 @@ impl Forge for GithubApi {
     }
     /// A POST adds them to the issue's (a PATCH of `labels` would replace the set).
     fn add_labels(&self, repo: &str, number: u64, labels: &[String]) -> Result<(), ForgeError> {
+        let labels = self.known_labels(repo, labels)?;
         if labels.is_empty() {
             return Ok(());
         }

@@ -773,6 +773,7 @@ fn issues_are_read_commented_labelled_and_closed() {
     g.create_issue("o/r", &NewIssue { labels: vec![], ..new }).unwrap();
     assert_eq!(body_of(t.sent().last().unwrap()), json!({"title": "Crash", "body": "It fell over"}), "no labels");
 
+    t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"},{"name":"P1"}]"#);
     t.ok("POST", &format!("{API}/repos/o/r/issues/12/labels"), "[]");
     g.add_labels("o/r", 12, &["bug".into(), "p1".into()]).unwrap();
     g.add_labels("o/r", 12, &[]).unwrap();
@@ -785,14 +786,23 @@ fn issues_are_read_commented_labelled_and_closed() {
     let n = sent.len();
     assert_eq!(
         body_of(&sent[n - 3]),
-        json!({"labels": ["bug", "p1"]}),
-        "added (POST), not replaced; none sends nothing"
+        json!({"labels": ["bug", "P1"]}),
+        "added (POST) as the repository spells them, not replaced; none sends nothing"
     );
     assert_eq!(
         body_of(&sent[n - 2]),
         json!({"state": "closed", "state_reason": "duplicate", "duplicate_issue_id": 901})
     );
     assert_eq!(body_of(&sent[n - 1]), json!({"state": "closed", "state_reason": "not_planned"}));
+
+    // PDT-916: GitHub would make a label it lacks.
+    t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"},{"name":"P1"}]"#);
+    let e = g.add_labels("o/r", 12, &["bug".into(), "Bgu".into()]);
+    assert!(
+        matches!(&e, Err(ForgeError::Refused(m)) if m == "label `Bgu` doesn't exist on o/r (close: `bug`)"),
+        "{e:?}"
+    );
+    assert_eq!(t.sent().last().unwrap().method, "GET", "nothing is added");
 }
 
 #[test]
@@ -1306,12 +1316,17 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
     assert_eq!(body_of(&sent[n - 1])["variables"], json!({"id": "PR_7"}));
 
     let labels = format!("{API}/repos/o/r/issues/7/labels");
+    t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"},{"name":"Ready"}]"#);
     t.ok("POST", &labels, "[]");
     t.ok("DELETE", &format!("{labels}/needs%20work"), "[]");
     t.on("DELETE", &format!("{labels}/gone"), Response::new(404, r#"{"message":"Label does not exist"}"#));
     t.ok("GET", &format!("{labels}?per_page=100"), r#"[{"name":"bug"},{"name":"ready"}]"#);
     let now = g.label_change_request("o/r", 7, &["ready".into()], &["needs work".into(), "gone".into()]).unwrap();
     assert_eq!(now, ["bug", "ready"], "a label it didn't have is no error");
+    assert!(t.sent().iter().any(|r| r.method == "POST" && body_of(r) == json!({"labels": ["Ready"]})));
+    t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"},{"name":"Ready"}]"#);
+    let e = g.label_change_request("o/r", 7, &["ready-for-review".into()], &[]);
+    assert!(matches!(&e, Err(ForgeError::Refused(m)) if m.contains("`ready-for-review` doesn't exist")), "{e:?}");
 
     let reviewers = format!("{API}/repos/o/r/pulls/7/requested_reviewers");
     t.ok("POST", &reviewers, "{}");
@@ -1357,6 +1372,7 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
     assert!(body_of(&sent[n - 1])["query"].as_str().unwrap().contains("unresolveReviewThread"));
 
     let issue = format!("{API}/repos/o/r/issues/12");
+    t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"},{"name":"Ready"}]"#);
     t.ok("PATCH", &issue, "{}");
     t.ok("POST", &format!("{issue}/labels"), "[]");
     t.ok("DELETE", &format!("{issue}/labels/triage"), "[]");

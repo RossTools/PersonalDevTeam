@@ -360,12 +360,27 @@ fn issues_are_read_opened_commented_labelled_and_closed() {
     assert_eq!(g.create_issue("team/app", &new).unwrap().number, 6);
     let body: Value = serde_json::from_str(t.sent()[3].body.as_deref().unwrap()).unwrap();
     assert_eq!((body["labels"].as_str(), body["description"].as_str()), (Some("bug,p1"), Some("It fell over")));
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
     g.add_labels("team/app", 3, &["triaged".into()]).unwrap();
-    assert_eq!(t.sent()[4].body.as_deref(), Some(r#"{"add_labels":"triaged"}"#));
+    assert_eq!(t.sent()[4].method, "GET", "the project's labels");
+    assert_eq!(t.sent()[5].body.as_deref(), Some(r#"{"add_labels":"Triaged"}"#), "as the project spells it");
     g.close_issue("team/app", 2, CloseReason::Duplicate, Some(3)).unwrap();
-    assert_eq!(t.sent()[5].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
+    assert_eq!(t.sent()[6].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
     g.close_issue("team/app", 3, CloseReason::NotPlanned, None).unwrap();
-    assert_eq!(t.sent()[6].body.as_deref(), Some(r#"{"state_event":"close"}"#));
+    assert_eq!(t.sent()[7].body.as_deref(), Some(r#"{"state_event":"close"}"#));
+
+    // PDT-916: GitLab would make a label it lacks, and split one with a comma in two.
+    let before = t.sent().len();
+    let e = g.add_labels("team/app", 3, &["bug, p1".into()]).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
+    assert_eq!(t.sent().len(), before, "refused before asking GitLab");
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
+    let e = g.add_labels("team/app", 3, &["bgu".into()]).unwrap_err();
+    assert!(
+        matches!(&e, ForgeError::Refused(m) if m == "label `bgu` doesn't exist on team/app (close: `bug`)"),
+        "{e:?}"
+    );
+    assert_eq!(t.sent().last().unwrap().method, "GET", "nothing is added");
 }
 
 #[test]
@@ -716,10 +731,12 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
 
     let mut labelled = mr(7, "opened", "abc");
     labelled["labels"] = json!(["pdt", "ready"]);
-    t.ok("PUT", &m, &labelled.to_string());
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"pdt"},{"name":"ready"}]"#).ok("PUT", &m, &labelled.to_string());
     let now = g.label_change_request("team/app", 7, &["ready".into()], &["wip".into()]).unwrap();
     assert_eq!(now, ["pdt", "ready"]);
     assert_eq!(body(t.sent().last().unwrap()), json!({"add_labels": "ready", "remove_labels": "wip"}));
+    let e = g.label_change_request("team/app", 7, &[], &["a,b".into()]).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
 
     t.ok("GET", &m, &draft.to_string())
         .ok("GET", &format!("{API}/users?username=al"), r#"[{"id":11}]"#)
@@ -761,7 +778,8 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     assert_eq!(body(t.sent().last().unwrap()), json!({"state_event": "reopen"}));
 
     let issue = format!("{P}/issues/3");
-    t.ok("GET", &issue, r#"{"iid":3,"assignees":[{"id":3,"username":"bo"}]}"#)
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"P1"}]"#)
+        .ok("GET", &issue, r#"{"iid":3,"assignees":[{"id":3,"username":"bo"}]}"#)
         .ok("GET", &format!("{API}/users?username=al"), r#"[{"id":11}]"#)
         .ok("PUT", &issue, "{}");
     let edit = IssueEdit {
@@ -776,7 +794,7 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     g.edit_issue("team/app", 3, &edit).unwrap();
     assert_eq!(
         body(t.sent().last().unwrap()),
-        json!({"title": "Crash", "add_labels": "bug,p1", "remove_labels": "triage", "state_event": "close",
+        json!({"title": "Crash", "add_labels": "bug,P1", "remove_labels": "triage", "state_event": "close",
                "assignee_ids": [11]})
     );
     let before = t.sent().len();

@@ -224,7 +224,8 @@ pub struct LabelsInput {
     /// The project (key or id) whose repository it is in; the session's when left out (the PM names one).
     #[serde(default)]
     pub project: Option<String>,
-    /// Labels to add (the repository's).
+    /// Labels to add: the repository's own (any case). One it doesn't have is refused, with its labels close to it,
+    /// never made.
     #[serde(default)]
     pub add: Vec<String>,
     /// Labels to remove; one it doesn't have is no error.
