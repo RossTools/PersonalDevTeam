@@ -88,7 +88,8 @@ pub struct FakeForge {
     pub pr_labels: Mutex<HashMap<u32, Vec<String>>>,
     /// Requested reviewers by change request number.
     pub reviewers: Mutex<HashMap<u32, Vec<Reviewer>>>,
-    /// Review threads by change request number ([`Forge::resolve_review_thread`] changes them).
+    /// Review threads by change request number ([`Forge::resolve_review_thread`] changes them; like GitHub's, it finds a
+    /// thread by id on any change request).
     pub threads: Mutex<HashMap<u32, Vec<ReviewThread>>>,
     /// Edits of issues, in order: repo, number and the edit (also applied to [`FakeForge::issues`] and
     /// [`FakeForge::closed`]).
@@ -552,9 +553,10 @@ impl Forge for FakeForge {
         self.failing()?;
         let mut all = self.threads.lock().unwrap();
         let t = all
-            .get_mut(&number)
-            .and_then(|l| l.iter_mut().find(|t| t.id == thread))
-            .ok_or_else(|| ForgeError::Refused(format!("#{number} has no thread {thread}")))?;
+            .values_mut()
+            .flatten()
+            .find(|t| t.id == thread)
+            .ok_or_else(|| ForgeError::Refused(format!("no thread {thread}")))?;
         t.resolved = resolved;
         Ok(())
     }
