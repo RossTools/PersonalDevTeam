@@ -2465,6 +2465,64 @@ async fn without_auto_merge_pdt_merges_a_pull_request_once_its_ci_passes() {
     assert!(env.state.store.get_attempt(&id).await.unwrap().unwrap().merge_requested, "never taken as turned off");
 }
 
+/// PDT-883: the user's Merge… confirming a retargeted pull request's new base, held for CI where the repository has
+/// no auto-merge, merges once CI passes (the held merge keeps the confirmed base); retargeted again in between, the
+/// held merge is refused and says why on the ticket.
+async fn a_held_retargeted_merge(again: bool) {
+    let gh = no_auto_merge();
+    let env = setup_with(Some(gh.clone())).await;
+    let t = ticket(&env, "Change it").await;
+    let attempt = start_with_a_commit(&env, &t, "c.txt").await;
+    let head = attempt["head"].as_str().unwrap().to_string();
+    let (id, branch) = (attempt["id"].as_str().unwrap().to_string(), attempt["branch"].as_str().unwrap().to_string());
+    let into = |base: &str| ChangeRequest { base_branch: base.into(), ..pull_request(Mergeable::Mergeable, &head) };
+    gh.set_pr(&branch, Some(into("release")));
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Running, &head)]);
+    pdt_api::refresh_prs(&env.state).await;
+    let merges = || gh.calls.lock().unwrap().iter().filter(|c| c.starts_with("merge o/r 12")).count();
+
+    let body = json!({"by": "user", "base": "release"});
+    let (s, r) = call(&env.app, "POST", &format!("/api/attempts/{id}/merge"), Some(body)).await;
+    assert_eq!((s, r["outcome"].as_str()), (StatusCode::OK, Some("queued")), "{r}");
+    assert_eq!(merges(), 0, "held while CI runs");
+    let (_, p) = call(&env.app, "GET", &format!("/api/attempts/{id}/merge"), None).await;
+    assert_eq!(p["problem"], "pr_queued", "the confirmed base holds: {p}");
+
+    if again {
+        gh.set_pr(&branch, Some(into("other")));
+    }
+    gh.set_runs(&branch, vec![ci_run(1, &branch, CiState::Passed, &head)]);
+    pdt_api::refresh_prs(&env.state).await;
+    if !again {
+        tick_until(&env, "PDT merging the pull request", || async {
+            pdt_api::refresh_prs(&env.state).await;
+            (get_ticket(&env, &t).await["attempt"]["state"] == "merged").then_some(Value::Null)
+        })
+        .await;
+        assert_eq!(merges(), 1, "merged once");
+        return;
+    }
+    let said = tick_until(&env, "the refusal on the ticket", || async {
+        pdt_api::refresh_prs(&env.state).await;
+        let (_, v) = call(&env.app, "GET", &format!("/api/tickets/{t}/events"), None).await;
+        v.to_string().contains("couldn't merge PR #12 once its CI passed").then_some(v)
+    })
+    .await
+    .to_string();
+    assert!(said.contains("now merges into other, not main"), "{said}");
+    assert_eq!(merges(), 0, "nothing merged");
+}
+
+#[tokio::test]
+async fn a_held_retargeted_merge_the_user_confirmed_merges_once_ci_passes() {
+    a_held_retargeted_merge(false).await;
+}
+
+#[tokio::test]
+async fn a_held_merge_retargeted_again_is_refused() {
+    a_held_retargeted_merge(true).await;
+}
+
 /// PDT-297: a workflow's merge (the Pipeline's `attempt.merge`) on a repository without auto-merge waits for CI, then
 /// merges the pull request itself.
 #[tokio::test]

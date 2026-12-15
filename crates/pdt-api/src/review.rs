@@ -515,9 +515,11 @@ async fn pr_at_branch_head(
     )))
 }
 
-/// What Merge would do for the attempt now. `confirmed`: the base a person's Merge… confirmed, which a pull request
-/// retargeted from the attempt's base (PDT-883) may merge into.
+/// What Merge would do for the attempt now. `confirmed`: the base a person's Merge… confirms, which a pull request
+/// retargeted from the attempt's base (PDT-883) may merge into; else the one their earlier Merge… confirmed, while it
+/// is still set to merge (a merge PDT holds for CI, a merge again after the queue dropped it).
 async fn preview(st: &AppState, info: &AttemptInfo, confirmed: Option<&str>) -> Result<MergePreview, ApiError> {
+    let confirmed = confirmed.or(info.merge_base.as_deref().filter(|_| info.merge_requested));
     let (branch, base) = (info.attempt.branch.clone(), info.attempt.base_branch.clone());
     let mut p = MergePreview {
         method: MergeMethod::Local,
@@ -556,11 +558,12 @@ async fn preview(st: &AppState, info: &AttemptInfo, confirmed: Option<&str>) -> 
             auto_merge: settings.is_none_or(|s| s.auto_merge),
         });
         // Reviewed against the attempt's base: one an agent (or anyone) retargeted since merges only once the user
-        // confirms the new base (PDT-883), as an outside pull request's approval is pinned to its base (PDT-775).
-        p.problem = if pr.base_branch != info.attempt.base_branch && confirmed != Some(pr.base_branch.as_str()) {
-            Some(MergeProblem::Retargeted)
-        } else if pr.draft || pr.mergeable == Mergeable::Conflicting {
+        // confirms the new base (PDT-883), as an outside pull request's approval is pinned to its base (PDT-775). A
+        // draft or a conflict says so first: confirming the base wouldn't merge it.
+        p.problem = if pr.draft || pr.mergeable == Mergeable::Conflicting {
             Some(MergeProblem::PrNotMergeable)
+        } else if pr.base_branch != info.attempt.base_branch && confirmed != Some(pr.base_branch.as_str()) {
+            Some(MergeProblem::Retargeted)
         } else if pr.auto_merge || pr.in_merge_queue || pr.merge_held {
             Some(MergeProblem::PrQueued)
         } else {
@@ -696,7 +699,17 @@ pub(crate) async fn merge(
 
 /// Records that the attempt's pull request was set to merge, and what to do once it merges (not given, a merge again
 /// (PDT-104): what the earlier merge asked stays).
-async fn record_merge(st: &AppState, info: &AttemptInfo, input: &MergeRequest) -> Result<(), ApiError> {
+/// `confirmed`: a person's merge, with the base it confirmed when that isn't the attempt's (PDT-883), kept for the
+/// merge PDT holds and a merge again; None leaves what an earlier one confirmed.
+async fn record_merge(
+    st: &AppState,
+    info: &AttemptInfo,
+    input: &MergeRequest,
+    confirmed: Option<Option<&str>>,
+) -> Result<(), ApiError> {
+    if let Some(base) = confirmed {
+        st.store.set_attempt_merge_base(&info.attempt.id, base).await?;
+    }
     if let Some(finish) = input.finish_on_merge {
         st.store.set_attempt_finish(&info.attempt.id, finish, input.delete_branch.unwrap_or(false)).await?;
     }
@@ -762,8 +775,7 @@ pub(crate) async fn merge_attempt(
         let reason = format!("{reason}. Answer it in the Inbox, or merge it yourself");
         return Ok(Err(Refusal { code: codes::QUESTION_OPEN, reason, fixable: false }));
     }
-    let confirmed = input.base.as_deref().filter(|_| merger == Merger::User);
-    let p = preview(&st, &info, confirmed).await?;
+    let p = preview(&st, &info, input.base.as_deref().filter(|_| merger == Merger::User)).await?;
     match p.problem {
         None => {}
         Some(MergeProblem::Retargeted) => {
@@ -779,7 +791,7 @@ pub(crate) async fn merge_attempt(
         Some(MergeProblem::PrQueued) if automated && held => {}
         // Already set to merge (a person, or PR notices, got there first): for a workflow that is what it asked.
         Some(MergeProblem::PrQueued) if automated => {
-            record_merge(&st, &info, input).await?;
+            record_merge(&st, &info, input, None).await?;
             return Ok(Ok(MergeResult { outcome: MergeOutcome::Queued, commit: None }));
         }
         Some(MergeProblem::PrNotMergeable) => {
@@ -799,6 +811,9 @@ pub(crate) async fn merge_attempt(
         }
     }
     if let Some(pr) = &p.pr {
+        // A person's merge records the base it confirmed (none when the pull request targets the attempt's base);
+        // an automated one keeps what the person confirmed.
+        let confirmed = (merger == Merger::User).then(|| (p.base != p.attempt_base).then_some(p.base.as_str()));
         let forge = crate::forge::project_forge(&st, &info.project_id, &info.repo_path).await.ok_or_else(|| {
             ApiError::conflict(codes::MERGE_FAILED, "the project no longer has a forge to merge the pull request")
         })?;
@@ -831,7 +846,7 @@ pub(crate) async fn merge_attempt(
                 CiGate::NoCi => automated,
                 CiGate::Pending(_) | CiGate::Failed(_) if !automated => {
                     let why = format!("{} doesn't allow auto-merge", forge.repo);
-                    return Ok(Ok(hold_merge(&st, &info, input, &name, &why).await?));
+                    return Ok(Ok(hold_merge(&st, &info, input, confirmed, &name, &why).await?));
                 }
                 CiGate::Pending(reason) => return Ok(Err(Refusal { code: codes::CI_PENDING, reason, fixable: false })),
                 CiGate::Failed(reason) => return Ok(Err(Refusal { code: codes::CI_FAILED, reason, fixable: true })),
@@ -849,10 +864,12 @@ pub(crate) async fn merge_attempt(
         match crate::routes::blocking(move || gh.merge_head(&repo, number, strategy, head.as_deref())).await? {
             Ok(()) => {}
             // The forge can't hold it for checks it doesn't require (PDT-297): PDT does.
-            Err(ForgeError::NotReady(why)) => return Ok(Ok(hold_merge(&st, &info, input, &name, &why).await?)),
+            Err(ForgeError::NotReady(why)) => {
+                return Ok(Ok(hold_merge(&st, &info, input, confirmed, &name, &why).await?));
+            }
             Err(e) => return Err(merge_error(e)),
         }
-        record_merge(&st, &info, input).await?;
+        record_merge(&st, &info, input, confirmed).await?;
         if no_ci {
             let body = if pr.local {
                 format!(
@@ -929,10 +946,11 @@ async fn hold_merge(
     st: &AppState,
     info: &AttemptInfo,
     input: &MergeRequest,
+    confirmed: Option<Option<&str>>,
     name: &str,
     why: &str,
 ) -> Result<MergeResult, ApiError> {
-    record_merge(st, info, input).await?;
+    record_merge(st, info, input, confirmed).await?;
     crate::github::hold(st, &info.attempt.id);
     let body = format!("{SHORT_NAME} merges {name} once its CI passes: {why}.");
     if let Err(e) = st.store.add_comment_by(&info.ticket_id, &body, Actor::System, None, now_ms()).await {

@@ -163,6 +163,8 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
 
   const viaForge = p?.method === 'forge';
   const queueName = p?.pr?.queueName ?? 'merge queue';
+  // A new base the user confirms is named on the button.
+  const into = p?.problem === 'retargeted' ? ` into ${p.base}` : '';
   return (
     <Dialog
       onClose={onClose}
@@ -172,11 +174,9 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           {p && canMerge(p) && (
             <Button variant="primary" pending={merge.pending} onClick={() => void merge.run()}>
-              {p.problem === 'retargeted'
-                ? `Merge into ${p.base}`
-                : viaForge
-                  ? (p.pr?.queue ? `Add to ${queueName}` : p.pr?.local || pdtHolds(p) ? 'Merge when CI passes' : 'Turn on auto-merge')
-                  : style === 'squash' ? 'Squash and merge' : 'Merge'}
+              {viaForge
+                ? (p.pr?.queue ? `Add to ${queueName}${into}` : p.pr?.local || pdtHolds(p) ? `Merge${into} when CI passes` : `Turn on auto-merge${into}`)
+                : style === 'squash' ? 'Squash and merge' : 'Merge'}
             </Button>
           )}
         </>

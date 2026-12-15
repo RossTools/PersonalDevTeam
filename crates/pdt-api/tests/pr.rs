@@ -881,6 +881,14 @@ async fn a_retargeted_pr_merges_only_into_the_base_the_user_confirms() {
     }
     assert_eq!(merges(&env), 0, "nothing merged");
 
+    // A draft says so first: confirming the base wouldn't merge it.
+    env.gh.set_pr(BRANCH, Some(ChangeRequest { base_branch: "release".into(), draft: true, ..pr_at(&env) }));
+    pdt_api::refresh_prs(&env.state).await;
+    let (_, v) = call(&env.app, "GET", &url, None).await;
+    assert_eq!(v["problem"], "pr_not_mergeable", "{v}");
+    env.gh.set_pr(BRANCH, Some(ChangeRequest { base_branch: "release".into(), ..pr_at(&env) }));
+    pdt_api::refresh_prs(&env.state).await;
+
     let (s, v) = call(&env.app, "POST", &url, Some(json!({"by": "user", "base": "release"}))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     assert_eq!(merges(&env), 1);

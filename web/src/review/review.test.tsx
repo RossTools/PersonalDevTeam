@@ -688,9 +688,15 @@ describe('MergeDialog', () => {
     });
     expect(await screen.findByText('The base branch changed')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Turn on auto-merge' })).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Merge into release' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on auto-merge into release' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls.find((c) => c.method === 'POST' && c.path === '/api/attempts/a1/merge')?.body).toEqual({ finishOnMerge: true, deleteBranch: false, base: 'release', by: 'user' });
+  });
+
+  it('says a retargeted merge PDT holds waits for CI', async () => {
+    const pr = { number: 12, url: 'u', forge: 'GitHub', queue: false, queueName: 'merge queue', local: false, autoMerge: false };
+    open(preview({ method: 'forge', problem: 'retargeted', base: 'release', pr }), {});
+    expect(await screen.findByRole('button', { name: 'Merge into release when CI passes' })).toBeInTheDocument();
   });
 
   it('names the forge and what it calls its merge queue', async () => {

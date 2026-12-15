@@ -1377,6 +1377,7 @@ mod tests {
             finish_delete_branch: false,
             merge_requested: false,
             merge_refused: false,
+            merge_base: None,
             branch_named: None,
             instance_id: None,
         };

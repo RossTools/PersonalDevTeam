@@ -121,7 +121,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   and `github.pr.merge` takes that check's `base` and refuses (`retargeted`) a PR retargeted in between.
   A ticket attempt's PR is pinned to the attempt's base the same way: `review::preview` reports `retargeted` when the
   PR's base is another, and `merge_attempt` refuses it (`retargeted`) unless the user's own Merge… names that base
-  (`MergeRequest.base`). An agent's `change_request_edit` with `base`, and `change_request_open` into another base
+  (`MergeRequest.base`). That merge records the base (`attempts.merge_base`, forgotten with `merge_requested`), so
+  the merge PDT holds for CI and a merge again accept it while the PR still targets it, and nothing else. A draft or
+  conflicting PR reports `pr_not_mergeable` before `retargeted`. An agent's `change_request_edit` with `base`, and `change_request_open` into another base
   than the attempt's, ask the user each call (`Approval::EachTime`), in a step too.
   What these nodes remember (the approval, the base fix a pull request was updated for) is workflow state under
   `_pdt.` keys (`schedule::RESERVED_STATE`), which `state.set` refuses, so a workflow can't forge an approval. The
