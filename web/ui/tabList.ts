@@ -29,3 +29,28 @@ export function tabListKeyDown(e: KeyboardEvent<HTMLElement>): void {
 export function tabIndexOf(selected: boolean, index: number, anySelected: boolean): 0 | -1 {
   return selected || (!anySelected && index === 0) ? 0 : -1;
 }
+
+/** The keys that close a focused closable tab, for its `aria-keyshortcuts`. */
+export const CLOSE_TAB_KEYS = 'Delete Backspace';
+
+/**
+ * Delete or Backspace on a focused tab closes it: put it on the tab's `onKeyDown`, with the strip's own close (which
+ * may ask first). The closed tab's button goes, so focus moves to the list's Tab stop (the tab shown next) unless
+ * something else took it meanwhile.
+ */
+export function closeTabKeyDown(close: () => unknown): (e: KeyboardEvent<HTMLElement>) => void {
+  return (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    e.preventDefault();
+    const list = e.currentTarget.closest('[role="tablist"]');
+    const refocus = () => {
+      const active = document.activeElement;
+      if (active && active !== document.body) return;
+      list?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
+    };
+    void Promise.resolve()
+      .then(close)
+      .finally(() => requestAnimationFrame(refocus));
+  };
+}

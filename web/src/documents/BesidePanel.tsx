@@ -4,8 +4,8 @@
 // per conversation. On a phone the panel is a pane of its own beside the conversation's.
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, FileStack, PanelRightClose, Plus, X } from 'lucide-react';
-import { ContextMenu, IconButton, SegmentedControl, SidePanel, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
+import { ExternalLink, FileStack, PanelRightClose, Plus } from 'lucide-react';
+import { CLOSE_TAB_KEYS, ContextMenu, IconButton, SegmentedControl, SidePanel, TabClose, closeTabKeyDown, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DocumentsBeside } from '../api/gen/DocumentsBeside';
@@ -140,6 +140,8 @@ function TabStrip({ data, tabs: act, trailing }: {
                   id={`beside-tab-${id}`}
                   aria-selected={active}
                   tabIndex={tabIndexOf(active, i, anyActive)}
+                  aria-keyshortcuts={CLOSE_TAB_KEYS}
+                  onKeyDown={closeTabKeyDown(() => act.close(id))}
                   title={t.document.title}
                   draggable={!coarse}
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', dragData(DRAG_KIND, id))}
@@ -150,9 +152,7 @@ function TabStrip({ data, tabs: act, trailing }: {
                   <span className="min-w-0 truncate">{t.document.title}</span>
                 </button>
               </ContextMenu>
-              <IconButton label={`Close ${t.document.title}`} size="xs" variant="ghost" className="shrink-0" onClick={() => act.close(id)}>
-                <X aria-hidden />
-              </IconButton>
+              <TabClose title={t.document.title} onClose={() => act.close(id)} />
             </div>
           );
         })}

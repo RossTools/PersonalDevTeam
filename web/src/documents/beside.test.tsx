@@ -73,8 +73,11 @@ describe('documents beside a conversation', () => {
     await waitFor(() => expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Budget', 'Spec']));
     expect(calls.find((c) => c.method === 'PUT')!.body).toEqual({ documentIds: ['d2', 'd1'] });
 
-    await userEvent.click(screen.getByRole('button', { name: 'Close Spec' }));
+    await userEvent.click(screen.getByTitle('Close Spec'));
     await waitFor(() => expect(within(tabs).getAllByRole('tab').map((t) => t.textContent)).toEqual(['Budget']));
+    // The × is for the pointer: the list holds only tabs (Delete on a focused tab closes it).
+    expect(within(tabs).queryAllByRole('button')).toEqual([]);
+    expect(within(tabs).getByRole('tab', { name: /Budget/ })).toHaveAttribute('aria-keyshortcuts', 'Delete Backspace');
 
     // Collapsed, it is a strip with the count; the choice is kept for this conversation.
     await userEvent.click(screen.getByRole('button', { name: 'Collapse the documents' }));

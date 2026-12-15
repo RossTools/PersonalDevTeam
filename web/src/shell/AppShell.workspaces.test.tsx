@@ -250,14 +250,18 @@ describe('workspaces', () => {
   it('asks before closing a running session\'s tab, which stops and removes it', async () => {
     const calls = stubWorkspaces({ 'DELETE /api/tabs/tb': undefined });
     renderWithQuery(<AppShell />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(await screen.findByTitle('Close Codex B'));
     let dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
     expect(dialog).toHaveTextContent(/stops the agent and removes it/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Close Codex B' }));
+    // Delete on the focused tab closes it the same way.
+    const tab = screen.getByRole('tab', { name: /Codex B/ });
+    expect(tab).toHaveAttribute('aria-keyshortcuts', 'Delete Backspace');
+    tab.focus();
+    await userEvent.keyboard('{Delete}');
     dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Stop and close' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/tabs/tb')).toBe(true));
@@ -274,14 +278,14 @@ describe('workspaces', () => {
     renderWithQuery(<AppShell />);
     await screen.findByRole('tab', { name: /Codex B/ });
     await waitFor(() => expect(within(screen.getByRole('tab', { name: /Codex B/ })).queryByRole('img', { name: 'Ended' })).toBeTruthy());
-    await userEvent.click(screen.getByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(screen.getByTitle('Close Codex B'));
     let dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
     expect(dialog).toHaveTextContent(/conversation history is deleted/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(screen.getByTitle('Close Codex B'));
     dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close and remove' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/tabs/tb')).toBe(true));
@@ -512,7 +516,7 @@ describe('workspaces', () => {
     renderWithQuery(<AppShell />);
     await userEvent.click(await screen.findByRole('tab', { name: /Codex B/ }));
     await waitFor(() => expect(screen.getByRole('tab', { name: /Codex B/ })).toHaveAttribute('aria-selected', 'true'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(await screen.findByTitle('Close Codex B'));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop and close' }));
     expect(await screen.findByText('Tab store is locked')).toBeInTheDocument();
     // The tab that failed to close is still the one shown.

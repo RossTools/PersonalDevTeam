@@ -1,7 +1,9 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
-import { describe, expect, it } from 'vitest';
-import { tabIndexOf, tabListKeyDown } from './tabList';
+import { describe, expect, it, vi } from 'vitest';
+import { CLOSE_TAB_KEYS, closeTabKeyDown, tabIndexOf, tabListKeyDown } from './tabList';
+import { TabClose } from './TabClose';
 
 function Tabs({ disabled }: { disabled?: string }) {
   const [value, setValue] = useState('b');
@@ -69,5 +71,74 @@ describe('tabListKeyDown', () => {
     expect(tab('a')).toHaveAttribute('tabindex', '-1');
     expect(tabIndexOf(false, 0, false)).toBe(0);
     expect(tabIndexOf(false, 1, false)).toBe(-1);
+  });
+});
+
+function Closable({ ask = () => true }: { ask?: (id: string) => boolean }) {
+  const [ids, setIds] = useState(['a', 'b', 'c']);
+  const [value, setValue] = useState('b');
+  const close = (id: string) => {
+    if (!ask(id)) return;
+    const at = ids.indexOf(id);
+    const rest = ids.filter((x) => x !== id);
+    setIds(rest);
+    if (value === id) setValue(rest[at] ?? rest[at - 1] ?? '');
+  };
+  return (
+    <div role="tablist" aria-label="Open" onKeyDown={tabListKeyDown}>
+      {ids.map((id, i) => (
+        <div key={id}>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={id === value}
+            aria-keyshortcuts={CLOSE_TAB_KEYS}
+            tabIndex={tabIndexOf(id === value, i, ids.includes(value))}
+            onKeyDown={closeTabKeyDown(() => close(id))}
+            onClick={() => setValue(id)}
+          >
+            {id}
+          </button>
+          <TabClose title={id} onClose={() => close(id)} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+describe('closable tabs', () => {
+  it('keeps the × out of the list and out of the Tab order', async () => {
+    render(<><Closable /><button type="button">After</button></>);
+    const list = screen.getByRole('tablist', { name: 'Open' });
+    expect(screen.queryAllByRole('button', { name: /Close/ })).toEqual([]);
+    expect([...list.querySelectorAll('[role="tab"]')]).toHaveLength(3);
+    tab('b').focus();
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'After' })).toHaveFocus();
+    await userEvent.click(screen.getByTitle('Close a'));
+    expect(screen.queryByRole('tab', { name: 'a' })).toBeNull();
+  });
+
+  it('closes the focused tab with Delete or Backspace and focuses the one shown next', async () => {
+    render(<Closable />);
+    tab('b').focus();
+    fireEvent.keyDown(tab('b'), { key: 'Delete' });
+    await waitFor(() => expect(tab('c')).toHaveFocus());
+    expect(screen.queryByRole('tab', { name: 'b' })).toBeNull();
+    expect(tab('c')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.keyDown(tab('c'), { key: 'Backspace' });
+    await waitFor(() => expect(tab('a')).toHaveFocus());
+  });
+
+  it('leaves other keys, modified ones and a refused close alone', async () => {
+    const ask = vi.fn(() => false);
+    render(<Closable ask={ask} />);
+    tab('b').focus();
+    fireEvent.keyDown(tab('b'), { key: 'Delete', metaKey: true });
+    fireEvent.keyDown(tab('b'), { key: 'x' });
+    expect(ask).not.toHaveBeenCalled();
+    fireEvent.keyDown(tab('b'), { key: 'Delete' });
+    await waitFor(() => expect(ask).toHaveBeenCalledWith('b'));
+    expect(tab('b')).toHaveFocus();
   });
 });
