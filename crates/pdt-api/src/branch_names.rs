@@ -79,17 +79,19 @@ pub(crate) async fn apply(st: &AppState, t: &mut Ticket) {
 }
 
 /// The branch Start makes for `ticket`, named `name` by the project's naming: `name`, or `name-2`, `name-3`, … when
-/// it is taken. A name is the ticket's own (not taken) when one of its attempts had it, or when it has the ticket's
-/// `pdt-<KEY>` prefix (no other ticket's branch can, so the default names never change). Any other name is taken when
-/// a worktree of the project (a chat's, another ticket's kept after Won't do), a local branch, `origin`'s branch or
-/// the worktree folder has it, or one is being made for it.
+/// it is taken. A name is the ticket's own (not taken) when one of its attempts had it, another Start of it is making
+/// it, or it has the ticket's `pdt-<KEY>` prefix (no other ticket's branch can, so the default names never change).
+/// Any other name is taken when a worktree of the project (a chat's, another ticket's kept after Won't do), a local
+/// branch, `origin`'s branch or the worktree folder has it, or one is being made for it.
 pub(crate) async fn start_branch(
     st: &AppState,
     project: &Project,
     ticket: &Ticket,
     name: &str,
 ) -> Result<String, ApiError> {
-    let own: Vec<String> = ticket.attempts.iter().map(|a| a.branch.clone()).collect();
+    // A branch another Start of the ticket is making is its own too: that Start waits for it (PDT-920).
+    let mut own: Vec<String> = ticket.attempts.iter().map(|a| a.branch.clone()).collect();
+    own.extend(st.starts.making_for(&project.id, &ticket.summary.id));
     let other: Vec<String> = st
         .store
         .list_worktrees(&project.id)
