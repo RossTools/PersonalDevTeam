@@ -11,7 +11,8 @@ use axum::http::StatusCode;
 use axum::http::request::Parts;
 use serde::de::DeserializeOwned;
 
-/// A JSON body: 400/415/422 `invalid_input` saying what is wrong with it.
+/// A JSON body: 400/415/422 `invalid_input` saying what is wrong with it, 413 `too_large` past the route's
+/// `DefaultBodyLimit`.
 pub struct ApiJson<T>(pub T);
 
 /// A query string: 400 `invalid_input` naming the field that did not parse.
@@ -30,7 +31,7 @@ impl<S: Send + Sync> FromRequest<S> for ApiBytes {
     async fn from_request(req: Request, state: &S) -> Result<Self, ApiError> {
         let body = Bytes::from_request(req, state).await.map_err(|e: BytesRejection| {
             if e.status() == StatusCode::PAYLOAD_TOO_LARGE {
-                ApiError::new(e.status(), codes::TOO_LARGE, "the request body is larger than this route accepts")
+                ApiError::body_too_large()
             } else {
                 ApiError::new(e.status(), codes::INVALID_INPUT, e.body_text())
             }
@@ -139,6 +140,25 @@ mod tests {
         assert_eq!(body["code"], "too_large");
         let res = app.oneshot(Request::post("/b").body(Body::from("1234")).unwrap()).await.unwrap();
         assert_eq!(res.status(), StatusCode::OK);
+    }
+
+    /// A JSON body past the limit answers as a raw one does, not with axum's text as `invalid_input` (PDT-895).
+    #[tokio::test]
+    async fn a_json_body_past_the_limit_answers_too_large() {
+        let app = Router::new()
+            .route("/j", post(|ApiJson(_): ApiJson<Q>| async {}).layer(axum::extract::DefaultBodyLimit::max(8)))
+            .route("/b", post(|ApiBytes(_): ApiBytes| async {}).layer(axum::extract::DefaultBodyLimit::max(8)));
+        let req = |uri: &str| {
+            Request::post(uri)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(r#"{"n":12345}"#))
+                .unwrap()
+        };
+        let (status, json) = refusal(app.clone(), req("/j")).await;
+        assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+        assert_eq!(json["code"], "too_large");
+        let (_, bytes) = refusal(app, req("/b")).await;
+        assert_eq!(json["message"], bytes["message"]);
     }
 
     /// Handlers take the extractors above: axum's own `Json`, `Query`, `Bytes` and typed `Path` refuse in plain text.

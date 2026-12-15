@@ -3,7 +3,7 @@
 // phones open the same list in a sheet from the top bar.
 import { useState, type ReactNode } from 'react';
 import { ListChecks, PanelRightClose } from 'lucide-react';
-import { IconButton, SidePanel } from '@ui';
+import { IconButton, SIDE_PANEL_COLLAPSE, SidePanel } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { TodoList, type TodoFocus } from '../todos/TodoList';
@@ -109,7 +109,7 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
         onTodoFocused={onTodoFocused}
         focusAddSeq={focusAddSeq}
         trailing={
-          <IconButton label="Collapse the right panel" shortcut={todosKey} aria-expanded size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
+          <IconButton label="Collapse the right panel" shortcut={todosKey} aria-expanded {...SIDE_PANEL_COLLAPSE} size="sm" onClick={() => onOpenChange(false)} className="text-muted-foreground">
             <PanelRightClose aria-hidden />
           </IconButton>
         }

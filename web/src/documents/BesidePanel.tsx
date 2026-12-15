@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, FileStack, PanelRightClose, Plus } from 'lucide-react';
-import { CLOSE_TAB_KEYS, ContextMenu, IconButton, SegmentedControl, SidePanel, TabClose, closeTabKeyDown, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
+import { CLOSE_TAB_KEYS, ContextMenu, IconButton, SegmentedControl, SIDE_PANEL_COLLAPSE, SidePanel, TabClose, closeTabKeyDown, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DocumentsBeside } from '../api/gen/DocumentsBeside';
@@ -225,7 +225,7 @@ export function DocumentsBesideLayout({ sessionId, phone, children }: { sessionI
       <IconButton label="Open a document beside" size="sm" variant="ghost" onClick={picker.pick}><Plus aria-hidden /></IconButton>
       {active && <IconButton label="Open in Documents" size="sm" variant="ghost" onClick={() => openDocument(active)}><ExternalLink aria-hidden /></IconButton>}
       {!phone && (
-        <IconButton label="Collapse the documents" size="sm" variant="ghost" aria-expanded onClick={() => setPrefs({ collapsed: true })}>
+        <IconButton label="Collapse the documents" size="sm" variant="ghost" aria-expanded {...SIDE_PANEL_COLLAPSE} onClick={() => setPrefs({ collapsed: true })}>
           <PanelRightClose aria-hidden />
         </IconButton>
       )}
