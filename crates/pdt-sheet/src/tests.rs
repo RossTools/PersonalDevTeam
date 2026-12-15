@@ -529,3 +529,40 @@ fn whole_sheet_ranges_finish_quickly_and_too_many_used_cells_are_refused() {
     }
     assert!(started.elapsed() < std::time::Duration::from_secs(20), "took {:?}", started.elapsed());
 }
+
+/// A filter goes through at most [`FILTER_ROWS`] rows, and hides and shows only what changes: IronCalc looks up each
+/// row it touches in a list, so a filter over a long sheet would otherwise run for minutes.
+#[test]
+fn a_filter_over_many_rows_finishes_or_is_refused() {
+    let started = std::time::Instant::now();
+    let mut far = Workbook::new("Far").unwrap();
+    far.set_cells("Sheet1", "A1", &[vec!["h".into(), "v".into()], vec!["a".into(), "1".into()]]).unwrap();
+    far.set_cells("Sheet1", "XFD1048576", &[vec!["far".into()]]).unwrap();
+    let err = far.filter("Sheet1", "A1:XFD1048576", "B", &CellCondition::NotEmpty).unwrap_err();
+    assert!(err.contains(&format!("more than {FILTER_ROWS} used rows")), "{err}");
+    far.clear_filter("Sheet1").unwrap();
+    assert!(!far.row_hidden("Sheet1", 2).unwrap());
+
+    // Every other row hidden: the most separate rows a filter can hide (a release build does FILTER_ROWS of them in
+    // under half a second).
+    let mut long = Workbook::new("Long").unwrap();
+    let rows: Vec<Vec<String>> = (0..10_001)
+        .map(|r| {
+            vec![if r == 0 {
+                "v".into()
+            } else if r % 2 == 0 {
+                r.to_string()
+            } else {
+                String::new()
+            }]
+        })
+        .collect();
+    long.set_cells("Sheet1", "A1", &rows).unwrap();
+    long.filter("Sheet1", "", "A", &CellCondition::NotEmpty).unwrap();
+    assert_eq!((2..=5).map(|r| long.row_hidden("Sheet1", r).unwrap()).collect::<Vec<_>>(), [true, false, true, false]);
+    long.filter("Sheet1", "", "A", &CellCondition::Empty).unwrap();
+    assert_eq!((2..=5).map(|r| long.row_hidden("Sheet1", r).unwrap()).collect::<Vec<_>>(), [false, true, false, true]);
+    long.clear_filter("Sheet1").unwrap();
+    assert!(!long.row_hidden("Sheet1", 3).unwrap());
+    assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
+}

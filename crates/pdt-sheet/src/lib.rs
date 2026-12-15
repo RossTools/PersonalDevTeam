@@ -64,6 +64,10 @@ pub const STYLE_CELLS: usize = 100_000;
 /// The most whole columns or rows a format styles as columns or rows; more are cut to the used ones.
 const WHOLE_LINES: usize = 1_000;
 
+/// The most rows a filter goes through: IronCalc looks up each row it hides in a list of the rows it knows, so
+/// hiding many is slow.
+pub const FILTER_ROWS: usize = 50_000;
+
 /// A range's zero-based corners.
 type Corners = ((usize, usize), (usize, usize));
 
@@ -601,7 +605,7 @@ impl Workbook {
         if first > last {
             return Ok(());
         }
-        self.model.set_rows_hidden(i, first, last, false)?;
+        self.show_rows(i, first, last)?;
         let mut rows: Vec<(usize, Vec<Value>)> = Vec::new();
         for (n, r) in (first..=last).enumerate() {
             let vals = keys.iter().map(|(k, _)| self.typed(i, r, col_at(*k)?)).collect::<Result<Vec<_>>>()?;
@@ -687,13 +691,33 @@ impl Workbook {
         if first > last {
             return Ok(());
         }
-        self.model.set_rows_hidden(i, first, last, false)?;
+        if (last - first + 1) as usize > FILTER_ROWS {
+            return Err(format!("{range} covers more than {FILTER_ROWS} used rows to filter: give a smaller range"));
+        }
+        self.show_rows(i, first, last)?;
+        let mut hide = Vec::new();
         for r in first..=last {
             let v = self.typed(i, r, key)?;
             let shown = self.model.get_formatted_cell_value(i, r, key)?;
             if !meets(when, &v, &shown)? {
-                self.model.set_rows_hidden(i, r, r, true)?;
+                hide.push(r);
             }
+        }
+        for (a, b) in runs(&hide) {
+            self.model.set_rows_hidden(i, a, b, true)?;
+        }
+        Ok(())
+    }
+
+    /// Shows the hidden rows from `first` to `last` (1-based). Only those are touched: IronCalc keeps a row it shows
+    /// in its list of rows, and looks up each one it touches there, so showing every row is quadratic.
+    fn show_rows(&mut self, sheet: u32, first: i32, last: i32) -> Result<()> {
+        let ws = self.model.get_model().workbook.worksheet(sheet)?;
+        let mut hidden: Vec<i32> =
+            ws.rows.iter().filter(|r| r.hidden && (first..=last).contains(&r.r)).map(|r| r.r).collect();
+        hidden.sort_unstable();
+        for (a, b) in runs(&hidden) {
+            self.model.set_rows_hidden(sheet, a, b, false)?;
         }
         Ok(())
     }
@@ -703,7 +727,7 @@ impl Workbook {
         let i = self.sheet_index(sheet)?;
         let (rows, _) = self.used(i)?;
         if rows > 0 {
-            self.model.set_rows_hidden(i, 1, rows, false)?;
+            self.show_rows(i, 1, rows)?;
         }
         Ok(())
     }
@@ -758,6 +782,18 @@ impl Workbook {
 }
 
 /// The separator a CSV file uses: whichever of `,`, `;` and tab its first line has most of.
+/// Sorted rows as runs of consecutive ones (first, last).
+fn runs(rows: &[i32]) -> Vec<(i32, i32)> {
+    let mut out: Vec<(i32, i32)> = Vec::new();
+    for &r in rows {
+        match out.last_mut() {
+            Some((_, last)) if *last + 1 == r => *last = r,
+            _ => out.push((r, r)),
+        }
+    }
+    out
+}
+
 fn sniff_delimiter(text: &str) -> u8 {
     let first = text.lines().next().unwrap_or("");
     b",;\t".iter().copied().max_by_key(|d| first.bytes().filter(|b| b == d).count()).unwrap_or(b',')
