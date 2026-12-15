@@ -1102,6 +1102,10 @@ pub(crate) async fn close_beside(
     Ok(Json(st.store.documents_beside(&id).await?))
 }
 
+/// The largest body `POST /documents/{id}/edits` takes: a whole local document (the editor saves it as one
+/// `replace_text`), with room for JSON's escaping of its quotes and newlines.
+const MAX_EDITS_BODY: usize = 2 * crate::documents::local::MAX_FILE;
+
 /// This module's API routes; `routes::router` merges them under `/api`.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
     use axum::routing::{delete, get, post};
@@ -1116,7 +1120,7 @@ pub(crate) fn router() -> axum::Router<crate::AppState> {
         .route("/documents/{id}/links", post(link).delete(unlink))
         .route("/documents/{id}/content", get(content))
         .route("/documents/{id}/version", get(self::version))
-        .route("/documents/{id}/edits", post(edit))
+        .route("/documents/{id}/edits", post(edit).layer(axum::extract::DefaultBodyLimit::max(MAX_EDITS_BODY)))
         .route("/documents/{id}/comments", get(comments).post(add_comment))
         .route("/documents/{id}/sheet", get(sheet))
         .route(
