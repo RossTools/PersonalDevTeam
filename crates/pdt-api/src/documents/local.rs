@@ -95,6 +95,12 @@ pub struct Export {
     pub mime: &'static str,
 }
 
+/// What [`LocalProvider::restore`] wrote: the file's version, and whether a sheet's charts were put back too.
+pub struct Restored {
+    pub version: String,
+    pub charts: ProviderResult<()>,
+}
+
 pub struct LocalProvider {
     store: Store,
     data_dir: PathBuf,
@@ -384,32 +390,54 @@ impl Files {
         Ok(self.wrote(reference, &bytes))
     }
 
-    /// What the file is now, to restore it from later; none when it is larger than [`MAX_BACKUP`]. A sheet's comes
-    /// from its live model, the one edits apply to, once its file shows it is small enough (PDT-783: a big sheet
-    /// isn't serialized to find out).
-    fn backup(&self, reference: &str) -> ProviderResult<Option<Vec<u8>>> {
+    /// What the file is now, to restore it from later (none when it is larger than [`MAX_BACKUP`]), with the version
+    /// of the file it was taken from. A sheet's comes from its live model, the one edits apply to, once its file shows
+    /// it is small enough (PDT-783: a big sheet isn't serialized to find out); the model is saved to the file with
+    /// every change, so the file's version stands for it.
+    fn backup(&self, reference: &str) -> ProviderResult<Option<(Vec<u8>, String)>> {
         let (path, kind) = path_of(reference)?;
         if std::fs::metadata(&path).map_err(io_failed)?.len() > MAX_BACKUP as u64 {
             return Ok(None);
         }
-        let bytes = match kind {
+        let (bytes, version) = match kind {
             DocumentKind::Doc => {
                 let doc = self.doc_lock(reference);
                 let _held = lock(&doc);
-                std::fs::read(&path).map_err(io_failed)?
+                let bytes = std::fs::read(&path).map_err(io_failed)?;
+                let v = version_of(&bytes);
+                (bytes, v)
             }
-            DocumentKind::Sheet => self.with_live(reference, |l| l.wb.to_xlsx().map_err(internal))??,
+            DocumentKind::Sheet => self.with_live(reference, |l| {
+                let v = version_of(&std::fs::read(&path).map_err(io_failed)?);
+                Ok::<_, ProviderError>((l.wb.to_xlsx().map_err(internal)?, v))
+            })??,
         };
-        Ok((bytes.len() <= MAX_BACKUP).then_some(bytes))
+        Ok((bytes.len() <= MAX_BACKUP).then_some((bytes, version)))
     }
 
-    /// Writes a backup over the file; open views load it again. The version written.
-    fn restore(&self, reference: &str, bytes: &[u8]) -> ProviderResult<String> {
+    /// Writes a backup over the file; open views load it again. The version written. With `over`, only while the
+    /// file is still that version, checked under the same lock as the write (PDT-918): an edit since is never
+    /// overwritten unkept.
+    fn restore(&self, reference: &str, bytes: &[u8], over: Option<&str>) -> ProviderResult<String> {
         let (path, kind) = path_of(reference)?;
+        let still = |path: &Path| -> ProviderResult<()> {
+            let Some(over) = over else { return Ok(()) };
+            if version_of(&std::fs::read(path).map_err(io_failed)?) == over {
+                Ok(())
+            } else {
+                Err(ProviderError::Local {
+                    status: 409,
+                    code: super::access::RESTORE_CHANGED,
+                    message: "The document changed while it was being restored, so nothing was restored: try again"
+                        .into(),
+                })
+            }
+        };
         match kind {
             DocumentKind::Doc => {
                 let doc = self.doc_lock(reference);
                 let _held = lock(&doc);
+                still(&path)?;
                 write_atomic(&path, bytes).map_err(saving)?;
                 let v = self.wrote(reference, bytes);
                 self.send(reference, DocEvent::Changed { version: v.clone() });
@@ -418,6 +446,7 @@ impl Files {
             DocumentKind::Sheet => {
                 Workbook::from_xlsx(bytes, &sheet_name(&path)).map_err(ProviderError::Invalid)?;
                 self.with_live(reference, |l| {
+                    still(&path)?;
                     write_atomic(&path, bytes).map_err(saving)?;
                     self.reread(reference, l);
                     Ok(version_of(bytes))
@@ -885,24 +914,34 @@ impl LocalProvider {
     }
 
     /// What a document is now, with a sheet's charts, kept before an agent's unasked change so the user can restore
-    /// it (PDT-709); none when the file is too large to keep.
-    pub async fn backup(&self, document_id: &str, reference: &str) -> ProviderResult<Option<DocumentBackup>> {
+    /// it (PDT-709), and the version of the file it was taken from (for [`LocalProvider::restore`]); none when the
+    /// file is too large to keep.
+    pub async fn backup(&self, document_id: &str, reference: &str) -> ProviderResult<Option<(DocumentBackup, String)>> {
         let r = reference.to_string();
-        let Some(bytes) = self.blocking(move |f| f.backup(&r)).await? else { return Ok(None) };
+        let Some((bytes, version)) = self.blocking(move |f| f.backup(&r)).await? else { return Ok(None) };
         let charts = self.store.document_charts(document_id).await.map_err(ProviderError::local)?;
-        Ok(Some(DocumentBackup { bytes, charts }))
+        Ok(Some((DocumentBackup { bytes, charts }, version)))
     }
 
-    /// Puts a document back as a backup had it: its file and a sheet's charts. The version written.
-    pub async fn restore(&self, document_id: &str, reference: &str, backup: DocumentBackup) -> ProviderResult<String> {
+    /// Puts a document back as a backup had it: its file and a sheet's charts. With `over`, the file is written only
+    /// while it is still that version (else a 409, [`super::access::RESTORE_CHANGED`], and nothing is written). The file's error
+    /// means nothing was written; once the file is, the version written comes back, with the charts' error apart.
+    pub async fn restore(
+        &self,
+        document_id: &str,
+        reference: &str,
+        backup: DocumentBackup,
+        over: Option<String>,
+    ) -> ProviderResult<Restored> {
         let (_, kind) = path_of(reference)?;
         let (r, bytes) = (reference.to_string(), backup.bytes);
-        let v = self.blocking(move |f| f.restore(&r, &bytes)).await?;
+        let version = self.blocking(move |f| f.restore(&r, &bytes, over.as_deref())).await?;
+        let mut charts = Ok(());
         if kind == DocumentKind::Sheet {
-            self.store.set_document_charts(document_id, &backup.charts).await.map_err(ProviderError::local)?;
+            charts = self.store.set_document_charts(document_id, &backup.charts).await.map_err(ProviderError::local);
             self.files.send(reference, DocEvent::Charts);
         }
-        Ok(v)
+        Ok(Restored { version, charts })
     }
 
     /// A sheet's charts with the numbers they draw, read from the live model.
@@ -1377,6 +1416,47 @@ mod tests {
         assert!(lock(&files.live).contains_key(&a));
         go_tx.send(()).unwrap();
         t.join().unwrap();
+    }
+
+    /// PDT-918: a restore writes only over the document its copy of it was taken from; an edit that lands in between
+    /// (an agent's, another tab's) gets a 409 and stays.
+    #[test]
+    fn a_restore_never_overwrites_an_edit_made_since_its_copy() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Files::default();
+        let doc = dir.path().join("Notes.md");
+        std::fs::write(&doc, "Now.\n").unwrap();
+        let doc = doc.to_string_lossy().into_owned();
+        let (copy, over) = files.backup(&doc).unwrap().unwrap();
+        assert_eq!(copy, b"Now.\n");
+        std::fs::write(&doc, "Edited since.\n").unwrap();
+        let e = files.restore(&doc, b"Old.\n", Some(&over)).unwrap_err();
+        assert!(matches!(e, ProviderError::Local { status: 409, .. }), "{e:?}");
+        assert_eq!(std::fs::read_to_string(&doc).unwrap(), "Edited since.\n", "nothing written");
+        let (_, over) = files.backup(&doc).unwrap().unwrap();
+        files.restore(&doc, b"Old.\n", Some(&over)).unwrap();
+        assert_eq!(std::fs::read_to_string(&doc).unwrap(), "Old.\n");
+
+        let sheet = sheet_file(dir.path(), "Costs.xlsx");
+        let old = std::fs::read(&sheet).unwrap();
+        let set = |v: &str| {
+            files
+                .with_live(&sheet, |l| {
+                    l.wb.set_cells("Sheet1", "A1", &[vec![v.to_string()]]).unwrap();
+                    files.save(&sheet, l).unwrap();
+                })
+                .unwrap()
+        };
+        set("1");
+        let (_, over) = files.backup(&sheet).unwrap().unwrap();
+        set("2");
+        let a1 = || files.with_live(&sheet, |l| l.wb.values("Sheet1", "A1").unwrap()[0][0].clone()).unwrap();
+        let e = files.restore(&sheet, &old, Some(&over)).unwrap_err();
+        assert!(matches!(e, ProviderError::Local { status: 409, .. }), "{e:?}");
+        assert_eq!(a1(), Value::Number(2.0), "the edit since stays");
+        let (_, over) = files.backup(&sheet).unwrap().unwrap();
+        files.restore(&sheet, &old, Some(&over)).unwrap();
+        assert_eq!(a1(), Value::Empty);
     }
 
     #[test]

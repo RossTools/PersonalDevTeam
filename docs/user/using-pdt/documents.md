@@ -124,7 +124,9 @@ the document back as it was before that change, so every change made since goes 
 it was just before is kept first, as a change of yours at the top of the list, so you can **Restore** that in turn;
 the change you went back before is marked with when, and the agent's ticket shows the restore in its activity. When
 the document is now too large to keep (over 10 MB), PDT asks again before restoring, since that restore can't be
-undone; if it can't keep the copy for another reason, nothing is restored. For another provider's document, use the
+undone; if it can't keep the copy for another reason, nothing is restored. If the document changes while it is
+being restored (an agent's edit, your own in another tab), nothing is restored and PDT says so: click **Restore**
+again. For another provider's document, use the
 diff, or the version in its history.
 
 PDT keeps a Local document as it was (up to 10 MB) before each of its last ten such changes, before the first change
