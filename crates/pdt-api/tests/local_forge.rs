@@ -322,7 +322,10 @@ fn add_remote(tmp: &Path, repo: &Path) -> PathBuf {
 /// Someone else pushes a commit to the remote's `main`; its sha.
 fn push_from_elsewhere(tmp: &Path, remote: &Path, file: &str) -> String {
     let other = tmp.join(format!("other-{file}"));
-    git(tmp, &["clone", "-q", remote.to_str().unwrap(), other.to_str().unwrap()]);
+    // `--no-local`: a local-path clone copies `objects/` file by file and walks into the quarantine folder
+    // of PDT's background branch push (`[push] branches`) as it writes into the remote; git's transport
+    // reads only what the remote has received.
+    git(tmp, &["clone", "-q", "--no-local", remote.to_str().unwrap(), other.to_str().unwrap()]);
     commit(&other, file, "elsewhere");
     git(&other, &["push", "-q", "origin", "main"]);
     rev(&other, "HEAD")
