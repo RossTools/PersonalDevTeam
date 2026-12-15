@@ -147,9 +147,13 @@ export function keyHelp(km: Keymap): { group: ShortcutGroup; rows: { label: stri
       if (row) row.keys.push(text);
       else rows.push({ label: s.label.replace(/ \(second key\)$/, ''), keys: [text], action: s.action });
     }
-    return { group, rows: tabsByNumber(km, rows.map(({ label, keys }) => ({ label, keys }))) };
+    const fixed = group === 'Tabs' ? [closeFocusedTab(km)] : [];
+    return { group, rows: [...tabsByNumber(km, rows.map(({ label, keys }) => ({ label, keys }))), ...fixed] };
   }).filter((g) => g.rows.length > 0);
 }
+
+/** Delete on a focused tab in a tab strip closes it (`closeTabKeyDown`): fixed, so not in the keymap. A Mac's Delete key is Backspace. */
+const closeFocusedTab = (km: Keymap) => ({ label: 'Close the focused tab in a tab strip', keys: km.mac ? ['Delete'] : ['Delete', 'Backspace'] });
 
 /** "Go to tab 1–9" in one row while the nine keep the digits (the prefix, then 1–9): nine rows say no more. */
 function tabsByNumber(km: Keymap, rows: { label: string; keys: string[] }[]): { label: string; keys: string[] }[] {

@@ -1,8 +1,8 @@
 import { memo, useEffect, useRef, useState, type DragEvent, type ReactNode, type Ref } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { FileDiff, LayoutGrid, Plus, Ticket, X } from 'lucide-react';
+import { FileDiff, LayoutGrid, Plus, Ticket } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { ContextMenu, IconButton, Kbd, tabIndexOf, tabListKeyDown, useCoarsePointer } from '@ui';
+import { CLOSE_TAB_KEYS, ContextMenu, IconButton, Kbd, TabClose, closeTabKeyDown, tabIndexOf, tabListKeyDown, useCoarsePointer } from '@ui';
 import { api } from '../api/client';
 import type { Tab } from '../api/gen/Tab';
 import { AgentDot, itemState } from '../common/AgentState';
@@ -45,6 +45,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
   const qc = useQueryClient();
   const coarse = useCoarsePointer();
   const title = info?.title ?? (tab.sessionId ? 'Session' : tab.ticketId ? 'Ticket' : tab.worktreeId ? 'Changes' : 'Run');
+  const close = () => runAction(() => ws.closeTab(tab));
   const rename = (t: string) =>
     void runAction(async () => {
       try {
@@ -81,6 +82,8 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
             id={workspaceTabId(tab.id)}
             aria-selected={selected}
             tabIndex={tabIndex}
+            aria-keyshortcuts={CLOSE_TAB_KEYS}
+            onKeyDown={closeTabKeyDown(close)}
             // Touch screens move tabs from the long-press menu: a natively draggable element turns
             // Android's long press into a drag, so the menu would never open.
             draggable={!coarse}
@@ -102,9 +105,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
         </ContextMenu>
       )}
       <SessionTicketChip session={info?.session} className="flex" />
-      <IconButton label={`Close ${title}`} size="xs" noTooltip onClick={() => void runAction(() => ws.closeTab(tab))}>
-        <X aria-hidden />
-      </IconButton>
+      <TabClose title={title} onClose={() => void close()} />
     </div>
   );
 }

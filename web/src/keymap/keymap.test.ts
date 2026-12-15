@@ -128,5 +128,7 @@ describe('changing keys', () => {
     const tabs = (h: ReturnType<typeof keyHelp>) => h.find((g) => g.group === 'Tabs')!.rows.filter((r) => r.label.startsWith('Go to tab'));
     expect(tabs(help)).toEqual([{ label: 'Go to tab 1–9', keys: ['Ctrl+] 1–9'] }]);
     expect(tabs(keyHelp(resolve(withKey(NO_CHANGES, s('tab.go3.chord'), 'z', false), false)))).toHaveLength(9);
+    // Delete on a focused tab isn't in the keymap, but the help says so.
+    expect(help.find((g) => g.group === 'Tabs')!.rows.at(-1)).toEqual({ label: 'Close the focused tab in a tab strip', keys: ['Delete', 'Backspace'] });
   });
 });
