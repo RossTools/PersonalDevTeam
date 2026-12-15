@@ -678,6 +678,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   file reaches IronCalc goes through `check_formula` or `check_xlsx` first, and pdtd's runtime threads keep a stack
   (pdtd `main.rs`, `STACK`) that holds the deepest formula the limits allow. A view's diffs aren't checked (their types
   are IronCalc's own); they rely on the stack.
+- **A range op never walks more cells than the sheet uses**: IronCalc walks every cell of an area it is given (only
+  whole columns are cheap), so `Workbook`'s sort and filter cut their range to the used cells (`in_use`), and formats,
+  borders and conditional formats past `STYLE_CELLS` are cut too (`styled`; up to `WHOLE_LINES` whole columns or rows
+  stay whole for a format), and anything still past `MAX_CELLS` is refused. A new range op goes through one of them.
 - **Guides served by pdtd link to each other by API path**, never by repository path (a test checks).
 - **The web doesn't test for an integration's id or name**: what a plugin adds to the UI comes from what it declares
   (its connection kinds, project settings schema, label, account sign-in, a document provider's picker, a forge's
