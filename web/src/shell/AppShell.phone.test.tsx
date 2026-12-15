@@ -235,7 +235,7 @@ describe('phone', () => {
     await waitFor(() => expect(here()).toBe('/sessions'));
   });
 
-  it('has New workspace and New conversation under ⋯ on /sessions, with 56px rows', async () => {
+  it('starts a session from the floating ＋ on /sessions, has New workspace under ⋯, with 56px rows', async () => {
     stubPhone();
     const created = sess('n', 'Claude', { kind: 'agent_tui', agent: 'claude', mode: 'conversation' });
     // The session's tab exists once it is opened.
@@ -254,13 +254,15 @@ describe('phone', () => {
     expect(row).toHaveClass('min-h-14', 'pointer-coarse:min-h-14');
     expect(row).not.toHaveClass('pointer-coarse:min-h-control-touch');
     expect(within(within(main).getByRole('region', { name: 'Agents' })).getAllByRole('row')[0]).toHaveClass('pointer-coarse:min-h-14');
-    let menu = await topMenu();
-    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['New workspace', 'New conversation']);
+    const menu = await topMenu();
+    expect(within(menu).getAllByRole('menuitem').map((m) => m.textContent)).toEqual(['New workspace']);
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'New workspace' }));
     expect(within(main).getByRole('textbox', { name: 'New workspace name' })).toHaveFocus();
     await userEvent.keyboard('{Escape}');
-    menu = await topMenu();
-    await userEvent.click(within(menu).getByRole('menuitem', { name: 'New conversation' }));
+    // One tap on the ＋ opens the chooser as a bottom sheet.
+    await userEvent.click(within(main).getByRole('button', { name: 'New session' }));
+    const chooser = await screen.findByRole('dialog', { name: 'New tab' });
+    await userEvent.click(await within(chooser).findByRole('menuitem', { name: /^Claude(?! \(terminal\))/ }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/sessions')?.body)
       .toMatchObject({ projectId: project.id, kind: 'agent_tui', agent: 'claude', mode: 'conversation' }));
     await waitFor(() => expect(here()).toBe('/sessions/wa/tn'));

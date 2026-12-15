@@ -314,6 +314,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   project's start lock (`StartState::ticket_start_locks`), which covers only the checks and the rows: it lets the lock
   go to make the worktree, under the branch's own lock (`StartState::worktree_locks`, taken before the start lock goes,
   so another Start's branch naming sees the name as taken), and runs the checks again once it has the lock back.
+  The branch is recorded as its ticket's (`StartState::making`) until the attempt row is written: another Start of
+  the same ticket names it the same, waits for that lock, and is refused as already started, never making a second
+  worktree. A Start refused after making a worktree removes it (and the branch, when it made that too).
   A run start on a branch without a worktree makes it under that same branch lock, before `run_start_lock`, which
   covers only the limit check, the port and the row.
   The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
