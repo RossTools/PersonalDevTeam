@@ -23,17 +23,17 @@ pub(crate) struct RemoteOutput {
 
 /// Runs `git -C repo args…` with no prompts (`GIT_TERMINAL_PROMPT=0`, ssh in batch mode), killed after `timeout`.
 pub(crate) fn run_remote(repo: &Path, args: &[&str], timeout: Duration) -> Result<RemoteOutput, GitError> {
-    let ssh = std::env::var("GIT_SSH_COMMAND")
-        .unwrap_or_else(|_| "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new".to_string());
     let mut cmd = Command::new("git");
     cmd.env("LC_ALL", "C")
         .env("LANGUAGE", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_OPTIONAL_LOCKS", "0")
-        .env("GIT_SSH_COMMAND", ssh)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    if let Some(ssh) = crate::ssh::ssh_command(Some(repo)) {
+        cmd.env("GIT_SSH_COMMAND", ssh);
+    }
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
         cmd.env_remove(var);
     }
@@ -161,5 +161,32 @@ mod tests {
 
         assert!(push(&mine, "nowhere", &["refs/heads/main:refs/heads/main"], t).is_err(), "no such remote");
         assert!(push(&mine, "--upload-pack=x", &["main"], t).is_err(), "a remote is never an option");
+    }
+
+    /// A repository's `core.sshCommand` is what git runs for a fetch (a second account's key), not PDT's own ssh,
+    /// in batch mode. The stand-in is named `ssh` and notes the arguments it was given.
+    #[cfg(unix)]
+    #[test]
+    fn fetches_with_the_repositorys_core_ssh_command() {
+        if std::env::var_os("GIT_SSH_COMMAND").is_some() {
+            return; // The variable comes first: this host's own would be run instead.
+        }
+        use std::os::unix::fs::PermissionsExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let bin = tmp.path().join("bin");
+        std::fs::create_dir(&bin).unwrap();
+        let said = tmp.path().join("said");
+        let ssh = bin.join("ssh");
+        std::fs::write(&ssh, format!("#!/bin/sh\necho \"$@\" > '{}'\nexit 1\n", said.display())).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["init", "-q", repo.to_str().unwrap()]);
+        git(&repo, &["remote", "add", "origin", "ssh://git@example.invalid/o/r.git"]);
+        git(&repo, &["config", "core.sshCommand", &format!("{} -i work_key", ssh.display())]);
+
+        assert!(crate::fetch(&repo, "origin", "main", REMOTE_TIMEOUT).is_err());
+        let said = std::fs::read_to_string(&said).expect("git ran the configured ssh");
+        assert!(said.starts_with("-i work_key -o BatchMode=yes "), "{said}");
+        assert!(said.contains("example.invalid"), "{said}");
     }
 }

@@ -14,6 +14,7 @@ mod merge;
 mod pull;
 mod remote;
 mod review;
+mod ssh;
 mod update;
 pub use bounded::WORKTREE_ADD_TIMEOUT;
 pub use bundle::*;
