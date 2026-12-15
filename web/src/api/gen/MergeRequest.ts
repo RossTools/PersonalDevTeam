@@ -20,4 +20,9 @@ deleteBranch?: boolean,
  * `user`: a person merges (PDT's Merge… sends it). Absent or `agent`: an automated merge, which the project's
  * policy may refuse.
  */
-by?: string, };
+by?: string, 
+/**
+ * A person's Merge… confirming the branch the pull request merges into when it is not the attempt's base
+ * (PDT-883); a merge into another one is refused.
+ */
+base?: string, };

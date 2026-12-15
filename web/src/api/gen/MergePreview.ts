@@ -6,7 +6,15 @@ import type { MergeProblem } from "./MergeProblem";
 /**
  * `GET /api/attempts/{id}/merge`.
  */
-export type MergePreview = { method: MergeMethod, branch: string, base: string, 
+export type MergePreview = { method: MergeMethod, branch: string, 
+/**
+ * The branch it merges into: the pull request's base when it has one.
+ */
+base: string, 
+/**
+ * The attempt's base branch (with `retargeted`, the one the pull request no longer merges into).
+ */
+attemptBase: string, 
 /**
  * Commits on the branch the base lacks.
  */

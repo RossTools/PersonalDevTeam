@@ -76,10 +76,20 @@ function Problem({ p, onAsk, sending }: { p: MergePreview; onAsk: () => void; se
       return p.pr && !p.pr.autoMerge && !p.pr.queue
         ? <Alert tone="info">Pull request #{p.pr.number} is already set to merge; PDT merges it once its CI passes.</Alert>
         : <Alert tone="info">Pull request #{p.pr?.number} is already set to merge; {p.pr?.forge ?? 'the forge'} merges it once its checks pass.</Alert>;
+    case 'retargeted':
+      return (
+        <Alert tone="warning" title="The base branch changed">
+          Pull request #{p.pr?.number} now merges into <span className="font-mono">{p.base}</span>, not{' '}
+          <span className="font-mono">{p.attemptBase}</span>, the branch this work started from and was reviewed against. Merge it only if it belongs in {p.base}.
+        </Alert>
+      );
     default:
       return null;
   }
 }
+
+/** Merge can go ahead: no problem, or a new base the user confirms with the button. */
+const canMerge = (p: MergePreview) => !p.problem || p.problem === 'retargeted';
 
 /** Whether PDT, not the forge, holds the pull request's merge until CI passes: no merge queue, and no auto-merge (PDT-297). */
 const pdtHolds = (p: MergePreview) => !!p.pr && !p.pr.local && !p.pr.queue && !p.pr.autoMerge;
@@ -114,7 +124,8 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
     if (!viaForge) saveStyle(ticket.projectId, style);
     let r: Awaited<ReturnType<typeof api.mergeAttempt>>;
     try {
-      r = await api.mergeAttempt(attemptId, viaForge ? { finishOnMerge, deleteBranch: finishOnMerge && deleteBranch } : { style });
+      const base = p.problem === 'retargeted' ? { base: p.base } : {};
+      r = await api.mergeAttempt(attemptId, viaForge ? { finishOnMerge, deleteBranch: finishOnMerge && deleteBranch, ...base } : { style });
     } catch (e) {
       void preview.refetch();
       throw e;
@@ -152,6 +163,8 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
 
   const viaForge = p?.method === 'forge';
   const queueName = p?.pr?.queueName ?? 'merge queue';
+  // A new base the user confirms is named on the button.
+  const into = p?.problem === 'retargeted' ? ` into ${p.base}` : '';
   return (
     <Dialog
       onClose={onClose}
@@ -159,10 +172,10 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
       footer={
         <>
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          {p && !p.problem && (
+          {p && canMerge(p) && (
             <Button variant="primary" pending={merge.pending} onClick={() => void merge.run()}>
               {viaForge
-                ? (p.pr?.queue ? `Add to ${queueName}` : p.pr?.local || pdtHolds(p) ? 'Merge when CI passes' : 'Turn on auto-merge')
+                ? (p.pr?.queue ? `Add to ${queueName}${into}` : p.pr?.local || pdtHolds(p) ? `Merge${into} when CI passes` : `Turn on auto-merge${into}`)
                 : style === 'squash' ? 'Squash and merge' : 'Merge'}
             </Button>
           )}
@@ -204,7 +217,7 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
           )}
           <Problem p={p} onAsk={() => void ask()} sending={sending} />
           {merge.error && <Alert tone="error" title="The merge didn’t go through">{merge.error}</Alert>}
-          {viaForge && !p.problem && (
+          {viaForge && canMerge(p) && (
             <div className="flex flex-col gap-1.5">
               <Checkbox checked={finishOnMerge} onChange={(v) => { setFinishOnMerge(v); if (!v) setDeleteBranch(false); }}>
                 Move to Done and clean up once it merges

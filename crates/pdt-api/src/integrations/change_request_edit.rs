@@ -4,7 +4,8 @@
 //! forge instead of `gh`. Each defaults to the session's own pull request ([`super::forge::Here::target`]).
 //!
 //! Approval: on the session's own pull request a call is a public-posting one (a workflow step runs it, elsewhere the
-//! user is asked); on anyone else's, and for the PM, the user answers every call ([`Approval::EachTime`]).
+//! user is asked); on anyone else's, and for the PM, the user answers every call ([`Approval::EachTime`]), as they do
+//! every change of a base branch (PDT-883).
 
 use super::action::{Action, ActionCx, Approval, ToolFace};
 use super::forge::{CommentOut, Here, here_in, tool};
@@ -163,6 +164,10 @@ impl Action for ChangeRequestEdit {
     }
 
     fn approval<'a>(&'a self, cx: &'a ActionCx<'a>, i: &'a EditInput) -> BoxFut<'a, Result<Approval, String>> {
+        // A new base changes what Merge merges into (PDT-883): the user answers each one, in a step too.
+        if i.base.is_some() {
+            return Box::pin(async { Ok(Approval::EachTime) });
+        }
         Box::pin(approval(cx, i.number, i.project.as_deref()))
     }
 

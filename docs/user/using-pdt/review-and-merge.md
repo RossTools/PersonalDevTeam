@@ -65,6 +65,12 @@ A ticket's pull request is always one from its branch in your repository: a pull
 the same name is never taken for it. Merge also refuses when the pull request's newest commit isn't the branch's
 (local or pushed): push the branch, or check that the pull request is the ticket's.
 
+If the pull request now merges into another branch than the ticket's base branch (the one its work started from and
+was reviewed against), the dialog says **The base branch changed**, and its button names that branch (**Merge into
+release when CI passes**, for example). Workflows and agents can't merge it until you have; once you have, PDT finishes
+that merge (after CI, or after a merge queue drops it) only while the pull request still targets the branch you
+confirmed.
+
 **Without a pull request** (a project not on GitHub), PDT merges into the base branch on your machine, with your git
 identity: **Merge commit** or **Squash** (remembered per project), plus **Remove the worktree** and **Delete the
 branch**.

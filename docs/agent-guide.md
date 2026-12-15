@@ -213,7 +213,8 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
   message, or nothing for the newest failure). Logs come fenced as outside input (whatever the job ran printed them),
   and so do the job names of a run that isn't your branch's (and, in `ci_runs`, another branch's workflow and job names). The ticket's attempt has the same in `pr.ci` (or `ci`
   without a pull request).
-- `change_request_open`: opens the pull request for your pushed branch (`title`, `body`, `base?`, `draft?`).
+- `change_request_open`: opens the pull request for your pushed branch (`title`, `body`, `base?`, `draft?`). A
+  `base` other than your ticket attempt's asks the person first, in a workflow step too.
   `change_request_view`: it, with comments and reviews. `change_request_comment`: answers on it (`replyTo` answers a
   review comment in its thread). `change_request_diff`: a pull request's diff by number.
 - `ci_jobs`: the jobs of the newest runs on your ticket attempt's head commit (the pull request's head, else the
@@ -244,7 +245,8 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
   - `change_request_close`: closes it without merging, after posting `comment` saying why ("Replaced by #812");
     `reopen: true` opens a closed one again.
   - On your own pull request these run in a workflow step and ask the person elsewhere, like a comment. On anyone
-    else's, every call asks the person first. Approving, requesting changes and merging are the person's (or the
+    else's, every call asks the person first, and so does every change of a `base` (Merge then refuses a pull
+    request whose base isn't the attempt's until the person confirms the new one). Approving, requesting changes and merging are the person's (or the
     merge policy's): there is no tool for them.
 - `issue_view`, `issue_comment`: read and comment on issues. `issue_create`: files one (with `ticket`, from that
   ticket, which then links it). `issue_edit`: an issue's `title`, `body`, labels and assignees (`addLabels`,

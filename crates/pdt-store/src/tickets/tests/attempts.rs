@@ -143,6 +143,13 @@ async fn attempts_end_once_and_remember_their_head() {
     assert!(store.clear_attempt_merge_requested("at1").await.unwrap());
     let info = store.get_attempt("at1").await.unwrap().unwrap();
     assert!(!info.merge_requested && !info.merge_refused);
+    // The base the user's Merge… confirmed (PDT-883) is forgotten with the request to merge.
+    assert_eq!(info.merge_base, None);
+    assert!(store.set_attempt_merge_requested("at1").await.unwrap());
+    assert!(store.set_attempt_merge_base("at1", Some("release")).await.unwrap());
+    assert_eq!(store.get_attempt("at1").await.unwrap().unwrap().merge_base.as_deref(), Some("release"));
+    assert!(store.clear_attempt_merge_requested("at1").await.unwrap());
+    assert_eq!(store.get_attempt("at1").await.unwrap().unwrap().merge_base, None);
 
     // The workspace Start made is remembered, and forgotten when the workspace is deleted.
     assert_eq!(store.get_attempt("at1").await.unwrap().unwrap().attempt.workspace_id, None);
