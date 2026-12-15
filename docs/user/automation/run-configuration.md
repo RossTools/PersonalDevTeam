@@ -188,7 +188,9 @@ command = "cargo test"  # optional
   request would be.
 - **CI:** on each new commit, PDT runs the `[ci]` command in the ticket's folder (with `CI=true`); exit 0 passes. A
   newer commit stops the run on the older one, and a run longer than two hours fails. Failures and conflicts reach
-  the agent as they would on GitHub.
+  the agent as they would on GitHub. Beside the run's **Log**, **Stop** ends a run that hangs (it counts as failed,
+  so the change doesn't merge) and **Re-run** runs CI on the latest commit again, for a flaky test or a tool you
+  installed since; agents can re-run it too.
 - **Merging:** **Merge…** merges the branch into its base on your machine once CI passes (a fast-forward when the base
   hasn't moved, else a merge commit). A conflict goes back to the agent. Approval and review rules apply as usual.
 - There is no merge queue, issues or forge reviews (PDT's own review still works), and agents are told to commit but
@@ -226,8 +228,8 @@ providers = ["github_actions", "buildkite"]   # github_actions, gitlab_ci, local
 
 The pull request's CI badge rolls up every listed provider, each one's failures reach the agent, and an automated
 merge waits until each has passed. Agents can retry one failed job on its own with Buildkite and GitHub Actions; with
-GitLab CI a retry runs all of a pipeline's failed jobs again, and the local `[ci]` command has no retries (push
-instead). An empty list means no CI; the host overrides' list replaces the file's.
+GitLab CI a retry runs all of a pipeline's failed jobs again, and with the local `[ci]` command a retry runs the
+command again on the latest commit. An empty list means no CI; the host overrides' list replaces the file's.
 
 ## Storage
 
