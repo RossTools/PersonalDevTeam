@@ -11,4 +11,9 @@ id: string,
 /**
  * When the agent should pick it.
  */
-description: string, };
+description: string, 
+/**
+ * The fields of `submit_outcome`'s `data` this outcome needs, each with something in it (a `fix` outcome's
+ * `fix`): an outcome without them is refused.
+ */
+data?: Array<string>, };

@@ -59,7 +59,7 @@
           "title": "Import a GitHub issue"
         },
         {
-          "description": "Adds a comment to a GitHub issue: by repo and number, or a ticket's linked issue (`unlinked` when it has none). Its URL is `{{steps.<id>.url}}`.",
+          "description": "Adds a comment to a GitHub issue: by repo and number, or a ticket's linked issue (`unlinked` when it has none). Its URL is `{{steps.<id>.url}}`. Run again (a retry, a restart), it posts nothing when the first attempt's comment is there.",
           "id": "github.comment",
           "title": "Comment on a GitHub issue"
         },

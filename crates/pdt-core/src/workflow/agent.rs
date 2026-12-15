@@ -14,7 +14,7 @@ pub const STOPPED: &str = "stopped";
 pub const SUBMITTED: &str = "submitted";
 
 /// One outcome a step allows: its port.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct OutcomeSpec {
@@ -23,6 +23,26 @@ pub struct OutcomeSpec {
     /// When the agent should pick it.
     #[serde(default)]
     pub description: String,
+    /// The fields of `submit_outcome`'s `data` this outcome needs, each with something in it (a `fix` outcome's
+    /// `fix`): an outcome without them is refused.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub data: Vec<String>,
+}
+
+impl OutcomeSpec {
+    /// The fields of `data` it needs that are missing, or blank (an empty text, list or object).
+    pub fn missing_data(&self, data: Option<&serde_json::Map<String, serde_json::Value>>) -> Vec<&str> {
+        use serde_json::Value;
+        let blank = |v: Option<&Value>| match v {
+            None | Some(Value::Null) => true,
+            Some(Value::String(s)) => s.trim().is_empty(),
+            Some(Value::Array(a)) => a.is_empty(),
+            Some(Value::Object(o)) => o.is_empty(),
+            Some(_) => false,
+        };
+        self.data.iter().map(String::as_str).filter(|k| blank(data.and_then(|d| d.get(*k)))).collect()
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -167,10 +187,12 @@ pub fn outcome_list(outcomes: &[OutcomeSpec]) -> String {
     outcomes
         .iter()
         .map(|o| {
-            if o.description.trim().is_empty() {
-                format!("`{}`", o.id)
-            } else {
-                format!("`{}` ({})", o.id, o.description.trim())
+            let data = o.data.iter().map(|k| format!("`data.{k}`")).collect::<Vec<_>>().join(", ");
+            match (o.description.trim(), data.as_str()) {
+                ("", "") => format!("`{}`", o.id),
+                (d, "") => format!("`{}` ({d})", o.id),
+                ("", data) => format!("`{}` (with {data})", o.id),
+                (d, data) => format!("`{}` ({d}; with {data})", o.id),
             }
         })
         .collect::<Vec<_>>()
@@ -444,7 +466,7 @@ mod tests {
     use super::*;
 
     fn outcomes() -> Vec<OutcomeSpec> {
-        vec![OutcomeSpec { id: "submitted".into(), description: "built".into() }]
+        vec![OutcomeSpec { id: "submitted".into(), description: "built".into(), ..Default::default() }]
     }
 
     /// PDT-367: the stuck workflow's nudge is its own message, then the step's outcomes.
@@ -481,9 +503,28 @@ mod tests {
 
     fn outs() -> Vec<OutcomeSpec> {
         vec![
-            OutcomeSpec { id: "approved".into(), description: "it can merge".into() },
-            OutcomeSpec { id: "changes_requested".into(), description: String::new() },
+            OutcomeSpec { id: "approved".into(), description: "it can merge".into(), ..Default::default() },
+            OutcomeSpec { id: "changes_requested".into(), ..Default::default() },
         ]
+    }
+
+    /// PDT-917: an outcome that needs `data` fields is refused without them, or with them blank, and says so.
+    #[test]
+    fn an_outcomes_data_is_checked() {
+        let fix = OutcomeSpec {
+            id: "fix".into(),
+            description: "needs a fix".into(),
+            data: vec!["fix".into(), "labels".into()],
+        };
+        let data = |v: serde_json::Value| v.as_object().cloned();
+        assert_eq!(fix.missing_data(None), ["fix", "labels"]);
+        assert_eq!(fix.missing_data(data(serde_json::json!({"fix": "  ", "labels": []})).as_ref()), ["fix", "labels"]);
+        assert_eq!(
+            fix.missing_data(data(serde_json::json!({"fix": "Port it.", "labels": ["windows"]})).as_ref()),
+            ["" as &str; 0]
+        );
+        assert!(outs()[0].missing_data(None).is_empty(), "none needed");
+        assert_eq!(outcome_list(&[fix]), "`fix` (needs a fix; with `data.fix`, `data.labels`)");
     }
 
     #[test]

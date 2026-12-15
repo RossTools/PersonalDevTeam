@@ -284,6 +284,9 @@ impl NodeKind for GithubImport {
 
 // ---- github.comment ----
 
+/// What a comment step saves before it posts: how many of the issue's comments were like it then.
+const COMMENTS_BEFORE: &str = "commentsBefore";
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
@@ -319,7 +322,8 @@ impl NodeKind for GithubComment {
             Category::Action,
             "Comment on a GitHub issue",
             "Adds a comment to a GitHub issue: by repo and number, or a ticket's linked issue (`unlinked` when it has \
-             none). Its URL is `{{steps.<id>.url}}`.",
+             none). Its URL is `{{steps.<id>.url}}`. Run again (a retry, a restart), it posts nothing when the first \
+             attempt's comment is there.",
             &[("out", "Then"), ("unlinked", "No linked issue")],
             false,
         )
@@ -329,9 +333,10 @@ impl NodeKind for GithubComment {
         true
     }
 
-    /// What it does can't be told apart from doing it twice (PDT-131): cut short, it isn't run again on its own.
+    /// It counts the issue's comments like its own before it posts (PDT-917): run again, it posts only if none was
+    /// added since.
     fn rerun_safe(&self, _input: &Value) -> bool {
-        false
+        true
     }
 
     fn check(&self, config: &Value) -> Result<(), String> {
@@ -349,9 +354,27 @@ impl NodeKind for GithubComment {
             if cx.dry_run {
                 return Ok(Outcome::would("out", format!("comment on {repo}#{number}: {}", c.body)));
             }
+            let project = cx.run.project_id.as_deref();
+            // The comments like this one so far: saved before it posts, so an attempt after one that may have posted
+            // (GitHub failing after it took the comment, a timeout, a restart) finds its comment (PDT-917).
             let (r, body) = (repo.clone(), c.body.clone());
-            let url = gh(cx.st, cx.run.project_id.as_deref(), move |g| g.comment_issue(&r, number, &body)).await?;
-            Ok(Outcome::next("out", json!({"issue": issue_key(&repo, number), "url": url})))
+            let same = gh(cx.st, project, move |g| {
+                let like = |m: &pdt_forge::ChangeComment| m.body.trim() == pdt_forge::comment_body(&body).trim();
+                Ok(g.issue_comments(&r, number)?.into_iter().filter(like).map(|m| m.url).collect::<Vec<_>>())
+            })
+            .await?;
+            let key = issue_key(&repo, number);
+            match cx.step.output.get(COMMENTS_BEFORE).and_then(Value::as_u64) {
+                Some(before) if same.len() as u64 > before => {
+                    let url = same.last().cloned().unwrap_or_default();
+                    return Ok(Outcome::next("out", json!({"issue": key, "url": url, "already": true})));
+                }
+                Some(_) => {}
+                None => cx.save_progress(&json!({COMMENTS_BEFORE: same.len()})).await?,
+            }
+            let (r, body) = (repo.clone(), c.body.clone());
+            let url = gh(cx.st, project, move |g| g.comment_issue(&r, number, &body)).await?;
+            Ok(Outcome::next("out", json!({"issue": key, "url": url})))
         })
     }
 }

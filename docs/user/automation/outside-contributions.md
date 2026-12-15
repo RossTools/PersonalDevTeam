@@ -40,12 +40,14 @@ didn't open (from outside contributors and bots):
      merges once a CI run that started after them passes (a pull request that has them all already merges on its
      CI as it is). If no CI run starts within an hour of adding them, it asks you, saying so: **Approve & merge** then
      merges on the CI it has, and **Run full CI, then merge** again still waits for a run that started after the
-     labels went on. It's offered when the
-     workflow lists those labels (**Labels that run more CI**). A listed label the repository doesn't have is never
-     made: nothing is added, and it asks you, naming the label and the repository's labels close to it;
+     labels went on. It's offered, and the reviewer can suggest it, only when the workflow lists those labels
+     (**Labels that run more CI**). A listed label the repository doesn't have is never made: nothing is added, and
+     it asks you, naming the label and the repository's labels close to it;
    - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
-     changed API, a lockfile to tidy), with the review and your note. It says to build on the pull request's branch
-     when the fix needs its changes, and on its own otherwise;
+     changed API, a lockfile to tidy), with the review and your note, linked to the pull request. It says to build on
+     the pull request's branch when the fix needs its changes, and on its own otherwise. Once that ticket is Done or
+     Won't do, your Inbox asks about the pull request again (**Didn't merge: ask me**), so you can close it or merge
+     it; a push to it before then has it reviewed again instead;
    - **Request changes** posts your note (or the reviewer's suggested feedback) on the pull request as a review;
    - **Close** closes it, with your note as a comment.
 
@@ -120,10 +122,16 @@ is reviewed like any other, and a failure comes to your Inbox.
 Dependabot doesn't answer reviews, so its pull requests aren't offered **Request changes**. Instead:
 - **Ignore this major version** (or **minor** or **patch**, the part of the version the update changes) comments
   that command for Dependabot, `@dependabot ignore this minor version`, and Dependabot closes it. A pre-1.0 update
-  names the part that changed: ignoring `0.3.1` to `0.4.0` skips only the `0.4` releases, not every later `0.x` one. A grouped update only takes commands for each of its dependencies, so it isn't
-  offered this: use **Hand to a Coder** or **Close**.
+  names the part that changed: ignoring `0.3.1` to `0.4.0` skips only the `0.4` releases, not every later `0.x` one.
+  A grouped update (`Bump the npm group with 3 updates`, or one dependency's `Bump vite from 5.4.1 to 5.4.2 in the
+  npm group`) only takes commands for each of its dependencies, so it isn't offered this: use **Hand to a Coder** or
+  **Close**.
 - **Recreate** comments `@dependabot recreate`: Dependabot makes the update again from scratch, and the new version is
   reviewed like the first.
+
+If Dependabot hasn't closed the pull request (after **Ignore**) or pushed to it (after **Recreate**) two hours later,
+your Inbox asks again (**Didn't merge: ask me**), saying so. If GitHub fails to take the comment, PDT tries again a
+few times without posting it twice, then asks you, with GitHub's error.
 
 ## How agents are kept safe
 
