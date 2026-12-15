@@ -21,7 +21,6 @@ use std::path::PathBuf;
 use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-use tokio::sync::broadcast;
 
 /// The runtime for a conversation session, made from the stored row on first use.
 pub(crate) async fn conv(st: &AppState, session: &Session) -> Result<Arc<Conv>, ApiError> {
@@ -33,7 +32,7 @@ pub(crate) async fn conv(st: &AppState, session: &Session) -> Result<Arc<Conv>, 
     let c = Arc::new(Conv {
         id: session.id.clone(),
         agent: session.agent.unwrap_or(AgentKind::Claude),
-        tx: broadcast::channel(1024).0,
+        tx: super::fanout::Fanout::new(),
         live: tokio::sync::Mutex::new(None),
         state: Mutex::new(ConvState {
             turn_running: false,
@@ -132,7 +131,7 @@ async fn send_since(st: &AppState, c: &Conv, mut seq: i64) {
         let n = page.len() as i64;
         for event in page {
             seq = event.seq;
-            let _ = c.tx.send(ConversationServerMessage::Event { event });
+            c.tx.send(ConversationServerMessage::Event { event });
         }
         if n < super::PAGE {
             return;
@@ -274,7 +273,7 @@ async fn pump(
                 // Shown live, never stored: a secret's value in one chunk is redacted here, its whole message once it
                 // is stored (PDT-158).
                 let text = st.store.redactor().string(&text);
-                let _ = c.tx.send(ConversationServerMessage::Delta { item_id, field, text });
+                c.tx.send(ConversationServerMessage::Delta { item_id, field, text });
             }
             AdapterOutput::Info(info) => {
                 // The plan login is the only billing PDT uses unless the project opts into API keys.
@@ -738,7 +737,7 @@ pub(super) async fn flush_unstored(st: &AppState, c: &Arc<Conv>, q: &mut std::co
                     }
                 }
                 let _ = st.conversations.all.send((c.id.clone(), row.clone()));
-                let _ = c.tx.send(ConversationServerMessage::Event { event: row });
+                c.tx.send(ConversationServerMessage::Event { event: row });
             }
             Err(pdt_store::StoreError::Write(e)) => {
                 tracing::debug!(session = %c.id, error = %e, "could not store a conversation event yet");

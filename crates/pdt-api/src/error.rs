@@ -297,6 +297,11 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, codes::INVALID_INPUT, message)
     }
 
+    /// 413 `too_large`: a body past its route's `DefaultBodyLimit`, raw or JSON.
+    pub(crate) fn body_too_large() -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, codes::TOO_LARGE, "the request body is larger than this route accepts")
+    }
+
     /// 400 with a code more specific than `invalid_input`.
     pub fn bad_request(code: &'static str, message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, code, message)
@@ -526,6 +531,9 @@ impl From<serde_json::Error> for ApiError {
 
 impl From<JsonRejection> for ApiError {
     fn from(rej: JsonRejection) -> Self {
+        if rej.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Self::body_too_large();
+        }
         Self::new(rej.status(), codes::INVALID_INPUT, rej.body_text())
     }
 }
