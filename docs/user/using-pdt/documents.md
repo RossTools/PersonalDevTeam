@@ -34,6 +34,9 @@ rows and several sheets (the tabs at the bottom). Every change is saved as you m
   the first (the header row).
 - **Only rows with “…” in …** hides rows whose cell in that column shows something else; **Show all rows** brings
   them back. With an empty cell selected it reads **Filter by this cell** and is off.
+- Sorting, filtering or formatting whole columns or the whole sheet works on the cells in use, so it is quick on any
+  sheet. A range that still covers more than a million cells in use, or a filter over more than 50,000 rows in use,
+  is refused: select less of it.
 - **Chart the selection** charts the selected cells, headers included: the first column labels it, each other column
   is a series named by its header. Pick **Column**, **Bar**, **Line**, **Area**, **Pie** or **Scatter** and a title.
   The chart floats beside the cells and redraws when they change; its **⋯** menu changes its kind or removes it.

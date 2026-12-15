@@ -16,6 +16,16 @@ use pdt_forge::{
 };
 use serde_json::{Value, json};
 
+/// Refuses a label name with a comma: GitLab takes labels as one comma-separated string, so it would be two (PDT-916).
+fn no_commas<'a>(labels: impl IntoIterator<Item = &'a String>) -> Result<(), ForgeError> {
+    match labels.into_iter().find(|l| l.contains(',')) {
+        Some(l) => {
+            Err(ForgeError::Refused(format!("label `{l}` has a comma, which GitLab would split into two labels")))
+        }
+        None => Ok(()),
+    }
+}
+
 /// What GitLab can do: everything. Merge trains are found per project ([`Forge::merge_settings`]); the capability
 /// says only that a base branch can have one.
 pub const CAPABILITIES: Capabilities = Capabilities::ALL;
@@ -731,6 +741,8 @@ impl Forge for GitlabApi {
         add: &[String],
         remove: &[String],
     ) -> Result<Vec<String>, ForgeError> {
+        no_commas(add.iter().chain(remove))?;
+        let add = self.known_labels(repo, add)?;
         let v = self.send_json(
             "PUT",
             &Self::mr_path(repo, number),
@@ -767,6 +779,8 @@ impl Forge for GitlabApi {
     }
     /// One PUT; GitLab keeps no reason for a close. Assignees are set by id, so the issue's are read first.
     fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
+        no_commas(edit.add_labels.iter().chain(&edit.remove_labels))?;
+        let add = self.known_labels(repo, &edit.add_labels)?;
         let path = format!("{}/issues/{number}", project_path(repo));
         let mut body = json!({});
         if let Some(t) = &edit.title {
@@ -775,8 +789,8 @@ impl Forge for GitlabApi {
         if let Some(b) = &edit.body {
             body["description"] = json!(comment_body(b));
         }
-        if !edit.add_labels.is_empty() {
-            body["add_labels"] = json!(edit.add_labels.join(","));
+        if !add.is_empty() {
+            body["add_labels"] = json!(add.join(","));
         }
         if !edit.remove_labels.is_empty() {
             body["remove_labels"] = json!(edit.remove_labels.join(","));
@@ -795,6 +809,11 @@ impl Forge for GitlabApi {
             self.send_json("PUT", &path, body)?;
         }
         Ok(())
+    }
+    /// The project's labels and its groups'.
+    fn repo_labels(&self, repo: &str) -> Result<Vec<String>, ForgeError> {
+        let all = self.get_pages(&format!("{}/labels?per_page=100", project_path(repo)))?;
+        Ok(all.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
     }
     /// The issue's id is its `iid`: what `/duplicate #<iid>` names.
     fn issue(&self, repo: &str, number: u64) -> Result<Option<IssueDetail>, ForgeError> {
@@ -849,6 +868,8 @@ impl Forge for GitlabApi {
         Ok(self.post_note(repo, "issues", number, body)?)
     }
     fn add_labels(&self, repo: &str, number: u64, labels: &[String]) -> Result<(), ForgeError> {
+        no_commas(labels)?;
+        let labels = self.known_labels(repo, labels)?;
         if labels.is_empty() {
             return Ok(());
         }

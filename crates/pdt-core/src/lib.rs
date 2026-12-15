@@ -57,6 +57,7 @@ pub mod pr_section;
 pub mod project;
 pub mod rank;
 pub mod release;
+pub mod repo_labels;
 pub mod review;
 pub mod run;
 pub mod runconfig;

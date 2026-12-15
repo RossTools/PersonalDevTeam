@@ -914,7 +914,9 @@ impl CiProcess {
         #[cfg(windows)]
         let mut cmd = {
             let mut c = tokio::process::Command::new("cmd");
-            c.arg("/C").arg(&self.command);
+            // As typed: `arg` would escape its quotes as `\"`, which cmd doesn't read (a quoted path then isn't
+            // found). /S takes off only the outer quotes added here.
+            c.args(["/D", "/S", "/C"]).raw_arg(format!("\"{}\"", self.command));
             c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
             c
         };

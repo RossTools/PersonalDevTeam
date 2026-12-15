@@ -468,3 +468,101 @@ fn a_worksheet_is_checked_wherever_the_workbook_puts_it() {
         repack(&xlsx, &[("xl/_rels/workbook.xml.rels", rels.as_bytes()), ("xl/s.xml", &sheet_with_formula("1"))]);
     assert!(Workbook::from_xlsx(&elsewhere, "x").is_err());
 }
+
+/// Ranges as big as the sheet are cut to its used cells (whole columns are styled as columns), so on a small sheet
+/// they finish at once; a range that still covers too many used cells is refused, not walked.
+#[test]
+fn whole_sheet_ranges_finish_quickly_and_too_many_used_cells_are_refused() {
+    let all = "A1:XFD1048576";
+    let started = std::time::Instant::now();
+    let mut wb = sales();
+    wb.filter("Sheet1", all, "B", &CellCondition::GreaterThan { value: "1400".into() }).unwrap();
+    assert_eq!((2..=5).map(|r| wb.row_hidden("Sheet1", r).unwrap()).collect::<Vec<_>>(), [true, false, false, false]);
+    assert!(!wb.row_hidden("Sheet1", 6).unwrap());
+    wb.clear_filter("Sheet1").unwrap();
+    wb.sort("Sheet1", all, &[key("B", true)], true).unwrap();
+    let column = |wb: &Workbook| shown(wb, "Sheet1", "A2:A5").into_iter().flatten().collect::<Vec<_>>();
+    assert_eq!(column(&wb), ["Total", "Q3", "Q2", "Q1"]);
+    wb.sort("Sheet1", "A2:XFD1048576", &[key("XFD", false)], false).unwrap();
+    assert_eq!(column(&wb), ["Total", "Q3", "Q2", "Q1"], "sorting by an empty column moves nothing");
+
+    wb.format("Sheet1", all, &CellFormat { bold: Some(true), ..Default::default() }).unwrap();
+    assert!(wb.style("Sheet1", "B3").unwrap().font.b);
+    assert!(wb.style("Sheet1", "D500").unwrap().font.b, "whole columns are styled as columns");
+    assert!(!wb.style("Sheet1", "E500").unwrap().font.b, "as many as are used");
+    wb.set_style("Sheet1", "A2:XFD1048576", "font.i", "true").unwrap();
+    assert!(wb.style("Sheet1", "D5").unwrap().font.i);
+    assert!(!wb.style("Sheet1", "E5").unwrap().font.i, "cut to the used cells");
+    wb.set_style("Sheet1", "F1:G1048576", "font.size", "14").unwrap();
+    assert_eq!(wb.style("Sheet1", "G900").unwrap().font.sz, 14);
+    wb.set_style("Sheet1", "A7:XFD20", "font.u", "true").unwrap();
+    assert!(wb.style("Sheet1", "Z9").unwrap().font.u, "a few whole rows are styled as rows");
+    wb.set_style("Sheet1", "C3:D4", "font.u", "true").unwrap();
+    assert!(wb.style("Sheet1", "C3").unwrap().font.u && !wb.style("Sheet1", "B3").unwrap().font.u);
+
+    wb.borders("Sheet1", all, BorderStyle::Solid, None, true).unwrap();
+    assert!(wb.style("Sheet1", "B2").unwrap().border.top.is_some());
+    let red = CellFormat { color: Some("#cc0000".into()), ..Default::default() };
+    wb.conditional_format("Sheet1", all, &CellCondition::NotEmpty, &red).unwrap();
+    let rules = wb.model().get_conditional_formatting_list(0).unwrap();
+    assert_eq!(rules.iter().map(|r| r.range.as_str()).collect::<Vec<_>>(), ["A1:G20"]);
+    let _ = wb.flush();
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "took {:?}", started.elapsed());
+
+    // An empty sheet: nothing to sort, filter or cut a big range to.
+    let mut empty = Workbook::new("Empty").unwrap();
+    empty.sort("Sheet1", all, &[key("A", false)], false).unwrap();
+    empty.filter("Sheet1", all, "A", &CellCondition::Empty).unwrap();
+    empty.borders("Sheet1", all, BorderStyle::Solid, None, false).unwrap();
+    assert!(empty.style("Sheet1", "A1").unwrap().border.top.is_none());
+
+    // Two cells far apart make every cell in between used: too many to walk.
+    let mut far = sales();
+    far.set_cells("Sheet1", "XFD1048576", &[vec!["last".into()]]).unwrap();
+    for err in [
+        far.sort("Sheet1", all, &[key("A", false)], true).unwrap_err(),
+        far.borders("Sheet1", all, BorderStyle::Solid, None, false).unwrap_err(),
+        far.conditional_format("Sheet1", all, &CellCondition::NotEmpty, &red).unwrap_err(),
+        far.set_style("Sheet1", "A2:XFD1048576", "font.b", "true").unwrap_err(),
+    ] {
+        assert!(err.contains(&format!("more than {MAX_CELLS} used cells")), "{err}");
+    }
+    assert!(started.elapsed() < std::time::Duration::from_secs(20), "took {:?}", started.elapsed());
+}
+
+/// A filter goes through at most [`FILTER_ROWS`] rows, and hides and shows only what changes: IronCalc looks up each
+/// row it touches in a list, so a filter over a long sheet would otherwise run for minutes.
+#[test]
+fn a_filter_over_many_rows_finishes_or_is_refused() {
+    let started = std::time::Instant::now();
+    let mut far = Workbook::new("Far").unwrap();
+    far.set_cells("Sheet1", "A1", &[vec!["h".into(), "v".into()], vec!["a".into(), "1".into()]]).unwrap();
+    far.set_cells("Sheet1", "XFD1048576", &[vec!["far".into()]]).unwrap();
+    let err = far.filter("Sheet1", "A1:XFD1048576", "B", &CellCondition::NotEmpty).unwrap_err();
+    assert!(err.contains(&format!("more than {FILTER_ROWS} used rows")), "{err}");
+    far.clear_filter("Sheet1").unwrap();
+    assert!(!far.row_hidden("Sheet1", 2).unwrap());
+
+    // Every other row hidden: the most separate rows a filter can hide (a release build does FILTER_ROWS of them in
+    // under half a second).
+    let mut long = Workbook::new("Long").unwrap();
+    let rows: Vec<Vec<String>> = (0..10_001)
+        .map(|r| {
+            vec![if r == 0 {
+                "v".into()
+            } else if r % 2 == 0 {
+                r.to_string()
+            } else {
+                String::new()
+            }]
+        })
+        .collect();
+    long.set_cells("Sheet1", "A1", &rows).unwrap();
+    long.filter("Sheet1", "", "A", &CellCondition::NotEmpty).unwrap();
+    assert_eq!((2..=5).map(|r| long.row_hidden("Sheet1", r).unwrap()).collect::<Vec<_>>(), [true, false, true, false]);
+    long.filter("Sheet1", "", "A", &CellCondition::Empty).unwrap();
+    assert_eq!((2..=5).map(|r| long.row_hidden("Sheet1", r).unwrap()).collect::<Vec<_>>(), [false, true, false, true]);
+    long.clear_filter("Sheet1").unwrap();
+    assert!(!long.row_hidden("Sheet1", 3).unwrap());
+    assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
+}

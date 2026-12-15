@@ -152,7 +152,9 @@ saying so, and the rest after it don't run:
 
 A `local` document is a file PDT keeps (a `.md`, or a `.xlsx` computed by a real spreadsheet engine: formats,
 conditional formats, borders, column widths, frozen panes, sort and filter all work; `validate` doesn't yet, and
-`sort`/`filter` with `range` `""` take the sheet's used cells). Change it through PDT, so a person with it open sees
+`sort`/`filter` with `range` `""` take the sheet's used cells; a range much bigger than the used cells, like whole
+columns, is cut to them, and one that still covers more than a million used cells, or a filter over more than 50,000
+used rows, is refused). Change it through PDT, so a person with it open sees
 your change at once; a sheet's list of edits is all or none.
 
 | Call | Does |
@@ -232,7 +234,8 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
     description: `body` replaces it whole, or with `section` only the text between `<!-- <section>:start -->` and
     `<!-- <section>:end -->` (added at the end when missing), so what others wrote stays.
   - `change_request_labels` (`add`, `remove`) and `change_request_reviewers` (`add`, `remove`: logins, or teams as
-    `org/team` on GitHub).
+    `org/team` on GitHub). Labels to add must be ones the repository has (in any case): one it lacks is refused
+    with the labels close to it, never made.
   - `change_request_threads`: its review threads with their resolved state and comments (outsiders' left out, bots'
     fenced, as in `change_request_view`); `resolve` and `unresolve` (thread ids) change them first. Resolve the
     threads you answered with `change_request_comment`'s `replyTo`.
@@ -245,7 +248,7 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
     merge policy's): there is no tool for them.
 - `issue_view`, `issue_comment`: read and comment on issues. `issue_create`: files one (with `ticket`, from that
   ticket, which then links it). `issue_edit`: an issue's `title`, `body`, labels and assignees (`addLabels`,
-  `removeLabels`, `addAssignees`, `removeAssignees`), `close` (`completed` or `not_planned`) or `reopen`, with an
+  `removeLabels`, `addAssignees`, `removeAssignees`; labels to add must be the repository's), `close` (`completed` or `not_planned`) or `reopen`, with an
   optional `comment` posted first. A session on a ticket edits only the issues linked to it; the PM edits any (naming
   its `project`), each call with the person's yes.
 - A forge that can't do one of these answers `not_supported: …`.
