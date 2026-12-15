@@ -38,37 +38,51 @@ pub fn kill_group(pid: u32) {
     kill_tree_soon(pid);
 }
 
-/// [`kill_group`], returning once the tree is gone (Windows: once `taskkill` has run). For a child still held: its
-/// tree is ended while it is alive (taskkill finds a process's children only while it runs), before the caller lets
-/// it go.
-pub async fn kill_group_now(pid: u32) {
+/// [`kill_group`], returning once the group or tree is ended: call it while the caller still holds the process (an
+/// unwaited child), so it is still there for `taskkill /T` to find what it started. Blocking.
+pub fn kill_group_now(pid: u32) {
     #[cfg(unix)]
     kill_group(pid);
     #[cfg(windows)]
-    if let Err(e) = tokio::task::spawn_blocking(move || crate::pty::kill_tree(pid)).await {
-        tracing::warn!(pid, error = %e, "could not end a process tree");
+    crate::pty::kill_tree(pid);
+}
+
+/// `taskkill /T /F` of `pid` on a thread of its own, holding a handle to `pid` until it is done: callers usually let go
+/// of their own handle at once (a dropped `Child`), and Windows soon gives a free id to a new process, which taskkill
+/// would end instead (PDT-930: a new CI run on the same worktree).
+#[cfg(windows)]
+fn kill_tree_soon(pid: u32) {
+    let held = Held::open(pid);
+    std::thread::spawn(move || {
+        crate::pty::kill_tree(pid);
+        drop(held);
+    });
+}
+
+/// An open handle to a process, which keeps its id from being reused while it is held.
+#[cfg(windows)]
+struct Held(windows_sys::Win32::Foundation::HANDLE);
+
+// A process handle may be closed from any thread.
+#[cfg(windows)]
+unsafe impl Send for Held {}
+
+#[cfg(windows)]
+impl Held {
+    fn open(pid: u32) -> Option<Held> {
+        use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
+        let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+        (!h.is_null()).then_some(Held(h))
     }
 }
 
-/// `taskkill`s the tree under `pid` on a thread of its own, holding a handle to `pid` until it has run: Windows doesn't
-/// give a pid to a new process while a handle holds the old one, so a caller that lets its child go meanwhile (as
-/// `kill_on_drop` does) can't have taskkill end whatever started next with that pid (PDT-928).
 #[cfg(windows)]
-fn kill_tree_soon(pid: u32) {
-    use windows_sys::Win32::Foundation::CloseHandle;
-    use windows_sys::Win32::System::Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION};
-    // As a number: a raw handle isn't Send.
-    let held = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) } as usize;
-    if held == 0 {
-        // Gone already: its pid may be another process's by now.
-        return;
-    }
-    std::thread::spawn(move || {
-        crate::pty::kill_tree(pid);
+impl Drop for Held {
+    fn drop(&mut self) {
         unsafe {
-            CloseHandle(held as windows_sys::Win32::Foundation::HANDLE);
+            windows_sys::Win32::Foundation::CloseHandle(self.0);
         }
-    });
+    }
 }
 
 /// `pid` as a process group id to signal: never 0 or 1 (`kill(-1)` signals every process the user owns).

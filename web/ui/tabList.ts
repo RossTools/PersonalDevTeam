@@ -29,3 +29,46 @@ export function tabListKeyDown(e: KeyboardEvent<HTMLElement>): void {
 export function tabIndexOf(selected: boolean, index: number, anySelected: boolean): 0 | -1 {
   return selected || (!anySelected && index === 0) ? 0 : -1;
 }
+
+/** The keys that close a focused closable tab, for its `aria-keyshortcuts`. */
+export const CLOSE_TAB_KEYS = 'Delete Backspace';
+
+/**
+ * Delete or Backspace on a focused tab closes it: put it on the tab's `onKeyDown`, with the strip's own close (which
+ * may ask first). Once the close settles, focus moves to the list's Tab stop (the tab shown next, or this one when the
+ * close was refused) if it is on this tab or nowhere. A confirm dialog hands focus back to this tab, whose button may
+ * stay until the strip's next refresh, so the same check runs again when the button goes.
+ */
+export function closeTabKeyDown(close: () => unknown): (e: KeyboardEvent<HTMLElement>) => void {
+  return (e) => {
+    if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    if (e.key !== 'Delete' && e.key !== 'Backspace') return;
+    e.preventDefault();
+    const tab = e.currentTarget;
+    const list = tab.closest('[role="tablist"]');
+    const refocus = () => {
+      const active = document.activeElement;
+      if (active && active !== document.body && active !== tab) return;
+      list?.querySelector<HTMLElement>('[role="tab"][tabindex="0"]')?.focus();
+    };
+    const afterRemoval = () => {
+      if (!list || !tab.isConnected) return;
+      const watch = new MutationObserver(() => {
+        if (tab.isConnected) return;
+        watch.disconnect();
+        refocus();
+      });
+      watch.observe(list, { childList: true, subtree: true });
+      setTimeout(() => watch.disconnect(), 10_000);
+    };
+    void Promise.resolve()
+      .then(close)
+      .finally(() => {
+        refocus();
+        afterRemoval();
+        requestAnimationFrame(refocus);
+        // A dialog that hands focus back late (after its exit animation) lands on this tab, or on nothing once it's gone.
+        setTimeout(refocus, 300);
+      });
+  };
+}

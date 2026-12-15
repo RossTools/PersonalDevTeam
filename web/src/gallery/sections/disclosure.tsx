@@ -4,6 +4,7 @@ import { ChoiceCard, ChoiceCardGroup } from '@ui/ChoiceCard';
 import { Disclosure } from '@ui/Disclosure';
 import { ListHeading, SectionLabel } from '@ui/SectionLabel';
 import { TabPanel, Tabs } from '@ui/Tabs';
+import { TabClose } from '@ui/TabClose';
 import { Button } from '@ui/Button';
 import { IconButton } from '@ui/IconButton';
 import { Plus } from 'lucide-react';
@@ -37,6 +38,21 @@ function TabsDemo() {
         <TabPanel id="changes" className="p-3 text-sm">The branch's diff and review.</TabPanel>
         <TabPanel id="later" className="p-3 text-sm">Never shown.</TabPanel>
       </Tabs>
+    </div>
+  );
+}
+
+function TabCloseDemo() {
+  const [open, setOpen] = useState(['Spec', 'Budget']);
+  return (
+    <div className="flex items-center gap-1">
+      {open.map((t) => (
+        <span key={t} className="flex items-center gap-1 rounded-md bg-accent py-0.5 pr-0.5 pl-2 text-xs">
+          {t}
+          <TabClose title={t} onClose={() => setOpen((o) => o.filter((x) => x !== t))} />
+        </span>
+      ))}
+      {open.length === 0 && <Button size="sm" onClick={() => setOpen(['Spec', 'Budget'])}>Reopen</Button>}
     </div>
   );
 }
@@ -80,6 +96,9 @@ function render() {
     <div className="flex flex-col gap-6">
       <Row label="Tabs (a page's sections; arrows move, one Tab stop)">
         <TabsDemo />
+      </Row>
+      <Row label="TabClose (a closable tab's ×: pointer only; Delete on the focused tab closes it)">
+        <TabCloseDemo />
       </Row>
       <Row label="Disclosure · inline (a muted line that opens what's under it)">
         <div className="flex w-full max-w-md flex-col gap-2">
