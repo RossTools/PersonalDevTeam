@@ -964,13 +964,14 @@ impl CiProcess {
                         }
                     };
                 }
-                // Dropping the guard stops the process tree.
                 _ = &mut stopped => {
+                    end_tree(&mut guard).await;
                     let (state, why) = stop.ended();
                     let _ = writeln!(log, "\n{SHORT_NAME}: {why}");
                     return (state, None);
                 }
                 _ = &mut limit => {
+                    end_tree(&mut guard).await;
                     let _ = writeln!(log, "\n{SHORT_NAME}: stopped after {} minutes", CI_LIMIT.as_secs() / 60);
                     return (CiState::Failed, None);
                 }
@@ -982,6 +983,15 @@ impl CiProcess {
                 }
             }
         }
+    }
+}
+
+/// Ends a CI command's process tree before its run ends, while the command is still a child of this process (its
+/// handle open, not yet killed on drop): on Windows `taskkill /T` then finds everything it started, and the command's
+/// id isn't free for the next run's to take and be ended in its place (PDT-930).
+async fn end_tree(guard: &mut crate::workflow::nodes::command::TreeGuard) {
+    if let Some(pid) = guard.0.take() {
+        let _ = tokio::task::spawn_blocking(move || pdt_agents::proc::kill_group_now(pid)).await;
     }
 }
 
