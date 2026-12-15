@@ -317,7 +317,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
   lock every local-forge project shares, and lets `step` go before a merge's push to `[push] remote` and a refused
   push's catching up (the fetch, and merging the base in on a remote instance), which run under the branch's lock
-  and its project's push lock.
+  and its project's push lock. Stop and Re-run of a local CI run (`stop_run`, `rerun_run`) take `step` too, so a
+  read can't start a queued run they end, or start a second run beside one they queue.
 - **`git worktree add` has a deadline.** It runs the repository's `post-checkout` hook and LFS filters, so pdt-git
   runs it with no prompts, kills it with its process group (process tree on Windows) after
   `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).

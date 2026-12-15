@@ -1,4 +1,4 @@
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AttemptSummary } from '../api/gen/AttemptSummary';
 import type { CiStatus } from '../api/gen/CiStatus';
@@ -127,6 +127,25 @@ describe('pull request status', () => {
     expect(screen.getByText(/Merges when CI passes/)).toBeInTheDocument();
     expect(screen.getByText(/Failed: cargo test/)).toBeInTheDocument();
     expect(screen.getByRole('link', { name: 'Log' })).toHaveAttribute('href', '/api/local-ci/runs/7/log');
+  });
+
+  it('stops a running local CI run, and runs a failed one again (PDT-921)', async () => {
+    const calls = stubApi({ 'POST /api/local-ci/runs/7/rerun': null, 'POST /api/local-ci/runs/8/stop': null });
+    const log = (id: string) => `http://127.0.0.1:7420/api/local-ci/runs/${id}/log`;
+    const ci = (id: string, state: CiStatus['state']): CiStatus => ({ state, url: log(id), runs: [{ provider: 'local', id, attempt: 1, name: 'ci', state, url: log(id), failedJobs: [] }] });
+    const { rerender } = render(<PrDetails pr={pr({ local: true, ci: ci('7', 'failed') })} />);
+    expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Re-run' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/local-ci/runs/7/rerun')).toBe(true));
+    rerender(<PrDetails pr={pr({ local: true, ci: ci('8', 'running') })} />);
+    expect(screen.queryByRole('button', { name: 'Re-run' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/local-ci/runs/8/stop')).toBe(true));
+  });
+
+  it('has no Stop or Re-run for a forge’s CI', () => {
+    render(<PrDetails pr={pr({ ci: failed })} />);
+    expect(screen.queryByRole('button', { name: 'Re-run' })).not.toBeInTheDocument();
   });
 
   it('says when the PR was last read, and why it is stale when reading it fails', () => {
