@@ -86,7 +86,7 @@ pub(crate) async fn open_route(
     let size = TerminalSize { cols: req.cols, rows: req.rows }.validate()?;
     let cwd = folder(&st, &link, req.branch.as_deref(), &req.base).await?;
     let cwd_text = cwd.to_string_lossy().into_owned();
-    let _one = st.exec.remote.opening.lock().await;
+    let _one = st.exec.remote.opening.lock(&s.id).await;
     let running = st.exec.remote.ptys.lock().unwrap_or_else(|e| e.into_inner()).get(&s.id).map(|r| {
         let same = r.link_id == link.link_id;
         (same, r.proc.clone())
@@ -138,7 +138,7 @@ pub(crate) async fn open_route(
         }
     };
     // Codex, launched fresh: spaced from other fresh launches in the folder (on this instance), so its conversation can
-    // be told apart by start time when it ends.
+    // be told apart by start time when it ends. Only this session's opens wait meanwhile.
     let codex_fresh = match (s.agent, &resume) {
         (Some(AgentKind::Codex), Resume::Fresh) if s.kind == SessionKind::AgentTui => {
             let at = crate::sessions::wait_for_fresh_codex_slot(&st, &s.cwd).await;

@@ -27,7 +27,7 @@ pub(crate) struct Instance {
     pub(crate) tmp: tempfile::TempDir,
 }
 
-/// An instance named `name` with `fake-agent` as Claude, served on a free loopback port; with a fake GitHub when `gh`.
+/// An instance named `name` with `fake-agent` as Claude, Codex and Devin, served on a free loopback port; with a fake GitHub when `gh`.
 pub(crate) async fn instance(name: &str, gh: Option<&Arc<FakeForge>>) -> Instance {
     instance_with(name, gh, None, None).await
 }
@@ -47,6 +47,7 @@ pub(crate) async fn instance_with(
     }
     state.platform.claude_program = FAKE.to_string();
     state.platform.codex_program = FAKE.to_string();
+    state.platform.devin_program = FAKE.to_string();
     state.platform.login_path = None;
     state.platform.claude_config_dir = Some(tmp.path().join("claude-config"));
     state.platform.codex_home = Some(tmp.path().join("codex-home"));
