@@ -24,6 +24,8 @@ pub struct IssueEditInput {
     /// Markdown: the whole new description.
     #[serde(default)]
     pub body: Option<String>,
+    /// Labels to add: the repository's own (any case). One it doesn't have is refused, with its labels close to it,
+    /// never made.
     #[serde(default)]
     pub add_labels: Vec<String>,
     #[serde(default)]

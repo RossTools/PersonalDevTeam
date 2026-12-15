@@ -395,6 +395,16 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     assert!(said.contains("\"body\": \"<untrusted id=\\\"") && said.contains("\"body\": \"nit\""), "{said}");
     let said = say_allowed(&env, &s, r#"mcp: change_request_threads {"resolve": ["RT_1"]}"#).await;
     assert!(said.contains("\"resolved\": true"), "{said}");
+    // The forge resolves any pull request's thread by id; the tool takes only this one's (PDT-915).
+    let mut other = gh.threads.lock().unwrap()[&12][0].clone();
+    other.id = "RT_9".into();
+    other.resolved = false;
+    gh.threads.lock().unwrap().insert(99, vec![other]);
+    let said =
+        say_allowed(&env, &s, r#"mcp: change_request_threads {"unresolve": ["RT_1"], "resolve": ["RT_9"]}"#).await;
+    assert!(said.contains("#12 has no review thread RT_9"), "{said}");
+    let resolved = |n: u32| gh.threads.lock().unwrap()[&n][0].resolved;
+    assert!(!resolved(99) && resolved(12), "nothing changed");
 
     let said = say_allowed(&env, &s, "mcp: change_request_update_branch {}").await;
     assert!(said.contains("pull before you push again"), "{said}");

@@ -2045,6 +2045,30 @@ async fn run_full_ci_with_the_label_on_already_merges_on_its_ci() {
     assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 709 squash")), "{calls:?}");
 }
 
+/// PDT-916: a CI label the repository doesn't have (a typo in `ciLabels`) isn't made: GitHub would make it, CI would
+/// skip what it runs, and the pull request would merge on less. The step leaves by its error, at once.
+#[tokio::test]
+async fn run_full_ci_with_a_label_the_repository_lacks_adds_nothing_and_stops() {
+    let env = setup_params(Some(json!({"ciLabels": ["Windws"]}))).await;
+    *env.gh.repo_labels.lock().unwrap() = Some(vec!["windows".into(), "macos".into()]);
+    let mut seen = HashSet::new();
+    look(&env, vec![outside(714, "al", "Typo", "patch-714", 1)]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review_with(&env, &session, "full_ci", json!({"labels": ["Windws"]})).await;
+    answer(&env, &run_id, &step, "full_ci_merge", None).await;
+    assert!(env.gh.added_labels.lock().unwrap().is_empty(), "no label made");
+    let r = run(&env, &run_id).await;
+    let labels = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "labels").unwrap().clone();
+    assert_eq!(labels["port"], "error", "{labels}");
+    assert_eq!(
+        labels["output"]["error"],
+        format!("label `Windws` doesn't exist on {RELEASE_REPO} (close: `windows`)"),
+        "{labels}"
+    );
+    assert_eq!(labels["attempts"], 1, "not retried: {labels}");
+    assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "not merged");
+}
+
 // ---- PDT-852: the label step run again, a label taken off, a label that starts no CI ----
 
 /// Pull request #`n` reviewed to "Run full CI, then merge" with `windows`, GitHub's labels on it `github` (the run's

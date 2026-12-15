@@ -57,6 +57,20 @@ pub const READ_LIMIT: (usize, usize) = (2000, 200);
 
 pub type Result<T> = std::result::Result<T, String>;
 
+/// The most cells a format, border or conditional format covers as given; a bigger range is cut to the sheet's used
+/// cells (a format on whole columns or rows keeps to [`WHOLE_LINES`] of them).
+pub const STYLE_CELLS: usize = 100_000;
+
+/// The most whole columns or rows a format styles as columns or rows; more are cut to the used ones.
+const WHOLE_LINES: usize = 1_000;
+
+/// The most rows a filter goes through: IronCalc looks up each row it hides in a list of the rows it knows, so
+/// hiding many is slow.
+pub const FILTER_ROWS: usize = 50_000;
+
+/// A range's zero-based corners.
+type Corners = ((usize, usize), (usize, usize));
+
 /// A zero-based row as IronCalc's one-based index; an error past the sheet's last row (never a wrapped `as` cast).
 fn row_at(r: usize) -> Result<i32> {
     if r >= MAX_ROWS {
@@ -232,6 +246,54 @@ impl Workbook {
         Ok((d.max_row, d.max_column))
     }
 
+    /// A range cut to the sheet's used cells; None when it holds none of them.
+    fn in_use(&self, sheet: u32, ((r1, c1), (r2, c2)): Corners) -> Result<Option<Corners>> {
+        let (rows, cols) = self.used(sheet)?;
+        if rows < 1 || cols < 1 {
+            return Ok(None);
+        }
+        let (r2, c2) = (r2.min(rows as usize - 1), c2.min(cols as usize - 1));
+        Ok((r1 <= r2 && c1 <= c2).then_some(((r1, c1), (r2, c2))))
+    }
+
+    /// An error when a range still covers more than [`MAX_CELLS`] cells.
+    fn within_budget(range: &str, ((r1, c1), (r2, c2)): Corners) -> Result<()> {
+        if (r2 - r1 + 1).saturating_mul(c2 - c1 + 1) > MAX_CELLS {
+            return Err(format!("{range} covers more than {MAX_CELLS} used cells: give a smaller range"));
+        }
+        Ok(())
+    }
+
+    /// A range to format, border or conditionally format: as given up to [`STYLE_CELLS`] cells; with `whole`, up to
+    /// [`WHOLE_LINES`] whole columns (or more, cut to the used columns) or whole rows, which IronCalc styles as
+    /// columns or rows; else cut to the used cells. Refused past [`MAX_CELLS`]; None when nothing is left.
+    fn styled(&self, sheet: u32, range: &str, whole: bool) -> Result<Option<Corners>> {
+        let corners @ ((r1, c1), (r2, c2)) = parse_range(range).ok_or_else(|| format!("{range} is not a range"))?;
+        let (height, width) = (r2 - r1 + 1, c2 - c1 + 1);
+        if height * width <= STYLE_CELLS {
+            return Ok(Some(corners));
+        }
+        let (rows, cols) = self.used(sheet)?;
+        let (rows, cols) = (rows.max(0) as usize, cols.max(0) as usize);
+        if whole && height == MAX_ROWS {
+            // A whole column's style goes on each of its cells in a used row too.
+            let c2 = if width <= WHOLE_LINES { c2 } else { c2.min(cols.saturating_sub(1)) };
+            if cols == 0 && width > WHOLE_LINES || c2 < c1 {
+                return Ok(None);
+            }
+            if (c2 - c1 + 1).saturating_mul(rows.max(1)) <= MAX_CELLS {
+                return Ok(Some(((r1, c1), (r2, c2))));
+            }
+        }
+        // A whole row's style goes on each of its used cells; IronCalc does more for each row than for each column.
+        if whole && width == MAX_COLUMNS && height <= WHOLE_LINES {
+            return Ok(Some(corners));
+        }
+        let Some(cut) = self.in_use(sheet, corners)? else { return Ok(None) };
+        Self::within_budget(range, cut)?;
+        Ok(Some(cut))
+    }
+
     /// Every sheet's cells from A1 to the last used one (at most [`READ_LIMIT`]): what each shows, and its formula.
     pub fn sheets(&self) -> Result<Vec<Sheet>> {
         let mut out = Vec::new();
@@ -347,15 +409,22 @@ impl Workbook {
 
     /// Formats a range: an IronCalc style path (`font.b`, `fill.color`, `num_fmt`, …) and its value.
     pub fn set_style(&mut self, sheet: &str, range: &str, style: &str, value: &str) -> Result<()> {
-        let area = self.area(sheet, range)?;
+        let Some(area) = self.area(sheet, range, true)? else { return Ok(()) };
         self.model.update_range_style(&area, style.trim(), value.trim())
     }
 
-    fn area(&self, sheet: &str, range: &str) -> Result<Area> {
+    /// The IronCalc area of a range to style ([`Self::styled`]); `whole` lets whole columns or rows through uncut.
+    fn area(&self, sheet: &str, range: &str, whole: bool) -> Result<Option<Area>> {
         let i = self.sheet_index(sheet)?;
-        let ((r1, c1), (r2, c2)) = parse_range(range).ok_or_else(|| format!("{range} is not a range"))?;
+        let Some(((r1, c1), (r2, c2))) = self.styled(i, range, whole)? else { return Ok(None) };
         let (top, left) = (row_at(r1)?, col_at(c1)?);
-        Ok(Area { sheet: i, row: top, column: left, width: col_at(c2)? - left + 1, height: row_at(r2)? - top + 1 })
+        Ok(Some(Area {
+            sheet: i,
+            row: top,
+            column: left,
+            width: col_at(c2)? - left + 1,
+            height: row_at(r2)? - top + 1,
+        }))
     }
 
     /// A range to sort or filter: as given, or for none the sheet's used cells from A1.
@@ -457,7 +526,8 @@ impl Workbook {
         color: Option<&str>,
         inner: bool,
     ) -> Result<()> {
-        let area = self.area(sheet, range)?;
+        // IronCalc puts a border on each cell, even of whole columns: cut those too.
+        let Some(area) = self.area(sheet, range, false)? else { return Ok(()) };
         let color = hex(color.unwrap_or("#000000"))?;
         let (line, kind) = match style {
             BorderStyle::Solid => ("thin", if inner { "All" } else { "Outer" }),
@@ -493,7 +563,8 @@ impl Workbook {
     /// Shows a format on the range's cells that meet the condition (a conditional format, kept in the file).
     pub fn conditional_format(&mut self, sheet: &str, range: &str, when: &CellCondition, f: &CellFormat) -> Result<()> {
         let i = self.sheet_index(sheet)?;
-        let ((r1, c1), (r2, c2)) = parse_range(range).ok_or_else(|| format!("{range} is not a range"))?;
+        // IronCalc checks the condition on each cell of the area: cut big ones like borders.
+        let Some(((r1, c1), (r2, c2))) = self.styled(i, range, false)? else { return Ok(()) };
         let formula = condition_formula(when, &cell_name(r1, c1));
         check_formula(&formula)?;
         let color = f.color.as_deref().map(hex).transpose()?.map(Color::Rgb).unwrap_or_default();
@@ -525,13 +596,16 @@ impl Workbook {
         }
         let keys: Vec<(usize, bool)> =
             by.iter().map(|k| Ok((Self::column_in(&k.column, c1, c2)?, k.descending))).collect::<Result<_>>()?;
+        // Rows and columns past the used cells are empty and stay where they are.
+        let Some(cut @ ((r1, c1), (r2, c2))) = self.in_use(i, ((r1, c1), (r2, c2)))? else { return Ok(()) };
+        Self::within_budget(&range, cut)?;
         let first = row_at(r1)? + i32::from(header);
         let last = row_at(r2)?;
         let (left, right) = (col_at(c1)?, col_at(c2)?);
         if first > last {
             return Ok(());
         }
-        self.model.set_rows_hidden(i, first, last, false)?;
+        self.show_rows(i, first, last)?;
         let mut rows: Vec<(usize, Vec<Value>)> = Vec::new();
         for (n, r) in (first..=last).enumerate() {
             let vals = keys.iter().map(|(k, _)| self.typed(i, r, col_at(*k)?)).collect::<Result<Vec<_>>>()?;
@@ -611,17 +685,39 @@ impl Workbook {
         let range = self.table(i, range)?;
         let ((r1, c1), (r2, c2)) = parse_range(&range).ok_or_else(|| format!("{range} is not a range"))?;
         let key = col_at(Self::column_in(column, c1, c2)?)?;
+        // Rows past the used cells are empty: none to hide.
+        let Some(((r1, _), (r2, _))) = self.in_use(i, ((r1, 0), (r2, 0)))? else { return Ok(()) };
         let (first, last) = (row_at(r1)? + 1, row_at(r2)?);
         if first > last {
             return Ok(());
         }
-        self.model.set_rows_hidden(i, first, last, false)?;
+        if (last - first + 1) as usize > FILTER_ROWS {
+            return Err(format!("{range} covers more than {FILTER_ROWS} used rows to filter: give a smaller range"));
+        }
+        self.show_rows(i, first, last)?;
+        let mut hide = Vec::new();
         for r in first..=last {
             let v = self.typed(i, r, key)?;
             let shown = self.model.get_formatted_cell_value(i, r, key)?;
             if !meets(when, &v, &shown)? {
-                self.model.set_rows_hidden(i, r, r, true)?;
+                hide.push(r);
             }
+        }
+        for (a, b) in runs(&hide) {
+            self.model.set_rows_hidden(i, a, b, true)?;
+        }
+        Ok(())
+    }
+
+    /// Shows the hidden rows from `first` to `last` (1-based). Only those are touched: IronCalc keeps a row it shows
+    /// in its list of rows, and looks up each one it touches there, so showing every row is quadratic.
+    fn show_rows(&mut self, sheet: u32, first: i32, last: i32) -> Result<()> {
+        let ws = self.model.get_model().workbook.worksheet(sheet)?;
+        let mut hidden: Vec<i32> =
+            ws.rows.iter().filter(|r| r.hidden && (first..=last).contains(&r.r)).map(|r| r.r).collect();
+        hidden.sort_unstable();
+        for (a, b) in runs(&hidden) {
+            self.model.set_rows_hidden(sheet, a, b, false)?;
         }
         Ok(())
     }
@@ -631,7 +727,7 @@ impl Workbook {
         let i = self.sheet_index(sheet)?;
         let (rows, _) = self.used(i)?;
         if rows > 0 {
-            self.model.set_rows_hidden(i, 1, rows, false)?;
+            self.show_rows(i, 1, rows)?;
         }
         Ok(())
     }
@@ -683,6 +779,18 @@ impl Workbook {
     pub fn model_mut(&mut self) -> &mut UserModel<'static> {
         &mut self.model
     }
+}
+
+/// Sorted rows as runs of consecutive ones (first, last).
+fn runs(rows: &[i32]) -> Vec<(i32, i32)> {
+    let mut out: Vec<(i32, i32)> = Vec::new();
+    for &r in rows {
+        match out.last_mut() {
+            Some((_, last)) if *last + 1 == r => *last = r,
+            _ => out.push((r, r)),
+        }
+    }
+    out
 }
 
 /// The separator a CSV file uses: whichever of `,`, `;` and tab its first line has most of.

@@ -224,7 +224,8 @@ pub struct LabelsInput {
     /// The project (key or id) whose repository it is in; the session's when left out (the PM names one).
     #[serde(default)]
     pub project: Option<String>,
-    /// Labels to add (the repository's).
+    /// Labels to add: the repository's own (any case). One it doesn't have is refused, with its labels close to it,
+    /// never made.
     #[serde(default)]
     pub add: Vec<String>,
     /// Labels to remove; one it doesn't have is no error.
@@ -465,7 +466,16 @@ impl Action for ChangeRequestThreads {
             let h = here_in(cx, i.project.as_deref()).await?;
             let (pr, _) = h.target(i.number).await?;
             let n = pr.number;
-            for (ids, resolved) in [(names(&i.resolve), true), (names(&i.unresolve), false)] {
+            let changes = [(names(&i.resolve), true), (names(&i.unresolve), false)];
+            if changes.iter().any(|(ids, _)| !ids.is_empty()) {
+                // GitHub resolves a thread by id on any pull request, so the approval (asked for this one) holds
+                // only for its own threads (PDT-915).
+                let own = h.call(move |f, r| f.review_threads(r, n)).await?;
+                if let Some(id) = changes.iter().flat_map(|(ids, _)| ids).find(|id| !own.iter().any(|t| &t.id == *id)) {
+                    return Err(format!("#{n} has no review thread {id}: name one from its list"));
+                }
+            }
+            for (ids, resolved) in changes {
                 for id in ids {
                     h.call(move |f, r| f.resolve_review_thread(r, n, &id, resolved)).await?;
                 }
