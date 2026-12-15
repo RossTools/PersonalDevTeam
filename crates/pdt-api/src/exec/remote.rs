@@ -178,8 +178,9 @@ pub(super) struct RemoteSide {
     added: tokio::sync::Notify,
     /// This process: an owner that read another one's events starts again from the first.
     boot: String,
-    /// Opens one at a time, so two opens of one session never start two agents.
-    pub(super) opening: tokio::sync::Mutex<()>,
+    /// Opens of one session one at a time, by session id, so two never start two agents; other sessions' opens don't
+    /// wait for a slow or hung start (PDT-893).
+    pub(super) opening: crate::keyed_locks::KeyedLocks,
 }
 
 impl Default for RemoteSide {
@@ -275,7 +276,7 @@ pub(crate) async fn open_route(
         (None, None) => checkout_dir(&st, &link),
     };
     let cwd_text = cwd.to_string_lossy().into_owned();
-    let _one = st.exec.remote.opening.lock().await;
+    let _one = st.exec.remote.opening.lock(&req.session_id).await;
     if let Some(r) = st.exec.remote.running().get(&req.session_id).filter(|r| r.live.is_alive())
         && r.link_id == link.link_id
     {

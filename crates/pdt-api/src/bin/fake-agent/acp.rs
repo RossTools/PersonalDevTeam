@@ -25,6 +25,9 @@
 //! (`allow-once`, `reject-once`, and `allow-edits-session` on an edit), `_meta.toolNotRun` for a refusal, no modes,
 //! and `edit` asks before it edits.
 //!
+//! Started in a folder holding `fake-agent-hangs`, it never answers (a hung start): it writes `fake-agent-hung` there
+//! and exits after 90 s.
+//!
 //! A session is saved at its first prompt (a marker file in the temp folder), as Devin does: loading one never
 //! prompted fails with -32016. Loading replays its history first, as Devin does.
 
@@ -393,6 +396,11 @@ impl Acp {
 }
 
 pub fn serve(args: &[String]) {
+    if std::path::Path::new("fake-agent-hangs").exists() {
+        let _ = std::fs::write("fake-agent-hung", "");
+        std::thread::sleep(Duration::from_secs(90));
+        return;
+    }
     let flag = |name: &str| args.iter().position(|a| a == name).and_then(|i| args.get(i + 1)).cloned();
     PLAIN.store(args.iter().any(|a| a == "--plain"), std::sync::atomic::Ordering::Relaxed);
     GROK.store(args.get(1).is_some_and(|a| a == "agent"), std::sync::atomic::Ordering::Relaxed);

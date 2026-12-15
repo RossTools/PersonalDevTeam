@@ -155,6 +155,10 @@ pub struct GateConfig {
     /// A choice's button text (`{"full_ci_merge": "Run full CI, then merge"}`); default: its id as words.
     #[serde(default)]
     pub titles: std::collections::BTreeMap<String, String>,
+    /// Choices the Inbox always asks again about before it takes them, even the recommended one (so never a single
+    /// Enter), each with why, as the Inbox says it (`{"hand_to_coder": "Its Coder runs the pull request's code"}`).
+    #[serde(default)]
+    pub confirm: std::collections::BTreeMap<String, String>,
     /// A pull request whose CI the Inbox shows as it is when the user looks, not as it was when asked.
     #[serde(default)]
     #[ts(optional)]
@@ -261,8 +265,10 @@ impl NodeKind for Gate {
         if let Some(a) = c.approve.as_ref().filter(|a| !c.choices.contains(a)) {
             return Err(format!("approve names {a}, which is not a choice"));
         }
-        if let Some(x) = c.offer_when.keys().chain(c.titles.keys()).find(|x| !c.choices.contains(x)) {
-            return Err(format!("when or titles names {x}, which is not a choice"));
+        if let Some(x) =
+            c.offer_when.keys().chain(c.titles.keys()).chain(c.confirm.keys()).find(|x| !c.choices.contains(x))
+        {
+            return Err(format!("when, titles or confirm names {x}, which is not a choice"));
         }
         let aliases = c.recommend.iter().flat_map(|r| r.alias.values().flat_map(AliasTo::names));
         if let Some(a) = aliases.into_iter().find(|a| !c.choices.contains(a)) {
@@ -322,6 +328,7 @@ impl NodeKind for Gate {
                             InboxChoice::new(x, c.title(x), Some(x) == primary)
                                 .outward(cx.port_outward(x))
                                 .recommended(Some(x) == recommended)
+                                .confirm(c.confirm.get(x).cloned())
                         })
                         .collect(),
                 );
@@ -412,6 +419,8 @@ mod tests {
         let ci = GateCi { repo: "o/r".into(), number: json!("12"), branch: "b".into() };
         assert_eq!(ci.body(Some("p")), Some(json!({"repo": "o/r", "number": 12, "branch": "b", "projectId": "p"})));
         let bad = json!({"question": "q", "choices": ["go"], "when": {"stop": []}});
+        assert!(Gate.check(&bad).unwrap_err().contains("stop"));
+        let bad = json!({"question": "q", "choices": ["go"], "confirm": {"stop": "why"}});
         assert!(Gate.check(&bad).unwrap_err().contains("stop"));
         // Nothing offered: every choice is, rather than a question with no answer.
         let none: GateConfig = serde_json::from_value(json!({
