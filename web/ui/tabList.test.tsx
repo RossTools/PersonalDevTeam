@@ -130,6 +130,42 @@ describe('closable tabs', () => {
     await waitFor(() => expect(tab('a')).toHaveFocus());
   });
 
+  it('focuses the tab shown next after a confirm that hands focus back to the closed tab before it goes', async () => {
+    // Like the workspace strip: selection moves at once, the closed tab's button stays until the next refresh.
+    function Confirmed() {
+      const [ids, setIds] = useState(['a', 'b', 'c']);
+      const [value, setValue] = useState('b');
+      const [asking, setAsking] = useState<null | ((ok: boolean) => void)>(null);
+      const close = (id: string) =>
+        new Promise<boolean>((resolve) => setAsking(() => resolve)).then((ok) => {
+          setAsking(null);
+          document.getElementById(`tab-${id}`)?.focus();
+          if (!ok) return;
+          setValue('c');
+          setTimeout(() => setIds((x) => x.filter((y) => y !== id)), 50);
+        });
+      return (
+        <>
+          <div role="tablist" aria-label="Open" onKeyDown={tabListKeyDown}>
+            {ids.map((id, i) => (
+              <button key={id} id={`tab-${id}`} type="button" role="tab" aria-selected={id === value}
+                tabIndex={tabIndexOf(id === value, i, true)} onKeyDown={closeTabKeyDown(() => close(id))}>
+                {id}
+              </button>
+            ))}
+          </div>
+          {asking && <button type="button" autoFocus onClick={() => asking(true)}>Close and remove</button>}
+        </>
+      );
+    }
+    render(<Confirmed />);
+    tab('b').focus();
+    fireEvent.keyDown(tab('b'), { key: 'Delete' });
+    await userEvent.click(await screen.findByRole('button', { name: 'Close and remove' }));
+    await waitFor(() => expect(screen.queryByRole('tab', { name: 'b' })).toBeNull());
+    await waitFor(() => expect(tab('c')).toHaveFocus());
+  });
+
   it('leaves other keys, modified ones and a refused close alone', async () => {
     const ask = vi.fn(() => false);
     render(<Closable ask={ask} />);

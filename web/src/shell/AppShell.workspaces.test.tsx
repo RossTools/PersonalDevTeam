@@ -263,8 +263,12 @@ describe('workspaces', () => {
     tab.focus();
     await userEvent.keyboard('{Delete}');
     dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop and close' }));
+    await userEvent.keyboard('{Tab}');
+    expect(within(dialog).getByRole('button', { name: 'Stop and close' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/tabs/tb')).toBe(true));
+    // The keyboard stays in the strip: focus goes to the tab shown next, not the page.
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Claude A/ })).toHaveFocus());
   });
 
   it('asks before closing a finished conversation\'s tab, which deletes its history', async () => {
