@@ -38,7 +38,9 @@ didn't open (from outside contributors and bots):
    - **Approve & merge** merges it once CI passes;
    - **Run full CI, then merge** first adds the labels that make your CI run more checks (such as `windows`), then
      merges once a CI run that started after them passes (a pull request that has them all already merges on its
-     CI as it is). If no CI run starts within an hour of adding them, it asks you, saying so. It's offered when the
+     CI as it is). If no CI run starts within an hour of adding them, it asks you, saying so: **Approve & merge** then
+     merges on the CI it has, and **Run full CI, then merge** again still waits for a run that started after the
+     labels went on. It's offered when the
      workflow lists those labels (**Labels that run more CI**);
    - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
      changed API, a lockfile to tidy), with the review and your note. It says to build on the pull request's branch
