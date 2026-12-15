@@ -46,6 +46,7 @@ pub mod codes {
     pub const CANNOT_RESUME: &str = "cannot_resume";
     pub const CANNOT_RETRY: &str = "cannot_retry";
     pub const CANNOT_RUN: &str = "cannot_run";
+    pub const CHANGE_CLOSED: &str = "change_closed";
     pub const CHAT_NOT_STARTABLE: &str = "chat_not_startable";
     pub const CHECKSUM_MISMATCH: &str = "checksum_mismatch";
     pub const CI_FAILED: &str = "ci_failed";
@@ -124,6 +125,7 @@ pub mod codes {
     pub const NOT_CONVERSATION: &str = "not_conversation";
     pub const NOT_EDITABLE: &str = "not_editable";
     pub const NOT_FOUND: &str = "not_found";
+    pub const NOT_HEAD: &str = "not_head";
     pub const NOT_INSTALLABLE: &str = "not_installable";
     pub const NOT_MCP: &str = "not_mcp";
     pub const NOT_PROPOSED: &str = "not_proposed";

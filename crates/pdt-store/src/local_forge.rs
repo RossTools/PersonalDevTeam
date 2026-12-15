@@ -206,6 +206,15 @@ impl Store {
         row.as_ref().map(to_run).transpose()
     }
 
+    /// Change request `id`, of any project.
+    pub async fn local_change_by_id(&self, id: i64) -> Result<Option<LocalChange>, StoreError> {
+        let row = sqlx::query(sqlx::AssertSqlSafe(format!("{CHANGE} WHERE id = ?")))
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await?;
+        row.as_ref().map(to_change).transpose()
+    }
+
     /// Starts a CI run of `command` on `head` (running).
     pub async fn add_local_ci_run(
         &self,
@@ -214,20 +223,54 @@ impl Store {
         command: &str,
         now: i64,
     ) -> Result<LocalCiRun, StoreError> {
+        self.insert_local_ci_run(change_id, head, command, CiState::Running, now).await
+    }
+
+    /// Queues a CI run of `command` on `head` (PDT-921): a re-run, which the local forge starts at its next read.
+    pub async fn queue_local_ci_run(
+        &self,
+        change_id: i64,
+        head: &str,
+        command: &str,
+        now: i64,
+    ) -> Result<LocalCiRun, StoreError> {
+        self.insert_local_ci_run(change_id, head, command, CiState::Queued, now).await
+    }
+
+    async fn insert_local_ci_run(
+        &self,
+        change_id: i64,
+        head: &str,
+        command: &str,
+        state: CiState,
+        now: i64,
+    ) -> Result<LocalCiRun, StoreError> {
         let row = sqlx::query(
-            "INSERT INTO local_ci_runs (change_id, head_sha, command, state, created_at) VALUES (?, ?, ?, 'running', \
-             ?) RETURNING id, change_id, head_sha, command, state, exit_code, created_at, ended_at",
+            "INSERT INTO local_ci_runs (change_id, head_sha, command, state, created_at) VALUES (?, ?, ?, ?, ?) \
+             RETURNING id, change_id, head_sha, command, state, exit_code, created_at, ended_at",
         )
         .bind(change_id)
         .bind(head)
         .bind(command)
+        .bind(state.name())
         .bind(now)
         .fetch_one(&self.pool)
         .await?;
         to_run(&row)
     }
 
-    /// Ends a running CI run as `state`; false when it had already ended.
+    /// Starts queued CI run `id` with `command` (the `[ci]` command now); false when it isn't queued.
+    pub async fn start_local_ci_run(&self, id: i64, command: &str) -> Result<bool, StoreError> {
+        let r =
+            sqlx::query("UPDATE local_ci_runs SET state = 'running', command = ? WHERE id = ? AND state = 'queued'")
+                .bind(command)
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Ends a running or queued CI run as `state`; false when it had already ended.
     pub async fn finish_local_ci_run(
         &self,
         id: i64,
@@ -236,7 +279,8 @@ impl Store {
         now: i64,
     ) -> Result<bool, StoreError> {
         let r = sqlx::query(
-            "UPDATE local_ci_runs SET state = ?, exit_code = ?, ended_at = ? WHERE id = ? AND state = 'running'",
+            "UPDATE local_ci_runs SET state = ?, exit_code = ?, ended_at = ? WHERE id = ? AND state IN ('running', \
+             'queued')",
         )
         .bind(state.name())
         .bind(exit_code)
@@ -315,6 +359,22 @@ mod tests {
         let runs = s.local_ci_runs(c.id).await.unwrap();
         assert_eq!((runs[0].state, runs[0].exit_code, runs[0].ended_at), (CiState::Failed, Some(2), Some(12)));
         assert_eq!(s.local_ci_run(r.id).await.unwrap().unwrap().command, "make");
+        assert_eq!(s.local_change_by_id(c.id).await.unwrap().unwrap().number, 1);
+    }
+
+    #[tokio::test]
+    async fn a_queued_run_starts_once_or_ends_unstarted() {
+        let (s, _tmp, p) = store().await;
+        let c = s.open_local_change(&p, "b", "main", "T", "h1", 10).await.unwrap();
+        let q = s.queue_local_ci_run(c.id, "h1", "make", 11).await.unwrap();
+        assert_eq!((q.state, q.ended_at), (CiState::Queued, None));
+        assert!(s.start_local_ci_run(q.id, "make test").await.unwrap());
+        assert!(!s.start_local_ci_run(q.id, "make").await.unwrap(), "already started");
+        let r = s.local_ci_run(q.id).await.unwrap().unwrap();
+        assert_eq!((r.state, r.command.as_str()), (CiState::Running, "make test"), "with the command it ran");
+        let q = s.queue_local_ci_run(c.id, "h1", "make", 12).await.unwrap();
+        assert!(s.finish_local_ci_run(q.id, CiState::Cancelled, None, 13).await.unwrap(), "a queued run ends too");
+        assert!(!s.start_local_ci_run(q.id, "make").await.unwrap());
     }
 
     #[tokio::test]

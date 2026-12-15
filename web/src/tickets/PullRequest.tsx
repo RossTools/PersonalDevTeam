@@ -2,8 +2,10 @@
 // one-badge summary and the ticket's PR details.
 import { GitPullRequest, TriangleAlert } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Badge, Link, RelativeTime, relativeTime, useNow, type BadgeTone } from '@ui';
+import { Badge, Button, Link, RelativeTime, relativeTime, useNow, type BadgeTone } from '@ui';
+import { api } from '../api/client';
 import { capitalize } from '../common/text';
+import { useAction } from '../common/useAction';
 import type { CiState } from '../api/gen/CiState';
 import type { CiStatus } from '../api/gen/CiStatus';
 import type { MergeUpdateStatus } from '../api/gen/MergeUpdateStatus';
@@ -145,6 +147,7 @@ export function PrDetails({ pr, attemptMerged = false, queueName = 'merge queue'
         <p className="text-meta text-muted-foreground">
           {jobs.length > 0 && <>Failed: {jobs.join(', ')} · </>}
           <Link href={prHref(pr, pr.ci.url)} external>{pr.local ? 'Log' : 'Run'}</Link>
+          {pr.local && <LocalCiActions ci={pr.ci} />}
         </p>
       )}
       {open && pr.queueCi && (pr.inMergeQueue || queueFailed(pr)) && (
@@ -155,6 +158,20 @@ export function PrDetails({ pr, attemptMerged = false, queueName = 'merge queue'
       )}
       <p className={cn('text-meta', pr.error ? 'text-destructive' : 'text-muted-foreground')}><PrFreshness pr={pr} /></p>
     </div>
+  );
+}
+
+/** Stop a running local CI run, or run CI on the head again (the local forge's CI, PDT-921). */
+function LocalCiActions({ ci }: { ci: CiStatus }) {
+  const run = ci.runs.find((r) => r.provider === 'local');
+  const [stop, stopping] = useAction((id: string) => api.stopLocalCi(id), { success: 'CI stopped' });
+  const [rerun, rerunning] = useAction((id: string) => api.rerunLocalCi(id), { success: 'CI runs again' });
+  if (!run) return null;
+  const running = run.state === 'running' || run.state === 'queued';
+  return running ? (
+    <> · <Button size="xs" variant="ghost" pending={stopping} onClick={() => void stop(run.id)}>Stop</Button></>
+  ) : (
+    <> · <Button size="xs" variant="ghost" pending={rerunning} onClick={() => void rerun(run.id)}>Re-run</Button></>
   );
 }
 
