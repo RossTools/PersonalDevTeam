@@ -353,7 +353,7 @@ describe('workspaces', () => {
     });
     renderWithQuery(<AppShell />);
     const list = await screen.findByRole('region', { name: 'Workspaces' });
-    await userEvent.click(screen.getByRole('button', { name: 'New workspace' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'New workspace' }));
     await userEvent.type(within(list).getByRole('textbox', { name: 'New workspace name' }), 'Spike{Enter}');
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/workspaces', body: { name: 'Spike' } }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'New workspace' }), 'focus goes back to New').toHaveFocus());
@@ -432,15 +432,16 @@ describe('workspaces', () => {
     expect(alpha).not.toHaveTextContent(/\d/);
   });
 
-  it('keeps New tab outside the scrolling strip, and opens the chooser from the Agents heading too', async () => {
+  it('keeps New tab outside the scrolling strip, and opens the chooser from the Sessions list\'s New too', async () => {
     stubWorkspaces();
     renderWithQuery(<AppShell />);
     const tabs = await screen.findByRole('tablist', { name: 'Tabs' });
     await within(tabs).findByRole('tab', { name: /Claude A/ });
     expect(within(tabs).queryByRole('button', { name: 'New tab' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New tab' })).toBeEnabled();
-    const agents = screen.getByRole('region', { name: 'Agents' });
-    await userEvent.click(within(agents).getByRole('button', { name: 'Start a new tab' }));
+    // The list's New starts a session; the Agents heading has no button of its own.
+    expect(within(screen.getByRole('region', { name: 'Agents' })).queryByRole('button')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     expect(screen.getByRole('dialog', { name: 'New tab' })).toBeInTheDocument();
   });
 
