@@ -4,6 +4,7 @@
 // the list (PDT-227).
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, CircleAlert, CircleArrowRight, Inbox, Sun, Sunrise } from 'lucide-react';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import { cn } from '@ui/lib/utils';
 import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton } from '@ui';
 import type { Project } from '../api/gen/Project';
@@ -91,6 +92,9 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   const [openId, setOpenId] = useState<string | null>(null);
   const [completing, setCompleting] = useState<ReadonlySet<string>>(new Set());
   const timers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
+  const keep = useKeepFocus();
+  const addBox = useRef<HTMLDivElement>(null);
+  const rowsBox = useRef<HTMLDivElement>(null);
   const now = new Date();
   const project = projects.find((p) => p.id === projectId) ?? null;
   const active = filter === 'project' && project ? 'project' : 'all';
@@ -114,7 +118,28 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
     const position = positionFor(group, id, targetId, where);
     if (position !== null) void actions.patch(id, { position });
   };
+  // A row that leaves (ticked into Completed, which may be folded; deleted) takes its focused control with it: focus
+  // goes to the row in its place (the one before, when it was the last), else quick add.
+  const addInput = () => addBox.current?.querySelector<HTMLElement>('input');
+  const rowsNow = (box: HTMLElement | null) => (box?.isConnected ? [...box.querySelectorAll<HTMLElement>('li[id^="todo-"]')] : []);
+  const keepFocusFrom = (id: string) => {
+    const box = rowsBox.current;
+    const from = document.getElementById(`todo-${id}`);
+    if (!from) return;
+    const at = Math.max(0, rowsNow(box).indexOf(from));
+    keep(from, () => {
+      const rows = rowsNow(box);
+      return rows[Math.min(at, rows.length - 1)]?.querySelector<HTMLElement>('input, button') ?? addInput();
+    });
+  };
+  // Clear takes the Completed section away: focus goes to the last open row, else quick add.
+  const clearCompleted = (from: Element) => {
+    const box = rowsBox.current;
+    keep(from, () => rowsNow(box).at(-1)?.querySelector<HTMLElement>('input, button') ?? addInput());
+    actions.remove(done.map((t) => t.id), 'Cleared completed');
+  };
   const tick = (t: Todo, isDone: boolean) => {
+    keepFocusFrom(t.id);
     void actions.patch(t.id, { done: isDone });
     const timer = timers.current.get(t.id);
     if (timer) clearTimeout(timer);
@@ -194,7 +219,13 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
       completing={completing.has(t.id)}
       onOpen={() => setOpenId(t.id)}
       onPatch={(p) => (p.done !== undefined ? tick(t, p.done) : void actions.patch(t.id, p))}
-      onDelete={() => (!t.done && t.recurrence ? setDeleting(t) : actions.remove([t.id], 'Deleted'))}
+      onDelete={() => {
+        if (!t.done && t.recurrence) setDeleting(t);
+        else {
+          keepFocusFrom(t.id);
+          actions.remove([t.id], 'Deleted');
+        }
+      }}
       onLink={() => setLinking(t)}
       onRepeat={() => editRepeat(t)}
       onOpenTicket={openTicket}
@@ -212,6 +243,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   const removeRepeating = (t: Todo, series: 'only' | 'series') => {
     setDeleting(null);
     if (t.id === openId) setOpenId(null);
+    else keepFocusFrom(t.id);
     actions.remove([t.id], series === 'only' ? 'Deleted this one' : 'Stopped the series', series);
   };
   const opened = openId ? all.find((t) => t.id === openId) : undefined;
@@ -256,7 +288,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
           </MenuButton>
           {trailing}
         </div>
-        <div className="shrink-0 px-3 pb-2">
+        <div ref={addBox} className="shrink-0 px-3 pb-2">
           <QuickAdd
             now={now}
             projects={projects}
@@ -271,7 +303,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
             })}
           />
         </div>
-        <div className="flex min-h-0 flex-1 flex-col overflow-auto px-1.5 pb-3">
+        <div ref={rowsBox} className="flex min-h-0 flex-1 flex-col overflow-auto px-1.5 pb-3">
           {todos.isPending && <Skeleton lines={4} label="Loading todos" />}
           <LoadError what="Todos" error={todos.error} />
           {todos.isSuccess && open.length === 0 && done.length === 0 && (
@@ -311,7 +343,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
                 className="px-1"
                 triggerClassName="flex-1 text-muted-foreground"
                 actions={
-                  <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" onClick={() => actions.remove(done.map((t) => t.id), 'Cleared completed')}>
+                  <Button variant="ghost" size="sm" className="font-normal text-muted-foreground" onClick={(e) => clearCompleted(e.target)}>
                     Clear
                   </Button>
                 }

@@ -56,7 +56,8 @@ interface Row extends TreeNode {
 }
 
 /** Rows are keyed by kind so a step, a port and a reference never share a key. */
-const stepKey = (id: string) => `step:${id}`;
+/** A step's row key in the outline's tree. */
+export const stepKey = (id: string) => `step:${id}`;
 
 export function OutlineView({ doc, onChange, catalog, check, selected, onSelect, readOnly = false, path }: OutlineViewProps) {
   const edit = readOnly || !onChange ? undefined : onChange;
