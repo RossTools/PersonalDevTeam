@@ -47,6 +47,8 @@ pub struct FakeForge {
     pub change_comments_added: Mutex<Vec<(u32, Option<u64>, String)>>,
     /// Comments added to issues: repo, number, body.
     pub issue_comments: Mutex<Vec<(String, u64, String)>>,
+    /// `comment_issue` adds the comment, then fails with this (GitHub failing after it took the comment).
+    pub comment_error: Mutex<Option<String>>,
     /// Issues opened: repo and what was asked (each is also added to [`FakeForge::issues`], numbered from 500).
     pub created_issues: Mutex<Vec<(String, NewIssue)>>,
     /// Labels added to issues: repo, number, labels (also put on the issue, when [`FakeForge::issues`] has it).
@@ -117,6 +119,7 @@ impl Default for FakeForge {
             closed: Default::default(),
             change_comments_added: Default::default(),
             issue_comments: Default::default(),
+            comment_error: Default::default(),
             created_issues: Default::default(),
             added_labels: Default::default(),
             label_error: Default::default(),
@@ -615,6 +618,9 @@ impl Forge for FakeForge {
         self.failing()?;
         let mut all = self.issue_comments.lock().unwrap();
         all.push((repo.into(), number, body.into()));
+        if let Some(e) = self.comment_error.lock().unwrap().clone() {
+            return Err(ForgeError::Failed(e));
+        }
         Ok(format!("https://github.com/{repo}/issues/{number}#issuecomment-{}", all.len()))
     }
     fn add_labels(&self, repo: &str, number: u64, labels: &[String]) -> Result<(), ForgeError> {
