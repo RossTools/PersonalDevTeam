@@ -17,7 +17,7 @@ import type { EditResult } from './gen/EditResult';
 import type { ImportDocument } from './gen/ImportDocument';
 import type { NewDocument } from './gen/NewDocument';
 import type { ProjectDocumentSettings } from './gen/ProjectDocumentSettings';
-import type { FoundFile } from './gen/FoundFile';
+import type { FoundFiles } from './gen/FoundFiles';
 import type { SavedImage } from './gen/SavedImage';
 import type { UploadedDocument } from './gen/UploadedDocument';
 
@@ -38,9 +38,9 @@ export const documentsApi = {
   /** The providers, and where new documents (in `project`) go. */
   documentProviders: (project?: string | null) =>
     request<DocumentProvidersView>(`/api/documents/providers${queryString({ project: project ?? undefined })}`),
-  /** A provider's files to import (its picker). */
+  /** A provider's files to import (its picker), and whether it stopped looking before the end. */
   providerFiles: (provider: string, q: string, kind?: DocumentKind) =>
-    request<FoundFile[]>(`/api/documents/providers/${enc(provider)}/files${queryString({ q, kind })}`),
+    request<FoundFiles>(`/api/documents/providers/${enc(provider)}/files${queryString({ q, kind })}`),
   createDocument: (d: NewDocument) =>
     request<Document>('/api/documents', { method: 'POST', body: JSON.stringify({ ...d, by: 'user' } satisfies NewDocument) }),
   importDocument: (d: ImportDocument) =>

@@ -18,7 +18,7 @@ use crate::routes::AppState;
 use crate::workflow::catalog::BoxFut;
 pub use pdt_core::document::{
     CommentAnchor, CommentReply, DocumentComment, DocumentContent, DocumentEdit, DocumentKind, ProviderCapabilities,
-    ProviderFile, ProviderInfo, ProviderPicker,
+    ProviderFile, ProviderInfo, ProviderPicker, ProviderSearch,
 };
 use pdt_core::ticket::Actor;
 use std::sync::Arc;
@@ -99,8 +99,9 @@ pub trait DocumentProvider: Send + Sync {
     /// Its content: a doc as Markdown, a sheet as its sheets of cells (values and formulas).
     fn read<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<DocumentContent>>;
 
-    /// Files to import or link, by words in their names (all of them for none), newest first.
-    fn search<'a>(&'a self, _q: &'a str, _kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<Vec<ProviderFile>>> {
+    /// Files to import or link, by words in their names (all of them for none), newest first, and whether it stopped
+    /// looking before the end.
+    fn search<'a>(&'a self, _q: &'a str, _kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<ProviderSearch>> {
         unsupported(&format!("{} can't search for documents", self.label()))
     }
     /// Makes a document.
@@ -387,11 +388,7 @@ pub mod testing {
                 Ok(c)
             }))
         }
-        fn search<'a>(
-            &'a self,
-            q: &'a str,
-            kind: Option<DocumentKind>,
-        ) -> BoxFut<'a, ProviderResult<Vec<ProviderFile>>> {
+        fn search<'a>(&'a self, q: &'a str, kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<ProviderSearch>> {
             if !self.caps().search {
                 return unsupported("this provider can't search");
             }
@@ -404,7 +401,7 @@ pub mod testing {
                 .filter(|f| kind.is_none_or(|k| k == f.kind))
                 .collect();
             out.reverse();
-            ready(Ok(out))
+            ready(Ok(out.into()))
         }
         fn create<'a>(&'a self, new: NewFile) -> BoxFut<'a, ProviderResult<ProviderFile>> {
             if !self.caps().create {
