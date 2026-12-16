@@ -8,10 +8,11 @@
 //! every change of a base branch (PDT-883).
 
 use super::action::{Action, ActionCx, Approval, ToolFace};
-use super::forge::{CommentOut, Here, here_in, tool};
+use super::forge::{CommentOut, Here, here_in, names, tool};
 use crate::workflow::catalog::BoxFut;
 use pdt_core::integration::ToolDecl;
 use pdt_core::pr::PrState;
+use pdt_core::text::and_list;
 use pdt_forge::{ChangeRequest, MAX_COMMENT, Reviewer};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -30,26 +31,6 @@ async fn approval(cx: &ActionCx<'_>, number: Option<u32>, project: Option<&str>)
 /// `#812`, or "the pull request" for the session's own.
 fn which(number: Option<u32>) -> String {
     number.map_or_else(|| "the pull request".into(), |n| format!("#{n}"))
-}
-
-/// Names trimmed, empty ones dropped, each once.
-fn names(list: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for n in list.iter().map(|n| n.trim()).filter(|n| !n.is_empty()) {
-        if !out.iter().any(|o| o == n) {
-            out.push(n.to_string());
-        }
-    }
-    out
-}
-
-/// `a`, `a and b`, `a, b and c`.
-fn and_list(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
 }
 
 /// Why `text` is too long for a description, if it is: the forge would cut it (PDT-922), and with a section, perhaps
@@ -111,6 +92,10 @@ pub struct ChangeRequestEdit;
 impl Action for ChangeRequestEdit {
     type Input = EditInput;
     type Output = Changed;
+
+    fn titles_calls(&self) -> bool {
+        true
+    }
 
     fn tool(&self) -> ToolFace {
         tool(
@@ -266,6 +251,10 @@ impl Action for ChangeRequestLabels {
     type Input = LabelsInput;
     type Output = LabelsOutput;
 
+    fn titles_calls(&self) -> bool {
+        true
+    }
+
     fn tool(&self) -> ToolFace {
         tool(
             ToolDecl::new("change_request_labels", "Add or remove a pull request's labels").open_world().public().pm(),
@@ -337,6 +326,10 @@ pub struct ChangeRequestReviewers;
 impl Action for ChangeRequestReviewers {
     type Input = ReviewersInput;
     type Output = Changed;
+
+    fn titles_calls(&self) -> bool {
+        true
+    }
 
     fn tool(&self) -> ToolFace {
         tool(
@@ -444,6 +437,10 @@ pub struct ChangeRequestThreads;
 impl Action for ChangeRequestThreads {
     type Input = ThreadsInput;
     type Output = ThreadsOutput;
+
+    fn titles_calls(&self) -> bool {
+        true
+    }
 
     fn tool(&self) -> ToolFace {
         tool(
@@ -553,6 +550,10 @@ impl Action for ChangeRequestUpdateBranch {
     type Input = UpdateBranchInput;
     type Output = Changed;
 
+    fn titles_calls(&self) -> bool {
+        true
+    }
+
     fn tool(&self) -> ToolFace {
         tool(
             ToolDecl::new(
@@ -636,6 +637,10 @@ pub struct ChangeRequestClose;
 impl Action for ChangeRequestClose {
     type Input = CloseInput;
     type Output = Changed;
+
+    fn titles_calls(&self) -> bool {
+        true
+    }
 
     fn tool(&self) -> ToolFace {
         tool(

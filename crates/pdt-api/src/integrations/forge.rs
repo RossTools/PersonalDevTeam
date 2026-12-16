@@ -52,23 +52,20 @@ impl Integration for ForgeTools {
     /// PDT-879: a call that changes a pull request or an issue is titled with what it changes and on which ("edit the
     /// description of #812"), on its approval card, Inbox item and in the transcript.
     fn approval_title(&self, tool: &str, input: &Value) -> Option<String> {
-        if !EDIT_TOOLS.contains(&tool) {
-            return None;
-        }
-        self.actions().into_iter().find(|a| a.decl().name == tool)?.call_title(input)
+        self.actions().into_iter().find(|a| a.decl().name == tool && a.titles_calls())?.call_title(input)
     }
 }
 
-/// The tools that change a pull request or an issue (PDT-879), titled by each call.
-const EDIT_TOOLS: [&str; 7] = [
-    "change_request_edit",
-    "change_request_labels",
-    "change_request_reviewers",
-    "change_request_threads",
-    "change_request_update_branch",
-    "change_request_close",
-    "issue_edit",
-];
+/// Names trimmed, a leading `@` dropped, empty ones left out, each once.
+pub(super) fn names(list: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for n in list.iter().map(|n| n.trim().trim_start_matches('@')).filter(|n| !n.is_empty()) {
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    out
+}
 
 /// The calling session's project forge and branch, and its own ticket attempt (not a workflow step's: a Reviewer's
 /// session reads that attempt's CI but opens and merges nothing).
@@ -770,5 +767,33 @@ impl Action for ChangeRequestMerge {
                 Err(r) => Err(r.reason),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Every tool the PM has that changes a pull request or an issue is titled by each call, and its calls have a title.
+    #[test]
+    fn the_pms_edit_tools_title_each_call() {
+        let mut titled = 0;
+        for a in ForgeTools.actions() {
+            let d = a.decl();
+            assert_eq!(a.titles_calls(), d.pm && !d.read_only, "{}", d.name);
+            let title = [json!({"number": 7}), json!({"number": 7, "comment": "c"})]
+                .iter()
+                .find_map(|args| ForgeTools.approval_title(d.name, args));
+            assert_eq!(title.is_some(), a.titles_calls(), "{}: {title:?}", d.name);
+            titled += usize::from(a.titles_calls());
+        }
+        assert_eq!(titled, 7);
+    }
+
+    #[test]
+    fn names_are_trimmed_and_given_once() {
+        let given = [" al ".into(), "@al".into(), "".into(), "o/core".into()];
+        assert_eq!(names(&given), ["al", "o/core"]);
     }
 }

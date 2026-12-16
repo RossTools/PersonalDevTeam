@@ -15,7 +15,7 @@ use pdt_core::bug_report::{
 };
 use pdt_core::forge::ForgeKind;
 use pdt_core::release::TokenState;
-use pdt_forge::{Forge, ForgeError, NewIssue};
+use pdt_forge::{Forge, NewIssue};
 use pdt_github::login::GITHUB_HOST;
 use pdt_update::UpdateError;
 use serde::{Deserialize, Serialize};
@@ -387,16 +387,6 @@ fn issue_error(e: UpdateError, repo: &str) -> ApiError {
     }
 }
 
-fn login_error(e: ForgeError, repo: &str) -> ApiError {
-    match e {
-        ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
-        ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
-        ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {
-            ApiError::upstream(codes::GITHUB_ERROR, format!("GitHub did not take the report on {repo}: {m}"))
-        }
-    }
-}
-
 /// Files a report where the setting says. `by_session`: an agent's `report_bug` (recorded on a local ticket).
 pub(crate) async fn file(
     st: &AppState,
@@ -492,9 +482,10 @@ pub(crate) async fn file(
                     let labels = ISSUE_LABELS.iter().map(|l| l.to_string()).collect();
                     let new = NewIssue { title, body, labels };
                     let r = repo.clone();
-                    let issue = crate::routes::blocking(move || forge.create_issue(&r, &new))
-                        .await?
-                        .map_err(|e| login_error(e, &repo))?;
+                    let issue = crate::routes::blocking(move || forge.create_issue(&r, &new)).await?.map_err(|e| {
+                        let prefix = format!("GitHub did not take the report on {repo}: ");
+                        crate::forge::api_error(e, codes::GITHUB_ERROR, &prefix)
+                    })?;
                     pdt_update::Issue { number: issue.number, url: issue.url }
                 }
                 Filer::Token(token) => client
