@@ -6,7 +6,7 @@
 #
 # Options (or the environment variables beside them):
 #   --channel stable|nightly  PDT_CHANNEL   the newest stable release (the default), or the newest nightly build
-#   --version X.Y.Z           PDT_VERSION   an exact release
+#   --version X.Y.Z           PDT_VERSION   an exact release (the only way to install one older than the floor below)
 #   --force                   PDT_FORCE=1   install again over an existing install
 #   --yes                     PDT_YES=1     answer yes to questions (Linux: keep PDT running after you log out)
 #   GITHUB_TOKEN                            optional: only for a private fork, or when GitHub's rate limit is used up
@@ -21,7 +21,8 @@
 #
 # For tests only: PDT_INSTALL_API (GitHub's API, https://api.github.com), PDT_INSTALL_WEB (where releases download
 # from, https://github.com), PDT_INSTALL_LOCAL (where a running PDT answers, http://127.0.0.1:7420),
-# PDT_INSTALL_SYSTEM_APPS (/Applications) and PDT_INSTALL_SIGNING_KEY (the key below).
+# PDT_INSTALL_SYSTEM_APPS (/Applications), PDT_INSTALL_SIGNING_KEY (the key below) and PDT_INSTALL_MIN_VERSION (the
+# floor below).
 
 set -eu
 
@@ -40,6 +41,11 @@ pdt_install() {
 	# until releases are signed: then SHA256SUMS alone is checked.
 	signing_key=""
 	signing_key="${PDT_INSTALL_SIGNING_KEY:-$signing_key}"
+	# The oldest release the newest one may be (X.Y.Z): the newest stable release when the website was built, which
+	# writes it here (site/src/install-floor.mjs). A release GitHub marks latest, or a nightly, that is older is refused,
+	# so whoever can mark an old signed release latest can't hand it to new installs. Empty: no floor.
+	min_version=""
+	min_version="${PDT_INSTALL_MIN_VERSION:-$min_version}"
 	api="${PDT_INSTALL_API:-https://api.github.com}"
 	web="${PDT_INSTALL_WEB:-https://github.com}"
 	local_url="${PDT_INSTALL_LOCAL:-http://127.0.0.1:$port}"
@@ -200,6 +206,15 @@ pdt_install() {
 		assets <"$tmp/release.json" >"$tmp/assets"
 	fi
 	if [ -z "$tag" ]; then no_nightly; fi
+	# Only the newest release is checked: an exact --version is the user's choice.
+	if [ -z "$version" ]; then
+		if [ "$channel" = stable ] && ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+			die "GitHub's newest release is $tag, which is not a stable release, so it was not installed. Report it: https://github.com/$repo/security. To install a release anyway, name it with --version."
+		fi
+		if below_floor "$tag"; then
+			die "GitHub's newest release is $tag, older than $min_version, the oldest this installer takes, so it was not installed. Report it: https://github.com/$repo/security. To install an older release anyway, name it with --version."
+		fi
+	fi
 
 	# SHA256SUMS lists the release's files: the one for this system is picked from it.
 	if ! download SHA256SUMS "$tmp/SHA256SUMS"; then
@@ -400,6 +415,19 @@ nightly_tag() {
 	field tag_name | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-nightly\.[0-9.]+)?$' | head -n 1
 }
 
+# Whether tag $1 (vX.Y.Z, or vX.Y.Z-<pre-release>) is older than min_version (X.Y.Z). A pre-release of the floor's own
+# version is older. Fails when there is no floor.
+below_floor() {
+	[ -n "$min_version" ] || return 1
+	v="${1#v}"
+	case "$v" in *-*) pre=1 ;; *) pre=0 ;; esac
+	awk -v a="${v%%-*}" -v b="$min_version" -v pre="$pre" 'BEGIN {
+		split(a, x, "."); split(b, y, ".")
+		for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) exit 0; if (x[i] + 0 > y[i] + 0) exit 1 }
+		exit !pre
+	}'
+}
+
 no_nightly() {
 	die "found no nightly build of $product (the releases: https://github.com/$repo/releases)."
 }
@@ -481,7 +509,7 @@ Installs Personal Dev Team (PDT) on macOS or Linux.
   curl -fsSL https://pdt.dev/install.sh | sh -s -- [options]
 
   --channel stable|nightly  the newest stable release (default), or the newest nightly build
-  --version X.Y.Z           an exact release
+  --version X.Y.Z           an exact release, even an older one
   --force                   install again over an existing install
   --yes                     answer yes to questions
   -h, --help                this help

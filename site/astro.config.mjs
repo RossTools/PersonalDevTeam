@@ -8,6 +8,7 @@ import { docId, MOVED, presentSections } from './src/docs-pages.mjs';
 import { sharedHead } from './src/head.mjs';
 import { siteUrl } from './src/site-url.mjs';
 import { SITE_NAME, TAGLINE } from './src/brand.mjs';
+import { installFloor } from './src/install-floor.mjs';
 
 // Starlight's `autogenerate` only sees src/content/docs, and the docs live in the repository's docs/: the user docs
 // sections are listed in docs-pages.mjs, each page labelled with its title. Contributing also lists the developer
@@ -33,6 +34,8 @@ export default defineConfig({
     processor: unified({ remarkPlugins: [remarkDocsLinks] }),
   },
   integrations: [
+    // The install scripts refuse a newest release older than the newest stable one at build time.
+    installFloor(),
     starlight({
       // Titles read "Page · PDT (Personal Dev Team)", as on the landing frame's pages (brand.mjs `pageTitle`).
       title: SITE_NAME,

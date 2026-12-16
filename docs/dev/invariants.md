@@ -25,7 +25,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   release's tag and `SHA256SUMS`, and the asset only once it matches. On macOS pdt-host also runs `codesign --verify`
   against `brand::MACOS_TEAM_ID` on the extracted `.app` before it removes quarantine and swaps it in. The install
   scripts pin the same key (a test checks) and check the same signature, and install.sh checks a fresh `.app` against
-  the same Team ID and bundle id. Pinning a key or changing it:
+  the same Team ID and bundle id. A signature binds a release, not that it is current, so the install scripts also
+  refuse a newest release that isn't a plain `vX.Y.Z` (on the stable channel) or is older than the floor the website's
+  build writes into them (`site/src/install-floor.mjs`); only an exact `--version` gets past it. Pinning a key or changing it:
   [SDLC.md](../SDLC.md) "Release signing". Downloads follow redirects only to https, and pdt-host extracts an update
   into a fresh owner-only folder (`install::staging_beside`), never one with a fixed name another user could prepare.
 - **A clone by URL is never left half-made where the user's retry goes.** git writes into a staging folder beside the
