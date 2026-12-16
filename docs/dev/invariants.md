@@ -39,8 +39,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   shutdown kills the whole group (`cloning::kill_tree`), so no transport helper goes on downloading into the removed
   folder. It never prompts: `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `credential.interactive=never`, and
   `-o BatchMode=yes` on ssh. Clone, fetch and push run the user's own ssh, picked as their terminal's git would
-  (`ssh::ssh_command`: `GIT_SSH_COMMAND`, then `core.sshCommand`, then `GIT_SSH`, else PDT's own), with BatchMode
-  added when it runs ssh; PDT sets `GIT_SSH_COMMAND`, which would otherwise hide `core.sshCommand` and `GIT_SSH`.
+  (`ssh::ssh_command`: `GIT_SSH_COMMAND`, then `core.sshCommand` from the user's global or system config, then
+  `GIT_SSH`, else PDT's own), with BatchMode added when it runs ssh; PDT sets `GIT_SSH_COMMAND`, which would otherwise
+  hide `core.sshCommand` and `GIT_SSH`.
 - **A clone by URL checks what would refuse its project before git starts.** The key in use and a repository that is
   a remote project here are checked in `project_clones::clone` before the job starts, and again by `projects::add`
   (a race), so a long download is never thrown away over them. A finished clone stays on `GET /projects/clones`
@@ -273,8 +274,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `core.fsmonitor=false` (a repository's `core.fsmonitor` is a command `git status` runs). Its reads of a working
   tree (`git status`, `git diff`) turn off the clean filters the repository's own config sets up, Git LFS's aside
   (pdt-git `repo_config`), but never a write's, which would store or check out the wrong content. Every `git diff`
-  has `--no-ext-diff --no-textconv`, fetch and push set `GIT_SSH_COMMAND` (which outranks `core.sshCommand`), and
-  `git worktree add` runs the hooks and filters on purpose (a Start). PDT's own commits
+  has `--no-ext-diff --no-textconv`, clone, fetch and push set `GIT_SSH_COMMAND` (which outranks `core.sshCommand`)
+  to the user's own command, never the repository's `core.sshCommand` (`ssh::core_ssh_command` reads only the global
+  and system scopes, with their includes), and `git worktree add` runs the hooks and filters on purpose (a Start).
+  PDT's own commits
   (`PDT_COMMIT_CONFIG`) run no hooks, and a branch, base or commit from a request or a forge goes after
   `--end-of-options`. Bases are checked before they are stored: a project's base names a branch of its repository
   (pdt-api `projects::valid_base`), a Start's base a commit, and a forge's head SHA is used only when it is a full

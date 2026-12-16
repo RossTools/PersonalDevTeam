@@ -163,14 +163,11 @@ mod tests {
         assert!(push(&mine, "--upload-pack=x", &["main"], t).is_err(), "a remote is never an option");
     }
 
-    /// A repository's `core.sshCommand` is what git runs for a fetch (a second account's key), not PDT's own ssh,
-    /// in batch mode. The stand-in is named `ssh` and notes the arguments it was given.
+    /// A repository's own `core.sshCommand` is never run (PDT-919): one in a repository from an archive would run a
+    /// command on a fetch. The stand-in notes that it ran.
     #[cfg(unix)]
     #[test]
-    fn fetches_with_the_repositorys_core_ssh_command() {
-        if std::env::var_os("GIT_SSH_COMMAND").is_some() {
-            return; // The variable comes first: this host's own would be run instead.
-        }
+    fn a_fetch_never_runs_the_repositorys_core_ssh_command() {
         use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let bin = tmp.path().join("bin");
@@ -185,8 +182,6 @@ mod tests {
         git(&repo, &["config", "core.sshCommand", &format!("{} -i work_key", ssh.display())]);
 
         assert!(crate::fetch(&repo, "origin", "main", REMOTE_TIMEOUT).is_err());
-        let said = std::fs::read_to_string(&said).expect("git ran the configured ssh");
-        assert!(said.starts_with("-i work_key -o BatchMode=yes "), "{said}");
-        assert!(said.contains("example.invalid"), "{said}");
+        assert!(!said.exists(), "the repository's core.sshCommand ran");
     }
 }
