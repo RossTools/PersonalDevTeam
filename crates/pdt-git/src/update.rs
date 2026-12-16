@@ -72,7 +72,7 @@ pub fn merge_in_progress(worktree: &Path) -> bool {
 
 /// The files with unresolved conflicts.
 pub fn unmerged_files(worktree: &Path) -> Result<Vec<String>, GitError> {
-    let out = run(worktree, &["diff", "--name-only", "--diff-filter=U", "-z"])?;
+    let out = run(worktree, &["diff", "--no-ext-diff", "--no-textconv", "--name-only", "--diff-filter=U", "-z"])?;
     let mut files: Vec<String> = out.split('\0').filter(|s| !s.is_empty()).map(String::from).collect();
     files.dedup();
     Ok(files)
@@ -126,7 +126,7 @@ pub fn undo_merge(worktree: &Path, commit: &str) -> Result<(), GitError> {
 
 /// `git diff` of the conflicted `files` (the conflict markers, against both sides).
 pub fn conflict_diff(worktree: &Path, files: &[String]) -> String {
-    let mut args = vec!["diff", "--no-color", "--"];
+    let mut args = vec!["diff", "--no-ext-diff", "--no-textconv", "--no-color", "--"];
     args.extend(files.iter().map(String::as_str));
     match git_with_env(worktree, &args, &[]) {
         Ok(Ok(s)) => s,
