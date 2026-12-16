@@ -13,7 +13,8 @@ const icons: Record<AlertTone, ReactNode> = {
 
 /**
  * An inline message (form errors, warnings, notes). Errors are `role=alert` (announced); the others are
- * `role=status`. `action` is a node (usually a small Button) on the right.
+ * `role=status`. `action` is a node (usually a small Button) on the right; in a narrow Alert (a phone) it goes under the
+ * text, so the text keeps the width.
  */
 export function Alert({
   tone = 'info',
@@ -39,14 +40,15 @@ export function Alert({
       variant={tone}
       role={tone === 'error' ? 'alert' : 'status'}
       tabIndex={tabIndex}
-      className={cn('outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
+      className={cn('@container flex-wrap outline-none focus-visible:ring-2 focus-visible:ring-ring', className)}
     >
       {icons[tone]}
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
         {title && <AlertTitle>{title}</AlertTitle>}
         {children && <AlertDescription>{children}</AlertDescription>}
       </div>
-      {action && <AlertAction>{action}</AlertAction>}
+      {/* Under the text, in line with it (past the icon), until the Alert is wide enough to keep it on the right. */}
+      {action && <AlertAction className="basis-full pl-6 @sm:basis-auto @sm:pl-0">{action}</AlertAction>}
     </AlertPrimitive>
   );
 }
