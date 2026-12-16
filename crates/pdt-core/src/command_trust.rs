@@ -2,7 +2,8 @@
 //! `.pdt/project.toml` (and the host overrides, which any API caller can write) can run anything: runs and tests, the
 //! local forge's CI, regeneration rules. PDT runs one only once the user approved its exact text in PDT; an approval
 //! is kept as the command's fingerprint, so a changed command (in a worktree an agent edited, on a branch, in a freshly
-//! cloned repository) asks again. Pure.
+//! cloned repository) asks again. The commands a repository's own git settings name for fetches, pushes and merges
+//! are approved the same way (PDT-935). Pure.
 
 use crate::runconfig::{RunConfig, RunDef};
 use serde::Serialize;
@@ -59,6 +60,12 @@ pub fn of_ci(cmd: &str) -> ConfigCommand {
 /// A `[[merge.regenerate]]` rule's `run`, for the files its `paths` match.
 pub fn of_regenerate(run: &str, paths: &[String]) -> ConfigCommand {
     command(format!("regenerating {}", paths.join(", ")), None, run, &BTreeMap::new())
+}
+
+/// A setting in the repository's own git config that names a command PDT's fetches, pushes or merges would run
+/// (`credential.helper`, a merge driver; PDT-935).
+pub fn of_git_setting(key: &str, value: &str) -> ConfigCommand {
+    command(format!("git setting {key}"), None, value, &BTreeMap::new())
 }
 
 /// Every command `config` names, one per fingerprint (with all that use it), in the order they appear.

@@ -321,11 +321,14 @@ fn merge_tree(repo: &Path, base: &str, branch: &str) -> Result<(String, Vec<Stri
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
         cmd.env_remove(var);
     }
+    let args = ["-c", "core.quotepath=off", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, branch];
+    // The repository's own merge drivers run once the user approves them (PDT-935).
+    let args = crate::repo_commands::guard(&mut cmd, repo, &args);
     let out = cmd
         .args(crate::PDT_GIT_CONFIG)
         .arg("-C")
         .arg(repo)
-        .args(["-c", "core.quotepath=off", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, branch])
+        .args(&args)
         .output()
         .map_err(|e| GitError::Command(e.to_string()))?;
     let code = out.status.code();

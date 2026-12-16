@@ -13,6 +13,7 @@ mod manage;
 mod merge;
 mod pull;
 mod remote;
+mod repo_commands;
 mod repo_config;
 mod review;
 mod update;
@@ -25,6 +26,7 @@ pub use manage::*;
 pub use merge::*;
 pub use pull::*;
 pub use remote::*;
+pub use repo_commands::{RepoCommand, allow_repo_commands, repo_commands};
 pub use review::*;
 pub use update::*;
 
@@ -118,7 +120,8 @@ fn identity_with_env(dir: &Path, env: &[(&str, &str)]) -> Result<Identity, GitEr
 
 /// Settings for every git command PDT runs: a repository's own `core.fsmonitor` is a command git runs on `git status`
 /// and friends, so a repository folder from an archive could run code the moment PDT reads it (PDT-417). Its clean
-/// filters are turned off on reads too (`repo_config`), and its diff drivers by `--no-ext-diff --no-textconv` (PDT-890).
+/// filters are turned off on reads too (`repo_config`), and its diff drivers by `--no-ext-diff --no-textconv` (PDT-890);
+/// the commands its settings name for fetches, pushes and merges run once the user approves them (`repo_commands`).
 const PDT_GIT_CONFIG: [&str; 2] = ["-c", "core.fsmonitor=false"];
 
 /// Whether `s` is a full commit id (SHA-1 or SHA-256, lowercase hex), as a forge reports one.
@@ -192,7 +195,8 @@ fn git_once(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result
     // the agent's own git command fails at that moment (PDT-335). Writes still take the locks they need.
     cmd.env("GIT_OPTIONAL_LOCKS", "0");
     repo_config::guard_worktree_read(&mut cmd, dir, args);
-    let output = cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(args).output().map_err(|e| {
+    let args = repo_commands::guard(&mut cmd, dir, args);
+    let output = cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(&args).output().map_err(|e| {
         if e.kind() == ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
     })?;
     if output.status.success() {
@@ -222,7 +226,8 @@ fn git_bytes(dir: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Result<V
         cmd.env_remove(var);
     }
     repo_config::guard_worktree_read(&mut cmd, dir, args);
-    cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
+    let args = repo_commands::guard(&mut cmd, dir, args);
+    cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(&args).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
