@@ -5,7 +5,7 @@
 # `irm | iex` takes no arguments, so the options are environment variables, set first:
 #
 #   $env:PDT_CHANNEL = 'nightly'   # the newest nightly build instead of the newest stable release
-#   $env:PDT_VERSION = '0.3.0'     # an exact release
+#   $env:PDT_VERSION = '0.3.0'     # an exact release (the only way to install one older than the floor in Install-Pdt)
 #   $env:PDT_FORCE = '1'           # install again over an existing install
 #   $env:GITHUB_TOKEN = '...'      # optional: only for a private fork, or when GitHub's rate limit is used up
 #
@@ -20,8 +20,8 @@
 # which would close the PowerShell window `iex` runs in.
 #
 # For tests only: PDT_INSTALL_API (GitHub's API, https://api.github.com), PDT_INSTALL_WEB (where releases download
-# from, https://github.com), PDT_INSTALL_LOCAL (where a running PDT answers, http://127.0.0.1:7420) and
-# PDT_INSTALL_SIGNING_KEY (the release signing key).
+# from, https://github.com), PDT_INSTALL_LOCAL (where a running PDT answers, http://127.0.0.1:7420),
+# PDT_INSTALL_SIGNING_KEY (the release signing key) and PDT_INSTALL_MIN_VERSION (the floor).
 
 param(
     [string]$Channel = $env:PDT_CHANNEL,
@@ -90,6 +90,21 @@ function Get-LatestTag([string]$url) {
     return $null
 }
 
+# Why the newest release's $tag (on $channel) is refused, or $null when it may be installed: on the stable channel it
+# must be a stable release (vX.Y.Z), and on either it must not be older than $minVersion (X.Y.Z; empty: no floor). A
+# pre-release of the floor's own version is older.
+function Test-ReleaseTag([string]$tag, [string]$channel, [string]$minVersion) {
+    if (-not ($tag -match '^v(\d+\.\d+\.\d+)(-[0-9A-Za-z.]+)?$')) { return 'not a release version' }
+    $core = [version]$Matches[1]
+    $pre = [bool]$Matches[2]
+    if ($channel -eq 'stable' -and $pre) { return 'not a stable release' }
+    if ($minVersion) {
+        $floor = [version]$minVersion
+        if ($core -lt $floor -or ($core -eq $floor -and $pre)) { return "older than $minVersion, the oldest this installer takes" }
+    }
+    return $null
+}
+
 function Install-Pdt {
     param([string]$Channel, [string]$Version, [bool]$Force)
 
@@ -103,6 +118,11 @@ function Install-Pdt {
     # until releases are signed: then SHA256SUMS alone is checked.
     $signingKey = ''
     if ($env:PDT_INSTALL_SIGNING_KEY) { $signingKey = $env:PDT_INSTALL_SIGNING_KEY }
+    # The oldest release the newest one may be (X.Y.Z): the newest stable release when the website was built, which
+    # writes it here (site/src/install-floor.mjs). A release GitHub marks latest, or a nightly, that is older is refused,
+    # so whoever can mark an old signed release latest can't hand it to new installs. Empty: no floor.
+    $minVersion = ''
+    if ($env:PDT_INSTALL_MIN_VERSION) { $minVersion = $env:PDT_INSTALL_MIN_VERSION }
     $api = if ($env:PDT_INSTALL_API) { $env:PDT_INSTALL_API } else { 'https://api.github.com' }
     $web = if ($env:PDT_INSTALL_WEB) { $env:PDT_INSTALL_WEB } else { 'https://github.com' }
     $local = if ($env:PDT_INSTALL_LOCAL) { $env:PDT_INSTALL_LOCAL } else { "http://127.0.0.1:$port" }
@@ -239,6 +259,13 @@ function Install-Pdt {
         }
     } catch { return Write-Failure $noReleases }
     if ($release) { $tag = $release.tag_name }
+    # Only the newest release is checked: an exact PDT_VERSION is the user's choice.
+    if (-not $Version) {
+        $refused = Test-ReleaseTag -tag $tag -channel $Channel -minVersion $minVersion
+        if ($refused) {
+            return Write-Failure "GitHub's newest release is $tag, $refused, so it was not installed. Report it: https://github.com/$repo/security. To install a release anyway, name it with `$env:PDT_VERSION."
+        }
+    }
 
     # Downloads the release file named $name to $out: from github.com, or through the API with a token. Returns
     # nothing once it is there, else GitHub's HTTP status (0: no answer; 404 also for a file the release doesn't list).

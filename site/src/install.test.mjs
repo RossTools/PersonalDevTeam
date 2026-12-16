@@ -335,6 +335,52 @@ test('a failed download says why', { skip }, async (ctx) => {
   }
 });
 
+test('the newest release must be a stable one, not older than the floor; an exact version may be', { skip }, async (ctx) => {
+  // [what GitHub marks latest, the floor, token, refused with]
+  const cases = [
+    ['v0.3.0', '0.3.0', false, null],
+    ['v0.10.0', '0.9.1', true, null],
+    ['v0.3.1-nightly.20261030', '', false, /newest release is v0\.3\.1-nightly\.20261030, which is not a stable release/],
+    ['v0.3.1-nightly.20261030', '', true, /which is not a stable release/],
+    ['v0.2.9', '0.3.0', false, /newest release is v0\.2\.9, older than 0\.3\.0, the oldest this installer takes/],
+    ['v0.9.9', '0.10.0', true, /older than 0\.10\.0/],
+  ];
+  for (const [tag, floor, token, refused] of cases) {
+    const t = setup();
+    ctx.after(t.cleanup);
+    publish(t, tag, { 'pdt-linux-x86_64.tar.gz': linuxTarball(t) });
+    const r = await run(t, ['--yes'], { PDT_INSTALL_MIN_VERSION: floor, ...(token ? { GITHUB_TOKEN: 'token' } : {}) });
+    if (!refused) {
+      assert.equal(r.status, 0, `${tag}: ${r.stderr}`);
+      continue;
+    }
+    assert.notEqual(r.status, 0, tag);
+    assert.match(r.stderr, refused);
+    assert.match(r.stderr, /name it with --version/);
+    assert.doesNotMatch(r.stdout, /Downloading/);
+    assert.ok(!existsSync(join(t.home, '.local/opt/pdt')));
+  }
+
+  const v = setup();
+  ctx.after(v.cleanup);
+  publish(v, 'v0.2.0', { 'pdt-linux-x86_64.tar.gz': linuxTarball(v) });
+  const rv = await run(v, ['--yes', '--version', '0.2.0'], { PDT_INSTALL_MIN_VERSION: '0.3.0' });
+  assert.equal(rv.status, 0, rv.stderr);
+  assert.match(rv.stdout, /v0\.2\.0 is installed/);
+});
+
+test('a nightly build older than the floor is refused', { skip }, async (ctx) => {
+  for (const [tag, ok] of [['v0.3.0-nightly.20261030', false], ['v0.2.1-nightly.20261030', false], ['v0.3.1-nightly.20261030', true]]) {
+    const n = setup();
+    ctx.after(n.cleanup);
+    publish(n, tag, { 'pdt-linux-x86_64.tar.gz': linuxTarball(n) }, { latest: false });
+    routes.set(`${n.api}/repos/${REPO}/releases?per_page=30`, JSON.stringify([{ tag_name: tag }]));
+    const r = await run(n, ['--yes', '--channel', 'nightly'], { PDT_INSTALL_MIN_VERSION: '0.3.0' });
+    if (ok) assert.equal(r.status, 0, r.stderr);
+    else assert.match(r.stderr, /older than 0\.3\.0/, tag);
+  }
+});
+
 test('with a pinned key, only a release whose SHA256SUMS it signed is installed', { skip }, async (ctx) => {
   const release = releaseKey();
   const env = { PDT_INSTALL_SIGNING_KEY: release.key };

@@ -3,11 +3,12 @@
 
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use pdt_core::ticket::{
     Actor, AttemptState, BulkRequest, BulkResult, By, EventPage, EventQuery, MAX_LIMIT, NewComment, NewTicket,
@@ -82,7 +83,7 @@ pub(crate) struct CreateTicket {
 
 pub(crate) async fn create(
     State(st): State<AppState>,
-    Path(project_id): Path<String>,
+    ApiPath(project_id): ApiPath<String>,
     headers: HeaderMap,
     payload: Result<Json<CreateTicket>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Ticket>), ApiError> {
@@ -104,7 +105,10 @@ pub(crate) async fn create(
 }
 
 /// `GET /api/tickets/{id}`: by id, or by key (`PDT-12`, any case; PDT-271).
-pub(crate) async fn get_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn get_one(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     let ticket = match st.store.get_ticket(&id).await? {
         Some(t) => Some(t),
         None => match st.store.ticket_id_by_key(&id).await? {
@@ -117,7 +121,7 @@ pub(crate) async fn get_one(State(st): State<AppState>, Path(id): Path<String>) 
 
 pub(crate) async fn update(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     payload: Result<Json<TicketPatch>, JsonRejection>,
 ) -> Result<Json<Ticket>, ApiError> {
@@ -154,7 +158,7 @@ pub(crate) async fn update(
     }
 }
 
-pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     match st.store.delete_ticket(&id).await? {
         DeleteTicket::Deleted => {
             crate::ticket_attachments::prune(&st).await;
@@ -174,7 +178,7 @@ pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -
 
 pub(crate) async fn rank(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<RankMove>, JsonRejection>,
 ) -> Result<Json<Ticket>, ApiError> {
     let Json(m) = payload?;
@@ -241,7 +245,7 @@ pub(crate) async fn bulk(
 
 pub(crate) async fn add_link(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<TicketLink>, JsonRejection>,
 ) -> Result<Json<Ticket>, ApiError> {
     let Json(link) = payload?;
@@ -251,7 +255,7 @@ pub(crate) async fn add_link(
 
 pub(crate) async fn remove_link(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<TicketLink>, JsonRejection>,
 ) -> Result<Json<Ticket>, ApiError> {
     let Json(link) = payload?;
@@ -261,7 +265,7 @@ pub(crate) async fn remove_link(
 
 pub(crate) async fn events(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<EventQuery>,
 ) -> Result<Json<EventPage>, ApiError> {
     let limit = q.limit.unwrap_or(pdt_core::ticket::DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
@@ -272,7 +276,7 @@ pub(crate) async fn events(
 
 pub(crate) async fn comment(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<NewComment>, JsonRejection>,
 ) -> Result<(StatusCode, Json<TicketEvent>), ApiError> {
     let Json(c) = payload?;
@@ -292,7 +296,7 @@ pub(crate) async fn comment(
 /// Sets its pipeline stage to `refine` and logs `ticket.refine_requested`; an enabled workflow does the rest.
 pub(crate) async fn refine(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     ApiBytes(body): ApiBytes,
 ) -> Result<Json<Ticket>, ApiError> {
@@ -350,7 +354,7 @@ struct NewRefine {
 
 pub(crate) async fn labels(
     State(st): State<AppState>,
-    Path(project_id): Path<String>,
+    ApiPath(project_id): ApiPath<String>,
 ) -> Result<Json<Vec<String>>, ApiError> {
     st.project(&project_id).await?;
     Ok(Json(st.store.project_labels(&project_id).await?))

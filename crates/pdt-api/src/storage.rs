@@ -5,11 +5,12 @@
 //! the thresholds.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::inbox::InboxItem;
 use pdt_core::project::{Project, ProjectKind};
@@ -628,7 +629,10 @@ pub(crate) async fn clean_worktree(st: &AppState, id: &str) -> Result<CleanResul
 }
 
 /// `POST /api/worktrees/{id}/clean`.
-pub(crate) async fn clean(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<CleanResult>, ApiError> {
+pub(crate) async fn clean(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<CleanResult>, ApiError> {
     Ok(Json(clean_worktree(&st, &id).await?))
 }
 
@@ -740,7 +744,7 @@ pub(crate) async fn clean_finished(
 /// `PUT /api/projects/{id}/storage`: the project's automatic cleanup.
 pub(crate) async fn put_settings(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<StorageSettings>, JsonRejection>,
 ) -> Result<Json<StorageSettings>, ApiError> {
     let Json(s) = payload?;

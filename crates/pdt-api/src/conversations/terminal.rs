@@ -4,10 +4,11 @@
 use super::live::{append, conv, ensure_live, park, refresh_activity};
 use super::{codex_server, conversation_session, login_path_env, scrubbed};
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_agents::adapter::codex::TOKEN_ENV;
 use pdt_core::conversation::claude::{self, HistoryError};
@@ -29,7 +30,7 @@ pub(crate) struct TerminalSizeBody {
 /// app-server, in a terminal keyed by the session id (`/api/sessions/{id}/pty`). Nothing happens when it is open.
 pub(crate) async fn open_terminal(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<TerminalSizeBody>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let Json(size) = payload?;
@@ -112,7 +113,10 @@ pub(crate) async fn open_terminal(
 }
 
 /// `DELETE /api/sessions/{id}/terminal`: closes the live TUI (the conversation goes on).
-pub(crate) async fn close_terminal(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn close_terminal(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     let session = conversation_session(&st, &id).await?;
     let _guard = st.lock_session(&id).await;
     if st.ptys.is_running(&id) {
@@ -158,7 +162,7 @@ pub(crate) struct SwitchMode {
 /// conversations keep their live shared terminal (`…/terminal`) instead.
 pub(crate) async fn switch_mode(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<SwitchMode>, JsonRejection>,
 ) -> Result<Json<Session>, ApiError> {
     let Json(body) = payload?;

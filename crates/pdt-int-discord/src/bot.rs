@@ -6,7 +6,7 @@
 use crate::core::{self as core, ARCHIVE_CATEGORY, Change, Channel, ChannelKind, DISCORD_BOT};
 use crate::post::DISCORD_WEBHOOK;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use pdt_api::sdk::AppState;
 use pdt_api::sdk::connections::{ConnectionInput, ConnectionSecret};
 use pdt_api::sdk::http::{client, read_body, send_error};
@@ -454,7 +454,7 @@ pub(crate) async fn webhook_tool(st: &AppState, a: DiscordWebhookArgs) -> Result
             pdt_api::sdk::connections::create_connection(State(st.clone()), Ok(Json(input))).await.map_err(api)?;
         let secret = ConnectionSecret { secret: url };
         if let Err(e) =
-            pdt_api::sdk::connections::put_secret(State(st.clone()), Path(c.id.clone()), Ok(Json(secret))).await
+            pdt_api::sdk::connections::put_secret(State(st.clone()), pdt_api::sdk::ApiPath(c.id.clone()), Ok(Json(secret))).await
         {
             if let Err(d) = st.store.delete_connection(&c.id).await {
                 tracing::warn!(connection = %c.id, error = %d, "could not remove a Discord channel connection whose webhook failed to save");

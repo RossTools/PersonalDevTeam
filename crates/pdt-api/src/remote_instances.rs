@@ -47,6 +47,9 @@ pub struct LinkEnded {
     /// The other end was told. False: it couldn't be reached, and still lists the project until it finds out (or is
     /// removed there too).
     pub told: bool,
+    /// Leave was asked to delete the checkout and couldn't (PDT's log says why): the project is left all the same, and
+    /// the folder is still there to delete by hand.
+    pub checkout_left: bool,
 }
 
 /// A pairing code on show.
@@ -169,7 +172,7 @@ async fn remove(
     st.store.delete_remote_instance(&i.link_id).await?;
     crate::exec::end_link(&st, &i, &format!("{} was removed from the project", i.name)).await;
     tracing::info!(project = %p.key, instance = %i.name, told, "removed a remote instance");
-    Ok(Json(LinkEnded { told }))
+    Ok(Json(LinkEnded { told, checkout_left: false }))
 }
 
 /// This module's API routes; `routes::router` merges them under `/api`.

@@ -4,10 +4,11 @@
 
 use super::routes::{body, checked, create_workflow, load, validate_with_tools};
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use pdt_core::workflow::api::{Author, Scope, Source, Workflow};
 use pdt_core::workflow::doc::{Node, WorkflowDoc};
 use pdt_core::workflow::transfer::{
@@ -103,7 +104,7 @@ pub(crate) async fn export(st: &AppState, ids: &[String]) -> Result<WorkflowExpo
 /// `GET /api/workflows/{id}/export`.
 pub(crate) async fn export_one(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<WorkflowExport>, ApiError> {
     Ok(Json(export(&st, &[id]).await?))
 }

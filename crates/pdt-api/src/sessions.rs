@@ -1,8 +1,9 @@
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_agents::{PtyError, SpawnSpec};
 use pdt_core::conversation::{PermissionMode, SessionMode};
@@ -57,7 +58,7 @@ pub(crate) struct RecentQuery {
 /// `GET /api/projects/{id}/sessions?ended=`.
 pub(crate) async fn list(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     crate::extract::ApiQuery(q): crate::extract::ApiQuery<RecentQuery>,
 ) -> Result<Json<Vec<Session>>, ApiError> {
     st.project(&id).await?;
@@ -67,7 +68,10 @@ pub(crate) async fn list(
     }))
 }
 
-pub(crate) async fn get_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Session>, ApiError> {
+pub(crate) async fn get_one(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Session>, ApiError> {
     Ok(Json(load(&st, &id).await?))
 }
 
@@ -794,7 +798,7 @@ fn present<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Option<Strin
 
 pub(crate) async fn update(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<UpdateSession>, JsonRejection>,
 ) -> Result<Json<Session>, ApiError> {
     let Json(body) = payload?;
@@ -826,7 +830,7 @@ pub(crate) async fn update(
     Ok(Json(load(&st, &id).await?))
 }
 
-pub(crate) async fn kill(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn kill(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     stop(&st, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
@@ -866,7 +870,7 @@ pub(crate) async fn stop_if_idle(st: &AppState, id: &str) -> Result<bool, ApiErr
 
 pub(crate) async fn restart(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<TerminalSize>, JsonRejection>,
 ) -> Result<Json<Session>, ApiError> {
     let Json(size) = payload?;
@@ -1101,7 +1105,7 @@ async fn remove_data_dir(st: &AppState, id: &str) {
 }
 
 /// Removes a session, stopping it first if it runs.
-pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     load(&st, &id).await?;
     stop_and_remove(&st, &id).await?;
     Ok(StatusCode::NO_CONTENT)

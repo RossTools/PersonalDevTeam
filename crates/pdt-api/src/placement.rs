@@ -2,10 +2,11 @@
 //! where pickup would start each candidate (PDT-636), and a project's label rules, `GET`/`PUT /api/projects/{id}/placement`.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use pdt_core::link::{InstanceFacts, RemoteInstance};
 use pdt_core::pickup::{InstancePool, Place};
 use pdt_core::placement::{Away, Candidate, Placed, PlacementError, PlacementSettings};
@@ -103,7 +104,10 @@ pub(crate) async fn place(
 }
 
 /// `GET /api/projects/{id}/placement`.
-async fn get_settings(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<PlacementSettings>, ApiError> {
+async fn get_settings(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<PlacementSettings>, ApiError> {
     st.project(&id).await?;
     Ok(Json(st.store.get_project_placement(&id).await?))
 }
@@ -111,7 +115,7 @@ async fn get_settings(State(st): State<AppState>, Path(id): Path<String>) -> Res
 /// `PUT /api/projects/{id}/placement`: replaces the label rules. Each names a joined instance.
 async fn put_settings(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<PlacementSettings>, JsonRejection>,
 ) -> Result<Json<PlacementSettings>, ApiError> {
     let Json(s) = payload?;

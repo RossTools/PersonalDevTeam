@@ -5,11 +5,12 @@ use super::local::{self, DiffsApplied, DocEvent, LocalProvider};
 use super::{CommentInput, DocumentProvider, NewFile, ProviderError, provider, providers};
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::document::{
     ChartView, CommentReply, Document, DocumentComment, DocumentCommentInput, DocumentContent, DocumentEdit,
@@ -155,7 +156,7 @@ pub(crate) struct SearchQuery {
 /// document for it and that document's tickets, when PDT has one.
 pub(crate) async fn search(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<SearchQuery>,
 ) -> Result<Json<Vec<FoundFile>>, ApiError> {
     let p = need(&provider(&st, &id), &id)?;
@@ -188,7 +189,7 @@ pub(crate) async fn list(
 }
 
 /// `GET /api/documents/{id}`.
-pub(crate) async fn get(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Document>, ApiError> {
+pub(crate) async fn get(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<Document>, ApiError> {
     Ok(Json(document(&st, &id).await?))
 }
 
@@ -362,7 +363,7 @@ pub struct DocumentPatch {
 /// `PATCH /api/documents/{id}`: renames it (where it is kept too, when the provider can).
 pub(crate) async fn rename(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<DocumentPatch>, JsonRejection>,
 ) -> Result<Json<Document>, ApiError> {
     let Json(patch) = payload?;
@@ -388,7 +389,7 @@ pub(crate) struct DeleteQuery {
 /// is kept too.
 pub(crate) async fn remove(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<DeleteQuery>,
 ) -> Result<StatusCode, ApiError> {
     let d = document(&st, &id).await?;
@@ -433,7 +434,7 @@ pub(crate) async fn link_of(st: &AppState, l: &DocumentLinkInput) -> Result<Docu
 /// `POST /api/documents/{id}/links`.
 pub(crate) async fn link(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<DocumentLinkInput>, JsonRejection>,
 ) -> Result<Json<Document>, ApiError> {
     let Json(l) = payload?;
@@ -447,7 +448,7 @@ pub(crate) async fn link(
 /// `DELETE /api/documents/{id}/links`.
 pub(crate) async fn unlink(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<DocumentLinkInput>, JsonRejection>,
 ) -> Result<Json<Document>, ApiError> {
     let Json(l) = payload?;
@@ -469,7 +470,7 @@ pub struct DocumentRead {
 /// `GET /api/documents/{id}/content`: a doc as Markdown, a sheet as its sheets of cells.
 pub(crate) async fn content(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<DocumentRead>, ApiError> {
     let d = document(&st, &id).await?;
     let p = provider_of(&st, &d)?;
@@ -479,7 +480,10 @@ pub(crate) async fn content(
 }
 
 /// `GET /api/documents/{id}/version`: its version now, which changes whenever it does (an open page refreshes on it).
-pub(crate) async fn version(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<EditResult>, ApiError> {
+pub(crate) async fn version(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<EditResult>, ApiError> {
     let d = document(&st, &id).await?;
     let p = provider_of(&st, &d)?;
     Ok(Json(EditResult { version: p.version(&d.provider_ref).await?, charts: vec![] }))
@@ -537,7 +541,7 @@ pub(crate) async fn apply_edits(
 /// `POST /api/documents/{id}/edits`: changes its content, in order.
 pub(crate) async fn edit(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<DocumentEdits>, JsonRejection>,
 ) -> Result<Json<EditResult>, ApiError> {
     let Json(e) = payload?;
@@ -567,7 +571,7 @@ pub(crate) async fn with_comments(st: &AppState, id: &str) -> Result<(Document, 
 /// `GET /api/documents/{id}/comments`.
 pub(crate) async fn comments(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<DocumentComment>>, ApiError> {
     let (d, p) = with_comments(&st, &id).await?;
     Ok(Json(p.comments(&d.provider_ref).await?))
@@ -603,7 +607,7 @@ fn comment_body(body: &str) -> Result<String, ApiError> {
 /// `POST /api/documents/{id}/comments`: a comment, on a heading, some text, or a sheet's cell or range.
 pub(crate) async fn add_comment(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<DocumentCommentInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<DocumentComment>), ApiError> {
     let Json(c) = payload?;
@@ -617,7 +621,7 @@ pub(crate) async fn add_comment(
 /// `POST /api/documents/{id}/comments/{comment}/replies`.
 pub(crate) async fn reply(
     State(st): State<AppState>,
-    Path((id, comment)): Path<(String, String)>,
+    ApiPath((id, comment)): ApiPath<(String, String)>,
     payload: Result<Json<CommentReplyInput>, JsonRejection>,
 ) -> Result<(StatusCode, Json<CommentReply>), ApiError> {
     let Json(r) = payload?;
@@ -629,7 +633,7 @@ pub(crate) async fn reply(
 /// `POST /api/documents/{id}/comments/{comment}/resolve`.
 pub(crate) async fn resolve(
     State(st): State<AppState>,
-    Path((id, comment)): Path<(String, String)>,
+    ApiPath((id, comment)): ApiPath<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let (d, p) = with_comments(&st, &id).await?;
     p.resolve(&d.provider_ref, &comment).await?;
@@ -639,7 +643,7 @@ pub(crate) async fn resolve(
 /// `POST /api/documents/{id}/comments/{comment}/reopen`.
 pub(crate) async fn reopen(
     State(st): State<AppState>,
-    Path((id, comment)): Path<(String, String)>,
+    ApiPath((id, comment)): ApiPath<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let (d, p) = with_comments(&st, &id).await?;
     p.reopen(&d.provider_ref, &comment).await?;
@@ -685,7 +689,7 @@ pub(crate) async fn create_design_doc(
 /// `POST /api/tickets/{id}/design-doc`.
 pub(crate) async fn design(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<Document>), ApiError> {
@@ -697,7 +701,7 @@ pub(crate) async fn design(
 /// `GET /api/projects/{id}/document-settings`.
 pub(crate) async fn get_settings(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<ProjectDocumentSettings>, ApiError> {
     let id = project_id(&st, &id).await?;
     Ok(Json(st.store.project_document_settings(&id).await?))
@@ -706,7 +710,7 @@ pub(crate) async fn get_settings(
 /// `PUT /api/projects/{id}/document-settings`: blank clears a field (back to the host's).
 pub(crate) async fn put_settings(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<ProjectDocumentSettings>, JsonRejection>,
 ) -> Result<Json<ProjectDocumentSettings>, ApiError> {
     let Json(s) = payload?;
@@ -754,7 +758,7 @@ fn bytes_response(bytes: Vec<u8>, mime: &str, extra: &[(&str, String)]) -> axum:
 /// its last change is in `x-sheet-seq`.
 pub(crate) async fn sheet(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<axum::response::Response, ApiError> {
     let (d, local) = local_doc(&st, &id).await?;
     let (bytes, seq) = local.sheet_bytes(&d.provider_ref).await?;
@@ -776,7 +780,7 @@ pub(crate) struct DiffsQuery {
 /// `POST /api/documents/{id}/sheet/diffs?view=&seq=`: a view's edits (IronCalc's `flushSendQueue()` bytes).
 pub(crate) async fn sheet_diffs(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<DiffsQuery>,
     ApiBytes(body): ApiBytes,
 ) -> Result<Json<DiffsApplied>, ApiError> {
@@ -806,7 +810,7 @@ const WATCH_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// `changed`, `comments`, `charts`), each a JSON [`DocEvent`]. A view's own diffs are not sent back to it.
 pub(crate) async fn events(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<EventsQuery>,
 ) -> Result<
     axum::response::sse::Sse<
@@ -870,7 +874,7 @@ pub(crate) async fn events(
 /// charts).
 pub(crate) async fn charts(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<ChartView>>, ApiError> {
     let d = document(&st, &id).await?;
     if d.provider != local::ID || d.kind != DocumentKind::Sheet {
@@ -891,7 +895,7 @@ pub(crate) struct ExportQuery {
 /// doc exports as `.md` and sheet as `.csv`; `.xlsx` is for local sheets.
 pub(crate) async fn export(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<ExportQuery>,
 ) -> Result<axum::response::Response, ApiError> {
     let d = document(&st, &id).await?;
@@ -989,7 +993,7 @@ pub struct SavedImage {
 /// `POST /api/documents/{id}/images?name=`: an image (the body) saved beside a local doc.
 pub(crate) async fn image(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<ImageQuery>,
     ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<SavedImage>), ApiError> {
@@ -1004,7 +1008,7 @@ pub(crate) async fn image(
 /// `GET /api/documents/{id}/assets/{*path}`: one of a local doc's images, by the path its Markdown gives.
 pub(crate) async fn asset(
     State(st): State<AppState>,
-    Path((id, path)): Path<(String, String)>,
+    ApiPath((id, path)): ApiPath<(String, String)>,
 ) -> Result<axum::response::Response, ApiError> {
     let (d, local) = local_doc(&st, &id).await?;
     let (bytes, mime) = local.asset(&d.provider_ref, &path).await?;
@@ -1030,7 +1034,7 @@ async fn beside_session(st: &AppState, id: &str) -> Result<(), ApiError> {
 /// `GET /api/sessions/{id}/documents`: the documents open beside a conversation, in tab order, and the one shown.
 pub(crate) async fn beside(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<pdt_core::document::DocumentsBeside>, ApiError> {
     beside_session(&st, &id).await?;
     Ok(Json(st.store.documents_beside(&id).await?))
@@ -1064,7 +1068,7 @@ pub(crate) async fn open_beside_doc(
 /// `POST /api/sessions/{id}/documents`.
 pub(crate) async fn open_beside(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<OpenBeside>, JsonRejection>,
 ) -> Result<Json<pdt_core::document::DocumentsBeside>, ApiError> {
     let Json(o) = payload?;
@@ -1083,7 +1087,7 @@ pub struct BesideOrder {
 /// `PUT /api/sessions/{id}/documents`: puts the tabs in this order.
 pub(crate) async fn order_beside(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<BesideOrder>, JsonRejection>,
 ) -> Result<Json<pdt_core::document::DocumentsBeside>, ApiError> {
     let Json(o) = payload?;
@@ -1095,7 +1099,7 @@ pub(crate) async fn order_beside(
 /// `DELETE /api/sessions/{id}/documents/{doc}`: closes its tab.
 pub(crate) async fn close_beside(
     State(st): State<AppState>,
-    Path((id, doc)): Path<(String, String)>,
+    ApiPath((id, doc)): ApiPath<(String, String)>,
 ) -> Result<Json<pdt_core::document::DocumentsBeside>, ApiError> {
     beside_session(&st, &id).await?;
     st.store.close_beside(&id, &doc).await?;

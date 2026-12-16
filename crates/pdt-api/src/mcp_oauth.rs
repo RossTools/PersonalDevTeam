@@ -10,10 +10,11 @@
 //! user signs in again.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{Html, IntoResponse, Response};
 use pdt_core::inbox::{InboxGroup, InboxItem, InboxKind};
@@ -366,7 +367,7 @@ fn origin_of(given: Option<&str>, port: u16) -> Result<String, ApiError> {
 /// `POST /api/mcp-servers/{id}/sign-in`: begins a sign-in, giving the address the browser opens.
 pub(crate) async fn sign_in(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     body: Option<Json<SignInRequest>>,
 ) -> Result<Json<SignInStart>, ApiError> {
     let conn = st.store.get_connection(&id).await?.or_404("MCP server")?;
@@ -437,7 +438,7 @@ pub(crate) async fn sign_in(
 }
 
 /// `DELETE /api/mcp-servers/{id}/sign-in`: signs out (PDT forgets the tokens).
-pub(crate) async fn sign_out(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn sign_out(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     st.store.get_connection(&id).await?.or_404("MCP server")?;
     forget(&st, &id).await?;
     Ok(StatusCode::NO_CONTENT)

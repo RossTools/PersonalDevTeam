@@ -1,10 +1,11 @@
 //! Project routes: list, add (by path or by cloning), rename/re-key, remove.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::project::{NewProject, Project, ProjectPatch, PullBranch, PullOutcome, PullResult, valid_key};
 use pdt_git::FastForward;
@@ -56,7 +57,10 @@ pub(crate) async fn list(State(st): State<AppState>) -> Result<Json<Vec<Project>
     Ok(Json(with_forge(&st, st.store.list_projects().await?).await))
 }
 
-pub(crate) async fn get_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Project>, ApiError> {
+pub(crate) async fn get_one(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Project>, ApiError> {
     Ok(Json(load(&st, &id).await?))
 }
 
@@ -209,7 +213,7 @@ pub(crate) fn ensure_parent(dir: &std::path::Path) -> Result<(), ApiError> {
 
 pub(crate) async fn update(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<ProjectPatch>, JsonRejection>,
 ) -> Result<Json<Project>, ApiError> {
     let Json(patch) = payload?;
@@ -259,7 +263,7 @@ fn valid_base(repo: &std::path::Path, branch: String) -> Result<String, ApiError
 
 /// Removes a project from PDT: stops its sessions and runs and forgets everything about it (its tickets' attachments
 /// too). The project's own files are never touched.
-pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     st.project(&id).await?;
     for run in st.store.list_runs(&id).await? {
         if !crate::runs::discard(&st, &run).await {
@@ -291,7 +295,7 @@ pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -
 /// uncommitted work: anything else is reported in the outcome, not as an error.
 pub(crate) async fn pull(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<PullBranch>, JsonRejection>,
 ) -> Result<Json<PullResult>, ApiError> {
     let input = match payload {

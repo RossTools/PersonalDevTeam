@@ -9,10 +9,11 @@
 //! runs the same operations (the `*_in` functions here) with the same checks on its own folders.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::{ApiJson, ApiQuery};
 use crate::routes::AppState;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use cap_std::fs::Dir;
 use serde::{Deserialize, Serialize};
@@ -339,7 +340,7 @@ pub(crate) fn content_in(checkout: &FsPath, rel: String, personal: bool) -> Resu
 
 pub(crate) async fn list(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<FilesQuery>,
 ) -> Result<Json<Vec<FileEntry>>, ApiError> {
     let list = match resolve(&st, &id, &q).await? {
@@ -353,7 +354,7 @@ pub(crate) async fn list(
 
 pub(crate) async fn content(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<FilesQuery>,
 ) -> Result<Json<FileContent>, ApiError> {
     let file = match resolve(&st, &id, &q).await? {
@@ -372,7 +373,7 @@ pub(crate) async fn content(
 /// stay read-only.
 pub(crate) async fn save(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(b): ApiJson<SaveFile>,
 ) -> Result<Json<FileContent>, ApiError> {
     let rel = clean_write_path(&b.path)?;
@@ -449,7 +450,7 @@ fn not_editable() -> ApiError {
 /// Renames (moves) a file or folder inside the checkout; the new path must be free.
 pub(crate) async fn rename(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(b): ApiJson<RenameFile>,
 ) -> Result<StatusCode, ApiError> {
     let from = clean_write_path(&b.from)?;
@@ -489,7 +490,7 @@ pub(crate) fn rename_in(checkout: &FsPath, from: &str, to: &str) -> Result<(), A
 /// Deletes a file (not a folder).
 pub(crate) async fn delete(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<FilesQuery>,
 ) -> Result<StatusCode, ApiError> {
     clean_write_path(&q.path)?;
@@ -532,7 +533,7 @@ fn tell_text(paths: &[String]) -> String {
 /// to be free, as `session.send` does).
 pub(crate) async fn tell(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiJson(b): ApiJson<TellFilesChanged>,
 ) -> Result<StatusCode, ApiError> {
     let s = st.store.get_session(&b.session_id).await?.filter(|s| s.project_id == id);

@@ -46,8 +46,19 @@ jobs:
       - id: pages
         uses: actions/configure-pages@v6
       - run: pnpm install --frozen-lockfile --filter site...
+      # The install scripts' floor (site/src/install-floor.mjs): the newest published stable release by version, not the
+      # one GitHub marks latest. A failed lookup stops the deploy rather than publish the scripts without one.
+      - id: floor
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tags="$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select((.draft or .prerelease) | not) | .tag_name')"
+          tag="$(printf '%s\n' "$tags" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)"
+          if [ -z "$tag" ]; then echo "::warning title=No stable release::The install scripts go out without a version floor."; fi
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
       - run: pnpm --filter site build
         env:
+          PDT_INSTALL_FLOOR: ${{ steps.floor.outputs.tag }}
           SITE_URL: ${{ steps.pages.outputs.origin }}
           BASE_PATH: ${{ steps.pages.outputs.base_path }}
       - uses: actions/upload-pages-artifact@v5
