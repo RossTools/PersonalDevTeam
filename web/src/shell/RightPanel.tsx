@@ -1,13 +1,14 @@
 // The right panel (PDT-125): the user's todo list beside the work (Todos only since PDT-143; notes have a view of their
 // own). Open, it is ~320px and can be dragged wider; collapsed, a 40px strip with the open todos' count. Desktop only:
 // phones open the same list in a sheet from the top bar.
-import { useState, type ReactNode } from 'react';
+import { Suspense, useState, type ReactNode } from 'react';
 import { ListChecks, PanelRightClose } from 'lucide-react';
-import { IconButton, SIDE_PANEL_COLLAPSE, SidePanel } from '@ui';
+import { IconButton, SIDE_PANEL_COLLAPSE, SidePanel, Skeleton } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
-import { TodoList, type TodoFocus } from '../todos/TodoList';
+import type { TodoFocus } from '../todos/TodoList';
 import { useOpenTodoCount } from '../todos/useTodos';
+import { TodoList } from './screens';
 
 export const RIGHT_PANEL_OPEN_KEY = 'pdt.rightPanel.open';
 export const RIGHT_PANEL_WIDTH_KEY = 'pdt.rightPanel.width';
@@ -69,7 +70,12 @@ export function RightPanelContent({ projectId, projects, focusTodo, onTodoFocuse
   /** A todo was opened, or the list is back (a phone's sheet goes full screen for an open todo). */
   onTodoOpen?: (open: boolean) => void;
 }) {
-  return <TodoList projectId={projectId} projects={projects} focus={focusTodo} onFocused={onTodoFocused} focusAddSeq={focusAddSeq} trailing={trailing} onOpenChange={onTodoOpen} />;
+  // The list loads the first time the panel opens (it starts collapsed, and phones open it in a sheet).
+  return (
+    <Suspense fallback={<Skeleton lines={4} className="p-3" />}>
+      <TodoList projectId={projectId} projects={projects} focus={focusTodo} onFocused={onTodoFocused} focusAddSeq={focusAddSeq} trailing={trailing} onOpenChange={onTodoOpen} />
+    </Suspense>
+  );
 }
 
 export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo, onTodoFocused, focusAddSeq }: {

@@ -7,7 +7,7 @@ import type { DocumentKind } from '../api/gen/DocumentKind';
 import { ProjectKey } from '../common/BranchChip';
 import { TicketKey } from '../common/TicketKey';
 import { TicketPicker } from '../tickets/TicketPicker';
-import { KindIcon } from './LinkedDocuments';
+import { KindIcon } from './KindIcon';
 import { providerLabel, useDocumentProviders, useDocuments } from './queries';
 import { useProjects } from '../projects/queries';
 import { usePageLimit } from '../common/usePageLimit';
