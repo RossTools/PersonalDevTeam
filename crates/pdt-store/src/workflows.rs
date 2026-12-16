@@ -863,7 +863,8 @@ impl Store {
         Ok(rows.into_iter().map(|(k, v)| (k, serde_json::from_str(&v).unwrap_or(Value::Null))).collect())
     }
 
-    /// Sets a state value; with `if_missing`, only when the key has none. True when it was written.
+    /// Sets a state value; with `if_missing`, only when the key has none. True when it was written. Known secrets'
+    /// values are redacted from it (PDT-888).
     pub async fn set_workflow_state(
         &self,
         workflow_id: &str,
@@ -879,8 +880,13 @@ impl Store {
             "INSERT INTO workflow_state (workflow_id, key, value, updated_at) VALUES (?, ?, ?, ?) \
              ON CONFLICT (workflow_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at"
         };
-        let r =
-            sqlx::query(sql).bind(workflow_id).bind(key).bind(value.to_string()).bind(now).execute(&self.pool).await?;
+        let r = sqlx::query(sql)
+            .bind(workflow_id)
+            .bind(key)
+            .bind(self.redactor.json(value).to_string())
+            .bind(now)
+            .execute(&self.pool)
+            .await?;
         Ok(r.rows_affected() > 0)
     }
 

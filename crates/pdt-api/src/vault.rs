@@ -66,12 +66,19 @@ pub async fn load_known(st: &AppState) {
 /// Gives the redactor `s`'s value, shown as `[secret:<name>]`. It is keyed by the keychain account (`secret:<id>`),
 /// never the name: PDT keeps its own values there too, under keys a user's secret could otherwise be named
 /// (`update-token`), and [`Redacting`](crate::secrets::Redacting) leaves `secret:` accounts to the vault (PDT-644).
+/// A value it replaces stays redacted ([`forget`]).
 fn know(st: &AppState, s: &Secret, v: &str) {
-    st.store.redactor().set_labelled(&account(&s.id), v, &s.name);
+    let (r, acct) = (st.store.redactor(), account(&s.id));
+    if r.value(&acct).is_some_and(|old| old != v) {
+        r.retire(&acct);
+    }
+    r.set_labelled(&acct, v, &s.name);
 }
 
+/// No longer `s`'s value, but still redacted for the daemon's life (PDT-888): the old value can still be in a file
+/// `write_secret_file` wrote or in a transcript, for an agent to read back.
 fn forget(st: &AppState, s: &Secret) {
-    st.store.redactor().remove(&account(&s.id));
+    st.store.redactor().retire(&account(&s.id));
 }
 
 /// A secret's value: known already, else from the keychain (and known from then on).
@@ -733,7 +740,7 @@ fn write_private(dir: &cap_std::fs::Dir, rel: &std::path::Path, bytes: &[u8]) ->
 /// against the run's context, so a reference that comes in as data (a trigger's payload, a ticket's text, an earlier
 /// step's output) is neither filled nor an error (`secret::resolve_with_secrets`). `{{secret.<name>}}` must name a
 /// secret; `{"$secret": "<name>"}` naming none is left for the node (a connection, for an integration's nodes). Nodes that
-/// send text to an agent take no secrets. Without any, `input` is used as it is.
+/// send text to an agent, or keep it (the workflow's state, a ticket), take no secrets. Without any, `input` is used as it is.
 pub(crate) async fn fill_step(
     cx: &crate::workflow::catalog::StepCx<'_>,
     config: &Value,
@@ -759,6 +766,9 @@ pub(crate) async fn fill_step(
     if to_agent {
         return Err(format!("a {kind} step sends its text to an agent: secrets can't go in it"));
     }
+    if keeps_text(kind) {
+        return Err(format!("a {kind} step keeps its text in PDT: secrets can't go in it"));
+    }
     let host;
     let project = match cx.run.project_id.as_deref().or(cx.workflow.project_id.as_deref()) {
         Some(p) => p,
@@ -775,6 +785,12 @@ pub(crate) async fn fill_step(
     };
     let values = values_for(st, &names, User::Workflow { project }, &usage).await?;
     Ok(secret::resolve_with_secrets(config, cx.ctx, &["event"], &values))
+}
+
+/// Whether a step of `kind` keeps what it is given (the workflow's state, a ticket's text), where a filled-in secret
+/// would stay and be read back (PDT-888).
+fn keeps_text(kind: &str) -> bool {
+    kind == "state.set" || kind.starts_with("ticket.")
 }
 
 #[cfg(test)]
