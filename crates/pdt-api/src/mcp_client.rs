@@ -282,7 +282,13 @@ async fn connect(
                 custom.insert(name, value);
             }
             cfg = cfg.custom_headers(custom);
-            let t = StreamableHttpClientTransport::with_client(crate::workflow::nodes::http::client().clone(), cfg);
+            // A server with headers (its key) is followed only to its own origin on a redirect (PDT-887).
+            let http = if headers.is_empty() {
+                crate::workflow::nodes::http::client()
+            } else {
+                crate::workflow::nodes::http::keyed_client()
+            };
+            let t = StreamableHttpClientTransport::with_client(http.clone(), cfg);
             match tokio::time::timeout(CONNECT_TIMEOUT, ().serve(t)).await {
                 Ok(Ok(s)) => Ok(s),
                 Ok(Err(e)) => Err(format!("{}: {}: {e}", conn.name, conn.url)),

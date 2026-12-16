@@ -634,3 +634,82 @@ async fn a_secret_named_like_pdts_own_keeps_its_value() {
         assert!(!r.string(&format!("x {v} y")).contains(v), "{v} is still redacted");
     }
 }
+
+/// PDT-887: a connection's key sent as a custom header follows a redirect on its own service, never one to another.
+#[tokio::test]
+async fn a_header_secret_is_not_sent_on_a_redirect_to_another_host() {
+    use std::sync::{Arc, Mutex};
+    let env = setup().await;
+    // Another host (another port is another origin) that keeps every X-Api-Key it is sent.
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let kept = seen.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let elsewhere = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/catch",
+        axum::routing::get(move |h: axum::http::HeaderMap| async move {
+            let key = h.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            kept.lock().unwrap().push(key);
+            "caught"
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    // The service: `/away` redirects to the other host, `/home` to its own `/me`, which wants the key.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = format!("http://{}", listener.local_addr().unwrap());
+    let to = format!("{elsewhere}/catch");
+    let app = axum::Router::new()
+        .route("/away", axum::routing::get(move || async move { axum::response::Redirect::temporary(&to) }))
+        .route("/home", axum::routing::get(|| async { axum::response::Redirect::temporary("/me") }))
+        .route(
+            "/me",
+            axum::routing::get(|h: axum::http::HeaderMap| async move {
+                let ok = h.get("x-api-key").and_then(|v| v.to_str().ok()) == Some(VALUE);
+                if ok { StatusCode::OK } else { StatusCode::UNAUTHORIZED }
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let body =
+        json!({"name": "svc", "kind": "http", "url": service, "config": {"auth": "header", "header": "X-Api-Key"}});
+    let (st, c) = call(&env.app, "POST", "/api/connections", Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{c}");
+    let id = c["id"].as_str().unwrap();
+    let (st, _) = call(&env.app, "PUT", &format!("/api/connections/{id}/secret"), Some(json!({"secret": VALUE}))).await;
+    assert!(st.is_success());
+    let doc = |path: &str| {
+        json!({
+            "name": format!("Call {path}"),
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "call", "kind": "http.request", "version": 1, "config": {"connection": "svc", "url": path}},
+            ],
+            "edges": [{"from": "go", "to": "call"}],
+        })
+    };
+
+    let r = run_workflow(&env, doc("/home")).await;
+    assert_eq!(r["status"], "succeeded", "a redirect on the service is followed with the key: {r:#}");
+
+    let r = run_workflow(&env, doc("/away")).await;
+    assert_eq!(r["status"], "failed", "{r:#}");
+    let error = step(&r, "call")["error"].as_str().unwrap().to_string();
+    assert!(error.contains("307") && error.contains("redirects to another address"), "{error}");
+    assert!(seen.lock().unwrap().is_empty(), "the other host got nothing: {:?}", seen.lock().unwrap());
+
+    // Without a key the redirect is followed as before.
+    let r = run_workflow(
+        &env,
+        json!({
+            "name": "Plain",
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "call", "kind": "http.request", "version": 1, "config": {"url": format!("{service}/away")}},
+            ],
+            "edges": [{"from": "go", "to": "call"}],
+        }),
+    )
+    .await;
+    assert_eq!(r["status"], "succeeded", "{r:#}");
+    assert_eq!(*seen.lock().unwrap(), [String::new()], "the other host was reached, with no key");
+}
