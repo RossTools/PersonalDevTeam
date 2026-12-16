@@ -60,10 +60,20 @@ const TO_DRAFT: &str = "mutation($id:ID!){convertPullRequestToDraft(input:{pullR
 
 const TO_READY: &str = "mutation($id:ID!){markPullRequestReadyForReview(input:{pullRequestId:$id}){clientMutationId}}";
 
-/// A pull request's review threads (PDT-879), with each one's comments.
-const THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){\
-pullRequest(number:$number){reviewThreads(first:100){nodes{id isResolved isOutdated path line \
-comments(first:100){nodes{databaseId url body authorAssociation author{__typename login}}}}}}}}";
+/// A page of a pull request's review threads (PDT-879), with each one's first comments; `$after` is the last page's
+/// `endCursor` (PDT-922: a heavily reviewed pull request has more than one page).
+const THREADS_QUERY: &str = "query($owner:String!,$name:String!,$number:Int!,$after:String){repository(owner:$owner,\
+name:$name){pullRequest(number:$number){reviewThreads(first:100,after:$after){pageInfo{hasNextPage endCursor} \
+nodes{id isResolved isOutdated path line comments(first:100){pageInfo{hasNextPage endCursor} \
+nodes{databaseId url body authorAssociation author{__typename login}}}}}}}}";
+
+/// The next page of one review thread's comments, after [`THREADS_QUERY`]'s first.
+const THREAD_COMMENTS_QUERY: &str = "query($id:ID!,$after:String){node(id:$id){...on PullRequestReviewThread{\
+comments(first:100,after:$after){pageInfo{hasNextPage endCursor} \
+nodes{databaseId url body authorAssociation author{__typename login}}}}}}";
+
+/// The most pages of review threads (or of one thread's comments) read: 100 each.
+const THREAD_PAGES: usize = 20;
 
 const RESOLVE: &str = "mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}";
 
@@ -545,46 +555,61 @@ pub fn parse_comments(items: &[Value], in_review: bool) -> Vec<ChangeComment> {
         .collect()
 }
 
-/// A pull request's review threads (`reviewThreads` in GraphQL, [`THREADS_QUERY`]).
-pub fn parse_threads(d: &Value) -> Vec<ReviewThread> {
-    let nodes = d["repository"]["pullRequest"]["reviewThreads"]["nodes"].as_array().cloned().unwrap_or_default();
-    nodes
-        .iter()
-        .filter_map(|t| {
-            let path = t["path"].as_str().map(String::from);
-            let line = t["line"].as_u64().and_then(|l| u32::try_from(l).ok());
-            let comments = t["comments"]["nodes"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|c| {
-                    let a = &c["author"];
-                    Some(ChangeComment {
-                        id: c["databaseId"].as_u64()?,
-                        author: s(a, "login"),
-                        is_bot: a["__typename"] == "Bot" || a["login"].as_str().is_some_and(|l| l.ends_with("[bot]")),
-                        body: s(c, "body"),
-                        url: s(c, "url"),
-                        path: path.clone(),
-                        line,
-                        in_review: true,
-                        collaborator: matches!(
-                            c["authorAssociation"].as_str(),
-                            Some("OWNER" | "MEMBER" | "COLLABORATOR")
-                        ),
-                    })
-                })
-                .collect();
-            Some(ReviewThread {
-                id: t["id"].as_str()?.to_string(),
-                resolved: t["isResolved"].as_bool().unwrap_or(false),
-                outdated: t["isOutdated"].as_bool().unwrap_or(false),
-                path,
+/// A GraphQL connection's cursor for its next page, None on the last.
+pub fn next_page(connection: &Value) -> Option<String> {
+    let info = &connection["pageInfo"];
+    if info["hasNextPage"].as_bool() != Some(true) {
+        return None;
+    }
+    info["endCursor"].as_str().map(String::from)
+}
+
+/// A review thread's comments (`comments` in [`THREADS_QUERY`] and [`THREAD_COMMENTS_QUERY`]), on `path` at `line`.
+pub fn parse_thread_comments(comments: &Value, path: Option<&str>, line: Option<u32>) -> Vec<ChangeComment> {
+    comments["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|c| {
+            let a = &c["author"];
+            Some(ChangeComment {
+                id: c["databaseId"].as_u64()?,
+                author: s(a, "login"),
+                is_bot: a["__typename"] == "Bot" || a["login"].as_str().is_some_and(|l| l.ends_with("[bot]")),
+                body: s(c, "body"),
+                url: s(c, "url"),
+                path: path.map(String::from),
                 line,
-                comments,
+                in_review: true,
+                collaborator: matches!(c["authorAssociation"].as_str(), Some("OWNER" | "MEMBER" | "COLLABORATOR")),
             })
         })
         .collect()
+}
+
+/// A page of a pull request's review threads ([`THREADS_QUERY`]): each with the cursor of its comments' next page
+/// (when it has more), and the cursor of the threads' next page.
+pub fn parse_threads(d: &Value) -> (Vec<(ReviewThread, Option<String>)>, Option<String>) {
+    let threads = &d["repository"]["pullRequest"]["reviewThreads"];
+    let page = threads["nodes"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| {
+            let path = t["path"].as_str().map(String::from);
+            let line = t["line"].as_u64().and_then(|l| u32::try_from(l).ok());
+            let thread = ReviewThread {
+                id: t["id"].as_str()?.to_string(),
+                resolved: t["isResolved"].as_bool().unwrap_or(false),
+                outdated: t["isOutdated"].as_bool().unwrap_or(false),
+                comments: parse_thread_comments(&t["comments"], path.as_deref(), line),
+                path,
+                line,
+            };
+            Some((thread, next_page(&t["comments"])))
+        })
+        .collect();
+    (page, next_page(threads))
 }
 
 /// A team reviewer's slug: GitHub's `team_reviewers` take it without the organization (`org/team` → `team`).

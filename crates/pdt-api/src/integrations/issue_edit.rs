@@ -41,7 +41,7 @@ pub struct IssueEditInput {
     /// Reopen it.
     #[serde(default)]
     pub reopen: bool,
-    /// Markdown: a comment posted first, saying why.
+    /// Markdown: a comment saying why, posted once the rest is changed.
     #[serde(default)]
     pub comment: Option<String>,
 }
@@ -56,6 +56,9 @@ pub struct IssueEditOutput {
     /// The comment's URL, when one was posted.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment_url: Option<String>,
+    /// Why the comment wasn't posted, though the rest was changed: post it with `issue_comment`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub comment_error: Option<String>,
 }
 
 fn names(list: &[String]) -> Vec<String> {
@@ -86,6 +89,13 @@ impl IssueEditInput {
         };
         if self.title.as_deref().is_some_and(|t| t.trim().is_empty()) {
             return Err("an issue's title can't be empty".into());
+        }
+        // The forge would cut it (PDT-922).
+        if let Some(n) = self.body.as_deref().map(|b| b.chars().count()).filter(|n| *n > pdt_forge::MAX_COMMENT) {
+            return Err(format!(
+                "the description is {n} characters; the most is {}: shorten it",
+                pdt_forge::MAX_COMMENT
+            ));
         }
         Ok(pdt_forge::IssueEdit {
             title: self.title.as_ref().map(|t| t.trim().to_string()),
@@ -149,8 +159,8 @@ impl Action for IssueEdit {
             ToolDecl::new("issue_edit", "Edit, label, assign, close or reopen an issue").open_world().public().pm(),
             "Edit an issue",
             "Changes an issue of the project's repository: its `title` and `body`, labels and assignees added or \
-             removed, `close` (`completed` or `not_planned`) or `reopen`, with an optional `comment` posted first to \
-             say why. A session on a ticket edits only the issues linked to it; the PM edits any issue, once the user \
+             removed, `close` (`completed` or `not_planned`; GitLab keeps no reason, so only `completed`) or `reopen`, \
+             with an optional `comment` posted after the change to say why. A session on a ticket edits only the issues linked to it; the PM edits any issue, once the user \
              says yes.",
         )
     }
@@ -206,12 +216,18 @@ impl Action for IssueEdit {
                 return Err(format!("#{n} is a pull request: use the change_request_ tools"));
             }
             let edit = i.edit()?;
-            let comment_url = match i.comment.filter(|c| !c.trim().is_empty()) {
-                Some(body) => Some(h.call(move |f, r| f.comment_issue(r, n, &body)).await?),
-                None => None,
-            };
-            if edit != pdt_forge::IssueEdit::default() {
+            // The change first, then the why (PDT-922): an edit that fails leaves no comment about it.
+            let edited = edit != pdt_forge::IssueEdit::default();
+            if edited {
                 h.call(move |f, r| f.edit_issue(r, n, &edit)).await?;
+            }
+            let (mut comment_url, mut comment_error) = (None, None);
+            if let Some(body) = i.comment.filter(|c| !c.trim().is_empty()) {
+                match h.call(move |f, r| f.comment_issue(r, n, &body)).await {
+                    Ok(url) => comment_url = Some(url),
+                    Err(e) if edited => comment_error = Some(e),
+                    Err(e) => return Err(e),
+                }
             }
             let now = h.call(move |f, r| f.issue(r, n)).await?.ok_or(format!("issue #{n} is gone"))?;
             Ok(IssueEditOutput {
@@ -220,6 +236,7 @@ impl Action for IssueEdit {
                 closed: now.closed,
                 labels: now.issue.labels,
                 comment_url,
+                comment_error,
             })
         })
     }
@@ -255,6 +272,8 @@ mod tests {
         assert!(IssueEdit.check(&both).unwrap_err().contains("not both"));
         let dup = IssueEditInput { close: Some("duplicate".into()), ..input() };
         assert!(IssueEdit.check(&dup).unwrap_err().contains("not_planned"));
+        let long = IssueEditInput { body: Some("x".repeat(pdt_forge::MAX_COMMENT + 1)), ..input() };
+        assert!(IssueEdit.check(&long).unwrap_err().contains("the most is"));
         let closing = IssueEditInput {
             close: Some("not_planned".into()),
             add_labels: vec!["wontfix".into(), "wontfix".into()],

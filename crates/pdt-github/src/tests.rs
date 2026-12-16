@@ -1362,6 +1362,46 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
     );
     assert_eq!((th.comments[0].id, th.comments[0].collaborator, th.comments[0].in_review), (55, true, true));
     assert!(th.comments[1].is_bot && !th.comments[1].collaborator);
+    // More than a page of threads, and a thread with more than a page of comments (PDT-922): every one is read.
+    let comment = |id: u32| {
+        json!({"databaseId": id, "url": "u", "body": "b", "authorAssociation": "MEMBER",
+                                   "author": {"__typename": "User", "login": "al"}})
+    };
+    let page = |threads: Value, more: Option<&str>| {
+        json!({"data": {"repository": {"pullRequest": {"reviewThreads": {
+            "pageInfo": {"hasNextPage": more.is_some(), "endCursor": more}, "nodes": threads}}}}})
+        .to_string()
+    };
+    let thread = |id: &str, comments: Value, more: Option<&str>| {
+        json!({"id": id, "isResolved": false, "isOutdated": false, "path": "a.rs", "line": 1,
+               "comments": {"pageInfo": {"hasNextPage": more.is_some(), "endCursor": more}, "nodes": comments}})
+    };
+    t.ok("POST", GQL, &page(json!([thread("RT_1", json!([comment(1)]), Some("c1"))]), Some("t1")));
+    t.ok(
+        "POST",
+        GQL,
+        &json!({"data": {"node": {"comments": {"pageInfo": {"hasNextPage": false}, "nodes": [comment(2)]}}}})
+            .to_string(),
+    );
+    t.ok("POST", GQL, &page(json!([thread("RT_2", json!([comment(3)]), None)]), None));
+    let before = t.sent().len();
+    let threads = g.review_threads("o/r", 7).unwrap();
+    let ids: Vec<_> =
+        threads.iter().map(|t| (t.id.as_str(), t.comments.iter().map(|c| c.id).collect::<Vec<_>>())).collect();
+    assert_eq!(ids, [("RT_1", vec![1, 2]), ("RT_2", vec![3])]);
+    let sent = t.sent();
+    assert_eq!(sent.len(), before + 3);
+    assert_eq!(body_of(&sent[before + 1])["variables"], json!({"id": "RT_1", "after": "c1"}));
+    assert_eq!(body_of(&sent[before + 2])["variables"]["after"], "t1");
+
+    // Update-branch: GitHub's 422 (a conflict, or a head that moved) is the forge saying no.
+    let update = format!("{API}/repos/o/r/pulls/7/update-branch");
+    t.on("PUT", &update, Response::new(202, "{}"));
+    g.update_change_request_branch("o/r", 7, Some("abc")).unwrap();
+    assert_eq!(body_of(t.sent().last().unwrap()), json!({"expected_head_sha": "abc"}));
+    t.on("PUT", &update, Response::new(422, r#"{"message":"merge conflict between base and head"}"#));
+    let e = g.update_change_request_branch("o/r", 7, Some("abc"));
+    assert!(matches!(&e, Err(ForgeError::Refused(m)) if m.contains("merge conflict")), "{e:?}");
     t.ok("POST", GQL, r#"{"data":{"resolveReviewThread":{"thread":{"isResolved":true}}}}"#);
     g.resolve_review_thread("o/r", 7, "RT_1", true).unwrap();
     t.ok("POST", GQL, r#"{"data":{"unresolveReviewThread":{"thread":{"isResolved":false}}}}"#);
@@ -1373,11 +1413,11 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
 
     let issue = format!("{API}/repos/o/r/issues/12");
     t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"},{"name":"Ready"}]"#);
-    t.ok("PATCH", &issue, "{}");
     t.ok("POST", &format!("{issue}/labels"), "[]");
     t.ok("DELETE", &format!("{issue}/labels/triage"), "[]");
     t.ok("POST", &format!("{issue}/assignees"), "{}");
     t.ok("DELETE", &format!("{issue}/assignees"), "{}");
+    t.ok("PATCH", &issue, "{}");
     let edit = IssueEdit {
         title: Some("Crash on start".into()),
         add_labels: vec!["bug".into()],
@@ -1390,14 +1430,23 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
     g.edit_issue("o/r", 12, &edit).unwrap();
     let sent = t.sent();
     let n = sent.len();
+    assert_eq!(body_of(&sent[n - 5]), json!({"labels": ["bug"]}));
+    assert_eq!((sent[n - 4].method, sent[n - 4].body.as_deref()), ("DELETE", None));
+    assert_eq!(body_of(&sent[n - 3]), json!({"assignees": ["al"]}));
+    assert_eq!(body_of(&sent[n - 2]), json!({"assignees": ["bo"]}));
     assert_eq!(
-        body_of(&sent[n - 5]),
-        json!({"title": "Crash on start", "state": "closed", "state_reason": "not_planned"})
+        (sent[n - 1].method, body_of(&sent[n - 1])),
+        ("PATCH", json!({"title": "Crash on start", "state": "closed", "state_reason": "not_planned"})),
+        "the title and the close last"
     );
-    assert_eq!(body_of(&sent[n - 4]), json!({"labels": ["bug"]}));
-    assert_eq!((sent[n - 3].method, sent[n - 3].body.as_deref()), ("DELETE", None));
-    assert_eq!(body_of(&sent[n - 2]), json!({"assignees": ["al"]}));
-    assert_eq!(body_of(&sent[n - 1]), json!({"assignees": ["bo"]}));
+    // An assignee GitHub refuses: the close isn't made, and the error says what already changed.
+    t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"}]"#);
+    t.ok("POST", &format!("{issue}/labels"), "[]");
+    t.on("POST", &format!("{issue}/assignees"), Response::new(422, r#"{"message":"Validation Failed"}"#));
+    let before = t.sent().len();
+    let e = g.edit_issue("o/r", 12, &IssueEdit { remove_assignees: vec![], ..edit }).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("already done: labels added")), "{e:?}");
+    assert!(t.sent()[before..].iter().all(|r| r.method != "PATCH"), "not closed");
     t.ok("PATCH", &issue, "{}");
     g.edit_issue("o/r", 12, &IssueEdit { state: Some(IssueStateChange::Reopen), ..Default::default() }).unwrap();
     assert_eq!(body_of(t.sent().last().unwrap()), json!({"state": "open", "state_reason": "reopened"}));

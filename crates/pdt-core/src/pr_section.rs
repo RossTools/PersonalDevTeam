@@ -23,6 +23,16 @@ pub fn markers(name: &str) -> (String, String) {
     (format!("<!-- {name}:start -->"), format!("<!-- {name}:end -->"))
 }
 
+/// Why `text` can't be section `name`'s, if it can't: with either of its markers in it, a later replacement would end
+/// (or start) inside it.
+pub fn valid_text(name: &str, text: &str) -> Result<(), String> {
+    let (start, end) = markers(name);
+    match [&start, &end].into_iter().find(|m| text.contains(m.as_str())) {
+        Some(m) => Err(format!("the section's text can't hold its own marker {m}")),
+        None => Ok(()),
+    }
+}
+
 /// `body` with the text between section `name`'s markers replaced by `text`. A body without the section (or with only
 /// one of its markers, or the end before the start) gets it added at the end, after a blank line.
 pub fn replace(body: &str, name: &str, text: &str) -> String {
@@ -65,6 +75,13 @@ mod tests {
         let odd = "<!-- pdt:end --> then <!-- pdt:start -->";
         assert!(replace(odd, "pdt", "x").starts_with(odd));
         assert!(replace(odd, "pdt", "x").ends_with("<!-- pdt:start -->\nx\n<!-- pdt:end -->\n"));
+    }
+
+    #[test]
+    fn a_section_cannot_hold_its_own_markers() {
+        assert!(valid_text("pdt", "plain <!-- other:end --> text").is_ok());
+        assert!(valid_text("pdt", "x <!-- pdt:end --> y").unwrap_err().contains("pdt:end"));
+        assert!(valid_text("pdt", "<!-- pdt:start -->").is_err());
     }
 
     #[test]
