@@ -198,6 +198,17 @@ impl NotificationKind {
         if self.needs_you() { Section::NeedsYou } else { Section::Updates }
     }
 
+    /// Kinds whose live rows the Notifier's sync pass clears when their cause goes away, so the only ones it reads.
+    /// The others stay live until they are pruned (their dedupe key still finds the row to update) or their own code
+    /// clears them (a failing connection, an offline instance).
+    pub fn cleared_by_sync(self) -> bool {
+        self.needs_you()
+            || matches!(
+                self,
+                K::SessionTurnEnded | K::SessionExited | K::PrConflict | K::PrQueueLeft | K::HostLoopStale | K::TodoDue
+            )
+    }
+
     /// Kinds the Inbox owns: a step waits on them, so they never go below `inbox`.
     pub fn inbox_owned(self) -> bool {
         self.needs_you() && self != K::SessionNeedsYou
@@ -739,6 +750,14 @@ mod tests {
         }
         assert_eq!(Show::parse("toast"), Some(Show::Toast));
         assert!(Show::Desktop > Show::Toast && Show::Toast > Show::Inbox && Show::Dot > Show::Off);
+    }
+
+    #[test]
+    fn the_sync_pass_reads_only_kinds_it_can_clear() {
+        let synced: Vec<_> = NotificationKind::ALL.into_iter().filter(|k| k.cleared_by_sync()).collect();
+        assert!(synced.iter().all(|k| !matches!(k, K::PrMerged | K::PrCiFailed | K::WorkflowNotify | K::WatchEvent)));
+        assert!(NotificationKind::ALL.into_iter().filter(|k| k.needs_you()).all(|k| k.cleared_by_sync()));
+        assert!(synced.contains(&K::SessionExited) && synced.contains(&K::TodoDue));
     }
 
     #[test]
