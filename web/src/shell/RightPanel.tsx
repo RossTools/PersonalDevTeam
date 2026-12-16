@@ -1,9 +1,9 @@
 // The right panel (PDT-125): the user's todo list beside the work (Todos only since PDT-143; notes have a view of their
 // own). Open, it is ~320px and can be dragged wider; collapsed, a 40px strip with the open todos' count. Desktop only:
 // phones open the same list in a sheet from the top bar.
-import { Suspense, useState, type ReactNode } from 'react';
+import { Suspense, type ReactNode } from 'react';
 import { ListChecks, PanelRightClose } from 'lucide-react';
-import { IconButton, SIDE_PANEL_COLLAPSE, SidePanel, Skeleton } from '@ui';
+import { IconButton, SIDE_PANEL_COLLAPSE, SidePanel, Skeleton, useStoredState } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import type { TodoFocus } from '../todos/TodoList';
@@ -14,46 +14,10 @@ export const RIGHT_PANEL_OPEN_KEY = 'pdt.rightPanel.open';
 export const RIGHT_PANEL_WIDTH_KEY = 'pdt.rightPanel.width';
 export const RIGHT_PANEL_WIDTH = { default: 320, min: 240, max: 640 };
 
-function read<T>(key: string, parse: (v: string | null) => T): T {
-  try {
-    return parse(localStorage.getItem(key));
-  } catch {
-    return parse(null);
-  }
-}
-
-function write(key: string, value: string) {
-  try {
-    localStorage.setItem(key, value);
-  } catch {
-    // Private window or blocked storage: the panel keeps its state for this visit only.
-  }
-}
-
 const clamp = (n: number) => Math.min(RIGHT_PANEL_WIDTH.max, Math.max(RIGHT_PANEL_WIDTH.min, n));
 
-function readRightPanelOpen(): boolean {
-  return read(RIGHT_PANEL_OPEN_KEY, (v) => v === 'true');
-}
-
-function readWidth(): number {
-  return read(RIGHT_PANEL_WIDTH_KEY, (v) => {
-    const n = Number(v);
-    return v && Number.isFinite(n) && n > 0 ? clamp(n) : RIGHT_PANEL_WIDTH.default;
-  });
-}
-
 /** Open/closed, kept per browser. */
-export function useRightPanelOpen(): [boolean, (open: boolean | ((o: boolean) => boolean)) => void] {
-  const [open, setOpen] = useState(readRightPanelOpen);
-  const set = (next: boolean | ((o: boolean) => boolean)) =>
-    setOpen((o) => {
-      const v = typeof next === 'function' ? next(o) : next;
-      write(RIGHT_PANEL_OPEN_KEY, String(v));
-      return v;
-    });
-  return [open, set];
-}
+export const useRightPanelOpen = () => useStoredState(RIGHT_PANEL_OPEN_KEY, (v) => v === 'true', false);
 
 /** The right panel's content (the todo list), shared by the desktop panel and the phone's sheet. */
 export function RightPanelContent({ projectId, projects, focusTodo, onTodoFocused, focusAddSeq, trailing, onTodoOpen }: {
@@ -91,11 +55,15 @@ export function RightPanel({ open, onOpenChange, projectId, projects, focusTodo,
   const count = useOpenTodoCount();
   // The todo list's key in labels: ⌘. on a Mac, else its one-step key (the user's, from Settings).
   const todosKey = shortcutLabel('todos', useKeymap());
-  const [width, setWidth] = useState(readWidth);
-  const set = (n: number) => {
-    setWidth(n);
-    write(RIGHT_PANEL_WIDTH_KEY, String(Math.round(n)));
-  };
+  const [width, set] = useStoredState(
+    RIGHT_PANEL_WIDTH_KEY,
+    (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? clamp(n) : undefined;
+    },
+    RIGHT_PANEL_WIDTH.default,
+    (n) => String(Math.round(n)),
+  );
   const label = count > 0 ? `Open the todo list (${count} open)` : 'Open the todo list';
   return (
     <SidePanel

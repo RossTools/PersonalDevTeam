@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, CircleAlert, CircleArrowRight, Inbox, Sun, Sunrise } from 'lucide-react';
 import { useKeepFocus } from '@ui/lib/focusLost';
 import { cn } from '@ui/lib/utils';
-import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton } from '@ui';
+import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton, readStored, writeStored } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Recurrence } from '../api/gen/Recurrence';
 import type { RepeatFrom } from '../api/gen/RepeatFrom';
@@ -26,22 +26,6 @@ const TODO_FILTER_KEY = 'pdt.todos.filter';
 const HIGHLIGHT_MS = 2500;
 /** How long a ticked todo stays in its place before it moves to Completed. */
 const COMPLETE_LINGER_MS = 800;
-
-function readFilter(): TodoFilter {
-  try {
-    return localStorage.getItem(TODO_FILTER_KEY) === 'project' ? 'project' : 'all';
-  } catch {
-    return 'all';
-  }
-}
-
-function writeFilter(f: TodoFilter) {
-  try {
-    localStorage.setItem(TODO_FILTER_KEY, f);
-  } catch {
-    // Storage blocked: the filter lasts for this visit.
-  }
-}
 
 /** A todo to open (its open view): a notification asked for it. `seq` changes each time, so the same todo can be opened again. */
 export type TodoFocus = { id: string; seq: number };
@@ -83,7 +67,8 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   const todos = useTodos();
   const actions = useTodoActions();
   const openTicket = useOpenTicket();
-  const [filter, setFilterState] = useState<TodoFilter>(readFilter);
+  // Showing a todo from a notification switches to All for this visit only: it isn't written back.
+  const [filter, setFilterState] = useState(() => readStored<TodoFilter>(TODO_FILTER_KEY, (v) => (v === 'project' ? v : undefined), 'all'));
   const [doneOpen, setDoneOpen] = useState(false);
   const [linking, setLinking] = useState<Todo | null>(null);
   const [repeating, setRepeating] = useState<Repeating | null>(null);
@@ -112,7 +97,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   const openCount = list.open.length;
   const setFilter = (f: TodoFilter) => {
     setFilterState(f);
-    writeFilter(f);
+    writeStored(TODO_FILTER_KEY, f);
   };
   const move = (group: readonly Todo[], id: string, targetId: string, where: 'before' | 'after') => {
     const position = positionFor(group, id, targetId, where);

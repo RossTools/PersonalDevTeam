@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
+import { useStoredState } from './lib/storage';
 import { cn } from './lib/utils';
 import { ResizeDivider } from './SidePanel';
 
@@ -21,34 +22,21 @@ export interface SplitPaneProps {
 
 const key = (id: string) => `pdt.split.${id}`;
 
-function stored(id: string): number | null {
-  try {
-    const n = Number(localStorage.getItem(key(id)));
-    return Number.isFinite(n) && n > 0 ? n : null;
-  } catch {
-    return null;
-  }
-}
-
-function store(id: string, n: number) {
-  try {
-    localStorage.setItem(key(id), String(Math.round(n)));
-  } catch {
-    // Storage blocked: the size lasts for this page.
-  }
-}
-
 /**
  * Two panes side by side with a draggable divider (a `separator` that also moves with Left/Right, Home/End). The start
  * pane's width is kept per browser.
  */
 export function SplitPane({ id, start, end, defaultSize = 280, min = 160, max = 640, label = 'Resize', hideStart = false, className }: SplitPaneProps) {
   const clamp = (n: number) => Math.min(max, Math.max(min, n));
-  const [size, setSize] = useState(() => clamp(stored(id) ?? defaultSize));
-  const set = (n: number) => {
-    setSize(n);
-    store(id, n);
-  };
+  const [size, set] = useStoredState(
+    key(id),
+    (v) => {
+      const n = Number(v);
+      return Number.isFinite(n) && n > 0 ? clamp(n) : undefined;
+    },
+    clamp(defaultSize),
+    (n) => String(Math.round(n)),
+  );
   return (
     <div className={cn('flex min-h-0 min-w-0 flex-1', className)}>
       {!hideStart && (

@@ -5,10 +5,10 @@
 // checks); its connections, project settings and workflows are kept for when it is on again.
 import { useState } from 'react';
 import { LayoutGrid, List as ListIcon } from 'lucide-react';
-import { Alert, EmptyState, Input, Link, Page, SectionLabel, SegmentedControl, Skeleton } from '@ui';
+import { Alert, EmptyState, Input, Link, Page, SectionLabel, SegmentedControl, Skeleton, useStoredState } from '@ui';
 import { cn } from '@ui/lib/utils';
 import {
-  CATEGORY_LABEL, NO_FILTER, filterPlugins, groupPlugins, loadLayout, needsAttention, storeLayout,
+  CATEGORY_LABEL, NO_FILTER, filterPlugins, groupPlugins, LAYOUT_KEY, needsAttention,
   type Plugin, type PluginFilter, type PluginLayout, type PluginTab,
 } from './model';
 import { PluginIcon, PluginStatusBadge, PluginSwitch, usePluginSwitch } from './parts';
@@ -69,11 +69,10 @@ export function PluginsPage({ onOpen, phone = false }: PluginsPageProps) {
   const all = list.data ?? [];
   const sw = usePluginSwitch(all);
   const [filter, setFilter] = useState<PluginFilter>(NO_FILTER);
-  const [layout, setLayout] = useState<PluginLayout>(loadLayout);
+  const [layout, pickLayout] = useStoredState<PluginLayout>(LAYOUT_KEY, (v) => (v === 'list' ? v : undefined), 'cards');
   const shown = filterPlugins(all, filter);
   const attention = all.filter(needsAttention).length;
   const set = (f: Partial<PluginFilter>) => setFilter((x) => ({ ...x, ...f }));
-  const pickLayout = (l: PluginLayout) => { setLayout(l); storeLayout(l); };
   const asList = phone || layout === 'list';
   const item = (p: Plugin) => {
     const props = { p, pending: sw.pending, onOpen: () => onOpen(p.id), onToggle: (on: boolean) => sw.toggle(p, on) };

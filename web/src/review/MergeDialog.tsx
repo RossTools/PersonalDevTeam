@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Dialog, Link, SegmentedControl, Skeleton, toast, useConfirm } from '@ui';
+import { Alert, Button, Checkbox, Dialog, Link, SegmentedControl, Skeleton, readStored, toast, useConfirm, writeStored } from '@ui';
 import { api } from '../api/client';
 import type { MergePreview } from '../api/gen/MergePreview';
 import type { MergeStyle } from '../api/gen/MergeStyle';
@@ -15,21 +15,7 @@ import { mergePreviewKey } from './queries';
 const styleKey = (projectId: string) => `pdt.review.mergeStyle.${projectId}`;
 
 /** How this project last merged locally in this browser (a merge commit at first). */
-function loadStyle(projectId: string): MergeStyle {
-  try {
-    return localStorage.getItem(styleKey(projectId)) === 'squash' ? 'squash' : 'merge';
-  } catch {
-    return 'merge';
-  }
-}
-
-function saveStyle(projectId: string, s: MergeStyle) {
-  try {
-    localStorage.setItem(styleKey(projectId), s);
-  } catch {
-    // Storage blocked: remembered for this dialog only.
-  }
-}
+const loadStyle = (projectId: string) => readStored<MergeStyle>(styleKey(projectId), (v) => (v === 'squash' ? v : undefined), 'merge');
 
 /** Why Merge can't go ahead, as an Alert (with a button that asks the agent when it can fix it). */
 function Problem({ p, onAsk, sending }: { p: MergePreview; onAsk: () => void; sending: boolean }) {
@@ -121,7 +107,7 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
   const merge = useFormAction(async () => {
     if (!p) return;
     const viaForge = p.method === 'forge';
-    if (!viaForge) saveStyle(ticket.projectId, style);
+    if (!viaForge) writeStored(styleKey(ticket.projectId), style);
     let r: Awaited<ReturnType<typeof api.mergeAttempt>>;
     try {
       const base = p.problem === 'retargeted' ? { base: p.base } : {};

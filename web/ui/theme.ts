@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { readStored, writeStored } from './lib/storage';
 
 export type ThemePref = 'system' | 'light' | 'dark';
 const KEY = 'pdt.theme';
@@ -6,13 +7,7 @@ const KEY = 'pdt.theme';
 const CHANGED = 'pdt-theme-change';
 
 export function readThemePref(): ThemePref {
-  try {
-    const v = localStorage.getItem(KEY);
-    if (v === 'light' || v === 'dark') return v;
-  } catch {
-    // storage unavailable (private window, blocked) — fall back to system
-  }
-  return 'system';
+  return readStored<ThemePref>(KEY, (v) => (v === 'light' || v === 'dark' ? v : undefined), 'system');
 }
 
 /** The choice made in this page, which holds even when storage can't keep it; null until one is made. */
@@ -28,11 +23,7 @@ export function applyThemePref(pref: ThemePref): void {
   const root = document.documentElement;
   if (pref === 'system') root.removeAttribute('data-theme');
   else root.setAttribute('data-theme', pref);
-  try {
-    localStorage.setItem(KEY, pref);
-  } catch {
-    // non-persistent is acceptable
-  }
+  writeStored(KEY, pref);
   chosen = pref;
   window.dispatchEvent(new Event(CHANGED));
 }
