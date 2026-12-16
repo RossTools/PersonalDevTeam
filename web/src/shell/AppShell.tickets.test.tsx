@@ -172,7 +172,9 @@ describe('tickets', () => {
     expect(within(within(agents).getByRole('row', { name: /Codex B/ })).queryByRole('button', { name: /ALP-/ })).not.toBeInTheDocument();
     await userEvent.click(within(row).getByRole('button', { name: 'ALP-1' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/workspaces/wa/tabs')?.body).toEqual({ ticketId: 't1' }));
-    expect(within(tabs).getByRole('button', { name: 'ALP-1' })).toBeInTheDocument();
+    // In the tab strip it is pointer only (the list holds only tabs).
+    expect(within(tabs).getByTitle('Open ALP-1')).toBeInTheDocument();
+    expect(within(tabs).queryByRole('button', { name: 'ALP-1' })).not.toBeInTheDocument();
   });
 
   it('starts a ticket from its tab: the tabs open where it is and the session becomes current', async () => {

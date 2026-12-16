@@ -20,6 +20,26 @@ describe('SessionTicketChip', () => {
     expect(row).not.toHaveBeenCalled();
   });
 
+  it('is pointer only in a tab strip: no Tab stop, hidden from screen readers, and a click still opens the ticket', async () => {
+    const open = vi.fn();
+    const tab = vi.fn();
+    render(
+      <OpenTicketContext.Provider value={open}>
+        <div onClick={tab}>
+          <SessionTicketChip session={{ projectId: 'p1', ticket: { id: 't1', key: 'ALP-1' } }} pointerOnly />
+        </div>
+      </OpenTicketContext.Provider>,
+    );
+    expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    const chip = screen.getByTitle('Open ALP-1');
+    expect(chip.closest('[aria-hidden="true"]')).not.toBeNull();
+    await userEvent.tab();
+    expect(document.body).toHaveFocus();
+    await userEvent.click(chip);
+    expect(open).toHaveBeenCalledWith({ id: 't1', projectId: 'p1' });
+    expect(tab).not.toHaveBeenCalled();
+  });
+
   it('renders nothing for a session without a ticket', () => {
     const { container } = render(<SessionTicketChip session={{ projectId: 'p1', ticket: null }} />);
     expect(container).toBeEmptyDOMElement();
