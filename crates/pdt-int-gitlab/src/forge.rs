@@ -893,9 +893,11 @@ impl Forge for GitlabApi {
     }
     /// GitLab makes labels the project doesn't have yet.
     fn create_issue(&self, repo: &str, new: &NewIssue) -> Result<Issue, ForgeError> {
+        no_commas(&new.labels)?;
+        let labels = self.known_labels(repo, &new.labels)?;
         let mut body = json!({"title": new.title, "description": comment_body(&new.body)});
-        if !new.labels.is_empty() {
-            body["labels"] = json!(new.labels.join(","));
+        if !labels.is_empty() {
+            body["labels"] = json!(labels.join(","));
         }
         let v = self.send_json("POST", &format!("{}/issues", project_path(repo)), body)?;
         Ok(parse_issue(&v).ok_or_else(|| GlError::BadAnswer("no issue iid in the answer".into()))?)

@@ -359,10 +359,12 @@ impl Forge for GithubApi {
         Ok(parse_comments(&self.get_pages(&format!("repos/{repo}/issues/{number}/comments?per_page=100"))?, false))
     }
     /// Labels the login can't set (no push access) or the repository lacks are dropped by GitHub, not refused.
+    /// GitHub would drop a label the repository lacks without saying so: it is refused first.
     fn create_issue(&self, repo: &str, new: &NewIssue) -> Result<Issue, ForgeError> {
+        let labels = self.known_labels(repo, &new.labels)?;
         let mut body = json!({"title": new.title, "body": comment_body(&new.body)});
-        if !new.labels.is_empty() {
-            body["labels"] = json!(new.labels);
+        if !labels.is_empty() {
+            body["labels"] = json!(labels);
         }
         Ok(parse_issue(&self.send_json("POST", &format!("repos/{repo}/issues"), body)?)?.issue)
     }

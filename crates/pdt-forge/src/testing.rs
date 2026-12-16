@@ -619,6 +619,7 @@ impl Forge for FakeForge {
         self.call(format!("create-issue {repo}"));
         self.can(|c| c.issues, "issues")?;
         self.failing()?;
+        let new = &NewIssue { labels: self.known_labels(repo, &new.labels)?, ..new.clone() };
         let mut created = self.created_issues.lock().unwrap();
         created.push((repo.into(), new.clone()));
         let number = 499 + created.len() as u64;

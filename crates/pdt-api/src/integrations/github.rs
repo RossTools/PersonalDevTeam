@@ -173,7 +173,7 @@ pub struct CreateIssueInput {
     /// Markdown (the ticket's description when left out).
     #[serde(default)]
     pub body: Option<String>,
-    /// Labels to put on it; GitHub drops ones the repository doesn't have.
+    /// Labels to put on it, ones the repository has (any other is refused, naming its labels close to it).
     #[serde(default)]
     pub labels: Vec<String>,
 }
