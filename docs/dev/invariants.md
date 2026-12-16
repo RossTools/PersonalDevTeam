@@ -481,7 +481,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **The secret tools are no way round the agent's sandbox.** `run_with_secrets` and `write_secret_file` run in pdtd, so
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
   `.git` and off symlinks (pdt-api `vault.rs` `session_path`; `write_in` writes through a cap-std `Dir` on the
-  session's folder, never by path, or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
+  session's folder, never by path, opening each folder on the way without following a link and refusing `.git` by
+  name (`open_parent`), or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
   is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
   `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
@@ -516,9 +517,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   folder (pdt-api `secrets.rs`).
 - **On Linux the secret backend sticks to its data folder** (keychain or file); it never switches.
 - **Agents never attach secrets.** A file an agent attaches by path (`files` on `add_ticket_comment`,
-  `create_ticket`, `edit_ticket`) is resolved and must be inside the session's folder, the temporary folder or the
-  data folder (`ticket_attachment::outside_roots`), and passes `ticket_attachment::path_refusal`: no dotfiles,
-  no key or credential folders, nothing in the data folder but conversation and ticket attachments. Both compare
+  `create_ticket`, `edit_ticket`) is resolved and must be inside the session's folder (the PM's: the projects'
+  checkouts, as its own folder may be the home folder), the temporary folder or the data folder
+  (`ticket_attachment::outside_roots`), and passes `ticket_attachment::path_refusal`: no dotfiles, no key,
+  credential or tool-login folders (`SECRET_DIRS`), nothing in the data folder but conversation and ticket
+  attachments; and `home_dot_refusal`: no hidden folder under the home folder outside those roots. All compare
   without case on macOS and Windows. A session on another instance attaches only `pasted:N` images (its folder is a
   path on that machine, never read here). A session that triages outside input attaches nothing (`ticket_attachments::read_files`). Attachments are
   never downloaded from outside issues or PRs, and a text attachment on an external ticket reaches agents fenced
@@ -527,7 +530,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   no `.git` in any segment however spelt, `.git.` and `GIT~1` included), checked (`files::contained`: a symlink
   that resolves outside the checkout or into any `.git` folder in it is outside), and then read and written only through a handle
   on the checkout (`files::checkout_dir`, cap-std), never by plain path, so a folder swapped for a symlink after
-  the check still can't lead out. The review diff reads the same way. Downloads (`files_download`) too: a `.zip`
+  the check still can't lead out. The review diff reads the same way, and so does the line an agent's
+  `add_review_comment` quotes (`mcp/tools/step.rs` `commented_text`). Downloads (`files_download`) too: a `.zip`
   never holds a `.git` folder's files (nor a link that resolves into one) or follows a linked folder, and both stream (a file through a reader, a zip
   written on the blocking pool into a bounded channel), so neither ever sits whole in memory. Listing a folder for its
   `.zip` stops as soon as it passes `MAX_ZIP_BYTES` or `MAX_ZIP_FILES`, or the request is dropped (`SetOnDrop`), so a
