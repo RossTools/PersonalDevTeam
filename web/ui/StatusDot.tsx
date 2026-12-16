@@ -17,26 +17,30 @@ const color: Record<Status, string> = {
 
 /**
  * The state dot. `pulse` applies to `running` only (an agent working); `background` always pulses, slowly.
- * Neither pulses under reduced motion. `label` overrides the accessible name (defaults to the status).
+ * Neither pulses under reduced motion. `label` overrides the accessible name (defaults to the status); `decorative`
+ * hides it where text beside it already says the state ("Host connected").
  */
 export function StatusDot({
   status,
   pulse = false,
   label,
+  decorative = false,
   title,
   className,
 }: {
   status: Status;
   pulse?: boolean;
   label?: string;
+  decorative?: boolean;
   /** Hover text (the label is the accessible name). */
   title?: string;
   className?: string;
 }) {
   return (
     <span
-      role="img"
-      aria-label={label ?? status}
+      role={decorative ? undefined : 'img'}
+      aria-label={decorative ? undefined : label ?? status}
+      aria-hidden={decorative || undefined}
       title={title}
       data-status={status}
       data-pulse={pulse && status === 'running' ? '' : undefined}

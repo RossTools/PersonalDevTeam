@@ -1005,7 +1005,7 @@ describe('inbox', () => {
       choices: [{ id: 'approve_merge', title: 'Approve merge', primary: true }],
     });
     renderWithQuery(<InboxView items={[pr]} selectedId="ci" onSelect={() => {}} />);
-    const ci = await screen.findByLabelText('CI now');
+    const ci = await screen.findByRole('group', { name: 'CI now' });
     expect(await within(ci).findByText('CI failed')).toBeInTheDocument();
     expect(within(ci).getByText('Failed: ci: rust (windows)')).toBeInTheDocument();
     expect(within(ci).getByRole('link', { name: 'Run' })).toHaveAttribute('href', 'https://github.com/acme/app/actions/runs/1');

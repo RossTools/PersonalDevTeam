@@ -235,7 +235,7 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
   /** A column's keys: each one on as a chip, then a + for the first one off; a dash when the action has none here. */
   const cell = (r: ActionRow, k: Kind) => {
     const of = r.shortcuts.filter((s) => s.kind === k);
-    if (of.length === 0) return <span className="text-muted-foreground" aria-label={`No key ${HOW[k].toLowerCase()}`}>—</span>;
+    if (of.length === 0) return <><span className="text-muted-foreground" aria-hidden>—</span><span className="sr-only">No key {HOW[k].toLowerCase()}</span></>;
     const on = of.filter((s) => km.keys.get(s.id) != null || recording === s.id);
     const off = of.find((s) => !on.includes(s));
     return (

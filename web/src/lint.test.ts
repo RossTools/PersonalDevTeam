@@ -168,6 +168,25 @@ describe('design system rules', () => {
     expect(offenders(/<(Icon)?Button\b[^>]*\bclassName=[^>]*(?<![\w-])(h|size)-[56](?![\w-])/)).toEqual([]);
   });
 
+  it('keeps compact Buttons to banners and toolbars, so touch screens get a 44px target everywhere else', () => {
+    // A Button's `compact` prop, inline or on a line of its own in a multi-line tag.
+    expectOnly(offenders(/<(Icon)?Button\b.*\scompact\b|^\s*compact\s*$/, outsideUi), [
+      'src/documents/SheetEditor.tsx', // the Sheet tools toolbar
+      'src/gallery/sections/tickets.tsx', // the bulk action bar
+      'src/host/NewBuildBanner.tsx',
+      'src/host/UpdateBanner.tsx',
+      'src/keymap/KeymapEditor.tsx', // key chips, so a row of keys stays a row
+      'src/tickets/Attempt.tsx', // the finish Banner
+      'src/tickets/FilterFields.tsx', // the filter bar
+      'src/tickets/TicketView.tsx', // the auto-start Banner
+      'src/tickets/TicketsView.tsx', // the filter bar and the bulk action bar
+    ]);
+  });
+
+  it('ticks the chosen menu entry with `checked`, not a ✓ typed into its label', () => {
+    expect(offenders(/\blabel:[^,]*✓/, outsideUi)).toEqual([]);
+  });
+
   it('builds controls from @ui, not a raw <button>', () => {
     // A list of things to open is a List of ListRows, a menu in a popover a MenuList, a choice of a few a
     // SegmentedControl, and anything that navigates a Link. A hidden submit button is fine. These files still

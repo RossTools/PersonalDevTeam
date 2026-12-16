@@ -191,7 +191,7 @@ export function ConversationPane({ session, conv, banner, readOnly, empty, place
           // Never only a skeleton for long: what came so far shows, and Retry makes a new connection (PDT-630).
           <p className="px-4 pb-1 text-center text-meta text-muted-foreground">
             Still loading…{' '}
-            <Button variant="ghost" size="sm" compact onClick={conv.retry}>Retry</Button>
+            <Button variant="ghost" size="sm" onClick={conv.retry}>Retry</Button>
           </p>
         ) : conv.status === 'reconnecting' && (
           <p className="px-4 pb-1 text-center text-meta text-muted-foreground">Reconnecting…</p>

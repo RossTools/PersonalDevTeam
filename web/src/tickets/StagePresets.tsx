@@ -15,7 +15,7 @@ export function StagePresets({ stages, onChange }: { stages: TicketStage[]; onCh
       {PRESETS.map((p) => {
         const on = p.stages === STAGES ? allStages(stages) : sameStages(stages, p.stages);
         return (
-          <Button key={p.label} variant={on ? 'secondary' : 'ghost'} size="sm" compact aria-pressed={on} onClick={() => onChange(p.stages)}>
+          <Button key={p.label} variant={on ? 'secondary' : 'ghost'} size="sm" aria-pressed={on} onClick={() => onChange(p.stages)}>
             {p.label}
           </Button>
         );

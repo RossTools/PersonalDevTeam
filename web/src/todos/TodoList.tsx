@@ -277,8 +277,8 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
           <MenuButton
             label="Scope"
             entries={() => [
-              { label: `${active === 'all' ? '✓ ' : ''}All projects`, onSelect: () => setFilter('all') },
-              { label: `${active === 'project' ? '✓ ' : ''}${project ? project.key || project.name : 'This project'}`, disabled: !project, onSelect: () => setFilter('project') },
+              { label: 'All projects', checked: active === 'all', onSelect: () => setFilter('all') },
+              { label: project ? project.key || project.name : 'This project', checked: active === 'project', disabled: !project, onSelect: () => setFilter('project') },
             ]}
           >
             <Button variant="ghost" size="sm" aria-label={`Scope: ${scopeLabel}`} className="ml-auto gap-1 font-normal text-muted-foreground">
