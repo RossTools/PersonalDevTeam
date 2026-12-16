@@ -624,7 +624,8 @@ pub trait Forge: Send + Sync {
     fn issue(&self, _repo: &str, _number: u64) -> Result<Option<IssueDetail>, ForgeError> {
         unsupported(self.name(), "issues")
     }
-    /// Opens an issue in `repo`, as the forge's login; the issue as opened.
+    /// Opens an issue in `repo`, as the forge's login; the issue as opened. A label the repository doesn't have is
+    /// refused ([`Forge::known_labels`]) before the issue is opened, never made or dropped.
     fn create_issue(&self, _repo: &str, _new: &NewIssue) -> Result<Issue, ForgeError> {
         unsupported(self.name(), "issues")
     }

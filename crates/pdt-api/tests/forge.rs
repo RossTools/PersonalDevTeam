@@ -1149,6 +1149,15 @@ async fn the_user_files_a_ticket_as_a_github_issue_and_the_ticket_links_it() {
     assert_eq!((s, v["number"].as_u64(), &v["ticketKey"]), (StatusCode::CREATED, Some(501), &Value::Null), "{v}");
     let (s, v) = call_as_ui(&env.app, "POST", &issues, Some(json!({"title": "  "}))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    // PDT-931: a label the repository lacks is refused, naming its close ones; no issue is opened.
+    *gh.repo_labels.lock().unwrap() = Some(vec!["bug".into()]);
+    let (s, v) = call_as_ui(&env.app, "POST", &issues, Some(json!({"title": "Typo", "labels": ["bgu"]}))).await;
+    assert_eq!(
+        (s, v["message"].as_str()),
+        (StatusCode::BAD_GATEWAY, Some("label `bgu` doesn't exist on o/r (close: `bug`)")),
+        "{v}"
+    );
+    assert_eq!(gh.created_issues.lock().unwrap().len(), 2);
     // GitHub refusing it is the forge's error.
     *gh.error.lock().unwrap() = Some("GitHub is not connected".into());
     let (s, v) = call_as_ui(&env.app, "POST", &issues, Some(json!({"title": "Later"}))).await;

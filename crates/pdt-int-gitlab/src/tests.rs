@@ -357,17 +357,32 @@ fn issues_are_read_opened_commented_labelled_and_closed() {
     assert_eq!((d.id, d.closed), (3, false), "its id is its iid, what /duplicate names");
     assert_eq!(g.issue("team/app", 4).unwrap(), None);
     let new = NewIssue { title: "Crash".into(), body: "It fell over".into(), labels: vec!["bug".into(), "p1".into()] };
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"P1"}]"#);
     assert_eq!(g.create_issue("team/app", &new).unwrap().number, 6);
-    let body: Value = serde_json::from_str(t.sent()[3].body.as_deref().unwrap()).unwrap();
-    assert_eq!((body["labels"].as_str(), body["description"].as_str()), (Some("bug,p1"), Some("It fell over")));
+    assert_eq!(t.sent()[3].method, "GET", "the project's labels");
+    let body: Value = serde_json::from_str(t.sent()[4].body.as_deref().unwrap()).unwrap();
+    assert_eq!((body["labels"].as_str(), body["description"].as_str()), (Some("bug,P1"), Some("It fell over")));
     t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
     g.add_labels("team/app", 3, &["triaged".into()]).unwrap();
-    assert_eq!(t.sent()[4].method, "GET", "the project's labels");
-    assert_eq!(t.sent()[5].body.as_deref(), Some(r#"{"add_labels":"Triaged"}"#), "as the project spells it");
+    assert_eq!(t.sent()[5].method, "GET", "the project's labels");
+    assert_eq!(t.sent()[6].body.as_deref(), Some(r#"{"add_labels":"Triaged"}"#), "as the project spells it");
     g.close_issue("team/app", 2, CloseReason::Duplicate, Some(3)).unwrap();
-    assert_eq!(t.sent()[6].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
+    assert_eq!(t.sent()[7].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
     g.close_issue("team/app", 3, CloseReason::NotPlanned, None).unwrap();
-    assert_eq!(t.sent()[7].body.as_deref(), Some(r#"{"state_event":"close"}"#));
+    assert_eq!(t.sent()[8].body.as_deref(), Some(r#"{"state_event":"close"}"#));
+
+    // PDT-931: opening an issue checks its labels the same way, before anything is opened.
+    let before = t.sent().len();
+    let e = g.create_issue("team/app", &NewIssue { labels: vec!["bug, p1".into()], ..new.clone() }).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
+    assert_eq!(t.sent().len(), before, "refused before asking GitLab");
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"}]"#);
+    let e = g.create_issue("team/app", &NewIssue { labels: vec!["bgu".into()], ..new.clone() }).unwrap_err();
+    assert!(
+        matches!(&e, ForgeError::Refused(m) if m == "label `bgu` doesn't exist on team/app (close: `bug`)"),
+        "{e:?}"
+    );
+    assert_eq!(t.sent().last().unwrap().method, "GET", "no issue is opened");
 
     // PDT-916: GitLab would make a label it lacks, and split one with a comma in two.
     let before = t.sent().len();
