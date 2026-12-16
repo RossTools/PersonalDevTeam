@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Plus, Search } from 'lucide-react';
+import { ChevronRight, Plus, Search } from 'lucide-react';
 import { Badge, Disclosure, EmptyState, IconButton, Input, List, ListHeading, ListRow } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { ProjectKey } from '../common/BranchChip';
@@ -84,7 +84,7 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
           {hostShown.map((s) => {
             const slug = sectionSlug(s.label);
             return (
-              <Item key={slug} id={slug} label={s.label} current={hostSlug === slug} onPress={() => onGo({ kind: 'host', section: slug })}
+              <Item key={slug} id={slug} label={s.label} chevron={phone} current={hostSlug === slug} onPress={() => onGo({ kind: 'host', section: slug })}
                 badge={slug === 'network' && restart ? <Badge tone="waiting">restart</Badge> : null} />
             );
           })}
@@ -93,7 +93,7 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
       {pagesShown.length > 0 && (
         <List aria-label="Host pages">
           {pagesShown.map((p) => (
-            <Item key={p.id} id={p.id} label={p.label} top current={page.kind === p.id} onPress={() => onGo(pageFor(p.id))} />
+            <Item key={p.id} id={p.id} label={p.label} top chevron={phone} current={page.kind === p.id} onPress={() => onGo(pageFor(p.id))} />
           ))}
         </List>
       )}
@@ -116,7 +116,7 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
             {shown.map((s) => {
               const ss = sectionSlug(s.label);
               return (
-                <Item key={ss} id={ss} label={s.label} current={slug === ss} onPress={() => onGo({ kind: 'project', key: p.key, section: ss })} />
+                <Item key={ss} id={ss} label={s.label} chevron={phone} current={slug === ss} onPress={() => onGo({ kind: 'project', key: p.key, section: ss })} />
               );
             })}
           </Group>
@@ -158,16 +158,24 @@ function Group({ label, trailing, expanded, onToggle, children }: {
   );
 }
 
-function Item({ id, label, current = false, top = false, leading, badge, onPress }: {
+function Item({ id, label, current = false, top = false, chevron = false, leading, badge, onPress }: {
   id: string;
   label: string;
   current?: boolean;
+  /** A phone: the row opens a screen of its own, like the rows of a page's list of sections. */
+  chevron?: boolean;
   /** A page of its own at the top level, not a group's section. */
   top?: boolean;
   leading?: ReactNode;
   badge?: ReactNode;
   onPress: () => void;
 }) {
+  const trailing = chevron ? (
+    <>
+      {badge}
+      <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+    </>
+  ) : badge;
   return (
     <ListRow
       id={id}
@@ -175,7 +183,7 @@ function Item({ id, label, current = false, top = false, leading, badge, onPress
       // "Network restart": the badge is part of the row's name.
       textValue={badge ? `${label} restart` : label}
       leading={leading}
-      trailing={badge ?? undefined}
+      trailing={trailing ?? undefined}
       current={current}
       onAction={onPress}
       className={top ? 'font-semibold' : 'pl-7'}
