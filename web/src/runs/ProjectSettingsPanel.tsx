@@ -32,6 +32,7 @@ import type { SettingsSection } from '../common/SettingsScreens';
 import { projectKeys } from '../projects/queries';
 import { invalidateSessions } from '../sessions/queries';
 import { runKeys } from './queries';
+import { ticketKeys } from '../tickets/queries';
 import { LoadError } from '../common/QueryStatus';
 
 /** The Select's value for "no override: use the host setting" (its empty value would show the placeholder). */
@@ -64,6 +65,8 @@ function useSaveProjectSettings(project: Project, current: ProjectSettingsView |
       qc.setQueryData(projectKeys.settings(project.id), v);
       void qc.invalidateQueries({ queryKey: runKeys.configs(project.id) });
       void qc.invalidateQueries({ queryKey: runKeys.commands(project.id) });
+      // The project's areas are its config's plus the overrides'.
+      void qc.invalidateQueries({ queryKey: ticketKeys.areas(project.id) });
     },
   });
 }

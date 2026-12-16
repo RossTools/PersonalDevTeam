@@ -330,7 +330,8 @@ describe('ProjectSettingsPanel', () => {
           ? new Reply(400, { code: 'invalid_run_config', message: 'the host overrides is not valid: x' })
           : { agentCredentials: 'pass_through', effectiveCredentials: 'pass_through', runOverrides: (c.body as { runOverrides: string }).runOverrides, agentInstructions: 'Use make.' },
     });
-    renderWithQuery(<ProjectSettingsPanel project={project} />);
+    const { qc } = renderWithQuery(<ProjectSettingsPanel project={project} />);
+    const stale = vi.spyOn(qc, 'invalidateQueries');
     expect(await screen.findByTestId('code')).toHaveTextContent('name = "web"');
     expect(screen.queryByText(/Skipped/)).not.toBeInTheDocument();
     const runs = screen.getByRole('region', { name: 'Runs on this host' });
@@ -344,6 +345,8 @@ describe('ProjectSettingsPanel', () => {
     // The other sections' stored values go along unchanged; the instructions are left out (kept).
     expect(calls.filter((c) => c.method === 'PUT')[1].body).toEqual({ agentCredentials: 'pass_through', runOverrides: 'bad' });
     expect(await within(runs).findByRole('status')).toHaveTextContent('Saved');
+    // The project's areas come from its config and the overrides: Hot areas reads them again.
+    expect(stale).toHaveBeenCalledWith({ queryKey: ['areas', 'p'] });
   });
 
   it('lists the commands PDT runs, the unapproved first, each with Approve', async () => {
