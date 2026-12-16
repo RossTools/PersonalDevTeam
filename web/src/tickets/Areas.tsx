@@ -2,16 +2,16 @@ import { Lock } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { Chip, EmptyState } from '@ui';
 import type { AreaDef } from '../api/gen/AreaDef';
-import { LabelsEditor } from './LabelsEditor';
+import { LabelsEditor, type ChipLook } from './LabelsEditor';
 import { useProjectAreas } from './queries';
 
 const UNKNOWN_AREA_TITLE = 'Not in .pdt/project.toml — ignored for overlap';
 
 /**
- * One area. With the project's configuration loaded (`config`), an area it doesn't declare is struck through, and an
- * exclusive one carries a lock.
+ * How an area's chip looks. With the project's configuration loaded (`config`), an area it doesn't declare is struck
+ * through, and an exclusive one carries a lock.
  */
-function AreaChip({ name, config }: { name: string; config?: AreaDef[] }) {
+function areaLook(name: string, config?: AreaDef[]): ChipLook {
   const def = config?.find((a) => a.name === name);
   const unknown = config !== undefined && !def;
   const title = unknown
@@ -19,15 +19,15 @@ function AreaChip({ name, config }: { name: string; config?: AreaDef[] }) {
     : def
       ? `${def.exclusive ? 'Exclusive: one active ticket at a time. ' : ''}${def.paths.join(', ')}`
       : undefined;
-  return (
-    <Chip
-      title={title}
-      icon={def?.exclusive ? <Lock aria-label="Exclusive" /> : undefined}
-      className={cn(unknown && 'text-muted-foreground line-through')}
-    >
-      {name}
-    </Chip>
-  );
+  return {
+    title,
+    icon: def?.exclusive ? <Lock aria-label="Exclusive" /> : undefined,
+    className: cn(unknown && 'text-muted-foreground line-through'),
+  };
+}
+
+function AreaChip({ name, config }: { name: string; config?: AreaDef[] }) {
+  return <Chip {...areaLook(name, config)}>{name}</Chip>;
 }
 
 /** Area chips (read only). */
@@ -60,7 +60,7 @@ export function AreasEditor({ projectId, areas, onChange, disabled }: {
         suggestions={config?.map((a) => a.name) ?? []}
         onChange={onChange}
         disabled={disabled}
-        renderChip={(a) => <AreaChip name={a} config={config} />}
+        chipLook={(a) => areaLook(a, config)}
       />
       {q.data?.error ? (
         <p className="text-meta text-muted-foreground" title={q.data.error}>

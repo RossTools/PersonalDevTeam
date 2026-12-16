@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import { CaseSensitive, Regex, Search, WholeWord, X } from 'lucide-react';
-import { Badge, Disclosure, EmptyState, IconButton, Input, Spinner } from '@ui';
+import { CaseSensitive, Regex, WholeWord } from 'lucide-react';
+import { Badge, Disclosure, EmptyState, IconButton, Input, SearchInput, Spinner } from '@ui';
 import { api } from '../api/client';
 import type { FileSearchQuery } from '../api/files';
 import type { SearchFile } from '../api/gen/SearchFile';
@@ -33,19 +33,13 @@ export function FileSearch({ state, place, children }: { state: FolderViewState;
   return (
     <div className="flex min-h-0 flex-col gap-1.5">
       <div className="flex flex-col gap-1 px-1">
-        <div className="relative flex items-center">
-          <Search aria-hidden className="pointer-events-none absolute left-2 size-3.5 text-muted-foreground" />
-          <Input size="sm" type="search" aria-label="Search in files" placeholder="Search in files" value={s.q}
-            className="pl-7 pr-24 [&::-webkit-search-cancel-button]:hidden"
-            onChange={(e) => set({ q: e.target.value })}
-            onKeyDown={(e) => { if (e.key === 'Escape' && s.q) { e.preventDefault(); set({ q: '' }); } }} />
-          <div className="absolute right-0.5 flex items-center">
-            {s.q && <IconButton label="Clear the search" size="sm" onClick={() => set({ q: '' })}><X aria-hidden /></IconButton>}
+        <SearchInput label="Search in files" size="sm" value={s.q} onChange={(q) => set({ q })} trailing={(
+          <>
             <IconButton label="Match case" size="sm" pressed={s.case} onClick={() => set({ case: !s.case })}><CaseSensitive aria-hidden /></IconButton>
             <IconButton label="Whole word" size="sm" pressed={s.word} onClick={() => set({ word: !s.word })}><WholeWord aria-hidden /></IconButton>
             <IconButton label="Regular expression" size="sm" pressed={s.regex} onClick={() => set({ regex: !s.regex })}><Regex aria-hidden /></IconButton>
-          </div>
-        </div>
+          </>
+        )} />
         {(s.q || s.glob) && (
           <Input size="sm" mono aria-label="Files to search" placeholder="Files to search, e.g. src/**/*.rs, !*.test.ts" value={s.glob}
             onChange={(e) => set({ glob: e.target.value })} />

@@ -25,22 +25,27 @@ export function AttachmentImage({ src, alt }: { src: string; alt: string }) {
       >
         <img src={src} alt={alt} className="max-h-96 max-w-full rounded-md border border-border" />
       </button>
-      {open && (
-        <Dialog
-          onClose={() => setOpen(false)}
-          title={alt || 'Image'}
-          size="full"
-          headerActions={
-            <span className="ml-auto flex gap-3 text-xs">
-              <Link href={downloadUrl(src)} download>Download</Link>
-              <Link href={src} external>Open in a new tab</Link>
-            </span>
-          }
-        >
-          <img src={src} alt={alt} className="mx-auto max-w-full" />
-        </Dialog>
-      )}
+      {open && <ImageViewer src={src} alt={alt} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+/** An attached image full size, in a dialog with Download and Open in a new tab. */
+export function ImageViewer({ src, alt, onClose }: { src: string; alt: string; onClose: () => void }) {
+  return (
+    <Dialog
+      onClose={onClose}
+      title={alt || 'Image'}
+      size="full"
+      headerActions={
+        <span className="ml-auto flex gap-3 text-xs">
+          <Link href={downloadUrl(src)} download>Download</Link>
+          <Link href={src} external>Open in a new tab</Link>
+        </span>
+      }
+    >
+      <img src={src} alt={alt} className="mx-auto max-w-full" />
+    </Dialog>
   );
 }
 

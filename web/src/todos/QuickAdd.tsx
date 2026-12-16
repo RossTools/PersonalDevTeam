@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, CornerDownLeft, Hash, Plus, Repeat, Sun, Sunrise, Ticket, X } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Dialog, MenuButton } from '@ui';
+import { Dialog, Kbd, MenuButton } from '@ui';
 import type { NewTodo } from '../api/gen/NewTodo';
 import type { Project } from '../api/gen/Project';
 import { useAction } from '../common/useAction';
@@ -205,7 +205,7 @@ export function QuickAdd({ now, projects, projectId, focusSeq, onAdd, onCustomRe
             <DashedTag icon={<Ticket aria-hidden />} onClick={() => setLinking(true)}>Ticket</DashedTag>
           )}
           <span className="ml-auto inline-flex items-center gap-1 text-meta text-muted-foreground pointer-coarse:hidden">
-            <kbd className="inline-flex h-4 items-center rounded-sm border border-border px-1 font-sans"><CornerDownLeft aria-hidden className="size-2.5" /></kbd>
+            <Kbd><CornerDownLeft aria-hidden className="size-2.5" /></Kbd>
             add
           </span>
         </div>

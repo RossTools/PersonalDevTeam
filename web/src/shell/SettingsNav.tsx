@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { ChevronRight, Plus, Search } from 'lucide-react';
-import { Badge, Disclosure, EmptyState, IconButton, Input, List, ListHeading, ListRow } from '@ui';
+import { ChevronRight, Plus } from 'lucide-react';
+import { Badge, Disclosure, EmptyState, IconButton, List, ListHeading, ListRow, SearchInput } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { ProjectKey } from '../common/BranchChip';
 import { HOST_PAGES, HOST_SECTIONS, projectSections, sectionMatches, shownSection, type SectionInfo } from '../common/settingsSections';
@@ -66,17 +66,8 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
   const nothing = searching && hostShown.length === 0 && pagesShown.length === 0 && projectsShown.length === 0;
   return (
     <nav aria-label="Settings sections" className="flex flex-col gap-0.5 px-2 py-1">
-      <div className="relative mb-1 px-1">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          aria-label="Search settings"
-          type="search"
-          placeholder="Search settings"
-          className="w-full pl-7"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
-        />
+      <div className="mb-1 px-1">
+        <SearchInput label="Search settings" value={query} onChange={setQuery} />
       </div>
       {nothing && <EmptyState size="inline" className="px-3 py-2">No settings match “{query.trim()}”.</EmptyState>}
       {hostShown.length > 0 && (

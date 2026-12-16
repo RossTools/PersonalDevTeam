@@ -30,6 +30,45 @@ function offenders(pattern: RegExp, only: (path: string) => boolean = () => true
 }
 
 /**
+ * JSX opening tags (`<Name …>`), each on one line however many lines it spans in the file, so a rule sees all of a
+ * tag's props. The tag ends at the first `>` outside quotes and braces (an arrow's `=>` in a prop is inside braces).
+ */
+function jsxTags(text: string): { line: number; tag: string }[] {
+  const found: { line: number; tag: string }[] = [];
+  for (const m of text.matchAll(/<[A-Za-z][\w.]*/g)) {
+    let depth = 0;
+    let quote: string | null = null;
+    let end = -1;
+    for (let i = m.index + m[0].length; i < text.length && i < m.index + 4000; i++) {
+      const c = text[i];
+      if (quote) {
+        if (c === quote) quote = null;
+      } else if (depth === 0 && (c === '"' || c === "'")) {
+        quote = c;
+      } else if (c === '{') {
+        depth++;
+      } else if (c === '}') {
+        depth--;
+      } else if (c === '>' && depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    if (end < 0) continue;
+    const line = text.slice(0, m.index).split('\n').length;
+    found.push({ line, tag: text.slice(m.index, end + 1).replace(/\s*\n\s*/g, ' ') });
+  }
+  return found;
+}
+
+/** Like `offenders`, but tests each whole JSX opening tag (props on several lines too) rather than each line. */
+function tagOffenders(pattern: RegExp, only: (path: string) => boolean = () => true) {
+  return sources
+    .filter(({ path }) => only(path) && path.endsWith('.tsx'))
+    .flatMap(({ path, text }) => jsxTags(text).flatMap(({ line, tag }) => (pattern.test(tag) ? [`${path}:${line}: ${tag}`] : [])));
+}
+
+/**
  * Files still waiting to move onto the rule: a rule's offenders outside them must be none, and each file listed must
  * still offend, so the list shrinks as callers move.
  */
@@ -89,6 +128,8 @@ describe('design system rules', () => {
     // A button or link sized 12-20px on the same line as its tag (a chevron, an icon toggle) is too small to tap.
     const small = /<(AriaButton|button|a)\b(?!.*\b(touch-hit|pointer-coarse:)).*(?<![\w:\]-])(size|h|w)-[345](?![\w.-])/;
     expect(offenders(small)).toEqual([]);
+    // The same across a tag whose props span several lines.
+    expect(tagOffenders(small)).toEqual([]);
   });
 
   it('fills hover with bg-accent, the soft hover fill', () => {
@@ -166,6 +207,16 @@ describe('design system rules', () => {
 
   it('sizes a Button or IconButton with its size and compact, not an h-5 or h-6 class', () => {
     expect(offenders(/<(Icon)?Button\b[^>]*\bclassName=[^>]*(?<![\w-])(h|size)-[56](?![\w-])/)).toEqual([]);
+    // The same across a tag whose props span several lines (an icon's size inside it, `[&_svg]:size-6`, is fine).
+    expect(tagOffenders(/^<(Icon)?Button\b.*\bclassName=.*(?<![\w-]|\]:)(h|size)-[56](?![\w-])/)).toEqual([]);
+  });
+
+  it('searches with SearchInput, not a Search icon placed over an Input', () => {
+    expect(tagOffenders(/^<Search\b.*(?<![\w-])absolute(?![\w-])/, outsideUi)).toEqual([]);
+  });
+
+  it('shows keys with Kbd, not a raw <kbd>', () => {
+    expect(offenders(/<kbd[\s>]/, outsideUi)).toEqual([]);
   });
 
   it('builds controls from @ui, not a raw <button>', () => {

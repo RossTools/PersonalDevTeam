@@ -87,7 +87,9 @@
   before an action are a `CheckTable`. An agent's question, wherever it shows, is a `QuestionCard` (`multiple` for
   several picks). A count is a `Badge count` (`tone="solid"` for what waits on the user,
   `size="sm"` on an icon or in a chip). A state is a `StatusDot`; something new or unread an `UnseenDot` (`label` names
-  it, `decorative` where its control already says so), never a hand-made `rounded-full` dot. A chip that can be
+  it, `decorative` where its control already says so), never a hand-made `rounded-full` dot. A search box is a `SearchInput` (Escape clears, then leaves it; a
+  Clear button; `trailing` for toggles such as Match case; `slashToFocus`), and a list's filter row a `FilterBar`, never a
+  `Search` icon placed over an `Input`. A key hint is a `Kbd`, never a raw `<kbd>`. A chip that can be
   removed (a link, an active filter) is `Chip` with `onRemove` and `removeLabel`; one that opens something (a ticket
   key, an attachment) is `Chip onClick`, and a chip that opens a menu is `Chip pressable` inside `MenuButton`, never a
   `<button>` around a `Chip`. How far a task has got is a `ProgressBar`, how full something is (a disk) a `Meter`,
