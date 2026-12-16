@@ -4,13 +4,17 @@ import type { Tab } from '../api/gen/Tab';
 import type { Workspace } from '../api/gen/Workspace';
 import { runAction } from '../common/useAction';
 import { positionInAll, sameGroup } from './model';
-import type { WorkspacesApi } from './useWorkspaces';
+import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 
-/** The right-click menu of a tab (also used for an agent row that has a tab). Failures toast. */
-export function tabMenu(ws: WorkspacesApi, tab: Tab, onRename: () => void): MenuEntry[] {
+/**
+ * The right-click menu of a tab (also used for an agent row that has a tab). Failures toast. `ticket` is the ticket a
+ * session tab's agent works on: "Open <key>" is the keyboard's way to the chip beside the tab's title.
+ */
+export function tabMenu(ws: WorkspacesApi, tab: Tab, onRename: () => void, ticket?: { key: string; open: () => void }): MenuEntry[] {
   const w = ws.workspaces.find((x) => x.id === tab.workspaceId);
   const others = ws.workspaces.filter((x) => x.id !== tab.workspaceId);
   return [
+    ...(ticket ? [{ label: `Open ${ticket.key}`, onSelect: ticket.open }] : []),
     ...(tab.sessionId ? [{ label: 'Rename', onSelect: onRename }] : []),
     { label: 'Move left', disabled: tab.position === 0, onSelect: () => void runAction(() => ws.moveTab(tab, tab.workspaceId, tab.position - 1)) },
     { label: 'Move right', disabled: !w || tab.position >= w.tabs.length - 1, onSelect: () => void runAction(() => ws.moveTab(tab, tab.workspaceId, tab.position + 1)) },
@@ -27,6 +31,13 @@ export function tabMenu(ws: WorkspacesApi, tab: Tab, onRename: () => void): Menu
     { separator: true },
     { label: 'Close tab', onSelect: () => void runAction(() => ws.closeTab(tab)) },
   ];
+}
+
+/** The ticket a tab's session works on, for `tabMenu`'s "Open <key>". */
+export function ticketOf(info: ItemInfo | null, open: (t: { id: string; projectId: string }) => void): { key: string; open: () => void } | undefined {
+  const s = info?.session;
+  const t = s?.ticket;
+  return s && t ? { key: t.key, open: () => open({ id: t.id, projectId: s.projectId }) } : undefined;
 }
 
 /**
