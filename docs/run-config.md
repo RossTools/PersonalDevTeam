@@ -33,7 +33,8 @@ Notes for writing it:
 - A detached run's output is also at `<PDT data dir>/runs/logs/<run id>.log`. PDT sets `PYTHONUNBUFFERED=1` for it
   unless it is set.
 - The local forge's CI log for a run is at `GET /api/local-ci/runs/<id>/log` (the CI-failed message gives the URL),
-  also for a ticket on a remote instance, whose CI runs in its worktree there.
+  also for a ticket on a remote instance, whose CI runs in its worktree there. PDT keeps the logs of each change
+  request's last five runs for 30 days; an older run's log is one line saying it was removed.
 - Both logs keep at most 16 MB: past that PDT keeps the last 8 MB, after an `[earlier output cut]` line.
 - `[ci] providers` needs PDT 0.3.0 or newer; an older PDT refuses the whole file over the unknown key.
 - `[[merge.regenerate]]` needs a PDT newer than 0.5.1; an older one skips `[merge]` (listed in `effective.ignored`).
