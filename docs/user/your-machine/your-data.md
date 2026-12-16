@@ -101,7 +101,8 @@ folder up too. Their comments and charts are in the database.
 
 Old history is pruned as PDT goes: finished workflow runs, ended Inbox items, notifications and the event log after 30
 days; automatic workflow runs that had nothing to do after two days. Each local change request keeps the logs of its
-last five CI runs, for 30 days after they end; removing a project removes its CI logs. Tickets, comments and
+last five CI runs, for 30 days after they end (an older run's log says it was removed); removing a project removes its
+CI logs. Tickets, comments and
 conversations' messages stay.
 
 ## Move to another machine

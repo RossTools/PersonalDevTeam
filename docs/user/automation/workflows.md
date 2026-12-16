@@ -214,8 +214,9 @@ one back.
 ## Read a run
 
 A workflow's **Runs** tab lists its runs, newest first. Before it has run, the tab offers a **Dry run**. Runs that ended with **Nothing to do** (an every-minute
-schedule that found no work) are left out; turn on **Show “Nothing to do” runs** above the list to see them. Automatic
-ones are kept for two days, other runs for 30. Open one to see the graph of the version it ran with the path
+schedule that found no work) are left out; turn on **Show “Nothing to do” runs** above the list to see them. A
+**Nothing to do** run that started on its own is kept for two days; every other run, including those that did
+something, is kept for 30 days. Open one to see the graph of the version it ran with the path
 it took, and each step's input, output or error. **Open session** on an agent step shows what the agent did (step
 sessions aren't in the sidebar's **Agents** list; open them here or from the ticket).
 

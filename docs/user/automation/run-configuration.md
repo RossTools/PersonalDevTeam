@@ -27,8 +27,9 @@ a new name adds an entry. Overrides can also be the whole configuration on their
 the same page shows what the file says.
 
 A file with a mistake (an unknown field in an entry, two entries with the same name, an entry with no command, an
-environment variable name that isn't letters, digits and `_`) doesn't run at all, and the project's **Settings** say
-what's wrong. A whole section PDT doesn't know (one added by a newer PDT) is skipped and noted in **Settings**, so the
+environment variable name that isn't letters, digits and `_`, `web` or `detach` on a test, an `os` other than
+`windows`, `macos` or `linux`, or an area with no `paths` or a pattern PDT can't read) doesn't run at all, and the
+project's **Settings** say what's wrong. A whole section PDT doesn't know (one added by a newer PDT) is skipped and noted in **Settings**, so the
 rest still runs.
 
 ## Approving commands
@@ -148,7 +149,8 @@ paths = ["web/**"]
 ```
 
 - **`name`**: 1–60 characters, no commas.
-- **`paths`**: patterns from the repository's root. `*` matches within one folder, `**` across folders.
+- **`paths`** (required): patterns from the repository's root. `*` matches within one folder, `**` across folders.
+  An area with no paths, or a pattern PDT can't read, is a mistake that stops the whole file (above).
 - **`exclusive = true`**: only one ticket in progress may touch it at a time. Sharing it is a conflict, not just a
   warning.
 
