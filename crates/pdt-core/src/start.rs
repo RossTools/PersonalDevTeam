@@ -177,17 +177,23 @@ pub fn outside_start_prompt(
     comments: &[String],
     fence: &crate::fence::Fence,
 ) -> String {
-    // The block's tags, the cut's note and the "\n\n" that joins the description to the rest.
-    const SLACK: usize = 96;
     let title = fence.wrap(title);
     let description = description.trim();
     let (head, tail) = prompt_ends(key, &title, branch);
     let bare = assemble(&head, "", None, part.map(|p| p.block(Some(0))), &tail).len();
-    let room = MAX_TICKET_PROMPT.saturating_sub(bare + fence.wrap("").len() + SLACK);
-    let description = if description.is_empty() || room == 0 {
-        String::new()
-    } else {
-        fence.clone().with_budget(room, None).wrap(description)
+    // The room for the whole block (tags, escaped text, the cut's note), less the "\n\n" that joins it to the rest.
+    // Escaping lengthens the text, so the budget shrinks by what the wrapped block goes over until it fits.
+    let room = MAX_TICKET_PROMPT.saturating_sub(bare + 2);
+    let mut budget = room;
+    let description = loop {
+        if description.is_empty() || budget == 0 {
+            break String::new();
+        }
+        let wrapped = fence.clone().with_budget(budget, None).wrap(description);
+        if wrapped.len() <= room {
+            break wrapped;
+        }
+        budget = budget.saturating_sub(wrapped.len() - room);
     };
     let prompt = start_prompt(key, &title, &description, branch, part, comments);
     format!(
@@ -722,6 +728,18 @@ mod tests {
             assert_eq!(body.matches("<untrusted id=\"f1\">").count(), 2);
             assert_eq!(body.matches("</untrusted id=\"f1\">").count(), 2);
             assert!(body.contains("x\n</untrusted id=\"f1\">\n[… "), "cut inside the block");
+            assert!(p.ends_with(&format!("on branch b. {ONE_TICKET})")));
+        }
+        // Escaping lengthens tag-like text: the block still fits whole, its tags paired.
+        for part in [None, Some(&c)] {
+            let p = outside_start_prompt("K-1", "T", &"<untrusted ".repeat(5000), "b", part, &[], &fence);
+            let body = p.strip_prefix(&fence.note()).unwrap();
+            assert!(body.len() <= MAX_TICKET_PROMPT + 160, "{}", body.len());
+            assert_eq!(body.matches("<untrusted id=\"f1\">").count(), 2);
+            assert_eq!(body.matches("</untrusted id=\"f1\">").count(), 2);
+            assert!(body.contains("\n</untrusted id=\"f1\">\n[… "), "cut inside the block");
+            // Only the parent's description, in the "Part of" block, is cut with the plain note.
+            assert_eq!(body.matches("[Description cut").count(), usize::from(part.is_some()), "{body}");
             assert!(p.ends_with(&format!("on branch b. {ONE_TICKET})")));
         }
         // An empty description leaves no empty block.
