@@ -1,7 +1,7 @@
-import { useState, type ReactNode } from 'react';
+import { type ReactNode } from 'react';
 import { PanelLeftClose, PanelLeftOpen, Search } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Badge, Button, IconButton, Kbd, UnseenDot, type ThemePref } from '@ui';
+import { Badge, Button, IconButton, Kbd, UnseenDot, useStoredState, type ThemePref } from '@ui';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { ThemeSwitch } from './ThemeSwitch';
 import { VIEWS, type ViewId } from './views';
@@ -9,24 +9,8 @@ import { VIEWS, type ViewId } from './views';
 const item = 'size-9 pointer-coarse:size-control-touch';
 const wide = 'h-9 w-full justify-start gap-2 px-2.5 font-normal pointer-coarse:h-control-touch';
 
-/** Whether the desktop rail shows each view's name, in this browser (localStorage; any failure reads as collapsed). */
+/** Whether the desktop rail shows each view's name, in this browser (collapsed at first). */
 export const RAIL_EXPANDED_KEY = 'pdt.rail.expanded';
-
-function readExpanded(): boolean {
-  try {
-    return localStorage.getItem(RAIL_EXPANDED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function writeExpanded(expanded: boolean) {
-  try {
-    localStorage.setItem(RAIL_EXPANDED_KEY, String(expanded));
-  } catch {
-    // Private window or blocked storage: the rail keeps its state for this visit only.
-  }
-}
 
 /**
  * The views in a column on the left (desktop; phones have the drawer, PDT-112). `top` sits above the views (the DEV
@@ -46,15 +30,11 @@ export function IconRail({ active, onSelect, top, counts, dots, theme, onSearch 
   /** Opens the command palette. */
   onSearch?: () => void;
 }) {
-  const [expandedPref, setExpandedPref] = useState(readExpanded);
+  const [expanded, setExpanded] = useStoredState(RAIL_EXPANDED_KEY, (v) => v === 'true', false);
   // The views with a key of their own, shown in their tooltips: the user's keys (Settings › Keyboard shortcuts).
   const km = useKeymap();
   const viewKeys: Partial<Record<ViewId, string | undefined>> = { inbox: shortcutLabel('inbox', km), pm: shortcutLabel('pm', km) };
-  const expanded = expandedPref;
-  const toggle = () => {
-    setExpandedPref(!expandedPref);
-    writeExpanded(!expandedPref);
-  };
+  const toggle = () => setExpanded(!expanded);
   // Beside the column, so it never covers the next button.
   const tooltipPlacement = 'right';
   const view = ({ id, label, icon: Icon, dot: dotName }: (typeof VIEWS)[number]) => {

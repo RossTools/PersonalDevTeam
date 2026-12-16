@@ -20,6 +20,7 @@ import { itemOf } from './model';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 import { sessionKeys } from '../sessions/queries';
 import { POLL } from '../common/poll';
+import { lastPlainLine } from '../common/markdownText';
 
 /** Conversations' newest events, by session id. */
 type LastEvents = Record<string, ConversationEvent[]>;
@@ -27,11 +28,6 @@ type LastEvents = Record<string, ConversationEvent[]>;
 /** How many of a conversation's newest events are read for its card. */
 const LAST_EVENTS = 20;
 
-/** The last non-empty line of some Markdown, without its list, heading or quote marks. */
-export function lastLine(markdown: string): string | null {
-  const lines = markdown.split('\n').map((l) => l.replace(/^\s*(?:[-*+>]|#{1,6}|\d+\.)\s+/, '').replace(/[*_`]/g, '').trim());
-  return lines.filter(Boolean).pop() ?? null;
-}
 
 /**
  * Pure: what a session's card says. An open question (the Inbox's, else the conversation's own request) comes first,
@@ -44,7 +40,7 @@ export function sessionSnippet(events: ConversationEvent[], inbox: InboxItem[]):
     const e = events[i].event;
     if (e.kind === 'request' && e.state === 'open') return { text: e.requestKind === 'approval' ? `Wants ${e.tool}` : e.title, question: true };
     if (e.kind === 'agent_message') {
-      const line = lastLine(e.markdown);
+      const line = lastPlainLine(e.markdown);
       if (line) return { text: line, question: false };
     }
   }

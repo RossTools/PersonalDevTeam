@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { Badge, Button, EmptyState, IconButton, MenuButton, SegmentedControl, Skeleton, SplitPane, toast } from '@ui';
+import { Badge, Button, EmptyState, IconButton, MenuButton, SegmentedControl, Skeleton, SplitPane, toast, useStoredState } from '@ui';
 import { api } from '../api/client';
 import type { ChangedFile } from '../api/gen/ChangedFile';
 import type { CommentSide } from '../api/gen/CommentSide';
@@ -25,22 +25,6 @@ import { plural } from '../common/text';
 
 const MODE_KEY = 'pdt.review.mode';
 const LIST_KEY = 'pdt.review.fileList';
-
-function loadMode(): Mode {
-  try {
-    return localStorage.getItem(MODE_KEY) === 'unified' ? 'unified' : 'split';
-  } catch {
-    return 'split';
-  }
-}
-
-function loadListHidden(): boolean {
-  try {
-    return localStorage.getItem(LIST_KEY) === 'hidden';
-  } catch {
-    return false;
-  }
-}
 
 const isTyping = (t: EventTarget) => t instanceof HTMLElement && !!t.closest('textarea, input, [contenteditable="true"]');
 
@@ -89,9 +73,9 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
   const t = ticket ?? ticketQ.data;
   const phone = useMediaQuery(PHONE_QUERY);
   const narrow = useMediaQuery('(max-width: 899.98px)');
-  const [modePref, setModePref] = useState<Mode>(loadMode);
+  const [modePref, setModePref] = useStoredState<Mode>(MODE_KEY, (v) => (v === 'unified' ? v : undefined), 'split');
   const mode: Mode = narrow ? 'unified' : modePref;
-  const [listHidden, setListHidden] = useState(loadListHidden);
+  const [listHidden, setListHidden] = useStoredState(LIST_KEY, (v) => v === 'hidden', false, (h) => (h ? 'hidden' : 'shown'));
   // What the page shows comes back when it is left and opened again: the file, the scroll, collapsed and loaded
   // files, and a comment being written (with its text, kept by the composer).
   const named = (what: string) => changesState(worktreeId, what);
@@ -286,10 +270,7 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
   }
   const c = changes.data;
   const viewedCount = files.filter(isViewed).length;
-  const toggleList = () => {
-    setListHidden(!listHidden);
-    try { localStorage.setItem(LIST_KEY, listHidden ? 'shown' : 'hidden'); } catch { /* storage blocked */ }
-  };
+  const toggleList = () => setListHidden(!listHidden);
 
   const badges = (
     <>
@@ -337,7 +318,6 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
             value={mode}
             onChange={(m) => {
               setModePref(m);
-              try { localStorage.setItem(MODE_KEY, m); } catch { /* storage blocked */ }
             }}
             options={[{ value: 'split', label: 'Split' }, { value: 'unified', label: 'Unified' }]}
           />

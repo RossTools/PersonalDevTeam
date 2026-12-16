@@ -1,24 +1,26 @@
+import { readStored, writeStored } from '@ui';
+
 const PREF = 'pdt.desktopNotifications';
 const LOCK = 'pdt.desktopNotifications';
 
 /** Whether this browser shows desktop notifications while PDT's page is hidden. */
 export function desktopNotificationsOn(): boolean {
-  return typeof localStorage !== 'undefined' && localStorage.getItem(PREF) === '1'
+  return readStored(PREF, (v) => v === '1', false)
     && typeof Notification !== 'undefined' && Notification.permission === 'granted';
 }
 
 /** Turns desktop notifications on (asking the browser's permission) or off. Resolves to whether they are on. */
 export async function setDesktopNotifications(on: boolean): Promise<boolean> {
   if (!on || typeof Notification === 'undefined') {
-    localStorage.removeItem(PREF);
+    writeStored(PREF, null);
     return false;
   }
   const permission = Notification.permission === 'default' ? await Notification.requestPermission() : Notification.permission;
   if (permission !== 'granted') {
-    localStorage.removeItem(PREF);
+    writeStored(PREF, null);
     return false;
   }
-  localStorage.setItem(PREF, '1');
+  writeStored(PREF, '1');
   return true;
 }
 

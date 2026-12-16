@@ -5,6 +5,7 @@
 import type { Recurrence } from '../api/gen/Recurrence';
 import type { RepeatRule } from '../api/gen/RepeatRule';
 import type { Todo } from '../api/gen/Todo';
+import { firstPlainLine } from '../common/markdownText';
 
 /** The list's filter: every todo, or the current project's. */
 export type TodoFilter = 'all' | 'project';
@@ -202,12 +203,5 @@ export function defaultRecurrence(dueOn: string | null, now: Date): Recurrence {
   return { rule: { every: 'week', interval: 1, days: [weekdayOf(dueOn ?? localDay(now))] }, from: 'due' };
 }
 
-/** A body's first line with text, without its Markdown marks (heading, list, quote, task box), for the row (PDT-227). */
-export function bodyPreview(body: string): string {
-  const line = body.split(/\r?\n/).find((l) => l.trim()) ?? '';
-  return line
-    .trim()
-    .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+(\[[ xX]\]\s+)?)+/, '')
-    .replace(/[*_`~]/g, '')
-    .trim();
-}
+/** A body's first line with text, as plain text, for the row (PDT-227). */
+export const bodyPreview = (body: string) => firstPlainLine(body);

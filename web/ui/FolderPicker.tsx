@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { ArrowUp, ChevronRight, Folder, FolderGit2, FolderPlus } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
+import { useLatest } from './lib/latest';
 import { Alert } from './Alert';
 import { Badge } from './Badge';
 import { Button } from './Button';
@@ -151,10 +152,9 @@ export function FolderPicker({
         ? { path: exact.path, display: exact.display, name: exact.name }
         : { path: listing.path, display: listing.display, name: lastName(listing.path, listing.sep) };
   const selKey = selection?.path ?? null;
-  const report = useRef(onSelectionChange);
-  report.current = onSelectionChange;
+  const report = useLatest((s: typeof selection) => onSelectionChange?.(s));
   useEffect(() => {
-    report.current?.(selection);
+    report(selection);
     // Reported when what Choose would pick changes, not on every render.
   }, [selKey, selection?.display]);
 

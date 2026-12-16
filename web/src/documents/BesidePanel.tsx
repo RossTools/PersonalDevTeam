@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, FileStack, PanelRightClose, Plus } from 'lucide-react';
-import { CLOSE_TAB_KEYS, ContextMenu, IconButton, SegmentedControl, SIDE_PANEL_COLLAPSE, SidePanel, TabClose, closeTabKeyDown, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
+import { CLOSE_TAB_KEYS, ContextMenu, IconButton, SegmentedControl, SIDE_PANEL_COLLAPSE, SidePanel, TabClose, closeTabKeyDown, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, useStoredState, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DocumentsBeside } from '../api/gen/DocumentsBeside';
@@ -39,28 +39,18 @@ interface PanelPrefs { width: number; collapsed: boolean }
 const prefsKey = (sessionId: string) => `pdt.beside.${sessionId}`;
 const clamp = (n: number) => Math.min(BESIDE_WIDTH.max, Math.max(BESIDE_WIDTH.min, n));
 
-function readPrefs(sessionId: string): PanelPrefs {
-  try {
-    const v = JSON.parse(localStorage.getItem(prefsKey(sessionId)) ?? 'null') as Partial<PanelPrefs> | null;
-    const width = typeof v?.width === 'number' && Number.isFinite(v.width) ? clamp(v.width) : BESIDE_WIDTH.default;
-    return { width, collapsed: v?.collapsed === true };
-  } catch {
-    return { width: BESIDE_WIDTH.default, collapsed: false };
-  }
+const NO_PREFS: PanelPrefs = { width: BESIDE_WIDTH.default, collapsed: false };
+
+function parsePrefs(raw: string): PanelPrefs {
+  const v = JSON.parse(raw) as Partial<PanelPrefs> | null;
+  const width = typeof v?.width === 'number' && Number.isFinite(v.width) ? clamp(v.width) : BESIDE_WIDTH.default;
+  return { width, collapsed: v?.collapsed === true };
 }
 
 /** The panel's width and collapsed state, kept per conversation in this browser. */
 function usePanelPrefs(sessionId: string): [PanelPrefs, (p: Partial<PanelPrefs>) => void] {
-  const [prefs, setPrefs] = useState(() => readPrefs(sessionId));
-  const set = (p: Partial<PanelPrefs>) => setPrefs((old) => {
-    const next = { ...old, ...p, width: clamp(p.width ?? old.width) };
-    try {
-      localStorage.setItem(prefsKey(sessionId), JSON.stringify({ width: Math.round(next.width), collapsed: next.collapsed }));
-    } catch {
-      // Private window or blocked storage: the panel keeps its state for this visit only.
-    }
-    return next;
-  });
+  const [prefs, setPrefs] = useStoredState(prefsKey(sessionId), parsePrefs, NO_PREFS, (p) => JSON.stringify({ width: Math.round(p.width), collapsed: p.collapsed }));
+  const set = (p: Partial<PanelPrefs>) => setPrefs((old) => ({ ...old, ...p, width: clamp(p.width ?? old.width) }));
   return [prefs, set];
 }
 

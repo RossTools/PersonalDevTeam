@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ChevronRight, Download, File, FilePlus, FileQuestion, Folder, FolderOpen } from 'lucide-react';
 import {
@@ -6,6 +6,7 @@ import {
   download, useConfirm, useMenuAt, ViewHeader, type MenuEntry, type TreeChildren, type TreeNode,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
+import { useLatest } from '@ui/lib/latest';
 import { api, ApiError } from '../api/client';
 import { checkoutParams, type DownloadOptions } from '../api/files';
 import type { FileContent } from '../api/gen/FileContent';
@@ -421,15 +422,14 @@ function OpenFile({ state, place, file: f, readOnly }: { state: FolderViewState;
   });
   const doSave = () => { if (edit && dirty && !save.isPending) save.mutate({ text: edit.text, baseHash: edit.base.hash }); };
   // ⌘S / Ctrl+S while editing (anywhere on the page: the browser's own save is never wanted here).
-  const saveRef = useRef(doSave);
-  saveRef.current = doSave;
+  const latestSave = useLatest(doSave);
   const editing = !!edit;
   useEffect(() => {
     if (!editing) return;
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 's') {
         e.preventDefault();
-        saveRef.current();
+        latestSave();
       }
     };
     window.addEventListener('keydown', onKey, true);

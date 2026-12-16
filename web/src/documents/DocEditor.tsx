@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus } from 'lucide-react';
-import { Alert, Button, EmptyState } from '@ui';
+import { Alert, Button, EmptyState, useFilePicker } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { DocumentRead } from '../api/gen/DocumentRead';
 import { PreviewEdit } from '../common/PreviewEdit';
@@ -41,7 +41,6 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
   const [saving, setSaving] = useState(false);
   const textRef = useRef(text);
   textRef.current = text;
-  const imageInput = useRef<HTMLInputElement>(null);
 
   // A newer read from pdtd replaces the text, unless the user has changes of their own.
   useEffect(() => {
@@ -123,6 +122,7 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
     setDirty(true);
     setMode('edit');
   });
+  const imagePicker = useFilePicker({ accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml', onFiles: ([f]) => addImage(f) });
 
   const resolveImage = useCallback((src: string) => api.documentAssetUrl(id, src), [id]);
 
@@ -133,19 +133,8 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
           <PreviewEdit value={mode} onChange={setMode} />
           {mode === 'edit' && (
             <>
-              <Button variant="ghost" size="sm" compact onClick={() => imageInput.current?.click()}><ImagePlus aria-hidden /> Add image</Button>
-              <input
-                ref={imageInput}
-                type="file"
-                accept="image/png,image/jpeg,image/gif,image/webp,image/svg+xml"
-                className="hidden"
-                aria-label="Image to add"
-                onChange={(e) => {
-                  const f = e.target.files?.[0];
-                  e.target.value = '';
-                  if (f) addImage(f);
-                }}
-              />
+              <Button variant="ghost" size="sm" compact onClick={imagePicker.open}><ImagePlus aria-hidden /> Add image</Button>
+              {imagePicker.input}
             </>
           )}
           <span className="ml-auto text-meta text-muted-foreground" aria-live="polite">
