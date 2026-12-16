@@ -71,7 +71,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `link_issue`; an external ticket's title wherever an agent reads it, through `fence::Outside`: searches, the
   overview, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
   Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
-  its own fence); a PR's title and its
+  its own fence), and an external ticket's title and description in Start's first prompt
+  (`start::outside_start_prompt`, cut inside its block); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
   its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
   keeps only runs whose head is the repository's own, never a fork's same-named branch; `Forge::change_request` likewise never answers a fork's PR, and Merge merges the PR only at the branch's own head, pinned with `Forge::merge_head`: `review::pr_at_branch_head`), a ticket comment a workflow

@@ -16,9 +16,12 @@ use pdt_core::conversation::{PermissionMode, SessionMode};
 use pdt_core::parts::TicketParent;
 use pdt_core::session::{SessionKind, ValidSession};
 use pdt_core::start::{
-    AttemptAgent, StartMode, StartResult, StartTicket, ValidStart, start_prompt, started_session_title,
+    AttemptAgent, StartMode, StartResult, StartTicket, ValidStart, outside_start_prompt, start_prompt,
+    started_session_title,
 };
-use pdt_core::ticket::{Actor, AttemptState, EventKind, LinkDirection, LinkKind, Ticket, TicketOverlap, TicketStage};
+use pdt_core::ticket::{
+    Actor, AttemptState, EventKind, LinkDirection, LinkKind, Ticket, TicketOverlap, TicketSource, TicketStage,
+};
 use pdt_core::workflow::events::MergeVia;
 use pdt_core::workspace::{TabItem, Workspace, valid_workspace_name};
 use pdt_store::{AttemptInfo, StartedAttempt, TicketError};
@@ -474,6 +477,14 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
     } else {
         v.agent.default_permission_mode()
     }));
+    let (title, description, part) = (&ticket.summary.title, &ticket.description, part_context.as_ref());
+    // An external ticket's title and description are what someone outside PDT wrote (PDT-933): fenced, as
+    // `get_ticket` gives them.
+    let prompt = if ticket.summary.source == TicketSource::External {
+        outside_start_prompt(key, title, description, at.branch, part, &comments, &pdt_core::fence::Fence::random())
+    } else {
+        start_prompt(key, title, description, at.branch, part, &comments)
+    };
     CreateSession {
         valid: ValidSession {
             project_id: ticket.summary.project_id.clone(),
@@ -483,14 +494,7 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
             bypass_permissions: v.bypass_permissions,
             size: v.size,
             // A conversation gets it as its first message, a terminal as the agent's last argument.
-            initial_prompt: Some(start_prompt(
-                key,
-                &ticket.summary.title,
-                &ticket.description,
-                at.branch,
-                part_context.as_ref(),
-                &comments,
-            )),
+            initial_prompt: Some(prompt),
             mode: v.session_mode,
             model: None,
             permission_mode,
