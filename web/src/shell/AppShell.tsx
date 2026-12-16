@@ -20,7 +20,6 @@ import { fileCheckouts, paletteItems, type NewKind, type PaletteHandlers } from 
 import { useFileFind } from '../palette/useFileFind';
 import { shortcutLabel } from '../keymap/keymap';
 import { useKeymapSync } from '../keymap/queries';
-import { AddProjectDialog } from '../projects/AddProjectDialog';
 import type { AddProjectMode } from '../projects/AddProjectForm';
 import { newSession, type Choice } from '../sessions/newSession';
 import { useFolderView, type FolderViewState } from '../files/useFolderView';
@@ -43,7 +42,6 @@ import { useBacklog } from '../tickets/useBacklog';
 import { UpdateBanner } from '../host/UpdateBanner';
 import { NewBuildBanner } from '../host/NewBuildBanner';
 import { KeyHelp } from '../workspaces/KeyHelp';
-import { BugReportDialog } from '../host/BugReportDialog';
 import { usePrefixKeys, type KeyAction } from '../workspaces/keys';
 import { findTab, nextNeedingYou, type Item } from '../workspaces/model';
 import { TicketTabsContext } from '../workspaces/ticketTabs';
@@ -88,7 +86,7 @@ import { invalidateWorktrees, worktreesQuery } from '../common/worktrees';
 import { isWebUrl } from '../common/webUrl';
 import { PhoneTopBar, TopBarActionsContext, TopBarEditContext, type TopBarActions, type TopBarEdit } from './PhoneTopBar';
 import {
-  BottomPanel, ChangesView, CreateIssueDialog, DocumentPage, FileViewer, FolderList, FolderTree, HostSettingsPage, InboxView, NewTicketDialog,
+  AddProjectDialog, BottomPanel, BugReportDialog, ChangesView, CreateIssueDialog, DocumentPage, FileViewer, FolderList, FolderTree, HostSettingsPage, InboxView, NewTicketDialog,
   NewWorkflowDialog, NoteScreen, PersonaPage, PhoneInboxItem, PmView, ProjectPage, RunView, ScreenSuspense, SessionView, SetupPage, StartDialog,
   TicketView, TicketsView, WorkflowsView, WorkspaceMergedBanner,
 } from './screens';
@@ -895,7 +893,7 @@ export function AppShell() {
         {chooserOpen && view === 'sessions' && <NewTabChooser ws={ws} onClose={() => setChooserOpen(false)} anchor={chooserFromList ? newSessionButton : plusRef} />}
         {helpOpen && <KeyHelp onClose={() => setHelpOpen(false)} onReportBug={() => { setHelpOpen(false); setReportingBug(true); }} />}
         {reportingBug && (
-          <BugReportDialog onClose={() => setReportingBug(false)} onOpenSettings={() => { setReportingBug(false); showProjectSettings(null); }} />
+          <Suspense fallback={null}><BugReportDialog onClose={() => setReportingBug(false)} onOpenSettings={() => { setReportingBug(false); showProjectSettings(null); }} /></Suspense>
         )}
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={items} onQueryChange={setPaletteQuery} />
         {newTicket && (
@@ -929,7 +927,7 @@ export function AppShell() {
           /></Suspense>
         )}
         {addingProject && (
-          <AddProjectDialog
+          <Suspense fallback={null}><AddProjectDialog
             mode={addMode}
             onClose={() => { setAddingProject(false); setAddMode('path'); }}
             onAdded={(p) => {
@@ -949,7 +947,7 @@ export function AppShell() {
                 if (home) ws.selectWorkspace(home.id);
               });
             }}
-          />
+          /></Suspense>
         )}
         {!(bottomOpen && bottomMax) && (
           <div

@@ -22,7 +22,7 @@ import { useConnections } from '../connections/queries';
 import { useSignInAccounts } from '../plugins/AccountSignIn';
 import { pickFiles } from './picker';
 import { useProjects } from '../projects/queries';
-import { KindIcon } from './LinkedDocuments';
+import { KindIcon } from './KindIcon';
 import { KIND_LABEL, documentKeys, invalidateDocuments, useDocumentProviders, useDocuments } from './queries';
 
 const KINDS: { value: DocumentKind; label: string }[] = [
