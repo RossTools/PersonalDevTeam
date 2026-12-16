@@ -10,9 +10,10 @@ import { SessionKindIcon } from '../common/SessionKindIcon';
 import { InlineRename } from '../common/InlineRename';
 import { runAction } from '../common/useAction';
 import { accepts, dragTab, dropped, type Dropped } from './dnd';
-import { tabMenu } from './menus';
+import { tabMenu, ticketOf } from './menus';
 import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { SessionTicketChip } from './SessionTicketChip';
+import { useOpenTicket } from '../common/open';
 import { itemOf } from './model';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 import { invalidateSessions, sessionKeys } from '../sessions/queries';
@@ -44,6 +45,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
 }) {
   const qc = useQueryClient();
   const coarse = useCoarsePointer();
+  const openTicket = useOpenTicket();
   const title = info?.title ?? (tab.sessionId ? 'Session' : tab.ticketId ? 'Ticket' : tab.worktreeId ? 'Changes' : 'Run');
   const close = () => runAction(() => ws.closeTab(tab));
   const rename = (t: string) =>
@@ -75,7 +77,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
           returnFocus={() => document.getElementById(workspaceTabId(tab.id))}
         />
       ) : (
-        <ContextMenu label={`Tab ${title}`} entries={() => tabMenu(ws, tab, () => setRenaming(tab.id))}>
+        <ContextMenu label={`Tab ${title}`} entries={() => tabMenu(ws, tab, () => setRenaming(tab.id), ticketOf(info, openTicket))}>
           <button
             type="button"
             role="tab"
@@ -104,7 +106,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
           </button>
         </ContextMenu>
       )}
-      <SessionTicketChip session={info?.session} className="flex" />
+      <SessionTicketChip session={info?.session} className="flex" pointerOnly />
       <TabClose title={title} onClose={() => void close()} />
     </div>
   );

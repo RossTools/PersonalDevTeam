@@ -10,12 +10,13 @@ import type { InboxItem } from '../api/gen/InboxItem';
 import type { Tab } from '../api/gen/Tab';
 import { AgentDot, AgentLabel, itemState } from '../common/AgentState';
 import { SessionKindIcon } from '../common/SessionKindIcon';
+import { useOpenTicket } from '../common/open';
 import { STAGE_LABEL } from '../common/StageStepper';
 import { useInbox } from '../inbox/useInbox';
 import { useDiffSize } from '../review/queries';
 import { runLabel } from '../runs/runState';
 import { useBackCloses } from '../shell/router';
-import { tabMenu } from './menus';
+import { tabMenu, ticketOf } from './menus';
 import { itemOf } from './model';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 import { sessionKeys } from '../sessions/queries';
@@ -73,8 +74,9 @@ function Card({ ws, tab, info, current, inbox, events, onOpen, onRename }: {
 }) {
   const title = info?.title ?? (tab.sessionId ? 'Session' : tab.ticketId ? 'Ticket' : tab.worktreeId ? 'Changes' : 'Run');
   const state = info && (info.session || info.run) ? itemState(info) : null;
+  const openTicket = useOpenTicket();
   return (
-    <ContextMenu label={`Tab ${title}`} entries={() => tabMenu(ws, tab, onRename)}>
+    <ContextMenu label={`Tab ${title}`} entries={() => tabMenu(ws, tab, onRename, ticketOf(info, openTicket))}>
       <ChoiceCard selection="current" selected={current} size="sm" onClick={onOpen} className="min-h-24 justify-start bg-card py-2.5">
         <span className="flex min-w-0 items-center gap-1.5 text-sm">
           {tab.ticketId ? <Ticket aria-hidden className="size-3.5 shrink-0 text-muted-foreground" />
