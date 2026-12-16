@@ -154,15 +154,19 @@ describe('PDT tool cards', () => {
     expect(calls.map((c) => c.path)).toContain('/api/workflow-runs/r1');
   });
 
-  it('workflow_run: a failed run is still followed, so the card shows it running once the server reopens it', async () => {
-    let status = 'failed';
+  it('workflow_run: follows the run while it goes, not once it has ended (the run\'s page does), but shows it reopened when read again', async () => {
+    let status = 'running';
     stubApi({ 'GET /api/workflow-runs/r1': () => ({ id: 'r1', workflowId: 'wf1', workflowName: 'Cut a release', status, error: null, steps: [] }) });
     const { qc } = renderWithQuery(<PdtToolCard call={done('workflow_run', { name: 'Cut a release', project: 'ALP' }, { runId: 'r1', workflow: 'Cut a release' })} />);
     const card = screen.getByRole('group', { name: 'Started Cut a release' });
-    expect(await within(card).findByText('Failed')).toBeInTheDocument();
+    expect(await within(card).findByText('Running')).toBeInTheDocument();
     const query = qc.getQueryCache().find({ queryKey: ['workflow-run', 'r1'] })!;
     const interval = query.observers[0]?.options.refetchInterval as (q: unknown) => number | false;
-    expect(interval(query)).toBe(POLL.steady);
+    expect(interval(query)).toBe(POLL.live);
+    status = 'failed';
+    await act(() => qc.refetchQueries({ queryKey: ['workflow-run', 'r1'] }));
+    expect(await within(card).findByText('Failed')).toBeInTheDocument();
+    expect(interval(query)).toBe(false);
     status = 'running';
     await act(() => qc.refetchQueries({ queryKey: ['workflow-run', 'r1'] }));
     expect(await within(card).findByText('Running')).toBeInTheDocument();

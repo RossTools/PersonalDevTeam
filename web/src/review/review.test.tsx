@@ -310,6 +310,10 @@ describe('ChangesView', () => {
     await within(login).findByText('Rename this');
     await userEvent.click(within(login).getAllByRole('button', { name: 'Delete' })[0]!);
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/review-comments/c1')).toBe(true));
+    const read = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
+    const changesRead = read('/api/worktrees/w1/changes');
+    // A comment write reads the comments again, not the changes (git, for nothing).
+    await waitFor(() => expect(read('/api/worktrees/w1/comments')).toBeGreaterThan(1));
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/comments')).toHaveLength(2));
     const posted = calls.filter((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/comments').map((c) => c.body);
@@ -317,6 +321,7 @@ describe('ChangesView', () => {
       { path: 'src/login.ts', side: 'new', line: 2, endLine: 3, lineText: 'B', body: 'Rename this' },
       { path: 'src/login.ts', side: 'new', line: 2, endLine: 2, lineText: 'gone line', body: 'And this', parentId: 'c3' },
     ]);
+    expect(read('/api/worktrees/w1/changes')).toBe(changesRead);
   });
 
   it('anchors a thread under its line in its own file, and a new comment goes to that file', async () => {

@@ -6,7 +6,7 @@ import type { AttemptSummary } from '../api/gen/AttemptSummary';
 import type { Ticket } from '../api/gen/Ticket';
 import { renderWithQuery, stubApi, type Call } from '../test-utils';
 import { QueryClient } from '@tanstack/react-query';
-import { moveTicket, OpenSessionContext, StartTicketContext } from './actions';
+import { abandonAttempt, cleanUpAttempt, moveTicket, OpenSessionContext, StartTicketContext } from './actions';
 import { project, ticket } from './fixtures';
 import { TicketView } from './TicketView';
 
@@ -135,6 +135,31 @@ describe('ticket attempt', () => {
     await moveTicket(qc, { ...active, attempt: attempt({ state: 'abandoned' }) }, 'todo', ask);
     expect(ask).not.toHaveBeenCalled();
     expect(count(calls, 'PATCH', '/api/tickets/t1')).toBe(3);
+  });
+
+  it("refreshes the worktrees, branches and storage after Abandon, Clean up and Won't do, which remove the worktree", async () => {
+    stub(active, {
+      'POST /api/attempts/a1/abandon': { ...active, attempt: attempt({ state: 'abandoned' }) },
+      'POST /api/attempts/a1/clean-up': active,
+    });
+    const qc = new QueryClient();
+    const stale = vi.spyOn(qc, 'invalidateQueries');
+    const keys = () => stale.mock.calls.map(([f]) => JSON.stringify(f?.queryKey));
+    const listed = (k: string[]) => keys().filter((x) => k.includes(x)).length;
+    const worktreeKeys = [JSON.stringify(['worktrees', project.id]), JSON.stringify(['branches', project.id]), JSON.stringify(['storage'])];
+    const yes = vi.fn().mockResolvedValue({ ok: true });
+    await abandonAttempt(yes, qc, active, attempt());
+    expect(listed(worktreeKeys)).toBe(3);
+    stale.mockClear();
+    await cleanUpAttempt(yes, qc, active, attempt());
+    expect(listed(worktreeKeys)).toBe(3);
+    // A move that leaves the worktree alone doesn't; Won't do does.
+    qc.setQueryData(['ticket', 't1'], active);
+    stale.mockClear();
+    await moveTicket(qc, active, 'done');
+    expect(listed(worktreeKeys)).toBe(0);
+    await moveTicket(qc, active, 'wont_do');
+    expect(listed(worktreeKeys)).toBe(3);
   });
 
   it('checks for a merge once when it opens on an active attempt', async () => {
