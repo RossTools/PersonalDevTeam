@@ -233,12 +233,7 @@ impl Forge for GithubApi {
         if !add.is_empty() {
             self.send_json("POST", &path, json!({"labels": add}))?;
         }
-        for l in remove {
-            match self.delete(&format!("{path}/{}", encode(l))) {
-                Ok(_) | Err(GhError::Status(404, _)) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
+        remove_labels(self, &path, remove)?;
         let now = self.get_pages(&format!("{path}?per_page=100"))?;
         Ok(now.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
     }
@@ -325,12 +320,7 @@ impl Forge for GithubApi {
                 self.send_json("POST", &format!("{issue}/labels"), json!({"labels": add}))?;
                 done.push("labels added");
             }
-            for l in &edit.remove_labels {
-                match self.delete(&format!("{issue}/labels/{}", encode(l))) {
-                    Ok(_) | Err(GhError::Status(404, _)) => {}
-                    Err(e) => return Err(e),
-                }
-            }
+            remove_labels(self, &format!("{issue}/labels"), &edit.remove_labels)?;
             if !edit.remove_labels.is_empty() {
                 done.push("labels removed");
             }
@@ -488,4 +478,15 @@ impl Forge for GithubApi {
             Err(e) => Err(e.into()),
         }
     }
+}
+
+/// Takes each of `labels` off at `path` (an issue's labels); one it doesn't have is a 404, and fine.
+fn remove_labels(gh: &GithubApi, path: &str, labels: &[String]) -> Result<(), GhError> {
+    for l in labels {
+        match gh.delete(&format!("{path}/{}", encode(l))) {
+            Ok(_) | Err(GhError::Status(404, _)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }

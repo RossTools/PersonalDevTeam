@@ -3,7 +3,7 @@
 //! step runs it, elsewhere the user is asked); the PM edits any issue, with the user's yes to each call.
 
 use super::action::{Action, ActionCx, Approval, ToolFace};
-use super::forge::{here_in, tool};
+use super::forge::{here_in, names, tool};
 use crate::workflow::catalog::BoxFut;
 use pdt_core::github_issue::CloseReason;
 use pdt_core::integration::ToolDecl;
@@ -59,16 +59,6 @@ pub struct IssueEditOutput {
     /// Why the comment wasn't posted, though the rest was changed: post it with `issue_comment`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub comment_error: Option<String>,
-}
-
-fn names(list: &[String]) -> Vec<String> {
-    let mut out: Vec<String> = vec![];
-    for n in list.iter().map(|n| n.trim().trim_start_matches('@')).filter(|n| !n.is_empty()) {
-        if !out.iter().any(|o| o == n) {
-            out.push(n.to_string());
-        }
-    }
-    out
 }
 
 /// The close reason asked for: completed or not planned (a duplicate is closed by triage, which names the original).
@@ -153,6 +143,10 @@ pub struct IssueEdit;
 impl Action for IssueEdit {
     type Input = IssueEditInput;
     type Output = IssueEditOutput;
+
+    fn titles_calls(&self) -> bool {
+        true
+    }
 
     fn tool(&self) -> ToolFace {
         tool(
