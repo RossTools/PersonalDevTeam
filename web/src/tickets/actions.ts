@@ -20,7 +20,7 @@ import type { WatchInfo } from '../api/gen/WatchInfo';
 import { isClosed, nextPart, STAGES } from './model';
 import { invalidateTickets, ticketKeys } from './queries';
 import { plural } from '../common/text';
-import { projectKeys } from '../projects/queries';
+import { invalidateStorage, projectKeys } from '../projects/queries';
 import { invalidateWorkspaces } from '../workspaces/queries';
 
 /** Enough of a ticket to act on it (a backlog row or a full ticket). */
@@ -116,12 +116,22 @@ export async function moveTicket(
 }
 
 export async function patchTicket(qc: QueryClient, id: string, patch: TicketPatch) {
+  const before = qc.getQueryData<Ticket>(ticketKeys.one(id))?.stage;
   const t = await api.updateTicket(id, patch);
   qc.setQueryData(ticketKeys.one(id), t);
   invalidateTickets(qc, [id]);
   // A ticket tab's title follows the ticket.
   void invalidateWorkspaces(qc);
+  // Won't do removes the attempt's worktree and branch as the project says; moving back out of it may start again.
+  if (patch.stage && (patch.stage === 'wont_do' || before === 'wont_do' || before === undefined)) invalidateWorktreeLists(qc, t.projectId);
   return t;
+}
+
+/** After a write that may remove a ticket's worktree and branch: the lists that show them, and storage. */
+function invalidateWorktreeLists(qc: QueryClient, projectId: string) {
+  invalidateWorktrees(qc, projectId);
+  void qc.invalidateQueries({ queryKey: projectKeys.branches(projectId) });
+  void invalidateStorage(qc);
 }
 
 /** "Wait until clear" (Start's Wait) or stop waiting; the result toasts. */
@@ -286,6 +296,7 @@ export async function abandonAttempt(confirm: Confirm, qc: QueryClient, t: Pick<
   const fresh = await api.abandonAttempt(attempt.id);
   qc.setQueryData(ticketKeys.one(t.id), fresh);
   invalidateTickets(qc, [t.id]);
+  invalidateWorktreeLists(qc, fresh.projectId);
 }
 
 /** Asks, then removes an ended attempt's kept worktree (uncommitted changes and all), its branch and workspace. */
@@ -300,6 +311,7 @@ export async function cleanUpAttempt(confirm: Confirm, qc: QueryClient, t: Pick<
   const fresh = await api.cleanUpAttempt(attempt.id);
   qc.setQueryData(ticketKeys.one(t.id), fresh);
   invalidateTickets(qc, [t.id]);
+  invalidateWorktreeLists(qc, fresh.projectId);
 }
 
 /** The base branch's pull, for the toast: a sentence to add to the success, or a problem to show on its own. */
@@ -361,8 +373,7 @@ export async function finishMerged(confirm: Confirm, qc: QueryClient, t: Ticket,
     r = await api.finishTicket(t.id, req);
   }
   invalidateTickets(qc, [t.id]);
-  invalidateWorktrees(qc, t.projectId);
-  void qc.invalidateQueries({ queryKey: projectKeys.branches(t.projectId) });
+  invalidateWorktreeLists(qc, t.projectId);
   if (r.branchNote) toast.info(r.branchNote);
   const removed = [r.worktreeRemoved && 'worktree', r.workspaceRemoved && 'workspace'].filter(Boolean);
   const message =

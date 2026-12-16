@@ -13,10 +13,10 @@ const describeDrag = (d: FileDrag) => `Drop to import ${d.name ?? 'it'} (${d.typ
 describe('DropZone', () => {
   it('says what to drop, and chooses a file with its button', async () => {
     const onFile = vi.fn();
-    render(<DropZone onFile={onFile} accept=".md">Drop a .md</DropZone>);
+    const { container } = render(<DropZone onFile={onFile} accept=".md">Drop a .md</DropZone>);
     expect(screen.getByText('Drop a .md')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Choose file…' })).toBeInTheDocument();
-    await userEvent.upload(screen.getByLabelText('File to import'), file);
+    await userEvent.upload(container.querySelector('input[type=file]') as HTMLInputElement, file);
     expect(onFile).toHaveBeenCalledWith(file);
   });
 

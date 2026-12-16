@@ -6,8 +6,9 @@ import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { useAllWatches } from '../common/Watch';
 import { plural } from '../common/text';
 import { InlineRename } from '../common/InlineRename';
+import { firstPlainLine } from '../common/markdownText';
 import { RowField } from '../common/RowField';
-import { earlier, firstLine, isUnread, openConversations, REASON_LABEL, resetting, shownConversation, usePm, usePmActions, useShownRef, useViaLabel, type PmSelection } from './usePm';
+import { earlier, isUnread, openConversations, REASON_LABEL, resetting, shownConversation, usePm, usePmActions, useShownRef, useViaLabel, type PmSelection } from './usePm';
 import { LoadError } from '../common/QueryStatus';
 
 /** Ended conversations the list shows; the rest are under "All ended conversations". */
@@ -102,7 +103,7 @@ export function PmList({ selection, onSelect, onNew }: {
                 id={s.session.id}
                 title={s.title}
                 current={shown === s.session.id}
-                secondary={firstLine(s.journal) || (s.reason ? `Ended: ${REASON_LABEL[s.reason]}` : 'Ended')}
+                secondary={firstPlainLine(s.journal) || (s.reason ? `Ended: ${REASON_LABEL[s.reason]}` : 'Ended')}
               />
             ))}
             {(ended.length > RECENT_ENDED || older > 0) && (

@@ -1,5 +1,6 @@
 // The browser history behind the app's routes (PDT-111): the current location as React state, and navigation.
-import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { useEffect, useSyncExternalStore } from 'react';
+import { useLatest } from '@ui/lib/latest';
 
 const listeners = new Set<() => void>();
 const notify = () => listeners.forEach((l) => l());
@@ -94,11 +95,10 @@ export function whenAllowed(go: () => void) {
  * or reloading the page asks the browser's own question.
  */
 export function useNavigationGuard(active: boolean, ask: () => Promise<boolean>) {
-  const askRef = useRef(ask);
-  askRef.current = ask;
+  const latestAsk = useLatest(ask);
   useEffect(() => {
     if (!active) return;
-    const mine = () => askRef.current();
+    const mine = () => latestAsk();
     guard = mine;
     shownN = entry().n ?? 0;
     const onUnload = (e: BeforeUnloadEvent) => e.preventDefault();
@@ -123,14 +123,13 @@ let overlays = 0;
  * leaving the screen. Closed another way, the entry is taken back off.
  */
 export function useBackCloses(open: boolean, close: () => void) {
-  const closeRef = useRef(close);
-  closeRef.current = close;
+  const latestClose = useLatest(close);
   useEffect(() => {
     if (!open) return;
     overlays++;
     if (!entry().overlay) window.history.pushState({ n: (entry().n ?? 0) + 1, overlay: true }, '', currentLocation());
     const onPop = () => {
-      if (!entry().overlay) closeRef.current();
+      if (!entry().overlay) latestClose();
     };
     window.addEventListener('popstate', onPop);
     return () => {

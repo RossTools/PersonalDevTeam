@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Paperclip, Trash2, X } from 'lucide-react';
-import { Button, EmptyState, IconButton, ProgressBar, useConfirm } from '@ui';
+import { Button, EmptyState, IconButton, ProgressBar, useConfirm, useFilePicker } from '@ui';
 import { api } from '../api/client';
 import type { TicketAttachment } from '../api/gen/TicketAttachment';
 import { AttachmentImage, AttachmentLink } from '../common/AttachmentViews';
@@ -105,23 +105,11 @@ export function UploadList({ uploads, onDismiss }: { uploads: Upload[]; onDismis
 
 /** A hidden file picker and the button that opens it. */
 export function AttachButton({ onFiles, label = 'Attach' }: { onFiles: (files: File[]) => void; label?: string }) {
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker({ accept: ATTACH_ACCEPT, multiple: true, onFiles });
   return (
     <>
-      <input
-        ref={picker}
-        type="file"
-        accept={ATTACH_ACCEPT}
-        multiple
-        hidden
-        aria-hidden
-        tabIndex={-1}
-        onChange={(e) => {
-          onFiles([...(e.target.files ?? [])]);
-          e.target.value = '';
-        }}
-      />
-      <Button variant="ghost" size="sm" onClick={() => picker.current?.click()}>
+      {picker.input}
+      <Button variant="ghost" size="sm" onClick={picker.open}>
         <Paperclip aria-hidden /> {label}
       </Button>
     </>

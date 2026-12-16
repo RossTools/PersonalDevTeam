@@ -1,6 +1,7 @@
 // The Notes view's pure rules (PDT-143): previews, titles, sections and scopes. No React, no API.
 import type { PmNote } from '../api/gen/PmNote';
 import { routePath } from '../shell/route';
+import { plainLines } from '../common/markdownText';
 
 /** Whose notes a list shows: the user's own (`user`, "Mine") or the PM's memory (`note`). */
 export type Whose = 'user' | 'note';
@@ -13,29 +14,6 @@ export const HOST_WIDE = 'host';
 export const TITLE_MAX = 200;
 
 const DAY = 24 * 60 * 60 * 1000;
-
-/** One line of Markdown as plain text: no heading, list, quote or task marks, emphasis, code ticks or link targets. */
-function stripLine(line: string): string {
-  return line
-    .replace(/^\s*(?:#{1,6}\s+|>\s?)+/, '')
-    .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
-    .replace(/^\[[ xX]\]\s+/, '')
-    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/(\*\*|__|~~|`)/g, '')
-    .replace(/(^|[\s(])[*_](\S)/g, '$1$2')
-    .replace(/(\S)[*_](?=$|[\s).,;:!?])/g, '$1')
-    .trim();
-}
-
-/** Markdown as plain text, one entry per non-empty line (code fences and rules dropped). */
-function plainLines(markdown: string): string[] {
-  return markdown
-    .split('\n')
-    .filter((l) => !/^\s*(```|~~~|-{3,}\s*$|\*{3,}\s*$)/.test(l))
-    .map(stripLine)
-    .filter(Boolean);
-}
 
 /** A list item's preview: the body as plain text on one line (the list clamps it to two). */
 export const previewOf = (body: string) => plainLines(body).join(' ');

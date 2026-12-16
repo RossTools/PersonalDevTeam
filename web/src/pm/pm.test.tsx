@@ -9,7 +9,6 @@ import type { WatchInfo } from '../api/gen/WatchInfo';
 import { renderWithQuery, Reply, stubApi } from '../test-utils';
 import { PmList } from './PmList';
 import { PmView } from './PmView';
-import { firstLine } from './usePm';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -39,9 +38,12 @@ const conversationRoutes = {
 describe('the PM', () => {
   beforeEach(() => vi.stubGlobal('WebSocket', class { readyState = 0; onopen = null; onmessage = null; onclose = null; close() {} }));
 
-  it('reads a journal’s first line without its heading marks', () => {
-    expect(firstLine('\n## Today\nPlanned.')).toBe('Today');
-    expect(firstLine(null)).toBe('');
+  it('shows an ended conversation’s journal as plain text', async () => {
+    const journal = '\n- **Shipped** [PDT-1](http://pdt.test/1) and `web`\nmore';
+    stubApi({ 'GET /api/pm': { current: null, sessions: [{ ...endedOne, journal }], endedUnlisted: 0 } });
+    renderWithQuery(<PmList selection="current" onSelect={() => {}} onNew={() => {}} />);
+    const old = await screen.findByRole('grid', { name: 'Ended PM conversations' });
+    expect(within(old).getByText('Shipped PDT-1 and web')).toBeInTheDocument();
   });
 
   it('lists the open conversations (an unread one in bold), then the ended ones with their journal, and no notes', async () => {

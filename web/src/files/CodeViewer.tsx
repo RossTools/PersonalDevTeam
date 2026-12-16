@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
 import { Compartment, EditorState, StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, keymap, lineNumbers, type DecorationSet } from '@codemirror/view';
+import { useLatest } from '@ui/lib/latest';
 import { readViewState, useViewKey, writeViewState } from '../common/viewState';
 import { codeEditing, codeHighlight, codeTheme, languageFor, v } from './codeTheme';
 
@@ -53,8 +54,7 @@ export function CodeViewer({ name, text, onChange, remember, at }: { name: strin
   const atRef = useRef(at);
   atRef.current = at;
   const scrollKey = useViewKey(remember ?? '');
-  const changed = useRef(onChange);
-  changed.current = onChange;
+  const changed = useLatest((text: string) => onChange?.(text));
   const editable = !!onChange;
   useEffect(() => {
     const language = new Compartment();
@@ -73,7 +73,7 @@ export function CodeViewer({ name, text, onChange, remember, at }: { name: strin
                 history(),
                 keymap.of([...defaultKeymap, ...historyKeymap]),
                 ...(crlf ? [EditorState.lineSeparator.of('\r\n')] : []),
-                EditorView.updateListener.of((u) => { if (u.docChanged) changed.current?.(u.state.sliceDoc()); }),
+                EditorView.updateListener.of((u) => { if (u.docChanged) changed(u.state.sliceDoc()); }),
               ]
             : [EditorState.readOnly.of(true), EditorView.editable.of(false)]),
           EditorView.lineWrapping,

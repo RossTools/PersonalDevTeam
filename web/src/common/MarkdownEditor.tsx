@@ -10,6 +10,7 @@ import {
 } from '@codemirror/view';
 import { tags as t } from '@lezer/highlight';
 import { cn } from '@ui/lib/utils';
+import { useLatest } from '@ui/lib/latest';
 import { codeEditing, codeHighlight, v } from '../files/codeTheme';
 
 /** Moves the caret into the editor: to a position in the text, to its end, or (no argument) where it was. */
@@ -46,8 +47,7 @@ export interface MarkdownEditorProps {
 export function MarkdownEditor({ value, onChange, label, placeholder, variant = 'note', readOnly = false, autoFocus, onBlur, onKeyDown, className, ref }: MarkdownEditorProps) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const change = useRef(onChange);
-  change.current = onChange;
+  const change = useLatest(onChange);
   const start = useRef({ value, autoFocus });
   // A new editor (another variant, label or mode) starts from the text as it is now.
   start.current.value = value;
@@ -72,7 +72,7 @@ export function MarkdownEditor({ value, onChange, label, placeholder, variant = 
           EditorView.editable.of(!readOnly),
           ...(placeholder ? [placeholderText(placeholder)] : []),
           EditorView.updateListener.of((u) => {
-            if (u.docChanged && !u.transactions.some((tr) => tr.annotation(fromValue))) change.current(u.state.sliceDoc());
+            if (u.docChanged && !u.transactions.some((tr) => tr.annotation(fromValue))) change(u.state.sliceDoc());
           }),
           markdownTheme(variant),
           blockDecorations,

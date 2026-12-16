@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, EmptyState, MenuButton, SegmentedControl, toast, useConfirm, ViewHeader, type MenuEntry } from '@ui';
+import { Button, EmptyState, MenuButton, SegmentedControl, toast, useConfirm, useStoredState, ViewHeader, type MenuEntry } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { Session } from '../api/gen/Session';
 import type { SessionMode } from '../api/gen/SessionMode';
@@ -66,25 +66,8 @@ type ConvView = 'conversation' | 'terminal';
 const viewKey = (id: string) => `pdt.sessionView.${id}`;
 
 /** The Conversation | Terminal choice for one session, per browser (it outlives tab switches and polls). */
-function useStoredView(sessionId: string): [ConvView, (v: ConvView) => void] {
-  const [view, setView] = useState<ConvView>(() => {
-    try {
-      return localStorage.getItem(viewKey(sessionId)) === 'terminal' ? 'terminal' : 'conversation';
-    } catch {
-      return 'conversation';
-    }
-  });
-  const set = (v: ConvView) => {
-    setView(v);
-    try {
-      if (v === 'terminal') localStorage.setItem(viewKey(sessionId), v);
-      else localStorage.removeItem(viewKey(sessionId));
-    } catch {
-      // Storage blocked: the choice lasts while the view is open.
-    }
-  };
-  return [view, set];
-}
+const useStoredView = (sessionId: string) =>
+  useStoredState<ConvView>(viewKey(sessionId), (v) => (v === 'terminal' ? v : undefined), 'conversation', (v) => (v === 'terminal' ? v : null));
 
 function SessionBody({ session, onRemoved, branchLink, branch, forge, baseBranch, projectKey, conv }: SessionViewProps & {
   conv: ConversationData | null;

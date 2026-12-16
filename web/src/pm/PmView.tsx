@@ -14,11 +14,12 @@ import { useViewTracking } from '../sessions/useViewTracking';
 import type { PmSessionInfo } from '../api/gen/PmSessionInfo';
 import type { RotateReason } from '../api/gen/RotateReason';
 import { InlineRename } from '../common/InlineRename';
+import { firstPlainLine } from '../common/markdownText';
 import { NoAgentNotice, useNoAgent } from '../common/NoAgentNotice';
 import { useTopBarActions } from '../shell/PhoneTopBar';
 import { useSessionWatches } from '../common/Watch';
 import { PmWatching } from './PmWatching';
-import { earlier, firstLine, REASON_LABEL, resetting, showOlderEnded, shownConversation, usePm, usePmActions, usePmConversation, useRefreshPm, useShownRef, useViaLabel, type PmSelection } from './usePm';
+import { earlier, REASON_LABEL, resetting, showOlderEnded, shownConversation, usePm, usePmActions, usePmConversation, useRefreshPm, useShownRef, useViaLabel, type PmSelection } from './usePm';
 
 /** The start box's unsent text, kept like a conversation's (it has no session yet). */
 const PM_START_DRAFT = 'pm-start';
@@ -217,7 +218,7 @@ function EarlierSessions({ onSelect, phone }: { onSelect: (s: PmSelection) => vo
                   <span className="flex flex-col">
                     <span>{absoluteTime(s.session.createdAt)}</span>
                     <span>Ended: {s.reason ? REASON_LABEL[s.reason] : 'ended'}</span>
-                    {firstLine(s.journal) && <span className="truncate">{firstLine(s.journal)}</span>}
+                    {firstPlainLine(s.journal) && <span className="truncate">{firstPlainLine(s.journal)}</span>}
                   </span>
                 }
               />

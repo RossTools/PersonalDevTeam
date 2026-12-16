@@ -5,6 +5,7 @@ import { Decoration, EditorView, GutterMarker, WidgetType, gutter, gutterLineCla
 import { HighlightStyle, syntaxHighlighting } from '@codemirror/language';
 import { tags as t } from '@lezer/highlight';
 import { Chunk, MergeView, getChunks, presentableDiff, uncollapseUnchanged, unifiedMergeView } from '@codemirror/merge';
+import { useLatest } from '@ui/lib/latest';
 import type { CommentSide } from '../api/gen/CommentSide';
 import { codeTheme, languageFor, v } from '../files/codeTheme';
 
@@ -344,8 +345,7 @@ export function CodeDiff({ path, oldText, newText, mode, wholeFile, anchors, ren
   const host = useRef<HTMLDivElement>(null);
   const containers = useRef(new Map<string, HTMLElement>()).current;
   const views = useRef<{ old: EditorView | null; new: EditorView }>(null);
-  const onCommentRef = useRef(onComment);
-  onCommentRef.current = onComment;
+  const latestComment = useLatest(onComment);
   const anchorsRef = useRef(anchors);
   anchorsRef.current = anchors;
   const roRef = useRef<ResizeObserver | null>(null);
@@ -405,7 +405,7 @@ export function CodeDiff({ path, oldText, newText, mode, wholeFile, anchors, ren
   /** Asks for a comment on lines of `view`, and drops the pick. */
   const commentOn = (view: EditorView, s: CommentSide, line: number, endLine: number) => {
     if (view.state.field(pickedField).picked) view.dispatch({ effects: setPicked.of(null) });
-    onCommentRef.current({ side: s, line, endLine, lineText: textOf(view.state.doc, line, endLine) });
+    latestComment({ side: s, line, endLine, lineText: textOf(view.state.doc, line, endLine) });
   };
 
   useEffect(() => {

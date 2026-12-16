@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Paperclip } from 'lucide-react';
-import { Alert, IconButton, ImageThumb, KeyHints, PromptBox, Select, StatusDot, SuggestionList, suggestionId, type SelectOption, type Suggestion } from '@ui';
+import { Alert, IconButton, ImageThumb, KeyHints, PromptBox, Select, StatusDot, SuggestionList, suggestionId, useFilePicker, type SelectOption, type Suggestion } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { AgentCommandInfo } from '../api/gen/AgentCommandInfo';
 import type { AgentModel } from '../api/gen/AgentModel';
@@ -167,7 +167,6 @@ export function ConversationComposer({
   const [error, setError] = useState<string | null>(null);
   const sending = useRef(false);
   const input = useRef<HTMLTextAreaElement>(null);
-  const filePicker = useRef<HTMLInputElement>(null);
   const listId = useId();
 
   // ---- `/` and `@` completion ----
@@ -270,6 +269,7 @@ export function ConversationComposer({
       );
     }
   };
+  const filePicker = useFilePicker({ accept: IMAGE_TYPES.join(','), multiple: true, onFiles: addFiles });
   const removeDraft = (key: string) =>
     setDrafts((d) => {
       const gone = d.find((x) => x.key === key);
@@ -358,21 +358,7 @@ export function ConversationComposer({
           {limit.reached ? '. Nothing is sent until you send again.' : ''}
         </p>
       )}
-      {onUpload && (
-        <input
-          ref={filePicker}
-          type="file"
-          accept={IMAGE_TYPES.join(',')}
-          multiple
-          hidden
-          aria-hidden
-          tabIndex={-1}
-          onChange={(e) => {
-            addFiles([...(e.target.files ?? [])]);
-            e.target.value = '';
-          }}
-        />
-      )}
+      {onUpload && filePicker.input}
       <PromptBox
         label="Message"
         value={text}
@@ -418,7 +404,7 @@ export function ConversationComposer({
         toolbar={
           <>
             {onUpload && (
-              <IconButton label="Attach images" size="sm" variant="ghost" onClick={() => filePicker.current?.click()} className="rounded-full">
+              <IconButton label="Attach images" size="sm" variant="ghost" onClick={filePicker.open} className="rounded-full">
                 <Paperclip aria-hidden className="size-3.5" />
               </IconButton>
             )}
