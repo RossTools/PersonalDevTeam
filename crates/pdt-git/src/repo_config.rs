@@ -30,19 +30,28 @@ pub(crate) fn guard_worktree_read(cmd: &mut Command, dir: &Path, args: &[&str]) 
     if !subcommand(args).is_some_and(|s| WORKTREE_READS.contains(&s)) {
         return;
     }
-    let overrides = overrides(dir);
-    if overrides.is_empty() {
+    add_config(cmd, &overrides(dir));
+}
+
+/// Sets `settings` on `cmd` in `GIT_CONFIG_KEY_<n>` / `GIT_CONFIG_VALUE_<n>`, after those it inherits or already has.
+pub(crate) fn add_config(cmd: &mut Command, settings: &[(String, String)]) {
+    if settings.is_empty() {
         return;
     }
-    let first: usize = std::env::var("GIT_CONFIG_COUNT").ok().and_then(|n| n.parse().ok()).unwrap_or(0);
-    for (i, (key, value)) in overrides.iter().enumerate() {
+    let set = cmd.get_envs().find(|(k, _)| *k == "GIT_CONFIG_COUNT").map(|(_, v)| v.map(|v| v.to_os_string()));
+    let count = match set {
+        Some(v) => v.and_then(|v| v.into_string().ok()),
+        None => std::env::var("GIT_CONFIG_COUNT").ok(),
+    };
+    let first: usize = count.and_then(|n| n.parse().ok()).unwrap_or(0);
+    for (i, (key, value)) in settings.iter().enumerate() {
         cmd.env(format!("GIT_CONFIG_KEY_{}", first + i), key).env(format!("GIT_CONFIG_VALUE_{}", first + i), value);
     }
-    cmd.env("GIT_CONFIG_COUNT", (first + overrides.len()).to_string());
+    cmd.env("GIT_CONFIG_COUNT", (first + settings.len()).to_string());
 }
 
 /// The git command in `args`, past any leading `-c key=value`.
-fn subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {
+pub(crate) fn subcommand<'a>(args: &[&'a str]) -> Option<&'a str> {
     let mut it = args.iter();
     while let Some(a) = it.next() {
         if *a == "-c" {

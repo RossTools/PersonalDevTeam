@@ -131,6 +131,10 @@ pub(crate) async fn add(
         }
         other => other.into(),
     })?;
+    // Its own git settings that name commands wait on the user's approval before PDT's fetches run them (PDT-935).
+    if let Err(e) = crate::command_trust::sync_git_settings(st, &project).await {
+        tracing::warn!(project_id = project.id, error = %e.message(), "could not read the repository's git settings");
+    }
     load(st, &project.id).await
 }
 
