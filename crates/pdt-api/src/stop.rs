@@ -5,11 +5,12 @@
 //! `stop_ticket`.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use pdt_core::ticket::{Actor, AttemptState, By, TicketStage};
 use pdt_store::AttemptInfo;
 use serde::{Deserialize, Serialize};
@@ -50,7 +51,7 @@ pub struct StopResult {
 /// `POST /api/tickets/{id}/stop`. In a task of its own, so it completes when the caller goes away.
 pub(crate) async fn stop_route(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     payload: Result<Json<StopRequest>, JsonRejection>,
 ) -> Result<Json<StopResult>, ApiError> {
@@ -450,7 +451,7 @@ pub(crate) async fn clean_up_closed(st: &AppState, info: &AttemptInfo, now: bool
         if done.workspace_removed {
             what.push("the ticket's workspace".into());
         }
-        notes.insert(0, format!("Removed {}.", join_and(&what)));
+        notes.insert(0, format!("Removed {}.", pdt_core::text::and_list(&what)));
         if let Some(n) = done.branch_note {
             notes.push(format!("Kept the branch: {n}."));
         }
@@ -491,14 +492,6 @@ fn plural_s(n: u32) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-fn join_and(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
 /// One timeline comment for what [`wind_down`] did; none when it did nothing.
 async fn note_on_timeline(st: &AppState, info: &AttemptInfo, done: &WoundDown) {
     let mut stopped = vec![];
@@ -514,7 +507,7 @@ async fn note_on_timeline(st: &AppState, info: &AttemptInfo, done: &WoundDown) {
     }
     let mut lines = vec![];
     if !stopped.is_empty() {
-        lines.push(format!("Stopped {}.", join_and(&stopped)));
+        lines.push(format!("Stopped {}.", pdt_core::text::and_list(&stopped)));
     }
     lines.extend(done.notes.iter().cloned());
     if lines.is_empty() {

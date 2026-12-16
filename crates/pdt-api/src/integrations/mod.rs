@@ -27,6 +27,7 @@ mod mcp;
 mod webhook;
 
 use crate::error::{OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::mcp::tools::Cx;
 use crate::routes::AppState;
 use crate::workflow::builtins::Builtin;
@@ -1198,7 +1199,7 @@ async fn turn_off_check(st: &AppState, i: &dyn Integration) -> Result<(), crate:
 /// record how its connections' uses went; then lists the plugins.
 pub(crate) async fn check(
     State(st): State<AppState>,
-    axum::extract::Path(id): axum::extract::Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<axum::Json<Vec<IntegrationInfo>>, crate::error::ApiError> {
     let registry = st.registry();
     let Some(int) = registry.integrations().iter().find(|i| i.id() == id) else {
@@ -1261,7 +1262,7 @@ pub struct TicketImportResult {
 /// ([`ProjectSettingsSchema::import`]); 201 when it made one, 200 when a ticket already links it.
 pub(crate) async fn import_by_key(
     State(st): State<AppState>,
-    axum::extract::Path((project_id, integration)): axum::extract::Path<(String, String)>,
+    ApiPath((project_id, integration)): ApiPath<(String, String)>,
     payload: Result<axum::Json<TicketImportInput>, axum::extract::rejection::JsonRejection>,
 ) -> Result<(axum::http::StatusCode, axum::Json<TicketImportResult>), crate::error::ApiError> {
     use crate::error::ApiError;
@@ -1282,7 +1283,7 @@ pub(crate) async fn import_by_key(
 /// nothing to say (or its integration is off).
 pub(crate) async fn connection_status(
     State(st): State<AppState>,
-    axum::extract::Path(id): axum::extract::Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<axum::Json<Option<ConnectionStatus>>, crate::error::ApiError> {
     let c = st.store.get_connection(&id).await?.or_404("connection")?;
     let registry = st.registry();

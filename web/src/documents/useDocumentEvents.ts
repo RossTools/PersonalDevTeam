@@ -1,6 +1,7 @@
 // A local document's live changes (PDT-315), from pdtd's event stream for it: a sheet's diffs and reloads, a doc's
 // saves, and its comments and charts. The browser's EventSource reconnects by itself.
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
+import { useLatest } from '@ui/lib/latest';
 import { api } from '../api/client';
 
 export type DocEvent =
@@ -17,21 +18,19 @@ export const VIEW_ID = `v${Math.random().toString(36).slice(2, 10)}`;
 
 /** Calls `onEvent` for each change while `enabled`. `onOpen` runs on every (re)connect, to catch up on missed ones. */
 export function useDocumentEvents(id: string, enabled: boolean, onEvent: (e: DocEvent) => void, onOpen?: () => void) {
-  const handler = useRef(onEvent);
-  handler.current = onEvent;
-  const opened = useRef(onOpen);
-  opened.current = onOpen;
+  const handler = useLatest(onEvent);
+  const opened = useLatest(() => onOpen?.());
   useEffect(() => {
     if (!enabled || typeof EventSource === 'undefined') return;
     const source = new EventSource(api.documentEventsUrl(id, VIEW_ID));
     let first = true;
     source.onopen = () => {
-      if (!first) opened.current?.();
+      if (!first) opened();
       first = false;
     };
     const listen = (e: MessageEvent<string>) => {
       try {
-        handler.current(JSON.parse(e.data) as DocEvent);
+        handler(JSON.parse(e.data) as DocEvent);
       } catch {
         // A malformed event: ignore it.
       }

@@ -30,6 +30,45 @@ function offenders(pattern: RegExp, only: (path: string) => boolean = () => true
 }
 
 /**
+ * JSX opening tags (`<Name …>`), each on one line however many lines it spans in the file, so a rule sees all of a
+ * tag's props. The tag ends at the first `>` outside quotes and braces (an arrow's `=>` in a prop is inside braces).
+ */
+function jsxTags(text: string): { line: number; tag: string }[] {
+  const found: { line: number; tag: string }[] = [];
+  for (const m of text.matchAll(/<[A-Za-z][\w.]*/g)) {
+    let depth = 0;
+    let quote: string | null = null;
+    let end = -1;
+    for (let i = m.index + m[0].length; i < text.length && i < m.index + 4000; i++) {
+      const c = text[i];
+      if (quote) {
+        if (c === quote) quote = null;
+      } else if (depth === 0 && (c === '"' || c === "'")) {
+        quote = c;
+      } else if (c === '{') {
+        depth++;
+      } else if (c === '}') {
+        depth--;
+      } else if (c === '>' && depth === 0) {
+        end = i;
+        break;
+      }
+    }
+    if (end < 0) continue;
+    const line = text.slice(0, m.index).split('\n').length;
+    found.push({ line, tag: text.slice(m.index, end + 1).replace(/\s*\n\s*/g, ' ') });
+  }
+  return found;
+}
+
+/** Like `offenders`, but tests each whole JSX opening tag (props on several lines too) rather than each line. */
+function tagOffenders(pattern: RegExp, only: (path: string) => boolean = () => true) {
+  return sources
+    .filter(({ path }) => only(path) && path.endsWith('.tsx'))
+    .flatMap(({ path, text }) => jsxTags(text).flatMap(({ line, tag }) => (pattern.test(tag) ? [`${path}:${line}: ${tag}`] : [])));
+}
+
+/**
  * Files still waiting to move onto the rule: a rule's offenders outside them must be none, and each file listed must
  * still offend, so the list shrinks as callers move.
  */
@@ -89,6 +128,8 @@ describe('design system rules', () => {
     // A button or link sized 12-20px on the same line as its tag (a chevron, an icon toggle) is too small to tap.
     const small = /<(AriaButton|button|a)\b(?!.*\b(touch-hit|pointer-coarse:)).*(?<![\w:\]-])(size|h|w)-[345](?![\w.-])/;
     expect(offenders(small)).toEqual([]);
+    // The same across a tag whose props span several lines.
+    expect(tagOffenders(small)).toEqual([]);
   });
 
   it('fills hover with bg-accent, the soft hover fill', () => {
@@ -166,6 +207,35 @@ describe('design system rules', () => {
 
   it('sizes a Button or IconButton with its size and compact, not an h-5 or h-6 class', () => {
     expect(offenders(/<(Icon)?Button\b[^>]*\bclassName=[^>]*(?<![\w-])(h|size)-[56](?![\w-])/)).toEqual([]);
+    // The same across a tag whose props span several lines (an icon's size inside it, `[&_svg]:size-6`, is fine).
+    expect(tagOffenders(/^<(Icon)?Button\b.*\bclassName=.*(?<![\w-]|\]:)(h|size)-[56](?![\w-])/)).toEqual([]);
+  });
+
+  it('searches with SearchInput, not a Search icon placed over an Input', () => {
+    expect(tagOffenders(/^<Search\b.*(?<![\w-])absolute(?![\w-])/, outsideUi)).toEqual([]);
+  });
+
+  it('shows keys with Kbd, not a raw <kbd>', () => {
+    expect(offenders(/<kbd[\s>]/, outsideUi)).toEqual([]);
+  });
+
+  it('keeps compact Buttons to banners and toolbars, so touch screens get a 44px target everywhere else', () => {
+    // A Button's `compact` prop, inline or on a line of its own in a multi-line tag.
+    expectOnly(offenders(/<(Icon)?Button\b.*\scompact\b|^\s*compact\s*$/, outsideUi), [
+      'src/documents/SheetEditor.tsx', // the Sheet tools toolbar
+      'src/gallery/sections/tickets.tsx', // the bulk action bar
+      'src/host/NewBuildBanner.tsx',
+      'src/host/UpdateBanner.tsx',
+      'src/keymap/KeymapEditor.tsx', // key chips, so a row of keys stays a row
+      'src/tickets/Attempt.tsx', // the finish Banner
+      'src/tickets/FilterFields.tsx', // the filter bar
+      'src/tickets/TicketView.tsx', // the auto-start Banner
+      'src/tickets/TicketsView.tsx', // the filter bar and the bulk action bar
+    ]);
+  });
+
+  it('ticks the chosen menu entry with `checked`, not a ✓ typed into its label', () => {
+    expect(offenders(/\blabel:[^,]*✓/, outsideUi)).toEqual([]);
   });
 
   it('builds controls from @ui, not a raw <button>', () => {
@@ -238,5 +308,20 @@ describe('query rules', () => {
       'src/tickets/BoardViewMenu.tsx',
       'src/todos/useTodos.ts',
     ]);
+  });
+});
+
+describe('shared helpers', () => {
+  it('keeps choices in this browser with ui/lib/storage.ts, never localStorage by hand', () => {
+    // readStored/writeStored/useStoredState read blocked storage and unreadable values as the fallback.
+    expect(offenders(/\blocalStorage\.(getItem|setItem|removeItem)\b/, (p) => p !== 'ui/lib/storage.ts')).toEqual([]);
+  });
+
+  it('opens the file picker with useFilePicker, never a hand-made <input type="file">', () => {
+    expect(offenders(/type=["']file["']/, (p) => p !== 'ui/lib/filePicker.tsx')).toEqual([]);
+  });
+
+  it('reads a callback prop from an effect through useLatest, never a ref assigned in render', () => {
+    expect(offenders(/^\s*\w+\.current = on[A-Z]\w*;$/)).toEqual([]);
   });
 });

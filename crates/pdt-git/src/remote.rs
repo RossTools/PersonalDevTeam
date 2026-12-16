@@ -1,7 +1,7 @@
 //! Talking to a remote (PDT-245): fetch and push with no prompts, killed after a timeout. Credentials are the user's
 //! own (ssh keys, a credential helper); a question for them fails the command instead of waiting.
 
-use crate::GitError;
+use crate::{GitError, PDT_GIT_CONFIG};
 use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
@@ -37,7 +37,7 @@ pub(crate) fn run_remote(repo: &Path, args: &[&str], timeout: Duration) -> Resul
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
         cmd.env_remove(var);
     }
-    cmd.arg("-C").arg(repo).args(args);
+    cmd.args(PDT_GIT_CONFIG).arg("-C").arg(repo).args(args);
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
     })?;

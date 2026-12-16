@@ -97,6 +97,12 @@ pub trait Action: Send + Sync + 'static {
     /// of the user's approval.
     fn approval_title(&self, input: &Self::Input) -> String;
 
+    /// Whether each call is titled with its [`Action::approval_title`] on its approval card, Inbox item and in the
+    /// transcript, instead of the tool's title (an integration's [`super::Integration::approval_title`] asks).
+    fn titles_calls(&self) -> bool {
+        false
+    }
+
     /// Whether its node, cut short, may run again on its own ([`NodeKind::rerun_safe`]): not for one whose effect
     /// can't be told apart from doing it twice (PDT-131).
     fn rerun_safe(&self) -> bool {
@@ -119,6 +125,13 @@ pub trait Action: Send + Sync + 'static {
     /// what it acts on says otherwise. Err refuses the call.
     fn approval<'a>(&'a self, _cx: &'a ActionCx<'a>, _input: &'a Self::Input) -> BoxFut<'a, Result<Approval, String>> {
         Box::pin(async { Ok(Approval::Policy) })
+    }
+
+    /// Fills in what a tool call left to its session (its pull request's `number`) before the call is put to the user
+    /// and run, so the approval, and a late Allow that runs it again, are about what it acted on then (PDT-885). Only
+    /// for a tool that asks or posts publicly; by default the arguments stay as given.
+    fn pin<'a>(&'a self, _cx: &'a ActionCx<'a>, _args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(async { Ok(()) })
     }
 
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, input: Self::Input) -> BoxFut<'a, Result<Self::Output, String>>;
@@ -184,6 +197,9 @@ pub trait AnyAction: Send + Sync {
 
     /// A call's approval title ([`Action::approval_title`]), when its arguments fit the tool.
     fn call_title(&self, args: &Value) -> Option<String>;
+
+    /// [`Action::titles_calls`].
+    fn titles_calls(&self) -> bool;
 }
 
 impl<A: Action> AnyAction for A {
@@ -212,9 +228,16 @@ impl<A: Action> AnyAction for A {
                 let conn = crate::workflow::routes::connection_of_kind(cx.st, c.kind, given.as_deref()).await?;
                 a.insert("connection".into(), json!(conn.name));
             }
-            let input: A::Input = crate::mcp::tools::args(args)?;
             let acx = ActionCx { st: cx.st, via: Via::Tool, session: Some(cx.session) };
-            if decl.asks || decl.public {
+            let asks = decl.asks || decl.public;
+            if asks {
+                self.pin(&acx, &mut args).await?;
+            }
+            // The user is asked about the call as pinned, which is what an Allow in the Inbox runs.
+            let pinned = args.clone();
+            let cx = &Cx { st: cx.st, session: cx.session, input: &pinned, confirmed: cx.confirmed };
+            let input: A::Input = crate::mcp::tools::args(args)?;
+            if asks {
                 // A call that can't run isn't put to the user.
                 self.check(&input)?;
                 match self.approval(&acx, &input).await? {
@@ -235,6 +258,10 @@ impl<A: Action> AnyAction for A {
     fn call_title(&self, args: &Value) -> Option<String> {
         let input: A::Input = crate::mcp::tools::args(args.clone()).ok()?;
         Some(self.approval_title(&input))
+    }
+
+    fn titles_calls(&self) -> bool {
+        Action::titles_calls(self)
     }
 }
 

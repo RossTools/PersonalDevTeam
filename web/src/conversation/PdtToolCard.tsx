@@ -234,7 +234,7 @@ function CommentCard({ call }: { call: PdtCall }) {
 function WorkflowRunCard({ call }: { call: PdtCall }) {
   const w = workflowRun(call.input, call.output);
   const state = callState(call);
-  const run = useWorkflowRun(w.runId ?? null);
+  const run = useWorkflowRun(w.runId ?? null, { followFinished: false });
   const r = run.data;
   const verb = call.status === 'done' ? 'Started' : call.status === 'running' ? 'Starting' : "Didn't start";
   return (

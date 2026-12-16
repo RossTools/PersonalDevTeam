@@ -2,8 +2,8 @@
 //! The sources are the Markdown files in docs/; agents read them through `GET /api/guides/{name}`.
 
 use crate::error::{ApiError, OrNotFound};
+use crate::extract::ApiPath;
 use axum::Json;
-use axum::extract::Path;
 use axum::http::header;
 use axum::response::IntoResponse;
 use serde::Serialize;
@@ -88,7 +88,7 @@ pub(crate) async fn list() -> Json<Vec<GuideInfo>> {
     Json(GUIDES.iter().map(|g| g.info.clone()).collect())
 }
 
-pub(crate) async fn get_one(Path(name): Path<String>) -> Result<impl IntoResponse, ApiError> {
+pub(crate) async fn get_one(ApiPath(name): ApiPath<String>) -> Result<impl IntoResponse, ApiError> {
     let text = guide_text(&name).or_404("guide")?;
     Ok(([(header::CONTENT_TYPE, "text/markdown; charset=utf-8")], text))
 }

@@ -946,6 +946,12 @@ fn checked_outcome(a: &AgentStep, input: &crate::mcp::tools::SubmitOutcome) -> R
         let ids: Vec<&str> = a.outcomes.iter().map(|o| o.id.as_str()).collect();
         return Err(format!("{} is not an outcome of this step; use one of: {}", input.outcome, ids.join(", ")));
     }
+    let spec = a.outcomes.iter().find(|o| o.id == input.outcome);
+    let missing = spec.map(|o| o.missing_data(input.data.as_ref())).unwrap_or_default();
+    if !missing.is_empty() {
+        let fields = missing.iter().map(|k| format!("`data.{k}`")).collect::<Vec<_>>().join(", ");
+        return Err(format!("{} needs {fields} in `data`: give it, or pick another outcome", input.outcome));
+    }
     let summary = input.summary.trim().to_string();
     if summary.is_empty() {
         return Err("give a short summary of what you did and found".into());

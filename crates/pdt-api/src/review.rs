@@ -7,13 +7,14 @@
 
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::forge::ProjectForge;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use pdt_core::brand::SHORT_NAME;
 use pdt_core::conversation::SessionMode;
@@ -106,7 +107,10 @@ fn to_status(s: pdt_git::FileStatus) -> ChangeStatus {
 }
 
 /// `GET /api/worktrees/{id}/changes`.
-pub(crate) async fn changes(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Changes>, ApiError> {
+pub(crate) async fn changes(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Changes>, ApiError> {
     let (wt, project, attempt, remote) = load(&st, &id).await?;
     let (base, fallback) = base_of(&wt, &project, attempt.as_ref());
     let (merge_base, head, dirty, files) = match &remote {
@@ -163,7 +167,7 @@ fn side_text(bytes: Option<Vec<u8>>) -> (Option<String>, bool, bool) {
 /// `GET /api/worktrees/{id}/changes/file?path=&oldPath=`.
 pub(crate) async fn file(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<FileQuery>,
 ) -> Result<Json<FileSides>, ApiError> {
     let (wt, project, attempt, remote) = load(&st, &id).await?;
@@ -224,7 +228,7 @@ pub(crate) fn sides_at(
 /// `GET /api/worktrees/{id}/comments`.
 pub(crate) async fn list_comments(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<ReviewComment>>, ApiError> {
     st.store.get_worktree(&id).await?.or_404("worktree")?;
     Ok(Json(st.store.list_review_comments(&id).await?))
@@ -244,7 +248,7 @@ fn check_body(body: &str) -> Result<String, ApiError> {
 /// `POST /api/worktrees/{id}/comments`: a new draft. A reply takes its thread root's anchor.
 pub(crate) async fn create_comment(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<NewReviewComment>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ReviewComment>), ApiError> {
     let Json(input) = payload?;
@@ -321,7 +325,7 @@ fn sent_already() -> ApiError {
 /// `PATCH /api/review-comments/{id}`: a draft's text, a thread's resolved state.
 pub(crate) async fn update_comment(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<ReviewCommentPatch>, JsonRejection>,
 ) -> Result<Json<ReviewComment>, ApiError> {
     let Json(patch) = payload?;
@@ -345,7 +349,10 @@ pub(crate) async fn update_comment(
 }
 
 /// `DELETE /api/review-comments/{id}`: drafts only (a root's replies go with it).
-pub(crate) async fn delete_comment(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn delete_comment(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     let c = get_comment(&st, &id).await?;
     if c.sent_at.is_some() {
         return Err(sent_already());
@@ -397,7 +404,7 @@ async fn deliver(st: &AppState, session: &Session, text: &str) -> Result<(), Api
 /// `POST /api/worktrees/{id}/feedback`: every draft in one message to the coder session; the drafts become sent.
 pub(crate) async fn feedback(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<FeedbackResult>, ApiError> {
     let wt = st.store.get_worktree(&id).await?.or_404("worktree")?;
     let attempt = st.store.attempt_for_worktree(&id).await?;
@@ -438,7 +445,10 @@ async fn load_attempt(st: &AppState, id: &str) -> Result<AttemptInfo, ApiError> 
 }
 
 /// `POST /api/attempts/{id}/approve`: records the approval at the branch's head.
-pub(crate) async fn approve(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn approve(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     let info = load_attempt(&st, &id).await?;
     if info.attempt.state != AttemptState::Active {
         return Err(ApiError::conflict(codes::ATTEMPT_INACTIVE, "this attempt has ended"));
@@ -515,13 +525,17 @@ async fn pr_at_branch_head(
     )))
 }
 
-/// What Merge would do for the attempt now.
-async fn preview(st: &AppState, info: &AttemptInfo) -> Result<MergePreview, ApiError> {
+/// What Merge would do for the attempt now. `confirmed`: the base a person's Merge… confirms, which a pull request
+/// retargeted from the attempt's base (PDT-883) may merge into; else the one their earlier Merge… confirmed, while it
+/// is still set to merge (a merge PDT holds for CI, a merge again after the queue dropped it).
+async fn preview(st: &AppState, info: &AttemptInfo, confirmed: Option<&str>) -> Result<MergePreview, ApiError> {
+    let confirmed = confirmed.or(info.merge_base.as_deref().filter(|_| info.merge_requested));
     let (branch, base) = (info.attempt.branch.clone(), info.attempt.base_branch.clone());
     let mut p = MergePreview {
         method: MergeMethod::Local,
         branch: branch.clone(),
         base: base.clone(),
+        attempt_base: base.clone(),
         commits: 0,
         problem: None,
         conflicts: vec![],
@@ -553,8 +567,13 @@ async fn preview(st: &AppState, info: &AttemptInfo) -> Result<MergePreview, ApiE
             local: pr.local,
             auto_merge: settings.is_none_or(|s| s.auto_merge),
         });
+        // Reviewed against the attempt's base: one an agent (or anyone) retargeted since merges only once the user
+        // confirms the new base (PDT-883), as an outside pull request's approval is pinned to its base (PDT-775). A
+        // draft or a conflict says so first: confirming the base wouldn't merge it.
         p.problem = if pr.draft || pr.mergeable == Mergeable::Conflicting {
             Some(MergeProblem::PrNotMergeable)
+        } else if pr.base_branch != info.attempt.base_branch && confirmed != Some(pr.base_branch.as_str()) {
+            Some(MergeProblem::Retargeted)
         } else if pr.auto_merge || pr.in_merge_queue || pr.merge_held {
             Some(MergeProblem::PrQueued)
         } else {
@@ -622,10 +641,10 @@ pub(crate) fn merge_check_in(
 /// `GET /api/attempts/{id}/merge`.
 pub(crate) async fn merge_preview(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<MergePreview>, ApiError> {
     let info = load_attempt(&st, &id).await?;
-    Ok(Json(preview(&st, &info).await?))
+    Ok(Json(preview(&st, &info, None).await?))
 }
 
 fn why_blocked(problem: MergeProblem) -> &'static str {
@@ -638,6 +657,9 @@ fn why_blocked(problem: MergeProblem) -> &'static str {
         MergeProblem::PrNotMergeable => "the forge can't merge the pull request (a draft, or it conflicts)",
         MergeProblem::PrQueued => "the pull request is already set to merge",
         MergeProblem::NoPr => "this project merges through pull requests, and the branch has no open one yet",
+        MergeProblem::Retargeted => {
+            "the pull request now merges into another branch than the one the work started from"
+        }
     }
 }
 
@@ -663,7 +685,7 @@ impl Refusal {
 /// `POST /api/attempts/{id}/merge`: merges locally (the attempt ends as merged) or turns on auto-merge for its PR.
 pub(crate) async fn merge(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     ApiBytes(body): ApiBytes,
 ) -> Result<Json<MergeResult>, ApiError> {
@@ -687,24 +709,22 @@ pub(crate) async fn merge(
 
 /// Records that the attempt's pull request was set to merge, and what to do once it merges (not given, a merge again
 /// (PDT-104): what the earlier merge asked stays).
-async fn record_merge(st: &AppState, info: &AttemptInfo, input: &MergeRequest) -> Result<(), ApiError> {
+/// `confirmed`: a person's merge, with the base it confirmed when that isn't the attempt's (PDT-883), kept for the
+/// merge PDT holds and a merge again; None leaves what an earlier one confirmed.
+async fn record_merge(
+    st: &AppState,
+    info: &AttemptInfo,
+    input: &MergeRequest,
+    confirmed: Option<Option<&str>>,
+) -> Result<(), ApiError> {
+    if let Some(base) = confirmed {
+        st.store.set_attempt_merge_base(&info.attempt.id, base).await?;
+    }
     if let Some(finish) = input.finish_on_merge {
         st.store.set_attempt_finish(&info.attempt.id, finish, input.delete_branch.unwrap_or(false)).await?;
     }
     st.store.set_attempt_merge_requested(&info.attempt.id).await?;
     Ok(())
-}
-
-/// A forge's merge that failed, by kind (PDT-656): a forge PDT can't reach is 503, one that failed or refused the
-/// merge 502, as the other forge routes say; not a conflict in PDT's state.
-fn merge_error(e: ForgeError) -> ApiError {
-    match e {
-        ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
-        ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {
-            ApiError::upstream(codes::MERGE_FAILED, m)
-        }
-        ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
-    }
 }
 
 /// The Merge command (the route, and the `attempt.merge` node as an automated merger): the project's policy, then
@@ -753,14 +773,23 @@ pub(crate) async fn merge_attempt(
         let reason = format!("{reason}. Answer it in the Inbox, or merge it yourself");
         return Ok(Err(Refusal { code: codes::QUESTION_OPEN, reason, fixable: false }));
     }
-    let p = preview(&st, &info).await?;
+    let p = preview(&st, &info, input.base.as_deref().filter(|_| merger == Merger::User)).await?;
     match p.problem {
         None => {}
+        Some(MergeProblem::Retargeted) => {
+            let n = p.pr.as_ref().map_or(0, |pr| pr.number);
+            let reason = format!(
+                "PR #{n} now merges into {}, not {} (the branch this work started from and was reviewed against): \
+                 the user merges it into {} with Merge…, or it is retargeted back to {}",
+                p.base, p.attempt_base, p.base, p.attempt_base
+            );
+            return Ok(Err(Refusal { code: codes::RETARGETED, reason, fixable: false }));
+        }
         // Held by PDT (PDT-297): an automated merge is what merges it.
         Some(MergeProblem::PrQueued) if automated && held => {}
         // Already set to merge (a person, or PR notices, got there first): for a workflow that is what it asked.
         Some(MergeProblem::PrQueued) if automated => {
-            record_merge(&st, &info, input).await?;
+            record_merge(&st, &info, input, None).await?;
             return Ok(Ok(MergeResult { outcome: MergeOutcome::Queued, commit: None }));
         }
         Some(MergeProblem::PrNotMergeable) => {
@@ -780,6 +809,9 @@ pub(crate) async fn merge_attempt(
         }
     }
     if let Some(pr) = &p.pr {
+        // A person's merge records the base it confirmed (none when the pull request targets the attempt's base);
+        // an automated one keeps what the person confirmed.
+        let confirmed = (merger == Merger::User).then(|| (p.base != p.attempt_base).then_some(p.base.as_str()));
         let forge = crate::forge::project_forge(&st, &info.project_id, &info.repo_path).await.ok_or_else(|| {
             ApiError::conflict(codes::MERGE_FAILED, "the project no longer has a forge to merge the pull request")
         })?;
@@ -812,7 +844,7 @@ pub(crate) async fn merge_attempt(
                 CiGate::NoCi => automated,
                 CiGate::Pending(_) | CiGate::Failed(_) if !automated => {
                     let why = format!("{} doesn't allow auto-merge", forge.repo);
-                    return Ok(Ok(hold_merge(&st, &info, input, &name, &why).await?));
+                    return Ok(Ok(hold_merge(&st, &info, input, confirmed, &name, &why).await?));
                 }
                 CiGate::Pending(reason) => return Ok(Err(Refusal { code: codes::CI_PENDING, reason, fixable: false })),
                 CiGate::Failed(reason) => return Ok(Err(Refusal { code: codes::CI_FAILED, reason, fixable: true })),
@@ -830,10 +862,14 @@ pub(crate) async fn merge_attempt(
         match crate::routes::blocking(move || gh.merge_head(&repo, number, strategy, head.as_deref())).await? {
             Ok(()) => {}
             // The forge can't hold it for checks it doesn't require (PDT-297): PDT does.
-            Err(ForgeError::NotReady(why)) => return Ok(Ok(hold_merge(&st, &info, input, &name, &why).await?)),
-            Err(e) => return Err(merge_error(e)),
+            Err(ForgeError::NotReady(why)) => {
+                return Ok(Ok(hold_merge(&st, &info, input, confirmed, &name, &why).await?));
+            }
+            // PDT-656: a forge PDT can't reach is 503, one that failed or refused the merge 502, as the other forge
+            // routes say; not a conflict in PDT's state.
+            Err(e) => return Err(crate::forge::api_error(e, codes::MERGE_FAILED, "")),
         }
-        record_merge(&st, &info, input).await?;
+        record_merge(&st, &info, input, confirmed).await?;
         if no_ci {
             let body = if pr.local {
                 format!(
@@ -910,10 +946,11 @@ async fn hold_merge(
     st: &AppState,
     info: &AttemptInfo,
     input: &MergeRequest,
+    confirmed: Option<Option<&str>>,
     name: &str,
     why: &str,
 ) -> Result<MergeResult, ApiError> {
-    record_merge(st, info, input).await?;
+    record_merge(st, info, input, confirmed).await?;
     crate::github::hold(st, &info.attempt.id);
     let body = format!("{SHORT_NAME} merges {name} once its CI passes: {why}.");
     if let Err(e) = st.store.add_comment_by(&info.ticket_id, &body, Actor::System, None, now_ms()).await {
@@ -1077,10 +1114,10 @@ async fn expected_ci(
 /// resolve the conflicts, or open a pull request (a project that merges through them).
 pub(crate) async fn ask_agent(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<FeedbackResult>, ApiError> {
     let info = load_attempt(&st, &id).await?;
-    let p = preview(&st, &info).await?;
+    let p = preview(&st, &info, None).await?;
     let text = match p.problem {
         Some(MergeProblem::Conflict) => conflict_message(&p.branch, &p.base, &p.conflicts),
         Some(MergeProblem::NoPr) => open_pr_message(&p.branch, &p.base),

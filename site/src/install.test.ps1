@@ -1,12 +1,12 @@
 # public/install.ps1's release signature check, on a signature openssl made (as the release workflow does) with a
-# throwaway key. Loads only its functions (the script itself would install). CI runs it with pwsh in the `site` job:
+# throwaway key, and which newest release it refuses. Loads only its functions (the script itself would install). CI runs it with pwsh in the `site` job:
 #
 #   pwsh site/src/install.test.ps1
 
 $ErrorActionPreference = 'Stop'
 $script = Join-Path $PSScriptRoot '../public/install.ps1'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($script, [ref]$null, [ref]$null)
-foreach ($name in 'ConvertFrom-DerSignature', 'Test-ReleaseSignature') {
+foreach ($name in 'ConvertFrom-DerSignature', 'Test-ReleaseSignature', 'Test-ReleaseTag') {
     $fn = $ast.Find({ param($a) $a -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $a.Name -eq $name }, $true)
     if (-not $fn) { throw "install.ps1 has no $name" }
     . ([scriptblock]::Create($fn.Extent.Text))
@@ -32,5 +32,15 @@ Check 'truncated signature' $false (Test-ReleaseSignature $key 'v1.2.3' $sums ([
 Check 'junk key' $false (Test-ReleaseSignature 'AAAA' 'v1.2.3' $sums $sig)
 Check 'not base64' $false (Test-ReleaseSignature 'not base64!' 'v1.2.3' $sums $sig)
 
+Check 'stable release, no floor' $false ([bool](Test-ReleaseTag 'v0.3.0' 'stable' ''))
+Check 'stable release at the floor' $false ([bool](Test-ReleaseTag 'v0.3.0' 'stable' '0.3.0'))
+Check 'stable release above the floor' $false ([bool](Test-ReleaseTag 'v0.10.0' 'stable' '0.9.1'))
+Check 'stable release below the floor' $true ([bool](Test-ReleaseTag 'v0.2.9' 'stable' '0.3.0'))
+Check 'nightly on the stable channel' $true ([bool](Test-ReleaseTag 'v0.3.1-nightly.20261030' 'stable' ''))
+Check 'not a version' $true ([bool](Test-ReleaseTag 'test-v9.9.9' 'stable' ''))
+Check 'nightly above the floor' $false ([bool](Test-ReleaseTag 'v0.3.1-nightly.20261030' 'nightly' '0.3.0'))
+Check 'nightly of the floor' $true ([bool](Test-ReleaseTag 'v0.3.0-nightly.20261030' 'nightly' '0.3.0'))
+Check 'nightly below the floor' $true ([bool](Test-ReleaseTag 'v0.2.1-nightly.20261030' 'nightly' '0.3.0'))
+
 if ($failed) { exit 1 }
-Write-Host 'install.ps1 signature tests passed'
+Write-Host 'install.ps1 signature and release tests passed'

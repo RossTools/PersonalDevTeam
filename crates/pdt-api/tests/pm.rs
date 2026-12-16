@@ -1409,6 +1409,22 @@ async fn the_pm_attaches_a_pasted_image_and_a_file_to_tickets() {
     let call_json = json!({"ticket": "PX-1", "files": [missing.to_string_lossy()]});
     let said = ask(&env, &id, &format!("mcp: edit_ticket {call_json}")).await;
     assert!(said.contains("can't read"), "{said}");
+
+    // PDT-891: tools' logins and hidden folders in the home folder are never attached, whatever the PM's folder is.
+    let home = env.state.home_dir.get().unwrap();
+    let codex = home.join(".codex").join("auth.json");
+    let other = home.join(".someapp").join("token.json");
+    for f in [&codex, &other] {
+        std::fs::create_dir_all(f.parent().unwrap()).unwrap();
+        std::fs::write(f, "{\"token\": \"x\"}\n").unwrap();
+    }
+    for (bad, why) in [(&codex, "credential"), (&other, "hidden folders")] {
+        let call_json = json!({"ticket": "PX-1", "files": [bad.to_string_lossy()]});
+        let said = ask(&env, &id, &format!("mcp: edit_ticket {call_json}")).await;
+        assert!(said.contains(why), "{why}: {said}");
+    }
+    let (_, list) = call(&env.app, "GET", "/api/tickets/PX-1/attachments", None).await;
+    assert_eq!(list.as_array().unwrap().len(), 1, "{list}");
     call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
 }
 

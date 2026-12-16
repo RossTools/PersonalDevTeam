@@ -51,8 +51,10 @@ pdt-host ──starts, watches, updates──▶ pdtd ◀──HTTP + WebSocket�
 - **Remote access** is `tailscale serve` in front of pdtd (pdt-api `remote.rs`, `crates/pdt-tailscale`); requests from
   the tailnet must carry the owner's Tailscale identity. pdtd only removes mappings its instance made; it keeps their
   ports in the store (host value `remote.served`), since `serve --bg` mappings outlive the process. A web run's port
-  is mapped to an owner-checking proxy of pdtd's on a free loopback port (`remote_proxy.rs`), never to the run, and
-  the proxy stops when the mapping goes; after a restart the mapping leads nowhere until the resumed run maps it again.
+  is mapped to pdtd's own port, never to the run: `remote_proxy::with_run_routes` (outside the Host guard) sends a
+  request whose Host is `<tailnet name>:<run port>` to the run after the owner check, while the run has a route
+  (`remote::route_run`). A mapping without a route (the run ended, pdtd restarted and has not resumed it, or pdtd is
+  down) reaches pdtd's Host guard or nothing.
 - **The project link** joins a project's owner instance to its remote instances (pdt-api `link.rs`, rules in pdt-core
   `link.rs`): HTTPS between two pdtds over their remote access, under `/api/link/*`. Pairing (`/link/pair`, on the
   owner) takes the code the owner shows and swaps an Ed25519 public key per end for that one project. Every later
@@ -116,10 +118,10 @@ Errors from the API are JSON `{code, message}` (pdt-api `error.rs`); clients mat
 in `error::codes`, with one status each (the module's doc says which status means what), built with `ApiError`'s
 constructors (`invalid`, `conflict`, `upstream`, `keychain`, `io`, …); a test fails on a code spelled out in a route.
 A missing record is `.or_404("what")` (`error::OrNotFound`), and `st.project(id)`, `st.ticket(id)`, `st.session(id)`
-load one by id. Handlers take a body, query string or typed path segment through `ApiJson`, `ApiQuery` and `ApiPath`, a raw
+load one by id. Handlers take a body, query string or path segments through `ApiJson`, `ApiQuery` and `ApiPath`, a raw
 body through `ApiBytes` (`extract.rs`; `Result<Json<T>, JsonRejection>` when a missing body has a default), so a
 request axum can't parse is refused as `invalid_input` too, and one past a route's `DefaultBodyLimit` as 413
-`too_large`; a test fails on axum's bare `Json`, `Query`, `Bytes` or typed `Path` in a handler.
+`too_large`; a test fails on axum's bare `Json`, `Query`, `Bytes` or `Path` in a handler.
 API types derive ts-rs and are generated into `web/src/api/gen`.
 
 ## The model
@@ -824,10 +826,15 @@ unasked `doc_edit` or `sheet_edit` of a local document, `access::backup` keeps i
 up to 10 MB, checked against the file's size before a sheet is serialized) and its charts in the change's `backup`
 columns; the store keeps the newest `KEPT_BACKUPS` per document and each session's first (a restore counts as its own
 session), then trims the oldest across all documents past `BACKUP_BUDGET` (never the one just added).
-`POST /api/documents/{id}/changes/{change}/restore` first takes a backup of the document as it is and records a
-`restore` change by the user (`agent` null) holding it, then writes the restored one back (`LocalProvider::restore`:
-open views reload, charts are replaced; a failed write drops the record), sets the change's version and the restored
-change's `restored_at`, and adds a `document` event by the user to the restored change's ticket. Nothing is written
+`POST /api/documents/{id}/changes/{change}/restore` first takes a backup of the document as it is, with the version of
+its file, and records a `restore` change by the user (`agent` null) holding it (`add_document_change_unpruned`: no
+older copy goes yet), then writes the restored one back (`LocalProvider::restore`: open views reload, charts are
+replaced). The write happens only while the file is still the backup's version, checked under the doc's lock or the
+live sheet's (the same one edits save under), else 409 `restore_changed`, so an edit landing in between is never
+overwritten unkept. A failed file write drops the record; once the file is written the record stays (it holds the
+only copy of what was overwritten), even when a sheet's charts fail (the request fails, saying so), and only then are
+older copies trimmed (`prune_document_backups`). It sets the change's version and the restored change's
+`restored_at`, and adds a `document` event by the user to the restored change's ticket. Nothing is written
 unless that backup is recorded: a failed read or record fails the request, and a document too large to back up
 answers 409 `restore_not_kept` unless `?force=true` (the UI asks again, saying it can't be undone). Other providers keep no copy: their own history has the versions. A document's title, content and comments
 come fenced as outside input (pdt-core `fence::Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON

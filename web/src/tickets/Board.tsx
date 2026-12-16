@@ -7,7 +7,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, GitBranch } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import {
-  Badge, Button, ContextMenu, dragData, EmptyState, IconButton, MenuButton, parseDragData, Skeleton, useCoarsePointer, useConfirm, type MenuEntry,
+  Badge, Button, ContextMenu, dragData, EmptyState, IconButton, MenuButton, parseDragData, Skeleton, useCoarsePointer, useConfirm, useStoredState, type MenuEntry,
 } from '@ui';
 import type { Session } from '../api/gen/Session';
 import type { TicketQuery } from '../api/gen/TicketQuery';
@@ -24,7 +24,7 @@ import { agentLine } from '../common/ticketAgent';
 import { LoadError } from '../common/QueryStatus';
 import { runAction } from '../common/useAction';
 import { canStart, moveTicket, startNextPart, ticketMenu, useOpenTicket, useStartTicket } from './actions';
-import { buildLanes, laneIds, readCollapsed, writeCollapsed, type Lane } from './BoardLanes';
+import { buildLanes, COLLAPSED_KEY, laneIds, parseCollapsed, type Lane } from './BoardLanes';
 import { useAllSessions, useTicketPages } from './queries';
 import { useClearToStartToasts } from './clearToStart';
 import { CiBadge, PrBadge } from './PullRequest';
@@ -244,12 +244,11 @@ function useLaneParents(projectId: string | null, closedAfter: number): TicketSu
 
 /** The lanes collapsed in this browser. */
 function useCollapsed(): [Set<string>, (id: string) => void] {
-  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [collapsed, setCollapsed] = useStoredState(COLLAPSED_KEY, parseCollapsed, new Set<string>(), (ids) => JSON.stringify([...ids]));
   const toggle = (id: string) =>
     setCollapsed((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
-      writeCollapsed(next);
       return next;
     });
   return [collapsed, toggle];

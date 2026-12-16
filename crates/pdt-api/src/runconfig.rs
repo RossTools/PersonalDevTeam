@@ -1,8 +1,9 @@
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::AppState;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use pdt_core::brand::PROJECT_CONFIG_FILE;
 use pdt_core::project::Project;
 use pdt_core::runconfig::{RunConfig, RunConfigError, Source, merge, parse};
@@ -204,7 +205,7 @@ pub(crate) fn validate_overrides(text: &str) -> Result<(), ApiError> {
 
 pub(crate) async fn get_config(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(w): ApiQuery<Where>,
 ) -> Result<Json<RunConfigView>, ApiError> {
     let project = st.project(&id).await?;

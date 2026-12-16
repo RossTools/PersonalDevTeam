@@ -34,6 +34,9 @@ rows and several sheets (the tabs at the bottom). Every change is saved as you m
   the first (the header row).
 - **Only rows with “…” in …** hides rows whose cell in that column shows something else; **Show all rows** brings
   them back. With an empty cell selected it reads **Filter by this cell** and is off.
+- Sorting, filtering or formatting whole columns or the whole sheet works on the cells in use, so it is quick on any
+  sheet. A range that still covers more than a million cells in use, or a filter over more than 50,000 rows in use,
+  is refused: select less of it.
 - **Chart the selection** charts the selected cells, headers included: the first column labels it, each other column
   is a series named by its header. Pick **Column**, **Bar**, **Line**, **Area**, **Pie** or **Scatter** and a title.
   The chart floats beside the cells and redraws when they change; its **⋯** menu changes its kind or removes it.
@@ -56,13 +59,14 @@ answer and resolve comments too.
   are several), then search **Files PDT can open** and pick one (click it, or move with ↑ ↓ and press Enter). PDT
   links the file; it doesn't copy it. Each file shows when it was last edited, **On this ticket** when it is linked to
   the ticket already, **In PDT** when PDT has it elsewhere, and **Open** to see it at the provider. **Local** lists the
-  `.md` and `.xlsx` files in the local documents folders and their subfolders (not hidden ones); to bring in a `.csv`,
-  drop it below.
+  `.md` and `.xlsx` files in the local documents folders and their subfolders (not hidden ones), up to four folders
+  down; in a folder holding a large tree it stops after 20,000 files and folders, so a file it doesn't list can still be
+  dropped below. To bring in a `.csv`, drop it below.
 - **From your computer** (in **Import a document**): drop a file anywhere on the dialog, or click **Choose file…**. A
   `.md` file becomes a doc, a `.xlsx` or `.csv` file a sheet, copied into the local documents folder. A spreadsheet's
-  charts, pictures and pivot tables aren't kept; PDT says so. PDT refuses a spreadsheet with more than a million cells,
-  one that unpacks to more than 200 MB, or a formula longer than 8,192 characters, nested more than 64 brackets deep or
-  with more than 1,024 operators, and says why.
+  charts, pictures and pivot tables aren't kept; PDT says so. PDT refuses a file larger than 50 MB, a spreadsheet with
+  more than a million cells, one that unpacks to more than 200 MB, or a formula longer than 8,192 characters, nested
+  more than 64 brackets deep or with more than 1,024 operators, and says why.
 - The **⋯** menu exports a doc as **Export as Markdown (.md)**, and a sheet as **Export as Excel (.xlsx)** (every
   sheet, with formulas and formats) or as CSV (the sheet you're on, as shown). Charts aren't in the exported file. In
   a CSV, text that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet opening it shows the text
@@ -124,7 +128,9 @@ the document back as it was before that change, so every change made since goes 
 it was just before is kept first, as a change of yours at the top of the list, so you can **Restore** that in turn;
 the change you went back before is marked with when, and the agent's ticket shows the restore in its activity. When
 the document is now too large to keep (over 10 MB), PDT asks again before restoring, since that restore can't be
-undone; if it can't keep the copy for another reason, nothing is restored. For another provider's document, use the
+undone; if it can't keep the copy for another reason, nothing is restored. If the document changes while it is
+being restored (an agent's edit, your own in another tab), nothing is restored and PDT says so: click **Restore**
+again. For another provider's document, use the
 diff, or the version in its history.
 
 PDT keeps a Local document as it was (up to 10 MB) before each of its last ten such changes, before the first change

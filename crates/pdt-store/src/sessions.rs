@@ -3,8 +3,9 @@ use pdt_core::activity::Activity;
 use pdt_core::conversation::{BackgroundTask, PermissionMode, SessionMode};
 use pdt_core::session::{AgentKind, Session, SessionKind, SessionStatus};
 use pdt_core::ticket::{SessionTicket, format_key};
-use sqlx::Row;
 use sqlx::sqlite::SqliteRow;
+use sqlx::{QueryBuilder, Row, Sqlite};
+use std::collections::HashMap;
 
 /// Sessions with their ticket (id and key: the attempt's, else the one they were started on), for `WHERE s.…` clauses.
 const SELECT: &str = "SELECT s.id, s.project_id, s.worktree_id, s.kind, s.agent, s.bypass_permissions, s.title, s.cwd, \
@@ -184,6 +185,26 @@ impl Store {
         let sql = format!("{SELECT} WHERE s.id = ?");
         let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_optional(&self.pool).await?;
         row.as_ref().map(to_session).transpose()
+    }
+
+    /// The status of each of `ids` that still exists.
+    pub async fn session_statuses(&self, ids: &[String]) -> Result<HashMap<String, SessionStatus>, StoreError> {
+        let mut out = HashMap::new();
+        for chunk in ids.chunks(500) {
+            let mut qb = QueryBuilder::<Sqlite>::new("SELECT id, status FROM sessions WHERE id IN (");
+            let mut sep = qb.separated(", ");
+            for id in chunk {
+                sep.push_bind(id.clone());
+            }
+            qb.push(")");
+            for r in qb.build().fetch_all(&self.pool).await? {
+                let status: String = r.try_get("status")?;
+                let status = SessionStatus::parse(&status)
+                    .ok_or_else(|| StoreError::Corrupt(format!("session status {status:?}")))?;
+                out.insert(r.try_get("id")?, status);
+            }
+        }
+        Ok(out)
     }
 
     /// Ends a session that is still `running`. Returns false when it was not running (already ended).
@@ -812,6 +833,19 @@ pub(crate) mod tests {
         .await
         .unwrap();
         assert!(matches!(store.get_session("x").await, Err(StoreError::Corrupt(_))));
+    }
+
+    #[tokio::test]
+    async fn session_statuses_list_those_that_exist() {
+        let tmp = tempfile::tempdir().unwrap();
+        let store = store_with_project(tmp.path()).await;
+        store.insert_session(&session("a", 1)).await.unwrap();
+        store.insert_session(&session("b", 2)).await.unwrap();
+        store.end_session("b", SessionStatus::Finished, Some(1), 3).await.unwrap();
+        let got = store.session_statuses(&["a".into(), "b".into(), "gone".into()]).await.unwrap();
+        assert_eq!(got.len(), 2);
+        assert_eq!((got["a"], got["b"]), (SessionStatus::Running, SessionStatus::Finished));
+        assert!(store.session_statuses(&[]).await.unwrap().is_empty());
     }
 
     #[tokio::test]

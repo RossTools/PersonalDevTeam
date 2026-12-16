@@ -4,12 +4,13 @@
 //! closed.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use crate::sessions::{CreateSession, create_session};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::conversation::{PermissionMode, SessionMode};
 use pdt_core::parts::TicketParent;
@@ -35,12 +36,58 @@ pub(crate) struct StartState {
     /// One per branch of a project (`worktree_lock_key`), held while its worktree is made: `git worktree add` may run
     /// hooks for minutes, so Start and run starts make it under this, not a project's start lock (PDT-861).
     pub(crate) worktree_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
+    /// The branches ticket Starts are making now, by `worktree_lock_key`: the ticket's id and the branch. Recorded with
+    /// the branch's worktree lock and kept until the attempt row is written, so the same ticket's next Start picks the
+    /// same name and waits for that lock instead of taking the next free name (PDT-920).
+    making: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, (String, String)>>>,
+}
+
+impl StartState {
+    /// The branches of `project_id` a Start of `ticket_id` is making now.
+    pub(crate) fn making_for(&self, project_id: &str, ticket_id: &str) -> Vec<String> {
+        let prefix = worktree_lock_key(project_id, "");
+        let m = self.making.lock().unwrap_or_else(|e| e.into_inner());
+        m.iter().filter(|(k, (t, _))| k.starts_with(&prefix) && t == ticket_id).map(|(_, (_, b))| b.clone()).collect()
+    }
+
+    /// `branch`'s worktree lock for a Start of `ticket_id`, recorded as being made for it; None while another holds it.
+    fn try_claim(&self, project_id: &str, ticket_id: &str, branch: &str) -> Option<Making> {
+        let key = worktree_lock_key(project_id, branch);
+        let held = self.worktree_locks.try_lock(&key)?;
+        Some(self.record(key, held, ticket_id, branch))
+    }
+
+    /// [`Self::try_claim`], waiting for the lock.
+    async fn claim(&self, project_id: &str, ticket_id: &str, branch: &str) -> Making {
+        let key = worktree_lock_key(project_id, branch);
+        let held = self.worktree_locks.lock(&key).await;
+        self.record(key, held, ticket_id, branch)
+    }
+
+    fn record(&self, key: String, held: tokio::sync::OwnedMutexGuard<()>, ticket_id: &str, branch: &str) -> Making {
+        let mut m = self.making.lock().unwrap_or_else(|e| e.into_inner());
+        m.insert(key.clone(), (ticket_id.to_string(), branch.to_string()));
+        Making { _held: held, making: self.making.clone(), key }
+    }
+}
+
+/// A branch a ticket Start is making ([`StartState::try_claim`]): its worktree lock, and its record until dropped.
+struct Making {
+    _held: tokio::sync::OwnedMutexGuard<()>,
+    making: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, (String, String)>>>,
+    key: String,
+}
+
+impl Drop for Making {
+    fn drop(&mut self) {
+        self.making.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.key);
+    }
 }
 
 /// `POST /api/tickets/{id}/start`.
 pub(crate) async fn start(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     payload: Result<Json<StartTicket>, JsonRejection>,
 ) -> Result<(StatusCode, Json<StartResult>), ApiError> {
@@ -135,6 +182,9 @@ pub(crate) async fn start_ticket(
     // Whether PDT named the branch from the project's template (PDT-594): Won't do may delete such a branch from the
     // remote, whatever its name. Only a name `start_branch` chose (and checked was free) is PDT's.
     let named = chat.is_none() && personal.is_none() && v.branch.is_none();
+    // The branch's worktree lock and record while Start makes or adopts its worktree, kept until the attempt row is
+    // written (PDT-920).
+    let mut making = None;
     let (wt, branch) = match (&chat, &personal) {
         (_, Some(_)) => (None, String::new()),
         (Some((_, wt)), None) => (Some(wt.clone()), wt.branch.clone()),
@@ -143,31 +193,65 @@ pub(crate) async fn start_ticket(
                 Some(b) => b.clone(),
                 None => crate::branch_names::start_branch(&st, &project, &ticket, &ticket.default_branch).await?,
             };
+            // `git worktree add` runs the repository's hooks and LFS downloads, which may take minutes: it runs
+            // without the project's start lock, under its branch's worktree lock, so the project's other Starts go on
+            // meanwhile (PDT-861). The branch is recorded as this ticket's under that lock, so another Start of the
+            // ticket picks the same name and waits here for it, then finds the ticket started (PDT-920); the checks
+            // run again whenever the start lock was let go.
+            let claimed = match st.starts.try_claim(&project.id, &id, &branch) {
+                Some(c) => c,
+                None => {
+                    drop(guard);
+                    let c = st.starts.claim(&project.id, &id, &branch).await;
+                    guard = st.starts.ticket_start_locks.lock(&project_id).await;
+                    ticket = crate::overlap::load_ticket(&st, &id).await?;
+                    gate = self::gate(&st, &ticket, &v, by).await?;
+                    c
+                }
+            };
             let existing = st.store.list_worktrees(&project.id).await?.into_iter().find(|w| w.branch == branch);
             let wt = match existing {
                 Some(w) => w,
                 None => {
-                    // `git worktree add` runs the repository's hooks and LFS downloads, which may take minutes: it
-                    // runs without the project's start lock, under its branch's worktree lock, so the project's other
-                    // Starts go on meanwhile (PDT-861). The branch's lock is taken before the start lock goes, so
-                    // another Start sees the name as taken; the checks run again once the start lock is back.
-                    let lock_key = worktree_lock_key(&project.id, &branch);
-                    let making = st.starts.worktree_locks.try_lock(&lock_key);
-                    drop(guard);
-                    let making = match making {
-                        Some(held) => held,
-                        None => st.starts.worktree_locks.lock(&lock_key).await,
+                    let repo = PathBuf::from(&project.repo_path);
+                    // What was there before, which a refused Start leaves: a folder it adopts, a branch it checks out.
+                    let (folder_there, branch_there) = match placed {
+                        // A remote instance's branch stays: PDT can't tell from here whether it was there.
+                        Some(_) => (false, true),
+                        None => {
+                            let (repo, b) = (repo.clone(), branch.clone());
+                            crate::routes::blocking(move || {
+                                (
+                                    pdt_core::worktree::worktree_path(&repo, &b).exists(),
+                                    pdt_git::branch_exists(&repo, &b),
+                                )
+                            })
+                            .await?
+                        }
                     };
+                    drop(guard);
                     let wt = new_worktree(&st, &project, placed.as_ref(), &branch, &base, fetched).await?;
-                    drop(making);
                     guard = st.starts.ticket_start_locks.lock(&project_id).await;
-                    ticket = crate::overlap::load_ticket(&st, &id).await?;
-                    // A Start refused now (the cap reached meanwhile, the ticket closed) leaves the worktree it
-                    // made on purpose: the next Start of the ticket finds and reuses it (`existing` above).
-                    gate = self::gate(&st, &ticket, &v, by).await?;
+                    let checked = async {
+                        ticket = crate::overlap::load_ticket(&st, &id).await?;
+                        self::gate(&st, &ticket, &v, by).await
+                    };
+                    match checked.await {
+                        Ok(g) => gate = g,
+                        // Refused now (the cap reached meanwhile, the ticket closed or started): what this Start made
+                        // goes, so the next Start makes it again under the same name.
+                        Err(e) => {
+                            if !folder_there {
+                                let removed = crate::worktrees::remove_worktree(&st, &wt.id, true, !branch_there).await;
+                                removed.log_warn("remove the worktree of a refused Start");
+                            }
+                            return Err(e);
+                        }
+                    }
                     wt
                 }
             };
+            making = Some(claimed);
             (Some(wt), branch)
         }
     };
@@ -199,6 +283,7 @@ pub(crate) async fn start_ticket(
         )
         .await?;
     st.store.set_attempt_branch_named(&attempt_id, named).await.log_warn("record who named the attempt's branch");
+    drop(making);
     drop(guard);
 
     if let Some((chat, _)) = chat {
@@ -426,7 +511,7 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
 /// tab opens after the ticket's (else at the end of the project's workspace).
 pub(crate) async fn start_agent(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<AttemptAgent>, JsonRejection>,
 ) -> Result<(StatusCode, Json<pdt_core::session::Session>), ApiError> {
     let Json(input) = payload?;
@@ -700,7 +785,10 @@ async fn open_tabs(
 /// `POST /api/attempts/{id}/abandon`: stops the ticket's work and ends the attempt (PDT-159: its runs are cancelled
 /// and its sessions stop), then winds it down as Won't do does (PDT-339): its pull request closes and the worktree,
 /// branch and workspace go as the project says, when nothing would be lost. Abandoning an ended attempt changes nothing.
-pub(crate) async fn abandon(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn abandon(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     let info = st.store.get_attempt(&id).await?.or_404("attempt")?;
     if info.attempt.state == AttemptState::Active {
         let (st, ticket, attempt) = (st.clone(), info.ticket_id.clone(), info.attempt.id.clone());
@@ -723,7 +811,10 @@ pub(crate) async fn abandon(State(st): State<AppState>, Path(id): Path<String>) 
 
 /// `POST /api/attempts/{id}/clean-up`: the Clean up action on an ended attempt whose worktree was kept (PDT-339):
 /// removes the worktree (uncommitted changes and all), the branch (and PDT's copy on the remote) and the workspace.
-pub(crate) async fn clean_up(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn clean_up(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     let info = st.store.get_attempt(&id).await?.or_404("attempt")?;
     if info.attempt.state == AttemptState::Active {
         return Err(ApiError::conflict(codes::ATTEMPT_ACTIVE, "the attempt is still active; abandon it first"));
@@ -767,7 +858,10 @@ pub(crate) async fn close_attempt(
 }
 
 /// `POST /api/tickets/{id}/check-merge`: merge detection for the ticket's active attempt, now.
-pub(crate) async fn check_merge(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn check_merge(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     st.store.get_ticket_summary(&id).await?.or_404("ticket")?;
     if let Some(info) = st.store.active_attempt(&id).await? {
         crate::github::refresh_attempt(&st, &info).await;
@@ -990,7 +1084,7 @@ async fn outside_ticket(st: &AppState, t: &pdt_core::ticket::TicketSummary, sess
 /// its next run tries it again.
 pub(crate) async fn retry_auto_start(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Ticket>, ApiError> {
     crate::overlap::load_ticket(&st, &id).await?;
     crate::scheduler::forget_failed_start(&st, &id);

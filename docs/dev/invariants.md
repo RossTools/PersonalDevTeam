@@ -25,7 +25,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   release's tag and `SHA256SUMS`, and the asset only once it matches. On macOS pdt-host also runs `codesign --verify`
   against `brand::MACOS_TEAM_ID` on the extracted `.app` before it removes quarantine and swaps it in. The install
   scripts pin the same key (a test checks) and check the same signature, and install.sh checks a fresh `.app` against
-  the same Team ID and bundle id. Pinning a key or changing it:
+  the same Team ID and bundle id. A signature binds a release, not that it is current, so the install scripts also
+  refuse a newest release that isn't a plain `vX.Y.Z` (on the stable channel) or is older than the floor the website's
+  build writes into them (`site/src/install-floor.mjs`); only an exact `--version` gets past it. Pinning a key or changing it:
   [SDLC.md](../SDLC.md) "Release signing". Downloads follow redirects only to https, and pdt-host extracts an update
   into a fresh owner-only folder (`install::staging_beside`), never one with a fixed name another user could prepare.
 - **A clone by URL is never left half-made where the user's retry goes.** git writes into a staging folder beside the
@@ -109,7 +111,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **An outside pull request merges only on the user's approval of its own diff, or the Dependabot rule.** In "Review
   outside pull requests" (`workflow/outside_prs.rs`) every `github.pr.merge` and `github.pr.update` is reached only
   through a gate's Approve & merge or Run full CI, then merge (which records the approval as Approve does, in its own
-  `approved_full`, then adds only the labels the template's `ciLabels` allows; the CI wait reads their `at` from `pass`,
+  `approved_full`, then adds only the labels the template's `ciLabels` allows, and only ones the repository has
+  (`Forge::known_labels`, a setup error otherwise: a made label would start CI with its jobs skipped); the CI wait reads their `at` from `pass`,
   so a later Approve & merge isn't held by them), the Dependabot condition, or `github.pr.approval` `kept`, which holds only when the
   new head's own diff id (`base_ci::diff_id`: per-file patches without hunk positions; None for no files or a file
   without a patch, or for a file list the forge cut off: `Forge::change_request_files_whole`) equals the one recorded at the approval (the test `merges_and_posts_are_gated` checks the paths).
@@ -120,6 +123,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   An approval is also for the base branch read at `record`: `check` answers `changed` once the PR targets another
   (one recorded without a base holds for none), the template checks again (`still_approved`) just before the merge,
   and `github.pr.merge` takes that check's `base` and refuses (`retargeted`) a PR retargeted in between.
+  A ticket attempt's PR is pinned to the attempt's base the same way: `review::preview` reports `retargeted` when the
+  PR's base is another, and `merge_attempt` refuses it (`retargeted`) unless the user's own Merge… names that base
+  (`MergeRequest.base`). That merge records the base (`attempts.merge_base`, forgotten with `merge_requested`), so
+  the merge PDT holds for CI and a merge again accept it while the PR still targets it, and nothing else. A draft or
+  conflicting PR reports `pr_not_mergeable` before `retargeted`. An agent's `change_request_edit` with `base`, and `change_request_open` into another base
+  than the attempt's, ask the user each call (`Approval::EachTime`), in a step too.
   What these nodes remember (the approval, the base fix a pull request was updated for) is workflow state under
   `_pdt.` keys (`schedule::RESERVED_STATE`), which `state.set` refuses, so a workflow can't forge an approval. The
   update is asked once per base fix (`github.pr.update`'s `key`).
@@ -191,7 +200,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   other node kind that posts, closes, changes or starts something outside PDT as the user overrides `outward` (the
   catalog tests list them); `needsConfirm` (`inbox/model.ts`) reads the flag, and keeps no list.
   A gate with `recommend` marks one choice `recommended` (and primary, so Enter takes it) and puts
-  `body.recommendation` on the item; every other choice of that item asks twice.
+  `body.recommendation` on the item; every other choice of that item asks twice. A gate's `confirm` marks choices
+  that ask twice even when recommended, with why (`InboxChoice::confirm`): the outside-PR workflow's Hand to a Coder,
+  whose Coder may run the pull request's code here, so it is never one Enter on what outside text steered.
 - **An asking tool asks somewhere the user sees** (pdt-api `mcp::tools::confirmable`): Claude's permission prompt
   only while the session isn't in Bypass (`Session::asks_nothing`); otherwise, as for Codex and Devin, unless it is a
   PM session and the project lets the PM act (`pm::acts_without_asking`, which `pm::request_opened` uses too), a conversation gets an approval card of PDT's own (`conversations::held`: a `Request` event
@@ -220,6 +231,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   in a step too, never "always", whatever the policy): the pull request tools do for anyone else's pull request and
   for the PM, `issue_edit` for the PM (and refuses other sessions an issue not linked to their ticket). Who owns a
   pull request is decided by its head branch (`Here::target`), never by the agent's word.
+  Before asking, `Action::pin` fills in what the call left to the session (the pull request tools' `number`,
+  `forge::pin_number`): the user is asked about, and a late Allow runs, the pull request the branch had then.
 - **Claude's prompt for an asking tool can't be switched off by a settings file** (pdt-agents `mcp::claude_permissions`):
   `confirmable` trusts Claude to have asked, so every Claude session not launched in Bypass gets an ask rule for each of
   its asking tools (`mcp__pdt__<tool>`) in the `--settings` file PDT passes (a terminal's hook settings file, a
@@ -257,7 +270,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `git status` would otherwise refresh the index under `index.lock`, failing a git command the agent runs in the same
   worktree at that moment (the background size measuring reads worktrees agents work in).
 - **PDT's git never runs the repository's own programs or reads a value as an option.** Every git pdt-git runs has
-  `core.fsmonitor=false` (a repository's `core.fsmonitor` is a command `git status` runs), PDT's own commits
+  `core.fsmonitor=false` (a repository's `core.fsmonitor` is a command `git status` runs). Its reads of a working
+  tree (`git status`, `git diff`) turn off the clean filters the repository's own config sets up, Git LFS's aside
+  (pdt-git `repo_config`), but never a write's, which would store or check out the wrong content. Every `git diff`
+  has `--no-ext-diff --no-textconv`, fetch and push set `GIT_SSH_COMMAND` (which outranks `core.sshCommand`), and
+  `git worktree add` runs the hooks and filters on purpose (a Start). PDT's own commits
   (`PDT_COMMIT_CONFIG`) run no hooks, and a branch, base or commit from a request or a forge goes after
   `--end-of-options`. Bases are checked before they are stored: a project's base names a branch of its repository
   (pdt-api `projects::valid_base`), a Start's base a commit, and a forge's head SHA is used only when it is a full
@@ -315,6 +332,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   project's start lock (`StartState::ticket_start_locks`), which covers only the checks and the rows: it lets the lock
   go to make the worktree, under the branch's own lock (`StartState::worktree_locks`, taken before the start lock goes,
   so another Start's branch naming sees the name as taken), and runs the checks again once it has the lock back.
+  The branch is recorded as its ticket's (`StartState::making`) until the attempt row is written: another Start of
+  the same ticket names it the same, waits for that lock, and is refused as already started, never making a second
+  worktree. A Start refused after making a worktree removes it (and the branch, when it made that too).
   A run start on a branch without a worktree makes it under that same branch lock, before `run_start_lock`, which
   covers only the limit check, the port and the row.
   The local forge brings a remote attempt's branch here under that branch's own lock, before it takes `step`, the
@@ -334,10 +354,15 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
   check runs at once.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
-  data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
-  drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
+  data, and never into a node that sends text to an agent or keeps it (`state.set`, `ticket.*`: `vault::keeps_text`);
+  the workflow's state is redacted as it is stored. Stored step inputs, outputs and errors are redacted. Errors from
+  outbound HTTP go through `send_error`, which drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
   `sdk::http::call_json_with` (a timeout, an answer cap, its auth, the service's error message, 404 as none), not its
   own send-and-check.
+- **A request that carries a key uses `http::keyed_client`**, which follows a redirect only to the same origin (or the
+  same host moving to https). reqwest drops `Authorization` and `Cookie` on a cross-host redirect but keeps custom
+  headers (`X-Api-Key`). The `http.request` node uses it with a connection's secret or any header, `call_json_with`
+  with auth or headers, an MCP server with headers; a redirect it refuses is the 3xx answer itself.
 - **Every HTTP client names itself with `brand::user_agent`** (the build's version) and connects within pdt-core
   `outbound::CONNECT_TIMEOUT`; downloads end within `outbound::DOWNLOAD_TIMEOUT`. Discord's bot calls keep the
   User-Agent Discord requires.
@@ -345,8 +370,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   references (only a template's `params` may stay). So do its `args` when a shell or interpreter is the program or one
   it starts: all of them after a code flag (`sh -c`, `env bash -euxc`, `cmd /C`, `-Comm`), after `env -S`, or for
   PowerShell without `-File`, and otherwise any flag (`--eval=…`, `-c"…"`). So does its `input` when that interpreter
-  reads its code from stdin (no script file or code flag: `sh`, `bash -s`, `python -`, `pwsh -Command -`). They go
-  through `env`. `check` refuses them on save, and
+  reads its code from stdin (no script file or code flag: `sh`, `bash -s`, `python -`, `sh /dev/stdin`,
+  `pwsh -Command -`, `ssh host`, `awk -f -`, or `xargs` starting an interpreter). `ssh`, `make`, `watch` and
+  `parallel` refuse them in every arg, `awk` unless `-f` names a script. A wrapper (`env`, `timeout`, `nice`,
+  `xargs`, `sudo`, `find -exec`) refuses them in the args before the program it starts. They go through `env`. In a
+  plain program's args a reference is a value, and `run` refuses one (written as an arg, not a flag, before any `--`)
+  that came to something starting with `-`. `check` refuses them on save, and
   `NodeKind::check_at_run` (pdt-api `workflow/catalog.rs`, called by the engine before it resolves a step's input)
   stops a workflow saved before the rule. A rule that guards against injection belongs in `check_at_run` too, since
   stored documents aren't revalidated.
@@ -361,6 +390,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Notifications never wait on a run.** The Notification rules' levels and quiet hours are read from its document as
   each notification is made (`notifications::rules`); only escalation and chat posts run as workflow steps. With the
   workflow off or every workflow off, every kind still notifies at its default level.
+- **The Notifier's sync pass reads only the kinds it clears.** `notifications::sync_inner` reads the live rows of
+  `NotificationKind::cleared_by_sync` kinds (by `notifications_live_kind`); the rest stay live until pruned. A kind
+  that pass makes or clears from state joins `cleared_by_sync`, or it is made again every 2 s and never cleared.
 - **A stuck agent step is never left without anyone told.** A step handed to "When an agent is stuck" has no Inbox
   item until the workflow acts; `stuck::sweep` falls back to PDT's own handling when it is off, its run ends without
   acting, or no run starts in time. Code that ends or moves a step on takes its escalation (`take_escalation`).
@@ -457,6 +489,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   (`secret:<id>`) with its name as the label, and reads values back only under that key; PDT's own values use their
   account (`update-token`, `mcp-oauth:<id>/…`, `google-access:<id>`), which `Redacting` never writes under `secret:`.
   Keyed by name, a secret called `update-token` would be handed PDT's own token by `run_with_secrets`.
+- **A value the redactor knew stays redacted for the daemon's life.** A user secret replaced or deleted is
+  `Redactor::retire`d (the vault's `know`/`forget`), never removed: the old value can still be in a file
+  `write_secret_file` wrote or a transcript. `Redacting` keeps PDT's own deleted values the same way.
 - **Redact before cutting.** Output cut to a size is redacted first and then loses any end that could start a value
   (`Redactor::string_cut`), so a cut never leaves part of one.
 - **A bug report bound for GitHub goes through `bug_report::redact` with the user's own names.** pdt-api
@@ -471,7 +506,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **The secret tools are no way round the agent's sandbox.** `run_with_secrets` and `write_secret_file` run in pdtd, so
   they ask (unless the session asks before nothing), must name a secret, and stay in the session's folder, out of
   `.git` and off symlinks (pdt-api `vault.rs` `session_path`; `write_in` writes through a cap-std `Dir` on the
-  session's folder, never by path, or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
+  session's folder, never by path, opening each folder on the way without following a link and refusing `.git` by
+  name (`open_parent`), or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
   is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
   `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
@@ -506,9 +542,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   folder (pdt-api `secrets.rs`).
 - **On Linux the secret backend sticks to its data folder** (keychain or file); it never switches.
 - **Agents never attach secrets.** A file an agent attaches by path (`files` on `add_ticket_comment`,
-  `create_ticket`, `edit_ticket`) is resolved and must be inside the session's folder, the temporary folder or the
-  data folder (`ticket_attachment::outside_roots`), and passes `ticket_attachment::path_refusal`: no dotfiles,
-  no key or credential folders, nothing in the data folder but conversation and ticket attachments. Both compare
+  `create_ticket`, `edit_ticket`) is resolved and must be inside the session's folder (the PM's: the projects'
+  checkouts, as its own folder may be the home folder), the temporary folder or the data folder
+  (`ticket_attachment::outside_roots`), and passes `ticket_attachment::path_refusal`: no dotfiles, no key,
+  credential or tool-login folders (`SECRET_DIRS`), nothing in the data folder but conversation and ticket
+  attachments; and `home_dot_refusal`: no hidden folder under the home folder outside those roots. All compare
   without case on macOS and Windows. A session on another instance attaches only `pasted:N` images (its folder is a
   path on that machine, never read here). A session that triages outside input attaches nothing (`ticket_attachments::read_files`). Attachments are
   never downloaded from outside issues or PRs, and a text attachment on an external ticket reaches agents fenced
@@ -517,7 +555,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   no `.git` in any segment however spelt, `.git.` and `GIT~1` included), checked (`files::contained`: a symlink
   that resolves outside the checkout or into any `.git` folder in it is outside), and then read and written only through a handle
   on the checkout (`files::checkout_dir`, cap-std), never by plain path, so a folder swapped for a symlink after
-  the check still can't lead out. The review diff reads the same way. Downloads (`files_download`) too: a `.zip`
+  the check still can't lead out. The review diff reads the same way, and so does the line an agent's
+  `add_review_comment` quotes (`mcp/tools/step.rs` `commented_text`). Downloads (`files_download`) too: a `.zip`
   never holds a `.git` folder's files (nor a link that resolves into one) or follows a linked folder, and both stream (a file through a reader, a zip
   written on the blocking pool into a bounded channel), so neither ever sits whole in memory. Listing a folder for its
   `.zip` stops as soon as it passes `MAX_ZIP_BYTES` or `MAX_ZIP_FILES`, or the request is dropped (`SetOnDrop`), so a
@@ -549,15 +588,18 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **A tailnet connection closes when its caller loses access.** The owner check runs once per request, so a
   WebSocket or event stream would outlive a change of owner or remote access turned off. The identity guard ends a
   tailnet caller's `text/event-stream` body itself; a WebSocket handler takes `identity_guard::Revoke` and runs its
-  socket's work in `Revoke::guard`; a web run's proxy (`remote_proxy.rs`) runs each upgraded tunnel in it too, from a
-  `Revoke::watch` subscribed before its owner check. Settings saves bump `AppState::access_changed`, which makes them check again.
+  socket's work in `Revoke::guard`; a web run's proxy (`remote_proxy.rs`) runs each upgraded tunnel in it too, and ends
+  a response body of no known length (an event stream) on `Revoke::revoked`, from a `Revoke::watch` subscribed before
+  its owner check. Settings saves bump `AppState::access_changed`, which makes them check again.
 - **A browser can't change anything from another page.** The host guard refuses an `Origin` that isn't an allowed
   host, and a change (not GET, HEAD or OPTIONS) whose `Sec-Fetch-Site` is there but isn't `same-origin` or `none`. A
   route that reads its body as raw bytes and parses JSON from it reads it through `host_guard::optional_json`, which
   wants `application/json` for a non-empty body (as axum's `Json` does), so a form or `text/plain` post, which needs
   no preflight, can't carry it.
-- **Nothing is served on the tailnet without the owner check.** `tailscale serve` maps only pdtd's own port and
-  web runs' owner-checking proxies (pdt-api `remote_proxy.rs`); never map a port straight to a run or another process.
+- **Nothing is served on the tailnet without the owner check.** `tailscale serve` maps every port (pdtd's HTTPS
+  port and each web run's) to pdtd's own fixed port, and pdtd picks the run by Host (pdt-api `remote_proxy.rs`); never
+  map a port straight to a run, another process or a port pdtd may stop listening on, since `serve --bg` mappings
+  outlive pdtd. pdtd's app is served wrapped in `with_run_routes`.
 - **Every response carries the security headers** (pdt-api `security_headers.rs`, the router's outer layers): no
   framing (`X-Frame-Options: DENY`, `frame-ancestors 'none'`), `nosniff`, no referrer, and for the web UI a CSP with
   script and frames only from PDT itself and the exact origins the enabled plugins name (`Integration::web_sources`:
@@ -651,7 +693,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `TokioChildProcess` for stdio MCP servers) is spawned inside `spawn_blocking` and handed over. Search-path lookups
   go through `launch::find_launch` or `spawn_blocking`, and so do `PtyManager::spawn`/`remove`/`kill`
   (`AppState::kill_pty`/`remove_pty`). Killing a tree from async code or a `Drop` uses `proc::kill_group` (Windows'
-  `taskkill` starts on a thread of its own). The same goes for folders that grow with use: Claude's transcript is
+  `taskkill` starts on a thread of its own, holding a handle to the process so Windows can't give its id to a new one
+  first, which taskkill would end instead). Code that can wait kills the tree with `proc::kill_group_now` (on the
+  blocking pool) before it lets go of the child, as local CI does when a run is stopped: once a `kill_on_drop` child
+  is gone, `taskkill /T` no longer finds what it started. The same goes for folders that grow with use: Claude's transcript is
   looked up in its working folder's project first (`launch::claude_transcript`), then where a scan found it before,
   and only scanned for on a miss, on the blocking pool. `PtyManager` holds its map lock only to look
   up, reserve an id or insert, never while a PTY opens, a process starts or one is killed, so attaching, writing and
@@ -682,6 +727,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   file reaches IronCalc goes through `check_formula` or `check_xlsx` first, and pdtd's runtime threads keep a stack
   (pdtd `main.rs`, `STACK`) that holds the deepest formula the limits allow. A view's diffs aren't checked (their types
   are IronCalc's own); they rely on the stack.
+- **A range op never walks more cells than the sheet uses**: IronCalc walks every cell of an area it is given (only
+  whole columns are cheap), so `Workbook`'s sort and filter cut their range to the used cells (`in_use`), and formats,
+  borders and conditional formats past `STYLE_CELLS` are cut too (`styled`; up to `WHOLE_LINES` whole columns or rows
+  stay whole for a format), and anything still past `MAX_CELLS` is refused. A new range op goes through one of them.
+  IronCalc looks up each row it hides or shows in a list of rows, so a filter goes through at most `FILTER_ROWS`, and
+  rows are shown (`show_rows`, only those hidden) and hidden in runs, never one call per row over a whole range.
 - **Guides served by pdtd link to each other by API path**, never by repository path (a test checks).
 - **The web doesn't test for an integration's id or name**: what a plugin adds to the UI comes from what it declares
   (its connection kinds, project settings schema, label, account sign-in, a document provider's picker, a forge's

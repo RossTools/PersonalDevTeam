@@ -2,7 +2,8 @@
 // Text, Runs and Versions views. The three builder views edit one draft; Save makes a version. On a phone it is
 // view-only (PDT-120): Outline first, nothing that edits, and Enable/Disable under the top bar's ⋯; an agent's proposal
 // can still be accepted or discarded there (PDT-320).
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Redo2, Undo2, X } from 'lucide-react';
 import {
@@ -23,7 +24,7 @@ import { ExportDialog } from './ExportDialog';
 import { GraphView } from './GraphView';
 import { hasErrors, type Catalog } from './model';
 import { NodePanel } from './NodePanel';
-import { OutlineView } from './OutlineView';
+import { OutlineView, stepKey } from './OutlineView';
 import { RunNowDialog } from './RunNowDialog';
 import { runForm, type RunValues } from './runInputs';
 import { RunsView } from './RunsView';
@@ -217,10 +218,22 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
   const open = selected !== null;
   const node = selected ? draft.doc.nodes.find((n) => n.id === selected) : undefined;
   const edit = readOnly ? undefined : draft.set;
+  // Closing the panel (its ✕, Esc) takes the focused control away: focus goes back to the step it showed (the graph's
+  // node, the outline's row), else to Details.
+  const keep = useKeepFocus();
+  const aside = useRef<HTMLElement>(null);
+  const detailsButton = useRef<HTMLButtonElement>(null);
+  const closePanel = () => {
+    const was = selected;
+    keep(aside.current, () => (was ? document.querySelector<HTMLElement>(
+      `.react-flow__node[data-id="${CSS.escape(was)}"], [role="row"][data-key="${CSS.escape(stepKey(was))}"]`,
+    ) : null) ?? detailsButton.current);
+    setSelected(null);
+  };
   const panel = node ? (
-    <NodePanel doc={draft.doc} node={node} catalog={catalog} check={check} onChange={draft.set} onSelect={setSelected} onClose={() => setSelected(null)} readOnly={readOnly} />
+    <NodePanel doc={draft.doc} node={node} catalog={catalog} check={check} onChange={draft.set} onSelect={setSelected} onClose={closePanel} readOnly={readOnly} />
   ) : (
-    <DetailsPanel doc={draft.doc} onChange={draft.set} onClose={phone ? undefined : () => setSelected(null)} readOnly={readOnly} />
+    <DetailsPanel doc={draft.doc} onChange={draft.set} onClose={phone ? undefined : closePanel} readOnly={readOnly} />
   );
   const issueCount = (check?.issues ?? []).filter((i) => i.severity === 'error').length;
   const setup = w.issues.filter((i) => SETUP_CODES.includes(i.code));
@@ -301,7 +314,7 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
           { value: 'runs', label: 'Runs' }, { value: 'versions', label: 'Versions' },
         ]} />
         {builder && (
-          <Button size="sm" variant="ghost" className="ml-auto" aria-pressed={phone ? undefined : selected === ''}
+          <Button ref={detailsButton} size="sm" variant="ghost" className="ml-auto" aria-pressed={phone ? undefined : selected === ''}
             onClick={() => setSelected(!phone && selected === '' ? null : '')}>Details</Button>
         )}
       </div>
@@ -313,8 +326,8 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
         {tab === 'versions' && <VersionsView w={w} dirty={draft.dirty} readOnly={readOnly} onChanged={() => draft.discard()} />}
         {builder && !phone && open && (
           // Esc closes it, unless it came from a menu or popover the panel opened (those close themselves).
-          <aside aria-label="Panel" className="w-80 shrink-0 overflow-auto border-l border-border"
-            onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) setSelected(null); }}>
+          <aside ref={aside} aria-label="Panel" className="w-80 shrink-0 overflow-auto border-l border-border"
+            onKeyDown={(e) => { if (e.key === 'Escape' && !e.defaultPrevented && e.currentTarget.contains(e.target as Node)) closePanel(); }}>
             {panel}
           </aside>
         )}

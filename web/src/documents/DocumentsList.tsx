@@ -1,13 +1,13 @@
 import { useState } from 'react';
-import { FileDown, ListFilter, Search } from 'lucide-react';
-import { Button, Chip, Dialog, EmptyState, IconButton, Input, List, ListRow, MenuButton, RelativeTime, Skeleton, type MenuEntry } from '@ui';
+import { FileDown, ListFilter } from 'lucide-react';
+import { Button, Chip, Dialog, EmptyState, IconButton, List, ListRow, MenuButton, RelativeTime, SearchInput, Skeleton, type MenuEntry } from '@ui';
 import type { Document } from '../api/gen/Document';
 import type { DocumentFilter } from '../api/gen/DocumentFilter';
 import type { DocumentKind } from '../api/gen/DocumentKind';
 import { ProjectKey } from '../common/BranchChip';
 import { TicketKey } from '../common/TicketKey';
 import { TicketPicker } from '../tickets/TicketPicker';
-import { KindIcon } from './LinkedDocuments';
+import { KindIcon } from './KindIcon';
 import { providerLabel, useDocumentProviders, useDocuments } from './queries';
 import { useProjects } from '../projects/queries';
 import { usePageLimit } from '../common/usePageLimit';
@@ -148,17 +148,7 @@ export function DocumentsList({ filters, selectedId, onOpen, onNew, onImport }: 
           </IconButton>
         )}
       />
-      <div className="relative mx-2">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          type="search"
-          aria-label="Search documents"
-          placeholder="Search documents"
-          value={filters.q}
-          onChange={(e) => filters.setQ(e.target.value)}
-          className="pl-8"
-        />
-      </div>
+      <SearchInput label="Search documents" value={filters.q} onChange={filters.setQ} className="mx-2 w-auto" />
       <div className="mx-2 mt-2 flex flex-wrap items-center gap-1.5">
         <MenuButton label="Filter documents" entries={filterEntries}>
           <Button variant="ghost" size="sm" className="text-muted-foreground">

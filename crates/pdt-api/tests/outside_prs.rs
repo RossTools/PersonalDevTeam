@@ -1932,9 +1932,22 @@ async fn a_dependabot_update_is_asked_with_its_own_choices() {
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
 
     answer(&env, &run_id, &step, "ignore_version", None).await;
-    assert_eq!(run(&env, &run_id).await["status"], "succeeded");
     let said = env.gh.issue_comments.lock().unwrap().clone();
     assert_eq!(said, [(RELEASE_REPO.to_string(), 701, "@dependabot ignore this minor version".to_string())]);
+    // PDT-917: it waits for Dependabot to close it, then ends.
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_ignore");
+    let closed = RepoChangeRequest {
+        state: PrState::Closed,
+        updated_at: at(2),
+        ..outside(701, "dependabot[bot]", "Bump axum from 0.7.0 to 0.8.0", "dependabot/cargo/axum", 1)
+    };
+    look(&env, vec![closed]).await;
+    let r = run(&env, &run_id).await;
+    assert_eq!(
+        (r["status"].as_str(), r["steps"].as_array().unwrap().last().unwrap()["nodeId"].as_str()),
+        (Some("succeeded"), Some("ignored")),
+        "{r}"
+    );
 
     // A grouped update can't skip "this version": Recreate stays.
     let group = RepoChangeRequest {
@@ -1949,9 +1962,49 @@ async fn a_dependabot_update_is_asked_with_its_own_choices() {
     assert_eq!(ids, ["approve_merge", "hand_to_coder", "recreate", "close"], "{gate}");
     assert_eq!(primary, "approve_merge");
     answer(&env, &run_id, &step, "recreate", None).await;
-    assert_eq!(run(&env, &run_id).await["status"], "succeeded");
     let said = env.gh.issue_comments.lock().unwrap().clone();
     assert_eq!(said.last().unwrap().2, "@dependabot recreate");
+    // PDT-917: Dependabot doing nothing within two hours asks again.
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_recreate");
+    time_passes(&env, &run_id).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "blocked");
+    let q = question(&env).await;
+    assert!(q.contains("Dependabot was asked to recreate it, but it hadn't pushed or closed it"), "{q}");
+}
+
+/// A Dependabot update reviewed with `suggestion`, waiting at its question: the run and the gate's step.
+async fn dependabot_asked(env: &Env, n: u32, suggestion: &str) -> (String, String) {
+    let mut seen = HashSet::new();
+    let branch = format!("dependabot/cargo/axum-{n}");
+    look(env, vec![outside(n, "dependabot[bot]", "Bump axum from 0.7.0 to 0.8.0", &branch, 1)]).await;
+    let session = reviewer(env, &mut seen).await;
+    review(env, &session, suggestion, "").await
+}
+
+/// PDT-917: GitHub taking the comment but failing the call: the retry finds it there and posts nothing more.
+#[tokio::test]
+async fn a_comment_github_took_before_failing_is_not_posted_again() {
+    let env = setup_with(Some(None)).await;
+    let (id, step) = dependabot_asked(&env, 711, "recreate").await;
+    *env.gh.comment_error.lock().unwrap() = Some("GitHub timed out".into());
+    answer(&env, &id, &step, "recreate", None).await;
+    assert_eq!(waiting(&env, &id).await.0, "recreate", "retrying");
+    *env.gh.comment_error.lock().unwrap() = None;
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_recreate");
+    assert_eq!(env.gh.comments_on(RELEASE_REPO, 711), ["@dependabot recreate"], "posted once");
+    assert_eq!(step_output(&env, &id, "recreate").await["already"], true);
+}
+
+/// PDT-917: GitHub down at Ignore this version: retried, then asked again with its error, never a failed run.
+#[tokio::test]
+async fn the_forge_down_at_ignore_asks_again() {
+    let env = setup_with(Some(None)).await;
+    let (id, step) = dependabot_asked(&env, 712, "ignore").await;
+    *env.gh.error.lock().unwrap() = Some("GitHub is down".into());
+    answer(&env, &id, &step, "ignore_version", None).await;
+    asks_didnt_merge(&env, &id, "ignore").await;
+    assert!(env.gh.comments_on(RELEASE_REPO, 712).is_empty());
 }
 
 /// A suggestion the pull request isn't offered leads to the nearest choice that is, never to a merge: `ignore` on a
@@ -2043,6 +2096,30 @@ async fn run_full_ci_with_the_label_on_already_merges_on_its_ci() {
     assert_eq!(waiting(&env, &run_id).await.0, "watch_wait", "set to merge on the CI it had");
     let calls = env.gh.calls.lock().unwrap().clone();
     assert!(calls.iter().any(|c| c == &format!("merge {RELEASE_REPO} 709 squash")), "{calls:?}");
+}
+
+/// PDT-916: a CI label the repository doesn't have (a typo in `ciLabels`) isn't made: GitHub would make it, CI would
+/// skip what it runs, and the pull request would merge on less. The step leaves by its error, at once.
+#[tokio::test]
+async fn run_full_ci_with_a_label_the_repository_lacks_adds_nothing_and_stops() {
+    let env = setup_params(Some(json!({"ciLabels": ["Windws"]}))).await;
+    *env.gh.repo_labels.lock().unwrap() = Some(vec!["windows".into(), "macos".into()]);
+    let mut seen = HashSet::new();
+    look(&env, vec![outside(714, "al", "Typo", "patch-714", 1)]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review_with(&env, &session, "full_ci", json!({"labels": ["Windws"]})).await;
+    answer(&env, &run_id, &step, "full_ci_merge", None).await;
+    assert!(env.gh.added_labels.lock().unwrap().is_empty(), "no label made");
+    let r = run(&env, &run_id).await;
+    let labels = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "labels").unwrap().clone();
+    assert_eq!(labels["port"], "error", "{labels}");
+    assert_eq!(
+        labels["output"]["error"],
+        format!("label `Windws` doesn't exist on {RELEASE_REPO} (close: `windows`)"),
+        "{labels}"
+    );
+    assert_eq!(labels["attempts"], 1, "not retried: {labels}");
+    assert!(!env.gh.calls.lock().unwrap().iter().any(|c| c.starts_with("merge ")), "not merged");
 }
 
 // ---- PDT-852: the label step run again, a label taken off, a label that starts no CI ----
@@ -2207,11 +2284,15 @@ async fn run_full_ci_needs_labels() {
     let mut seen = HashSet::new();
     look(&env, vec![outside(704, "al", "A thing", "patch-704", 1)]).await;
     let session = reviewer(&env, &mut seen).await;
-    review(&env, &session, "full_ci", "").await;
+    // PDT-917: nor is it one of the reviewer's outcomes.
+    assert!(!first_prompt(&env, &session).await.contains("full_ci"));
+    let args = json!({"outcome": "full_ci", "summary": "More CI."});
+    let said = say(&env, &session, &format!("mcp: submit_outcome {args}")).await;
+    assert!(said.contains("full_ci is not an outcome of this step"), "{said}");
+    review(&env, &session, "merge", "").await;
     let gate = gates(&env).await.into_iter().next().expect("asked");
-    let (ids, primary) = offered(&gate);
+    let (ids, _) = offered(&gate);
     assert!(!ids.contains(&"full_ci_merge".to_string()), "{gate}");
-    assert_eq!(primary, "", "no choice leads: {gate}");
 }
 
 /// Hand to a Coder: a ticket for the fix, in To do for an agent, let in by the user's answer, with what the review
@@ -2226,10 +2307,17 @@ async fn hand_to_a_coder_makes_a_ticket_in_to_do() {
     let (run_id, step) = review_with(&env, &session, "fix", json!({"fix": "Port the calls to the new API."})).await;
     let gate = gates(&env).await.into_iter().next().expect("asked");
     assert_eq!(offered(&gate).1, "hand_to_coder", "{gate}");
+    // PDT-884: recommended, it still asks again (never one Enter), and the card says the Coder runs its code here.
+    let hand = gate["choices"].as_array().unwrap().iter().find(|c| c["id"] == "hand_to_coder").cloned().unwrap();
+    let why = hand["confirm"].as_str().unwrap_or_default();
+    assert!(why.contains("on this computer"), "{gate}");
+    let q = gate["body"]["question"].as_str().unwrap();
+    assert!(q.contains("build and test the pull request's code on this computer"), "{q}");
     answer(&env, &run_id, &step, "hand_to_coder", Some("Keep it small.")).await;
-    let r = run(&env, &run_id).await;
-    assert_eq!(r["status"], "succeeded", "{r}");
+    // PDT-917: the run waits for the fix, linked to the pull request.
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_fix");
     let t = the_ticket(&env).await;
+    assert_eq!(t["webLinks"][0]["url"], format!("https://github.com/{RELEASE_REPO}/pull/705"), "{t}");
     assert_eq!((t["stage"].as_str(), t["source"].as_str()), (Some("todo"), Some("external")), "{t}");
     assert_eq!(t["admitted"], true, "let in by the user's answer: {t}");
     assert_eq!(t["labels"], json!(["agentic"]), "{t}");
@@ -2237,9 +2325,47 @@ async fn hand_to_a_coder_makes_a_ticket_in_to_do() {
     for part in ["Port the calls to the new API.", "Keep it small.", "dependabot/cargo/ws", "/pull/705"] {
         assert!(d.contains(part), "{part}: {d}");
     }
-    assert_eq!(r["output"]["ticket"], t["key"], "{r}");
     untouched(&env.gh);
     assert!(env.gh.issue_comments.lock().unwrap().is_empty());
+
+    // Its ticket finished: the user is asked about the pull request again.
+    let id = t["id"].as_str().unwrap();
+    let (s, v) = call(&env.app, "PATCH", &format!("/api/tickets/{id}"), Some(json!({"stage": "wont_do"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(waiting(&env, &run_id).await.0, "blocked");
+    let q = question(&env).await;
+    assert!(q.contains(&format!("{}, the ticket for its fix, is finished", t["key"].as_str().unwrap())), "{q}");
+}
+
+/// PDT-917: the pull request pushed while its fix is made: the push's run takes it, and this one ends.
+#[tokio::test]
+async fn a_push_while_the_fix_is_made_ends_the_wait() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    let pr = outside(713, "al", "Use the new API", "patch-713", 1);
+    look(&env, vec![pr.clone()]).await;
+    let session = reviewer(&env, &mut seen).await;
+    let (run_id, step) = review_with(&env, &session, "fix", json!({"fix": "Port it."})).await;
+    answer(&env, &run_id, &step, "hand_to_coder", None).await;
+    assert_eq!(waiting(&env, &run_id).await.0, "wait_fix");
+    look(&env, vec![RepoChangeRequest { head_sha: "sha-713b".into(), updated_at: at(3), ..pr }]).await;
+    let r = run(&env, &run_id).await;
+    assert_eq!(r["status"], "succeeded", "{r}");
+    assert_eq!(r["output"]["ticket"], the_ticket(&env).await["key"], "{r}");
+}
+
+/// PDT-917: an outcome that hands `data` on is refused without it: `fix` needs what to fix.
+#[tokio::test]
+async fn a_fix_suggestion_without_the_fix_is_refused() {
+    let env = setup_with(Some(None)).await;
+    let mut seen = HashSet::new();
+    look(&env, vec![outside(714, "al", "A thing", "patch-714", 1)]).await;
+    let session = reviewer(&env, &mut seen).await;
+    first_prompt(&env, &session).await;
+    let args = json!({"outcome": "fix", "summary": "Needs a fix.", "data": {"fix": " "}});
+    let said = say(&env, &session, &format!("mcp: submit_outcome {args}")).await;
+    assert!(said.contains("needs `data.fix`"), "{said}");
+    review_with(&env, &session, "fix", json!({"fix": "Port it."})).await;
 }
 
 /// The gate's CI is read when the user looks: the Inbox asks for it by the item.
@@ -2288,7 +2414,7 @@ async fn dry_runs_follow_each_choice() {
         ("full_ci_merge", "labels", "merged"),
         ("approve_merge", "approved", "merged"),
         ("hand_to_coder", "fix_ticket", "handed"),
-        ("ignore_version", "ignore", "closed_pr"),
+        ("ignore_version", "ignore", "ignored"),
         ("recreate", "recreate", "recreating"),
         ("close", "decide_close", "closed_pr"),
     ] {

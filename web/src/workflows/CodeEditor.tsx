@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands';
 import { Compartment, EditorState } from '@codemirror/state';
 import { EditorView, keymap, lineNumbers } from '@codemirror/view';
+import { useLatest } from '@ui/lib/latest';
 import { codeEditing, codeHighlight, codeTheme, languageFor } from '../files/codeTheme';
 
 /**
@@ -13,8 +14,7 @@ export function CodeEditor({ name, value, onChange, readOnly = false, label }: {
 }) {
   const host = useRef<HTMLDivElement>(null);
   const view = useRef<EditorView | null>(null);
-  const change = useRef(onChange);
-  change.current = onChange;
+  const change = useLatest(onChange);
   useEffect(() => {
     const language = new Compartment();
     const v = new EditorView({
@@ -29,7 +29,7 @@ export function CodeEditor({ name, value, onChange, readOnly = false, label }: {
           EditorState.readOnly.of(readOnly),
           EditorView.editable.of(!readOnly),
           EditorView.contentAttributes.of({ 'aria-label': label }),
-          EditorView.updateListener.of((u) => { if (u.docChanged) change.current(u.state.doc.toString()); }),
+          EditorView.updateListener.of((u) => { if (u.docChanged) change(u.state.doc.toString()); }),
           ...(readOnly ? [] : [codeEditing]),
           codeTheme,
           codeHighlight,

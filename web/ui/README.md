@@ -22,8 +22,8 @@
   - text: `text-foreground` (= `text-fg`), `text-muted-foreground` (secondary text), `text-link` (accent-coloured text and icons: links, ticks; never
     `text-primary`, which is the fill colour and too light for text),
     `text-primary-foreground` (on `bg-primary`), `text-destructive`;
-  - lines: `border-border` (dividers, cards), `border-input` (control edges: fields, checkboxes, outline buttons), `ring-ring`;
-  - the switch: `bg-switch-off` (its off track) and `bg-switch-thumb`, 3:1 on every surface in both themes;
+  - lines: `border-border` (dividers, cards), `border-input` (control edges: fields, outline buttons), `ring-ring`;
+  - the switch and checkbox: `bg-switch-off` (the off track) and `border-switch-off` (an unticked box's edge), `bg-switch-thumb`, 3:1 on every surface in both themes;
   - status (state only, never decoration): `running`, `waiting`, `failed`, `idle`, and fills `running-soft`,
     `waiting-soft`, `failed-soft`; diff: `diff-add`, `diff-del`, `diff-add-strong`, `diff-del-strong`;
   - overlays: `bg-backdrop`; shadows `shadow-popover`, `shadow-dialog`, `shadow-card` (cards on the page; none in dark).
@@ -44,7 +44,8 @@
   tab bar `px-gutter`) so header and content line up; terminals, lists and boards keep the header's tight 12px. Reading content is `max-w-3xl`: left-aligned on pages, settings and the Inbox, centred
   in a conversation; a ticket is `max-w-6xl`, centred.
 - Resizable panes: two panes with a divider between them are a `SplitPane` (it sizes the start pane); a panel on the
-  right of the screen that resizes and collapses to a rail (the todo list, documents beside a conversation) is a `SidePanel`.
+  right of the screen that resizes and collapses to a rail (the todo list, documents beside a conversation) is a `SidePanel`;
+  mark its header's collapse button with `{...SIDE_PANEL_COLLAPSE}` so focus lands on it when the panel opens from the rail.
 - Dimming: disabled controls use `opacity-50`, and nothing else is dimmed with opacity. A state such as cleared, skipped
   or not built shows as muted text, a dashed edge or a badge, so its text keeps 4.5:1 (tokens.test.ts checks the token pairs).
 - Dark mode: `dark:` follows our theme rule; usually no `dark:` is needed because the tokens switch.
@@ -86,7 +87,9 @@
   before an action are a `CheckTable`. An agent's question, wherever it shows, is a `QuestionCard` (`multiple` for
   several picks). A count is a `Badge count` (`tone="solid"` for what waits on the user,
   `size="sm"` on an icon or in a chip). A state is a `StatusDot`; something new or unread an `UnseenDot` (`label` names
-  it, `decorative` where its control already says so), never a hand-made `rounded-full` dot. A chip that can be
+  it, `decorative` where its control already says so), never a hand-made `rounded-full` dot. A search box is a `SearchInput` (Escape clears, then leaves it; a
+  Clear button; `trailing` for toggles such as Match case; `slashToFocus`), and a list's filter row a `FilterBar`, never a
+  `Search` icon placed over an `Input`. A key hint is a `Kbd`, never a raw `<kbd>`. A chip that can be
   removed (a link, an active filter) is `Chip` with `onRemove` and `removeLabel`; one that opens something (a ticket
   key, an attachment) is `Chip onClick`, and a chip that opens a menu is `Chip pressable` inside `MenuButton`, never a
   `<button>` around a `Chip`. How far a task has got is a `ProgressBar`, how full something is (a disk) a `Meter`,
@@ -127,6 +130,13 @@
 - **Downloads.** A link that saves a file is `<Link download>`, or a `Button`/`IconButton` with `href` and `download`,
   never a raw `<a download>`. An action that makes the file first (a Blob, an export from a menu) calls
   `download(urlOrBlob, name?)`.
+- **Shared hooks.** A choice kept in this browser (a layout, a collapsed panel, a width) is `useStoredState(key,
+  parse, fallback, serialize?)`, or `readStored`/`writeStored` outside React (`lib/storage.ts`): blocked storage and an
+  unreadable value read as the fallback. A button that picks files renders `useFilePicker({ accept, multiple, onFiles })`'s
+  hidden `input` and calls its `open` (`lib/filePicker.tsx`). A callback prop called from an effect or a listener goes
+  through `useLatest(onX)` (`lib/latest.ts`), never a ref assigned in render. All from `@ui`; `src/lint.test.ts` fails on
+  `localStorage` or `type="file"` elsewhere. Markdown shown as a one-line preview goes through
+  `web/src/common/markdownText.ts` (`plainLines`, `firstPlainLine`, `lastPlainLine`).
 - **Small buttons.** A list's row actions (Undo, Unsnooze, Mark all read) are `Button size="xs"`: 24px with small text,
   44px on touch. Nothing is shorter than `h-control-sm`.
 - **Dates.** `Calendar` (a month to pick a day from: Monday first, ‹ › to page, arrows move, Enter picks) takes and

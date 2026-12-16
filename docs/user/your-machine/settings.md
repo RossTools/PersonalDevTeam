@@ -204,7 +204,8 @@ MCP servers every agent gets, signed in once, with each tool allowed, asked or b
 Each project has its own sections. A personal project (one without a repository) has fewer.
 
 - **General**: its **Name**, its **Key** (the letters in its ticket numbers), the **Base branch** work starts from,
-  and its **Repository folder**.
+  and its **Repository folder** (copy it with the button beside it; a long path keeps its last folder in view and
+  shows the whole path when you point at it).
 - **Worktrees**: the checkouts PDT made for its branches, each with its ticket and size. Open one's changes,
   **Clean** its build output or remove it. **Clean build output after** and **Remove worktree after** set the
   [automatic cleanup](your-data.md#disk-space) of finished tickets' worktrees. **On Won't do** says what happens when a

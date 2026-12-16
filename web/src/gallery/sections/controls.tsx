@@ -1,8 +1,9 @@
 import { useState, type ReactNode } from 'react';
-import { Download, Folder, Link2, Maximize2, Monitor, Moon, Play, Plus, Settings, Square, Sun, Trash2, X } from 'lucide-react';
+import { CaseSensitive, Download, Folder, Link2, Maximize2, Monitor, Moon, Play, Plus, Settings, Square, Sun, Trash2, X } from 'lucide-react';
 import { Button, type ButtonVariant } from '@ui/Button';
 import { IconButton } from '@ui/IconButton';
 import { Input } from '@ui/Input';
+import { SearchInput } from '@ui/SearchInput';
 import { Textarea } from '@ui/Textarea';
 import { Select } from '@ui/Select';
 import { SuggestInput } from '@ui/SuggestInput';
@@ -18,6 +19,19 @@ import { Skeleton } from '@ui/Skeleton';
 import { Tooltip } from '@ui/Tooltip';
 import { SectionLabel } from '@ui/SectionLabel';
 import { capitalize } from '../../common/text';
+
+function SearchDemo() {
+  const [q, setQ] = useState('');
+  const [small, setSmall] = useState('needle');
+  const [caseOn, setCaseOn] = useState(false);
+  return (
+    <>
+      <SearchInput label="Search notes" value={q} onChange={setQ} className="w-56" />
+      <SearchInput label="Search in files" size="sm" value={small} onChange={setSmall} className="w-64"
+        trailing={<IconButton label="Match case" size="sm" pressed={caseOn} onClick={() => setCaseOn(!caseOn)}><CaseSensitive aria-hidden /></IconButton>} />
+    </>
+  );
+}
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
@@ -259,6 +273,9 @@ function render() {
           options={['main', 'phase-3c-1-ui', 'pdt-PDT-92-issues', 'release/1.2'].map((b) => ({ value: b, label: b }))}
         />
         <Input aria-label="Disabled input" disabled value="disabled" className="w-32" readOnly />
+      </Row>
+      <Row label="SearchInput (Escape clears, then leaves; Clear while there is text; trailing toggles)">
+        <SearchDemo />
       </Row>
       <Row label="SuggestInput (pick a suggestion with one click, or type and press Enter)">
         <SuggestDemo />

@@ -5,7 +5,7 @@
 //! in [`super::ci_jobs`], the issue tools in [`super::issues`]; [`ForgeTools`] lists them all.
 
 use super::Integration;
-use super::action::{Action, ActionCx, AnyAction, ToolFace};
+use super::action::{Action, ActionCx, AnyAction, Approval, ToolFace};
 use crate::forge::ProjectForge;
 use crate::workflow::catalog::BoxFut;
 use pdt_core::integration::ToolDecl;
@@ -52,23 +52,20 @@ impl Integration for ForgeTools {
     /// PDT-879: a call that changes a pull request or an issue is titled with what it changes and on which ("edit the
     /// description of #812"), on its approval card, Inbox item and in the transcript.
     fn approval_title(&self, tool: &str, input: &Value) -> Option<String> {
-        if !EDIT_TOOLS.contains(&tool) {
-            return None;
-        }
-        self.actions().into_iter().find(|a| a.decl().name == tool)?.call_title(input)
+        self.actions().into_iter().find(|a| a.decl().name == tool && a.titles_calls())?.call_title(input)
     }
 }
 
-/// The tools that change a pull request or an issue (PDT-879), titled by each call.
-const EDIT_TOOLS: [&str; 7] = [
-    "change_request_edit",
-    "change_request_labels",
-    "change_request_reviewers",
-    "change_request_threads",
-    "change_request_update_branch",
-    "change_request_close",
-    "issue_edit",
-];
+/// Names trimmed, a leading `@` dropped, empty ones left out, each once.
+pub(super) fn names(list: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = vec![];
+    for n in list.iter().map(|n| n.trim().trim_start_matches('@')).filter(|n| !n.is_empty()) {
+        if !out.iter().any(|o| o == n) {
+            out.push(n.to_string());
+        }
+    }
+    out
+}
 
 /// The calling session's project forge and branch, and its own ticket attempt (not a workflow step's: a Reviewer's
 /// session reads that attempt's CI but opens and merges nothing).
@@ -135,6 +132,14 @@ impl Here {
         self.forge.repo.clone()
     }
 
+    /// The forge's name (`GitHub`), and whether its update-branch rebases ([`Forge::update_rebases`]).
+    pub(super) fn forge_name(&self) -> &'static str {
+        self.forge.api.name()
+    }
+    pub(super) fn update_rebases(&self) -> bool {
+        self.forge.api.update_rebases()
+    }
+
     /// Runs a forge call off the async runtime.
     pub(super) async fn call<T: Send + 'static>(
         &self,
@@ -185,6 +190,20 @@ impl Here {
     }
 }
 
+/// [`Action::pin`] for a tool on the session's own pull request by default: a call that names no `number` gets the
+/// one its branch's pull request has now, so a late Allow runs on that one, not on whichever the branch has by then.
+pub(super) async fn pin_number(cx: &ActionCx<'_>, args: &mut Value) -> Result<(), String> {
+    if args.get("number").is_some_and(|n| !n.is_null()) {
+        return Ok(());
+    }
+    let project = args.get("project").and_then(Value::as_str).map(String::from);
+    let (pr, _) = here_in(cx, project.as_deref()).await?.target(None).await?;
+    if let Some(a) = args.as_object_mut() {
+        a.insert("number".into(), pr.number.into());
+    }
+    Ok(())
+}
+
 pub(super) fn tool(decl: ToolDecl, title: &'static str, description: &'static str) -> ToolFace {
     ToolFace { decl, title, description }
 }
@@ -197,7 +216,7 @@ pub struct CommentOut {
     pub bot: bool,
     pub body: String,
     pub url: String,
-    /// A review comment's file and line.
+    /// A review comment's file (fenced: the pull request's author named it) and line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -206,15 +225,16 @@ pub struct CommentOut {
     pub review_comment: bool,
 }
 
-impl From<ChangeComment> for CommentOut {
-    fn from(c: ChangeComment) -> Self {
+impl CommentOut {
+    /// `c` as an agent reads it, its file name fenced as the diff's are (PDT-885); its text is the caller's to fence.
+    pub(super) fn new(c: ChangeComment, fence: &pdt_core::fence::Fence) -> Self {
         CommentOut {
             id: c.id,
             author: c.author,
             bot: c.is_bot,
             body: c.body,
             url: c.url,
-            path: c.path,
+            path: c.path.map(|p| fence.wrap(&p)),
             line: c.line,
             review_comment: c.in_review,
         }
@@ -323,7 +343,7 @@ impl Action for ChangeRequestView {
                 .into_iter()
                 .filter(|c| c.collaborator || c.is_bot)
                 .map(|c| {
-                    let mut out = CommentOut::from(c);
+                    let mut out = CommentOut::new(c, &fence);
                     out.body = fenced(out.bot, out.body);
                     out
                 })
@@ -534,6 +554,10 @@ impl Action for ChangeRequestComment {
         if i.body.trim().is_empty() { Err("the comment is empty".into()) } else { Ok(()) }
     }
 
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
+    }
+
     fn approval_title(&self, i: &CommentInput) -> String {
         match i.reply_to {
             Some(c) => format!("answer review comment {c}"),
@@ -598,8 +622,9 @@ impl Action for ChangeRequestOpen {
             ToolDecl::new("change_request_open", "Open a pull request for the session's branch").open_world().public(),
             "Open a pull request",
             "Opens a pull request from the session's branch (push it first) into the ticket attempt's base branch, or \
-             `base`, with a title and a Markdown body; `draft` opens it as a draft. A branch that already has an open \
-             one gets that one back. It is opened as the user's GitHub login.",
+             `base` (another base than the attempt's asks the user first), with a title and a Markdown body; `draft` \
+             opens it as a draft. A branch that already has an open one gets that one back. It is opened as the user's \
+             GitHub login.",
         )
     }
 
@@ -608,7 +633,24 @@ impl Action for ChangeRequestOpen {
     }
 
     fn approval_title(&self, i: &OpenInput) -> String {
-        format!("open a pull request: {}", i.title.trim())
+        match i.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) {
+            Some(b) => format!("open a pull request into {b}: {}", i.title.trim()),
+            None => format!("open a pull request: {}", i.title.trim()),
+        }
+    }
+
+    /// A base other than the ticket attempt's asks the user each time (PDT-883): Merge would merge into it.
+    fn approval<'a>(&'a self, cx: &'a ActionCx<'a>, i: &'a OpenInput) -> BoxFut<'a, Result<Approval, String>> {
+        Box::pin(async move {
+            let Some(base) = i.base.as_deref().map(str::trim).filter(|b| !b.is_empty()) else {
+                return Ok(Approval::Policy);
+            };
+            let h = here(cx).await?;
+            Ok(match &h.attempt {
+                Some(a) if a.attempt.base_branch != base => Approval::EachTime,
+                _ => Approval::Policy,
+            })
+        })
     }
 
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, i: OpenInput) -> BoxFut<'a, Result<OpenOutput, String>> {
@@ -744,5 +786,33 @@ impl Action for ChangeRequestMerge {
                 Err(r) => Err(r.reason),
             }
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// Every tool the PM has that changes a pull request or an issue is titled by each call, and its calls have a title.
+    #[test]
+    fn the_pms_edit_tools_title_each_call() {
+        let mut titled = 0;
+        for a in ForgeTools.actions() {
+            let d = a.decl();
+            assert_eq!(a.titles_calls(), d.pm && !d.read_only, "{}", d.name);
+            let title = [json!({"number": 7}), json!({"number": 7, "comment": "c"})]
+                .iter()
+                .find_map(|args| ForgeTools.approval_title(d.name, args));
+            assert_eq!(title.is_some(), a.titles_calls(), "{}: {title:?}", d.name);
+            titled += usize::from(a.titles_calls());
+        }
+        assert_eq!(titled, 7);
+    }
+
+    #[test]
+    fn names_are_trimmed_and_given_once() {
+        let given = [" al ".into(), "@al".into(), "".into(), "o/core".into()];
+        assert_eq!(names(&given), ["al", "o/core"]);
     }
 }

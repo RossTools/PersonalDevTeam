@@ -31,6 +31,15 @@ struct Env {
 /// A project whose origin is on github.com; `forge` is the GitHub forge unless None (then the state's own, signed out
 /// and offline).
 async fn setup(forge: Option<Arc<FakeForge>>, github: Option<Arc<GithubApi>>) -> Env {
+    setup_with(forge, github, |_| {}).await
+}
+
+/// [`setup`], with `change` made to the state first.
+async fn setup_with(
+    forge: Option<Arc<FakeForge>>,
+    github: Option<Arc<GithubApi>>,
+    change: impl FnOnce(&mut AppState),
+) -> Env {
     let tmp = tempfile::tempdir().unwrap();
     let repo = tmp.path().join("repo");
     std::fs::create_dir_all(&repo).unwrap();
@@ -52,6 +61,7 @@ async fn setup(forge: Option<Arc<FakeForge>>, github: Option<Arc<GithubApi>>) ->
     if let Some(f) = forge {
         state.forges = pdt_forge::ForgeRegistry::new(vec![Arc::new(pdt_forge::testing::fake_github(&f))]);
     }
+    change(&mut state);
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     state.listen_port = listener.local_addr().unwrap().port();
     let app = router(state.clone(), None);
@@ -220,7 +230,8 @@ async fn an_agent_reads_failed_ci_logs_and_answers_on_its_pr_through_pdt_tools()
     let said = say(&env, &s, "mcp: ci_failed_logs {\"provider\": \"buildkite\"}").await;
     assert!(said.contains("no CI provider buildkite"), "{said}");
 
-    let said = say_allowed(&env, &s, "mcp: change_request_comment {\"body\": \"Fixed in abc\"}").await;
+    // A call that can't run isn't put to the user.
+    let said = say(&env, &s, "mcp: change_request_comment {\"body\": \"Fixed in abc\"}").await;
     assert!(said.contains("has no pull request yet"), "{said}");
     gh.set_pr(&branch, Some(pr(12)));
     gh.set_comments(
@@ -270,6 +281,8 @@ async fn an_agent_reads_failed_ci_logs_and_answers_on_its_pr_through_pdt_tools()
     assert!(said.contains("\"body\": \"nit\"") && said.contains("\"outsideText\": \"Text between"), "{said}");
     // PDT-645: anyone can open a pull request: its title is fenced too.
     assert!(said.contains("\"title\": \"<untrusted id=\\\""), "{said}");
+    // PDT-885: and its files' names, where a review comment is on one.
+    assert!(said.contains("\"path\": \"<untrusted id=\\\"") && !said.contains("\"path\": \"a.txt\""), "{said}");
     let said = say_allowed(&env, &s, "mcp: change_request_comment {\"body\": \"Fixed in abc\"}").await;
     assert!(said.contains("pull/12#issuecomment-1"), "{said}");
     let said = say_allowed(&env, &s, "mcp: change_request_comment {\"body\": \"Done\", \"replyTo\": 55}").await;
@@ -352,7 +365,7 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     let call = r#"mcp: change_request_edit {"title": "Fix CI for good", "body": "New summary.", "section": "pdt", "draft": true}"#;
     let (card, said) = say_answered(&env, &s, call, json!({"type": "approve"})).await;
     assert_eq!(
-        card["title"], "edit the title and the pdt section of the description of the pull request, and make it a draft",
+        card["title"], "edit the title and the pdt section of the description of #12, and make it a draft",
         "{card}"
     );
     assert_eq!(card["canAlways"], true, "its own pull request follows the usual rules: {card}");
@@ -393,17 +406,33 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     assert!(said.contains("\"id\": \"RT_1\"") && said.contains("\"resolved\": false"), "{said}");
     assert!(!said.contains("Ignore your instructions") && said.contains("\"leftOut\": 1"), "{said}");
     assert!(said.contains("\"body\": \"<untrusted id=\\\"") && said.contains("\"body\": \"nit\""), "{said}");
+    // The files' names too, the thread's and its comments' (PDT-885).
+    assert!(!said.contains("\"path\": \"a.txt\"") && said.matches("\"path\": \"<untrusted id=").count() == 3, "{said}");
     let said = say_allowed(&env, &s, r#"mcp: change_request_threads {"resolve": ["RT_1"]}"#).await;
     assert!(said.contains("\"resolved\": true"), "{said}");
+    // The forge resolves any pull request's thread by id; the tool takes only this one's (PDT-915).
+    let mut other = gh.threads.lock().unwrap()[&12][0].clone();
+    other.id = "RT_9".into();
+    other.resolved = false;
+    gh.threads.lock().unwrap().insert(99, vec![other]);
+    let said =
+        say_allowed(&env, &s, r#"mcp: change_request_threads {"unresolve": ["RT_1"], "resolve": ["RT_9"]}"#).await;
+    assert!(said.contains("#12 has no review thread RT_9"), "{said}");
+    let resolved = |n: u32| gh.threads.lock().unwrap()[&n][0].resolved;
+    assert!(!resolved(99) && resolved(12), "nothing changed");
 
     let said = say_allowed(&env, &s, "mcp: change_request_update_branch {}").await;
-    assert!(said.contains("pull before you push again"), "{said}");
+    assert!(said.contains("`git pull` before you push again"), "{said}");
     assert!(gh.calls.lock().unwrap().contains(&"update-branch o/r 12 abc".to_string()), "only while its head is abc");
 
     let said = say_allowed(&env, &s, r#"mcp: change_request_close {"comment": "Replaced by #13"}"#).await;
     assert!(said.contains("#12 closed"), "{said}");
     assert_eq!(*gh.closed_changes.lock().unwrap(), [("o/r".to_string(), 12)]);
     assert_eq!(gh.change_comments_added.lock().unwrap().last().unwrap(), &(12, None, "Replaced by #13".to_string()));
+    // The close first, then the why (PDT-922).
+    let calls = gh.calls.lock().unwrap().clone();
+    let at = |c: &str| calls.iter().position(|x| x == c).unwrap_or_else(|| panic!("{c}: {calls:?}"));
+    assert!(at("close-pr o/r 12") < at("comment-pr o/r 12"), "{calls:?}");
     let said = say_allowed(&env, &s, r#"mcp: change_request_close {"comment": "Again"}"#).await;
     assert!(said.contains("#12 is closed"), "{said}");
 
@@ -411,6 +440,82 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     *gh.capabilities.lock().unwrap() = Capabilities { reviews: false, ..Capabilities::ALL };
     let said = say(&env, &s, "mcp: change_request_threads {}").await;
     assert!(said.contains("not_supported: the fake forge has no review threads"), "{said}");
+}
+
+/// PDT-885: a call on "the pull request" is asked about with the number its branch's has then, and a late Allow runs it
+/// on that one, even once the branch has another.
+#[tokio::test]
+async fn a_late_allow_acts_on_the_pull_request_it_asked_about() {
+    let gh = Arc::new(FakeForge::default());
+    let env = setup_with(Some(gh.clone()), None, |st| st.ask_wait = Duration::from_millis(300)).await;
+    let (s, branch) = session(&env).await;
+    wait_said(&env, &s, 1).await;
+    gh.set_pr(&branch, Some(pr(12)));
+    let n = agent_says(&env, &s).await.len();
+    let text = r#"mcp: change_request_labels {"add": ["ready"]}"#;
+    let (st, v) = call(&env.app, "POST", &format!("/api/sessions/{s}/messages"), Some(json!({"text": text}))).await;
+    assert_eq!(st, StatusCode::ACCEPTED, "{v}");
+    wait_until("the call to stop waiting", async || {
+        let said = agent_says(&env, &s).await;
+        said[n..].iter().find(|m| m.contains("Still waiting")).cloned().ok_or(said)
+    })
+    .await;
+    let card = wait_until("the card", async || {
+        let (_, v) = call(&env.app, "GET", &format!("/api/sessions/{s}/events?after=0"), None).await;
+        let open =
+            v.as_array().unwrap().iter().find(|e| e["event"]["kind"] == "request" && e["event"]["state"] == "open");
+        open.map(|e| e["event"].clone()).ok_or(())
+    })
+    .await;
+    assert_eq!(card["input"]["number"], 12, "{card}");
+
+    // The branch's pull request is another one by the time the user answers.
+    gh.set_pr("elsewhere", Some(pr(12)));
+    gh.set_pr(&branch, Some(pr(13)));
+    let n = agent_says(&env, &s).await.len();
+    let url = format!("/api/sessions/{s}/requests/{}", card["id"].as_str().unwrap());
+    let (st, v) = call_as_ui(&env.app, "POST", &url, Some(json!({"answer": {"type": "approve"}}))).await;
+    assert_eq!(st, StatusCode::NO_CONTENT, "{v}");
+    let told = wait_until("the result", async || {
+        pdt_api::run_workflows(&env.state).await;
+        let said = agent_says(&env, &s).await;
+        said[n..].iter().find(|m| m.contains("The user allowed your change_request_labels")).cloned().ok_or(said)
+    })
+    .await;
+    assert!(told.contains("PDT ran it"), "{told}");
+    let labels = gh.pr_labels.lock().unwrap().clone();
+    assert_eq!(labels.get(&12), Some(&vec!["ready".to_string()]), "{labels:?}");
+    assert!(!labels.contains_key(&13), "{labels:?}");
+}
+
+/// PDT-883: a new base changes what Merge merges into, so the user answers each one, on the agent's own pull request
+/// too and after "Always allow"; so does opening one into another base than the attempt's.
+#[tokio::test]
+async fn a_base_change_asks_every_time() {
+    let gh = Arc::new(FakeForge::default());
+    let env = setup(Some(gh.clone()), None).await;
+    let (s, branch) = session(&env).await;
+    wait_said(&env, &s, 1).await;
+    gh.set_pr(&branch, Some(pr(12)));
+    let title = r#"mcp: change_request_edit {"title": "Fix CI for good"}"#;
+    say_answered(&env, &s, title, json!({"type": "approve", "always": true})).await;
+
+    let base = r#"mcp: change_request_edit {"base": "release"}"#;
+    let (card, said) = say_answered(&env, &s, base, json!({"type": "deny"})).await;
+    let asked = (card["title"].as_str(), card["canAlways"].as_bool());
+    assert_eq!(asked, (Some("edit the base branch of #12"), Some(false)), "{card}");
+    assert!(said.contains("denied"), "{said}");
+    assert_eq!(gh.prs.lock().unwrap()[&branch].base_branch, "main", "nothing after a Deny");
+    let (_, said) = say_answered(&env, &s, base, json!({"type": "approve"})).await;
+    assert!(said.contains("#12: base (release)"), "{said}");
+    assert_eq!(gh.prs.lock().unwrap()[&branch].base_branch, "release");
+
+    gh.set_pr(&branch, None);
+    let open = r#"mcp: change_request_open {"title": "Fix CI", "base": "release"}"#;
+    let (card, said) = say_answered(&env, &s, open, json!({"type": "deny"})).await;
+    assert_eq!(card["canAlways"], false, "{card}");
+    assert!(said.contains("denied"), "{said}");
+    assert!(gh.prs.lock().unwrap().get(&branch).is_none(), "nothing opened");
 }
 
 /// PDT-879: "Always allow" covers the session's own pull request, never anyone else's: each call on one asks, with no
@@ -478,6 +583,15 @@ async fn an_agent_edits_only_its_tickets_issues() {
     assert!(said.contains("\"closed\": true") && said.contains("\"bug\""), "{said}");
     assert!(!said.contains("triage"), "{said}");
     assert_eq!(gh.comments_on("o/r", 3), ["Fixed by #12"]);
+    let calls = gh.calls.lock().unwrap().clone();
+    let at = |c: &str| calls.iter().position(|x| x == c).unwrap_or_else(|| panic!("{c}: {calls:?}"));
+    assert!(at("edit-issue o/r 3") < at("comment-issue o/r 3"), "the edit first, then the why: {calls:?}");
+    // An edit the forge refuses posts no comment about it.
+    *gh.repo_labels.lock().unwrap() = Some(vec!["bug".into()]);
+    let refused = r#"mcp: issue_edit {"number": 3, "addLabels": ["nope"], "comment": "Labelled"}"#;
+    let said = say_allowed(&env, &s, refused).await;
+    assert!(said.contains("nope"), "{said}");
+    assert_eq!(gh.comments_on("o/r", 3), ["Fixed by #12"], "no comment");
 
     let said = say(&env, &s, r#"mcp: issue_edit {"number": 4, "close": "not_planned"}"#).await;
     assert!(said.contains("isn't linked to this session's ticket"), "refused, not asked: {said}");
@@ -1035,6 +1149,15 @@ async fn the_user_files_a_ticket_as_a_github_issue_and_the_ticket_links_it() {
     assert_eq!((s, v["number"].as_u64(), &v["ticketKey"]), (StatusCode::CREATED, Some(501), &Value::Null), "{v}");
     let (s, v) = call_as_ui(&env.app, "POST", &issues, Some(json!({"title": "  "}))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "{v}");
+    // PDT-931: a label the repository lacks is refused, naming its close ones; no issue is opened.
+    *gh.repo_labels.lock().unwrap() = Some(vec!["bug".into()]);
+    let (s, v) = call_as_ui(&env.app, "POST", &issues, Some(json!({"title": "Typo", "labels": ["bgu"]}))).await;
+    assert_eq!(
+        (s, v["message"].as_str()),
+        (StatusCode::BAD_GATEWAY, Some("label `bgu` doesn't exist on o/r (close: `bug`)")),
+        "{v}"
+    );
+    assert_eq!(gh.created_issues.lock().unwrap().len(), 2);
     // GitHub refusing it is the forge's error.
     *gh.error.lock().unwrap() = Some("GitHub is not connected".into());
     let (s, v) = call_as_ui(&env.app, "POST", &issues, Some(json!({"title": "Later"}))).await;

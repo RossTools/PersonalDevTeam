@@ -5,7 +5,7 @@ import { githubLogin, renderWithQuery, stubApi } from '../test-utils';
 import type { Connection } from '../api/gen/Connection';
 import { plugins as built } from '../api/gen/plugins';
 import { AllConnectionsPage } from './AllConnectionsPage';
-import { NO_FILTER, enabledWith, filterPlugins, groupPlugins, loadLayout, offWith, stuckOn, type Plugin } from './model';
+import { NO_FILTER, enabledWith, filterPlugins, groupPlugins, LAYOUT_KEY, offWith, stuckOn, type Plugin } from './model';
 import { PluginPage } from './PluginPage';
 import { PluginsPage } from './PluginsPage';
 
@@ -115,9 +115,9 @@ describe('plugins: Settings → Plugins', () => {
     stubApi({ 'GET /api/integrations': mixed() });
     const { unmount } = renderWithQuery(<PluginsPage onOpen={() => {}} />);
     await screen.findByRole('group', { name: 'Discord' });
-    expect(loadLayout()).toBe('cards');
+    expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'List' }));
-    expect(loadLayout()).toBe('list');
+    expect(localStorage.getItem(LAYOUT_KEY)).toBe('list');
     unmount();
     renderWithQuery(<PluginsPage onOpen={() => {}} />);
     await screen.findByRole('group', { name: 'Discord' });

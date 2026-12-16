@@ -176,8 +176,13 @@ impl Forge for GithubApi {
             Some(h) => json!({"expected_head_sha": h}),
             None => json!({}),
         };
-        self.send_json("PUT", &format!("repos/{repo}/pulls/{number}/update-branch"), body)?;
-        Ok(())
+        match self.send_json("PUT", &format!("repos/{repo}/pulls/{number}/update-branch"), body) {
+            Ok(_) => Ok(()),
+            Err(GhError::Status(422, m)) => {
+                Err(ForgeError::Refused(format!("GitHub can't bring the base into #{number}: {m}")))
+            }
+            Err(e) => Err(e.into()),
+        }
     }
     fn close_change_request(&self, repo: &str, number: u32) -> Result<(), ForgeError> {
         self.send_json("PATCH", &format!("repos/{repo}/pulls/{number}"), json!({"state": "closed"}))?;
@@ -223,16 +228,12 @@ impl Forge for GithubApi {
         add: &[String],
         remove: &[String],
     ) -> Result<Vec<String>, ForgeError> {
+        let add = self.known_labels(repo, add)?;
         let path = format!("repos/{repo}/issues/{number}/labels");
         if !add.is_empty() {
             self.send_json("POST", &path, json!({"labels": add}))?;
         }
-        for l in remove {
-            match self.delete(&format!("{path}/{}", encode(l))) {
-                Ok(_) | Err(GhError::Status(404, _)) => {}
-                Err(e) => return Err(e.into()),
-            }
-        }
+        remove_labels(self, &path, remove)?;
         let now = self.get_pages(&format!("{path}?per_page=100"))?;
         Ok(now.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
     }
@@ -259,18 +260,41 @@ impl Forge for GithubApi {
         }
         Ok(())
     }
-    /// The first 100 threads, each with its first 100 comments.
+    /// Every thread with every comment, a page of 100 at a time, up to [`THREAD_PAGES`] pages of each: past 2,000
+    /// threads, or 2,000 comments in one thread, the rest is left out (the tool's description says so).
     fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
         let (owner, name) = owner_name(repo)?;
-        Ok(parse_threads(&self.graphql(THREADS_QUERY, json!({"owner": owner, "name": name, "number": number}))?))
+        let mut out = vec![];
+        let mut after: Option<String> = None;
+        for _ in 0..THREAD_PAGES {
+            let vars = json!({"owner": owner, "name": name, "number": number, "after": after});
+            let (page, next) = parse_threads(&self.graphql(THREADS_QUERY, vars)?);
+            for (mut thread, mut more) in page {
+                for _ in 0..THREAD_PAGES {
+                    let Some(cursor) = more.take() else { break };
+                    let d = self.graphql(THREAD_COMMENTS_QUERY, json!({"id": thread.id, "after": cursor}))?;
+                    let comments = &d["node"]["comments"];
+                    thread.comments.extend(parse_thread_comments(comments, thread.path.as_deref(), thread.line));
+                    more = next_page(comments);
+                }
+                out.push(thread);
+            }
+            match next {
+                Some(c) => after = Some(c),
+                None => break,
+            }
+        }
+        Ok(out)
     }
     fn resolve_review_thread(&self, _repo: &str, _number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
         self.graphql(if resolved { RESOLVE } else { UNRESOLVE }, json!({"id": thread}))?;
         Ok(())
     }
-    /// The title, description and state with one PATCH; labels and assignees added and removed with their own calls, so
-    /// the others' stay.
+    /// Labels and assignees added and removed with their own calls, so the others' stay; then the title, description
+    /// and state with one PATCH, last, so a call that fails before it leaves them (and a close) undone. A failure after
+    /// the first change says what had changed (PDT-922).
     fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
+        let add = self.known_labels(repo, &edit.add_labels)?;
         let mut body = json!({});
         if let Some(t) = &edit.title {
             body["title"] = json!(t);
@@ -290,22 +314,39 @@ impl Forge for GithubApi {
             None => {}
         }
         let issue = format!("repos/{repo}/issues/{number}");
-        if body.as_object().is_some_and(|o| !o.is_empty()) {
-            self.send_json("PATCH", &issue, body)?;
-        }
-        self.add_labels(repo, number, &edit.add_labels)?;
-        for l in &edit.remove_labels {
-            match self.delete(&format!("{issue}/labels/{}", encode(l))) {
-                Ok(_) | Err(GhError::Status(404, _)) => {}
-                Err(e) => return Err(e.into()),
+        let mut done: Vec<&str> = vec![];
+        let steps = || -> Result<(), GhError> {
+            if !add.is_empty() {
+                self.send_json("POST", &format!("{issue}/labels"), json!({"labels": add}))?;
+                done.push("labels added");
             }
-        }
-        for (method, who) in [("POST", &edit.add_assignees), ("DELETE", &edit.remove_assignees)] {
-            if !who.is_empty() {
-                self.send_json(method, &format!("{issue}/assignees"), json!({"assignees": who}))?;
+            remove_labels(self, &format!("{issue}/labels"), &edit.remove_labels)?;
+            if !edit.remove_labels.is_empty() {
+                done.push("labels removed");
             }
-        }
-        Ok(())
+            for (method, who, what) in [
+                ("POST", &edit.add_assignees, "assignees added"),
+                ("DELETE", &edit.remove_assignees, "assignees removed"),
+            ] {
+                if !who.is_empty() {
+                    self.send_json(method, &format!("{issue}/assignees"), json!({"assignees": who}))?;
+                    done.push(what);
+                }
+            }
+            if body.as_object().is_some_and(|o| !o.is_empty()) {
+                self.send_json("PATCH", &issue, body)?;
+            }
+            Ok(())
+        };
+        let res = steps();
+        res.map_err(|e| {
+            let e = ForgeError::from(e);
+            if done.is_empty() { e } else { e.map_message(|m| format!("{m} (already done: {})", done.join(", "))) }
+        })
+    }
+    fn repo_labels(&self, repo: &str) -> Result<Vec<String>, ForgeError> {
+        let all = self.get_pages(&format!("repos/{repo}/labels?per_page=100"))?;
+        Ok(all.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
     }
     fn issue(&self, repo: &str, number: u64) -> Result<Option<IssueDetail>, ForgeError> {
         match self.get(&format!("repos/{repo}/issues/{number}")) {
@@ -318,10 +359,12 @@ impl Forge for GithubApi {
         Ok(parse_comments(&self.get_pages(&format!("repos/{repo}/issues/{number}/comments?per_page=100"))?, false))
     }
     /// Labels the login can't set (no push access) or the repository lacks are dropped by GitHub, not refused.
+    /// GitHub would drop a label the repository lacks without saying so: it is refused first.
     fn create_issue(&self, repo: &str, new: &NewIssue) -> Result<Issue, ForgeError> {
+        let labels = self.known_labels(repo, &new.labels)?;
         let mut body = json!({"title": new.title, "body": comment_body(&new.body)});
-        if !new.labels.is_empty() {
-            body["labels"] = json!(new.labels);
+        if !labels.is_empty() {
+            body["labels"] = json!(labels);
         }
         Ok(parse_issue(&self.send_json("POST", &format!("repos/{repo}/issues"), body)?)?.issue)
     }
@@ -330,6 +373,7 @@ impl Forge for GithubApi {
     }
     /// A POST adds them to the issue's (a PATCH of `labels` would replace the set).
     fn add_labels(&self, repo: &str, number: u64, labels: &[String]) -> Result<(), ForgeError> {
+        let labels = self.known_labels(repo, labels)?;
         if labels.is_empty() {
             return Ok(());
         }
@@ -436,4 +480,15 @@ impl Forge for GithubApi {
             Err(e) => Err(e.into()),
         }
     }
+}
+
+/// Takes each of `labels` off at `path` (an issue's labels); one it doesn't have is a 404, and fine.
+fn remove_labels(gh: &GithubApi, path: &str, labels: &[String]) -> Result<(), GhError> {
+    for l in labels {
+        match gh.delete(&format!("{path}/{}", encode(l))) {
+            Ok(_) | Err(GhError::Status(404, _)) => {}
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
 }

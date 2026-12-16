@@ -100,7 +100,7 @@ function MultiChip<V extends string>({ label, options, selected, onChange, text:
           </Checkbox>
         ))}
         {footer ? <div className="mt-1 border-t border-border pt-1">{footer}</div> : selected.length > 0 && (
-          <Button variant="ghost" size="sm" compact className="mt-1 self-start" onClick={() => onChange([])}>Clear</Button>
+          <Button variant="ghost" size="sm" className="mt-1 self-start" onClick={() => onChange([])}>Clear</Button>
         )}
       </div>
     </Popover>

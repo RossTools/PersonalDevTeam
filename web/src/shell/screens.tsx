@@ -2,9 +2,11 @@ import { lazy, Suspense, type ReactNode } from 'react';
 import { Skeleton } from '@ui';
 
 // The screens and dialogs the shell loads the first time they're shown (the ticket screens, the terminal views and
-// the Markdown libraries they use, Settings, Setup and Files, among others): a new one is one line here, sorted by name.
+// the Markdown libraries they use, Settings, Setup, Files and the todo list, among others): a new one is one line here, sorted by name.
+export const AddProjectDialog = lazy(() => import('../projects/AddProjectDialog').then((m) => ({ default: m.AddProjectDialog })));
 export const AllConnectionsPage = lazy(() => import('../plugins/AllConnectionsPage').then((m) => ({ default: m.AllConnectionsPage })));
 export const BottomPanel = lazy(() => import('./BottomPanel').then((m) => ({ default: m.BottomPanel })));
+export const BugReportDialog = lazy(() => import('../host/BugReportDialog').then((m) => ({ default: m.BugReportDialog })));
 export const ChangesView = lazy(() => import('../review/ChangesView').then((m) => ({ default: m.ChangesView })));
 export const CreateIssueDialog = lazy(() => import('../tickets/CreateIssueDialog').then((m) => ({ default: m.CreateIssueDialog })));
 export const DocumentPage = lazy(() => import('../documents/DocumentPage').then((m) => ({ default: m.DocumentPage })));
@@ -33,6 +35,7 @@ export const SetupPage = lazy(() => import('../setup/SetupPage').then((m) => ({ 
 export const StartDialog = lazy(() => import('../tickets/StartDialog').then((m) => ({ default: m.StartDialog })));
 export const TicketView = lazy(() => import('../tickets/TicketView').then((m) => ({ default: m.TicketView })));
 export const TicketsView = lazy(() => import('../tickets/TicketsView').then((m) => ({ default: m.TicketsView })));
+export const TodoList = lazy(() => import('../todos/TodoList').then((m) => ({ default: m.TodoList })));
 export const WorkflowsView = lazy(() => import('../workflows/WorkflowsView').then((m) => ({ default: m.WorkflowsView })));
 export const WorkspaceMergedBanner = lazy(() => import('../tickets/WorkspaceMergedBanner').then((m) => ({ default: m.WorkspaceMergedBanner })));
 

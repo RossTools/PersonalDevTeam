@@ -1,5 +1,5 @@
 //! Small text helpers shared across PDT's messages and notes (PDT-660): Markdown code blocks that hold any text, and
-//! text cut short with "…".
+//! text cut short with "…", lists in a sentence.
 
 /// `text` in a Markdown code block tagged `lang` (empty for none), its fence longer than any run of backticks in the
 /// text, so a fence inside it (a Markdown file's, a diff of one) can't end the block early.
@@ -36,9 +36,27 @@ pub fn head_bytes(text: &str, bytes: usize) -> &str {
     &text[..text.floor_char_boundary(bytes)]
 }
 
+/// `a`, `a and b`, `a, b and c`.
+pub fn and_list(items: &[String]) -> String {
+    match items {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_reads_as_a_sentence() {
+        let l = |s: &[&str]| and_list(&s.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(l(&[]), "");
+        assert_eq!(l(&["a"]), "a");
+        assert_eq!(l(&["a", "b"]), "a and b");
+        assert_eq!(l(&["a", "b", "c"]), "a, b and c");
+    }
 
     #[test]
     fn a_code_block_outlasts_the_fences_inside_it() {

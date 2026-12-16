@@ -7,11 +7,12 @@
 //! ([`pdt_store::Store::relink_external`]).
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::forge::ForgeKind;
 use pdt_core::issue_link::{IssueState, LinkOrigin, repo_issue_key};
@@ -327,7 +328,7 @@ async fn ticket_project(st: &AppState, id: &str) -> Result<String, ApiError> {
 /// 422 `unrecognized` when no tracker plugin knows it (the UI offers a plain link).
 async fn link(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     body: Result<Json<LinkIssue>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Ticket>), ApiError> {
     let Json(b) = body?;
@@ -340,7 +341,7 @@ async fn link(
 /// `DELETE /api/tickets/{id}/issues?system=…&key=…`: unlinks an issue (nothing changes in the tracker).
 async fn unlink(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(r): ApiQuery<IssueRef>,
 ) -> Result<Json<Ticket>, ApiError> {
     let t = st.store.unlink_external(&id, &r.system, &r.key, pdt_core::ticket::Actor::User, now_ms()).await;
@@ -353,7 +354,7 @@ async fn unlink(
 /// links it since.
 async fn relink(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     body: Result<Json<IssueRef>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Ticket>), ApiError> {
     let Json(r) = body?;
@@ -373,7 +374,7 @@ async fn relink(
 /// `PATCH /api/tickets/{id}/issues`: turns a linked issue's "Close it when this ticket is done" on or off.
 async fn set_close(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     body: Result<Json<IssueClose>, JsonRejection>,
 ) -> Result<Json<Ticket>, ApiError> {
     let Json(b) = body?;
@@ -383,7 +384,7 @@ async fn set_close(
 
 /// `POST /api/tickets/{id}/issues/refresh`: reads again the linked issues' titles and states that are a few minutes
 /// old (the ticket view calls it when it opens); the ticket as it is then.
-async fn refresh_route(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+async fn refresh_route(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<Ticket>, ApiError> {
     refresh(&st, &id).await?;
     let t = st.ticket(&id).await?;
     reply(&st, t).await
@@ -392,7 +393,7 @@ async fn refresh_route(State(st): State<AppState>, Path(id): Path<String>) -> Re
 /// `POST /api/tickets/{id}/web-links`: adds a plain link (an address and its label).
 async fn add_web(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     body: Result<Json<NewWebLink>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Ticket>), ApiError> {
     let Json(b) = body?;
@@ -405,7 +406,7 @@ async fn add_web(
 /// `DELETE /api/tickets/{id}/web-links/{link}`.
 async fn remove_web(
     State(st): State<AppState>,
-    Path((id, link)): Path<(String, String)>,
+    ApiPath((id, link)): ApiPath<(String, String)>,
 ) -> Result<Json<Ticket>, ApiError> {
     let t = st.store.remove_web_link(&id, &link, pdt_core::ticket::Actor::User, now_ms()).await;
     reply(&st, t.map_err(no_link)?).await

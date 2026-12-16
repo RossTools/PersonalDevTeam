@@ -1,5 +1,6 @@
-import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
+import { useEffect, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { Badge } from './Badge';
+import { focusLost } from './lib/focusLost';
 import { cn } from './lib/utils';
 
 const STEP = 16;
@@ -85,16 +86,29 @@ export interface SidePanelProps {
   children: ReactNode;
 }
 
+/** Marks the collapse button in a SidePanel's header: it takes focus when the panel opens from its rail. */
+export const SIDE_PANEL_COLLAPSE = { 'data-side-panel-collapse': true } as const;
+
 /**
  * A resizable, collapsible panel on the right of the screen (the todo list, the documents beside a conversation): a
  * divider on its left edge that drags and moves with the keyboard, and, collapsed, a 40px rail with an icon and a
- * count that opens it again. The collapse button goes in the panel's own header (`PanelRightClose`).
+ * count that opens it again. The collapse button goes in the panel's own header (`PanelRightClose`, with
+ * `{...SIDE_PANEL_COLLAPSE}`). Opening or collapsing it takes away the button that did it: when focus fell to the
+ * page, it goes to the collapse button on opening and to the rail on collapsing.
  */
 export function SidePanel({ label, width, onWidthChange, min, max, resizeLabel, collapsed = false, rail, children }: SidePanelProps) {
+  const aside = useRef<HTMLElement>(null);
+  const was = useRef(collapsed);
+  useEffect(() => {
+    if (was.current === collapsed) return;
+    was.current = collapsed;
+    if (!focusLost()) return;
+    aside.current?.querySelector<HTMLElement>(collapsed ? 'button' : '[data-side-panel-collapse]')?.focus({ preventScroll: true });
+  }, [collapsed]);
   if (collapsed) {
     const count = rail.count ?? 0;
     return (
-      <aside aria-label={label} className="flex w-10 shrink-0 flex-col border-l border-border bg-card">
+      <aside ref={aside} aria-label={label} className="flex w-10 shrink-0 flex-col border-l border-border bg-card">
         <button
           type="button"
           aria-label={rail.label}
@@ -110,7 +124,7 @@ export function SidePanel({ label, width, onWidthChange, min, max, resizeLabel, 
     );
   }
   return (
-    <aside aria-label={label} className="flex min-h-0 shrink-0 border-l border-border bg-card" style={{ width }}>
+    <aside ref={aside} aria-label={label} className="flex min-h-0 shrink-0 border-l border-border bg-card" style={{ width }}>
       <ResizeDivider value={width} min={min} max={max} onChange={onWidthChange} label={resizeLabel} grows={-1} />
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">{children}</div>
     </aside>

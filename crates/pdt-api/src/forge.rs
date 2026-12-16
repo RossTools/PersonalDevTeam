@@ -4,11 +4,24 @@
 //! instructions, the issue triage and the forge's workflow nodes ask it, and skip what its [`Capabilities`] say it
 //! can't do. A flow tied to no project uses the forge's own account ([`AppState::forge_account`]).
 
+use crate::error::{ApiError, codes};
 use crate::routes::AppState;
 use pdt_core::forge::ForgeKind;
 use pdt_core::runconfig::RunConfig;
-use pdt_forge::{Capabilities, CiProvider, Forge, ForgePlugin};
+use pdt_forge::{Capabilities, CiProvider, Forge, ForgeError, ForgePlugin};
 use std::sync::Arc;
+
+/// A forge call that failed, as a route says it: a forge PDT can't reach is 503, one that can't do it 400, and one that
+/// failed or refused it 502 with `upstream`'s code, its message after `prefix`.
+pub(crate) fn api_error(e: ForgeError, upstream: &'static str, prefix: &str) -> ApiError {
+    match e {
+        ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
+        ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
+        ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {
+            ApiError::upstream(upstream, format!("{prefix}{m}"))
+        }
+    }
+}
 
 /// A project's forge and the forge's name for its repository.
 #[derive(Clone)]
@@ -146,4 +159,19 @@ pub(crate) async fn forge_and_ci_for(
     }
     let plugin = st.forge_plugin(kind).ok_or_else(|| format!("PDT has no {kind} forge"))?;
     Ok((plugin.forge(), plugin.ci().into_iter().collect()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_forge_error_says_whose_it_is_by_status() {
+        let e = api_error(ForgeError::Unavailable("down".into()), codes::MERGE_FAILED, "x: ");
+        assert_eq!((e.status().as_u16(), e.code(), e.message()), (503, codes::FORGE_UNAVAILABLE, "down"));
+        let e = api_error(ForgeError::Unsupported("no".into()), codes::MERGE_FAILED, "x: ");
+        assert_eq!((e.status().as_u16(), e.code(), e.message()), (400, codes::UNSUPPORTED, "no"));
+        let e = api_error(ForgeError::Refused("no".into()), codes::MERGE_FAILED, "x: ");
+        assert_eq!((e.status().as_u16(), e.code(), e.message()), (502, codes::MERGE_FAILED, "x: no"));
+    }
 }

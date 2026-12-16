@@ -175,6 +175,19 @@ fn log_path(logs: &std::path::Path, id: i64) -> PathBuf {
     logs.join(format!("{id}.log"))
 }
 
+/// What a run's log reads as when its file isn't there (PDT-923): nothing yet while it is queued or running, and a
+/// line saying it was removed once it has ended ([`prune_local_ci_logs`]), so it doesn't read as a run that printed
+/// nothing.
+fn missing_log(state: CiState) -> String {
+    if matches!(state, CiState::Queued | CiState::Running) {
+        return String::new();
+    }
+    format!(
+        "{SHORT_NAME}: this run's log was removed. {SHORT_NAME} keeps the logs of each change request's last \
+         {LOGS_KEPT_PER_CHANGE} runs, for 30 days after they end.\n"
+    )
+}
+
 fn failed(e: impl std::fmt::Display) -> ForgeError {
     ForgeError::Failed(e.to_string())
 }
@@ -914,7 +927,9 @@ impl CiProcess {
         #[cfg(windows)]
         let mut cmd = {
             let mut c = tokio::process::Command::new("cmd");
-            c.arg("/C").arg(&self.command);
+            // As typed: `arg` would escape its quotes as `\"`, which cmd doesn't read (a quoted path then isn't
+            // found). /S takes off only the outer quotes added here.
+            c.args(["/D", "/S", "/C"]).raw_arg(format!("\"{}\"", self.command));
             c.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
             c
         };
@@ -962,13 +977,14 @@ impl CiProcess {
                         }
                     };
                 }
-                // Dropping the guard stops the process tree.
                 _ = &mut stopped => {
+                    end_tree(&mut guard).await;
                     let (state, why) = stop.ended();
                     let _ = writeln!(log, "\n{SHORT_NAME}: {why}");
                     return (state, None);
                 }
                 _ = &mut limit => {
+                    end_tree(&mut guard).await;
                     let _ = writeln!(log, "\n{SHORT_NAME}: stopped after {} minutes", CI_LIMIT.as_secs() / 60);
                     return (CiState::Failed, None);
                 }
@@ -980,6 +996,15 @@ impl CiProcess {
                 }
             }
         }
+    }
+}
+
+/// Ends a CI command's process tree before its run ends, while the command is still a child of this process (its
+/// handle open, not yet killed on drop): on Windows `taskkill /T` then finds everything it started, and the command's
+/// id isn't free for the next run's to take and be ended in its place (PDT-930).
+async fn end_tree(guard: &mut crate::workflow::nodes::command::TreeGuard) {
+    if let Some(pid) = guard.0.take() {
+        let _ = tokio::task::spawn_blocking(move || pdt_agents::proc::kill_group_now(pid)).await;
     }
 }
 
@@ -1157,7 +1182,7 @@ impl CiProvider for LocalCi {
                 let tail = pdt_forge::ci::log_tail(&last.join("\n"), lines, |l| l);
                 Ok(if more { format!("… (earlier lines)\n{tail}") } else { tail })
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(missing_log(job.state)),
             Err(e) => Err(failed(e)),
         }
     }
@@ -1194,13 +1219,13 @@ pub(crate) async fn run_log(
     State(st): State<AppState>,
     ApiPath(id): ApiPath<i64>,
 ) -> Result<impl IntoResponse, ApiError> {
-    st.store.local_ci_run(id).await?.or_404("CI run")?;
+    let run = st.store.local_ci_run(id).await?.or_404("CI run")?;
     let path = log_path(&st.data_dir.join("local-ci"), id);
     // A log is capped while its command runs; one from before the cap is read from the end to the same size.
     let read = tokio::task::spawn_blocking(move || log_file::tail_bytes(&path, LOG_CAP)).await;
     let text = match read.unwrap_or_else(|e| Err(std::io::Error::other(e))) {
         Ok(b) => String::from_utf8_lossy(&b).into_owned(),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => missing_log(run.state),
         Err(e) => return Err(ApiError::from(e)),
     };
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text))

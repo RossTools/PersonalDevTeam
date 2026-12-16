@@ -29,13 +29,14 @@ export const workflowKeys = {
  * A workflow run, followed every 2 s while it runs or waits (the run's page and a conversation's card share it). A
  * finished run is still followed, as often as the runs list: the server reopens one (Resume in the Inbox, an agent's
  * late outcome, a stuck step restarted), and Retry on a page still saying "failed" would act on a run already going.
+ * `followFinished: false` stops following once it ends (a conversation's card: many of them, and no Retry).
  */
-export function useWorkflowRun(runId: string | null) {
+export function useWorkflowRun(runId: string | null, { followFinished = true }: { followFinished?: boolean } = {}) {
   return useQuery({
     queryKey: workflowKeys.run(runId ?? ''),
     queryFn: () => api.getWorkflowRun(runId!),
     enabled: !!runId,
-    refetchInterval: (q) => (q.state.data && ['running', 'waiting'].includes(q.state.data.status) ? POLL.live : POLL.steady),
+    refetchInterval: (q) => (q.state.data && ['running', 'waiting'].includes(q.state.data.status) ? POLL.live : followFinished && POLL.steady),
   });
 }
 

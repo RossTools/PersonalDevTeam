@@ -54,7 +54,10 @@ The project website: a landing page and the docs, built with [Astro](https://ast
   Without `GITHUB_TOKEN` they spend none of an IP's 60 anonymous API calls an hour on a stable release (its tag is
   where github.com's `releases/latest` redirects, its files download by name from `releases/download/<tag>/`, the file
   for the system picked from SHA256SUMS) and one on a nightly (the list of releases); with a token everything goes
-  through the API, as a private fork needs. `src/install.test.mjs` runs install.sh against a fake GitHub (API and
+  through the API, as a private fork needs. Unless asked for an exact version they refuse a newest release that is older
+  than their floor, or on the stable channel isn't a plain `vX.Y.Z`: `src/install-floor.mjs` writes the floor (the
+  newest published stable release, which `pages.yml` looks up and passes as `PDT_INSTALL_FLOOR`) into the built
+  copies; the sources in `public/` have none. `src/install.test.mjs` runs install.sh against a fake GitHub (API and
   downloads) with stubbed `uname`, `pdt-host` and
   `loginctl` in a temp HOME; CI's `site` job also runs shellcheck and PSScriptAnalyzer on them. Their names (product,
   repository, port) are brand names: a pdt-core test checks them. `src/components/InstallBox.astro` shows the command

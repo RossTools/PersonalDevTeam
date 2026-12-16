@@ -2,9 +2,12 @@
 // dates (PDT-140): the user's local day, the chip a card shows, the groups open todos fall into and the quick picks;
 // repeating (PDT-141): a rule as text; the redesign (PDT-143): six groups, Move to today, the due picker's quick picks
 // and repeat presets.
+import type { MenuEntry } from '@ui';
+import type { Project } from '../api/gen/Project';
 import type { Recurrence } from '../api/gen/Recurrence';
 import type { RepeatRule } from '../api/gen/RepeatRule';
 import type { Todo } from '../api/gen/Todo';
+import { firstPlainLine } from '../common/markdownText';
 
 /** The list's filter: every todo, or the current project's. */
 export type TodoFilter = 'all' | 'project';
@@ -202,12 +205,13 @@ export function defaultRecurrence(dueOn: string | null, now: Date): Recurrence {
   return { rule: { every: 'week', interval: 1, days: [weekdayOf(dueOn ?? localDay(now))] }, from: 'due' };
 }
 
-/** A body's first line with text, without its Markdown marks (heading, list, quote, task box), for the row (PDT-227). */
-export function bodyPreview(body: string): string {
-  const line = body.split(/\r?\n/).find((l) => l.trim()) ?? '';
-  return line
-    .trim()
-    .replace(/^(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+(\[[ xX]\]\s+)?)+/, '')
-    .replace(/[*_`~]/g, '')
-    .trim();
+/** A body's first line with text, as plain text, for the row (PDT-227). */
+export const bodyPreview = (body: string) => firstPlainLine(body);
+
+/** A todo's Project menu: No project, then each project, the todo's own ticked. */
+export function projectEntries(projects: readonly Project[], projectId: string | null, pick: (projectId: string) => void): MenuEntry[] {
+  return [
+    { label: 'No project', checked: projectId === null, onSelect: () => pick('') },
+    ...projects.map((p) => ({ label: p.key || p.name, checked: p.id === projectId, onSelect: () => pick(p.id) })),
+  ];
 }

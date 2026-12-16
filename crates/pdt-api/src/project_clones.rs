@@ -12,11 +12,12 @@
 //! folders. So a restart mid-clone never leaves a half-made repository where the retry goes.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::projects::{add, ensure_parent, projects_dir};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::project::{CloneError, CloneJob, CloneProject, CloneResult, Project};
 use std::collections::HashMap;
@@ -335,7 +336,7 @@ pub(crate) async fn list(State(st): State<AppState>) -> Json<Vec<CloneJob>> {
 /// Stops a clone: git is killed and its folder removed; the request that started it answers `clone_cancelled`. Once
 /// git is done and the project is being added, it is too late (409 `clone_finished`). A finished clone is dismissed:
 /// taken off the list.
-pub(crate) async fn cancel(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn cancel(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let running = {
         let mut map = st.clone_jobs.map();
         let running = map.get(&id).cloned().ok_or_else(|| ApiError::not_found("clone"))?;

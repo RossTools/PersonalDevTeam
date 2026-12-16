@@ -85,8 +85,12 @@ jobs:
     steps:
       - name: Only from the default branch
         if: github.ref_name != github.event.repository.default_branch
+        # Through env, not ${{ }} in the script: a branch name is whatever its author typed.
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          echo "::error::Run the release workflow on ${{ github.event.repository.default_branch }}, not ${{ github.ref_name }}."
+          echo "::error::Run the release workflow on $DEFAULT_BRANCH, not $REF_NAME."
           exit 1
       # A scheduler that forgot channel `nightly` would otherwise cut a stable release every night.
       - name: Not from a scheduler
@@ -218,8 +222,12 @@ jobs:
     steps:
       - name: Only from the default branch
         if: github.ref_name != github.event.repository.default_branch
+        # Through env, not ${{ }} in the script: a branch name is whatever its author typed.
+        env:
+          REF_NAME: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
-          echo "::error::Run the release workflow on ${{ github.event.repository.default_branch }}, not ${{ github.ref_name }}."
+          echo "::error::Run the release workflow on $DEFAULT_BRANCH, not $REF_NAME."
           exit 1
       - uses: actions/checkout@v7
       - name: Tag the head of main X.Y.Z-nightly.YYYYMMDD

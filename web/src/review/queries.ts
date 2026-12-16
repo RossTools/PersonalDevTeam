@@ -44,6 +44,12 @@ export function useReviewComments(worktreeId: string) {
   return useQuery({ queryKey: commentsKey(worktreeId), queryFn: () => api.listReviewComments(worktreeId), refetchInterval: POLL.steady });
 }
 
+/** After a comment is written, edited or deleted: the comments (the changes don't carry them). */
+export function invalidateComments(qc: QueryClient, worktreeId: string) {
+  return qc.invalidateQueries({ queryKey: commentsKey(worktreeId) });
+}
+
+/** After an action on the worktree's review (feedback sent, approved): the comments and the changes. */
 export function invalidateReview(qc: QueryClient, worktreeId: string) {
   void qc.invalidateQueries({ queryKey: commentsKey(worktreeId) });
   void qc.invalidateQueries({ queryKey: changesKey(worktreeId) });

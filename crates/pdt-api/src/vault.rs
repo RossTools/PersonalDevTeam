@@ -5,10 +5,11 @@
 //! `{{secret.<name>}}` and `{"$secret": "<name>"}`, filled in at the moment of the call; every use is recorded.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::inbox::{InboxAnswer, InboxItem, InboxKind};
 use pdt_core::limits::OUTPUT_CAP;
@@ -65,12 +66,19 @@ pub async fn load_known(st: &AppState) {
 /// Gives the redactor `s`'s value, shown as `[secret:<name>]`. It is keyed by the keychain account (`secret:<id>`),
 /// never the name: PDT keeps its own values there too, under keys a user's secret could otherwise be named
 /// (`update-token`), and [`Redacting`](crate::secrets::Redacting) leaves `secret:` accounts to the vault (PDT-644).
+/// A value it replaces stays redacted ([`forget`]).
 fn know(st: &AppState, s: &Secret, v: &str) {
-    st.store.redactor().set_labelled(&account(&s.id), v, &s.name);
+    let (r, acct) = (st.store.redactor(), account(&s.id));
+    if r.value(&acct).is_some_and(|old| old != v) {
+        r.retire(&acct);
+    }
+    r.set_labelled(&acct, v, &s.name);
 }
 
+/// No longer `s`'s value, but still redacted for the daemon's life (PDT-888): the old value can still be in a file
+/// `write_secret_file` wrote or in a transcript, for an agent to read back.
 fn forget(st: &AppState, s: &Secret) {
-    st.store.redactor().remove(&account(&s.id));
+    st.store.redactor().retire(&account(&s.id));
 }
 
 /// A secret's value: known already, else from the keychain (and known from then on).
@@ -273,7 +281,7 @@ fn exists(name: &str) -> ApiError {
 /// `PATCH /api/secrets/{id}`: its description, who may use it, or a new value.
 pub(crate) async fn patch(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<SecretPatch>, JsonRejection>,
 ) -> Result<Json<Secret>, ApiError> {
     let Json(p) = payload?;
@@ -296,7 +304,7 @@ pub(crate) async fn patch(
 }
 
 /// `DELETE /api/secrets/{id}`: the value leaves the keychain, the row and its uses go.
-pub(crate) async fn delete(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn delete(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let s = load(&st, &id).await?;
     keychain_delete(&st, &s.id).await?;
     st.store.delete_secret(&s.id).await?;
@@ -305,7 +313,10 @@ pub(crate) async fn delete(State(st): State<AppState>, Path(id): Path<String>) -
 }
 
 /// `GET /api/secrets/{id}/uses`: the newest 200 uses.
-pub(crate) async fn uses(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Vec<SecretUse>>, ApiError> {
+pub(crate) async fn uses(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Vec<SecretUse>>, ApiError> {
     let s = load(&st, &id).await?;
     Ok(Json(st.store.secret_uses(&s.id, 200).await?))
 }
@@ -676,18 +687,46 @@ pub(crate) async fn write_in(
     tokio::task::spawn_blocking(move || {
         let dir = cap_std::fs::Dir::open_ambient_dir(&cwd, cap_std::ambient_authority())
             .map_err(|e| format!("this session's folder {}: {e}", cwd.display()))?;
-        if let Some(parent) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
-            dir.create_dir_all(parent).map_err(|e| write_err("could not make", &cwd.join(parent), e))?;
-            // Checked again now the folders are there: a symlink inside the folder may still lead into .git.
-            let root =
-                std::fs::canonicalize(&cwd).map_err(|e| format!("this session's folder {}: {e}", cwd.display()))?;
-            inside(&root, &cwd.join(parent), &shown)?;
-        }
-        write_private(&dir, &rel, text.as_bytes()).map_err(|e| write_err("could not write", &shown, e))
+        let parent = open_parent(dir, &cwd, &rel, &shown)?;
+        let name = rel.file_name().ok_or("the path names no file")?;
+        write_private(&parent, name.as_ref(), text.as_bytes()).map_err(|e| write_err("could not write", &shown, e))
     })
     .await
     .map_err(|e| e.to_string())??;
     Ok(json!({"path": path.display().to_string(), "bytes": bytes, "secrets": names}))
+}
+
+/// The folder `rel`'s file goes in, opened one folder at a time beneath `dir` (made when missing) without following
+/// a symlink, so each handle is the real folder of that name: a folder swapped for a link to `.git` after the checks
+/// can't take the write there (PDT-891). A `.git` folder on the way is refused. Blocking.
+fn open_parent(
+    mut dir: cap_std::fs::Dir,
+    cwd: &std::path::Path,
+    rel: &std::path::Path,
+    shown: &std::path::Path,
+) -> Result<cap_std::fs::Dir, String> {
+    use cap_fs_ext::DirExt;
+    let Some(parent) = rel.parent() else { return Ok(dir) };
+    let mut at = cwd.to_path_buf();
+    for part in parent.components() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(format!("{} is not in this session's folder", shown.display()));
+        };
+        if name.eq_ignore_ascii_case(".git") {
+            return Err(format!("{} leads into a .git folder: secret tools never write there", shown.display()));
+        }
+        at.push(name);
+        match dir.create_dir(name) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(write_err("could not make", &at, e)),
+        }
+        dir = dir.open_dir_nofollow(name).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => write_err("could not open", &at, e),
+            _ => format!("could not open {}: it is a link or not a folder", at.display()),
+        })?;
+    }
+    Ok(dir)
 }
 
 /// cap-std refuses a path that leads out of its folder as `PermissionDenied`.
@@ -729,7 +768,7 @@ fn write_private(dir: &cap_std::fs::Dir, rel: &std::path::Path, bytes: &[u8]) ->
 /// against the run's context, so a reference that comes in as data (a trigger's payload, a ticket's text, an earlier
 /// step's output) is neither filled nor an error (`secret::resolve_with_secrets`). `{{secret.<name>}}` must name a
 /// secret; `{"$secret": "<name>"}` naming none is left for the node (a connection, for an integration's nodes). Nodes that
-/// send text to an agent take no secrets. Without any, `input` is used as it is.
+/// send text to an agent, or keep it (the workflow's state, a ticket), take no secrets. Without any, `input` is used as it is.
 pub(crate) async fn fill_step(
     cx: &crate::workflow::catalog::StepCx<'_>,
     config: &Value,
@@ -755,6 +794,9 @@ pub(crate) async fn fill_step(
     if to_agent {
         return Err(format!("a {kind} step sends its text to an agent: secrets can't go in it"));
     }
+    if keeps_text(kind) {
+        return Err(format!("a {kind} step keeps its text in PDT: secrets can't go in it"));
+    }
     let host;
     let project = match cx.run.project_id.as_deref().or(cx.workflow.project_id.as_deref()) {
         Some(p) => p,
@@ -771,6 +813,12 @@ pub(crate) async fn fill_step(
     };
     let values = values_for(st, &names, User::Workflow { project }, &usage).await?;
     Ok(secret::resolve_with_secrets(config, cx.ctx, &["event"], &values))
+}
+
+/// Whether a step of `kind` keeps what it is given (the workflow's state, a ticket's text), where a filled-in secret
+/// would stay and be read back (PDT-888).
+fn keeps_text(kind: &str) -> bool {
+    kind == "state.set" || kind.starts_with("ticket.")
 }
 
 #[cfg(test)]
@@ -852,6 +900,27 @@ mod tests {
         assert!(!outside.join("x.env").exists());
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn the_folders_on_the_way_are_never_links_nor_git() {
+        let dir = folder("parent");
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        let opened = open_parent(open(&dir), &dir, "conf/deep/app.env".as_ref(), &dir.join("conf/deep/app.env"));
+        assert!(opened.is_ok());
+        drop(opened);
+        assert!(dir.join("conf").join("deep").is_dir(), "made as it goes");
+        let git = open_parent(open(&dir), &dir, ".GIT/hooks/x".as_ref(), &dir.join(".GIT/hooks/x"));
+        assert!(git.unwrap_err().contains(".git"));
+        // A folder swapped for a link to .git after the checks (PDT-891) is no way in.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join(".git"), dir.join("swapped")).unwrap();
+            let r = open_parent(open(&dir), &dir, "swapped/config".as_ref(), &dir.join("swapped/config"));
+            assert!(r.unwrap_err().contains("link"));
+            assert!(!dir.join(".git").join("config").exists());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

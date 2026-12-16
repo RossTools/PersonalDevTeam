@@ -250,17 +250,25 @@ describe('workspaces', () => {
   it('asks before closing a running session\'s tab, which stops and removes it', async () => {
     const calls = stubWorkspaces({ 'DELETE /api/tabs/tb': undefined });
     renderWithQuery(<AppShell />);
-    await userEvent.click(await screen.findByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(await screen.findByTitle('Close Codex B'));
     let dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
     expect(dialog).toHaveTextContent(/stops the agent and removes it/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Close Codex B' }));
+    // Delete on the focused tab closes it the same way.
+    const tab = screen.getByRole('tab', { name: /Codex B/ });
+    expect(tab).toHaveAttribute('aria-keyshortcuts', 'Delete Backspace');
+    tab.focus();
+    await userEvent.keyboard('{Delete}');
     dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Stop and close' }));
+    await userEvent.keyboard('{Tab}');
+    expect(within(dialog).getByRole('button', { name: 'Stop and close' })).toHaveFocus();
+    await userEvent.keyboard('{Enter}');
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/tabs/tb')).toBe(true));
+    // The keyboard stays in the strip: focus goes to the tab shown next, not the page.
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Claude A/ })).toHaveFocus());
   });
 
   it('asks before closing a finished conversation\'s tab, which deletes its history', async () => {
@@ -274,14 +282,14 @@ describe('workspaces', () => {
     renderWithQuery(<AppShell />);
     await screen.findByRole('tab', { name: /Codex B/ });
     await waitFor(() => expect(within(screen.getByRole('tab', { name: /Codex B/ })).queryByRole('img', { name: 'Ended' })).toBeTruthy());
-    await userEvent.click(screen.getByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(screen.getByTitle('Close Codex B'));
     let dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
     expect(dialog).toHaveTextContent(/conversation history is deleted/);
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument());
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
 
-    await userEvent.click(screen.getByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(screen.getByTitle('Close Codex B'));
     dialog = await screen.findByRole('alertdialog', { name: 'Close Codex B?' });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Close and remove' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/tabs/tb')).toBe(true));
@@ -353,7 +361,7 @@ describe('workspaces', () => {
     });
     renderWithQuery(<AppShell />);
     const list = await screen.findByRole('region', { name: 'Workspaces' });
-    await userEvent.click(screen.getByRole('button', { name: 'New workspace' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'New workspace' }));
     await userEvent.type(within(list).getByRole('textbox', { name: 'New workspace name' }), 'Spike{Enter}');
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/workspaces', body: { name: 'Spike' } }));
     await waitFor(() => expect(screen.getByRole('button', { name: 'New workspace' }), 'focus goes back to New').toHaveFocus());
@@ -432,15 +440,16 @@ describe('workspaces', () => {
     expect(alpha).not.toHaveTextContent(/\d/);
   });
 
-  it('keeps New tab outside the scrolling strip, and opens the chooser from the Agents heading too', async () => {
+  it('keeps New tab outside the scrolling strip, and opens the chooser from the Sessions list\'s New too', async () => {
     stubWorkspaces();
     renderWithQuery(<AppShell />);
     const tabs = await screen.findByRole('tablist', { name: 'Tabs' });
     await within(tabs).findByRole('tab', { name: /Claude A/ });
     expect(within(tabs).queryByRole('button', { name: 'New tab' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New tab' })).toBeEnabled();
-    const agents = screen.getByRole('region', { name: 'Agents' });
-    await userEvent.click(within(agents).getByRole('button', { name: 'Start a new tab' }));
+    // The list's New starts a session; the Agents heading has no button of its own.
+    expect(within(screen.getByRole('region', { name: 'Agents' })).queryByRole('button')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'New session' }));
     expect(screen.getByRole('dialog', { name: 'New tab' })).toBeInTheDocument();
   });
 
@@ -511,7 +520,7 @@ describe('workspaces', () => {
     renderWithQuery(<AppShell />);
     await userEvent.click(await screen.findByRole('tab', { name: /Codex B/ }));
     await waitFor(() => expect(screen.getByRole('tab', { name: /Codex B/ })).toHaveAttribute('aria-selected', 'true'));
-    await userEvent.click(await screen.findByRole('button', { name: 'Close Codex B' }));
+    await userEvent.click(await screen.findByTitle('Close Codex B'));
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Stop and close' }));
     expect(await screen.findByText('Tab store is locked')).toBeInTheDocument();
     // The tab that failed to close is still the one shown.

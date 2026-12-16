@@ -173,6 +173,9 @@ pub mod codes {
     pub const REFINE_RUNNING: &str = "refine_running";
     /// 409: needs this instance's remote access on (its tailnet address), e.g. to join a remote project.
     pub const REMOTE_ACCESS_OFF: &str = "remote_access_off";
+    /// 409: Merge on a pull request that now merges into another branch than the attempt's base, not confirmed by the
+    /// user (PDT-883).
+    pub const RETARGETED: &str = "retargeted";
     /// 409: a remote project where only this instance's own will do, or a project this instance can't have both local
     /// and remote.
     pub const REMOTE_PROJECT: &str = "remote_project";
@@ -295,6 +298,11 @@ impl ApiError {
     /// 400 `invalid_input`: the request is wrong, as the message says.
     pub fn invalid(message: impl Into<String>) -> Self {
         Self::new(StatusCode::BAD_REQUEST, codes::INVALID_INPUT, message)
+    }
+
+    /// 413 `too_large`: a body past its route's `DefaultBodyLimit`, raw or JSON.
+    pub(crate) fn body_too_large() -> Self {
+        Self::new(StatusCode::PAYLOAD_TOO_LARGE, codes::TOO_LARGE, "the request body is larger than this route accepts")
     }
 
     /// 400 with a code more specific than `invalid_input`.
@@ -526,6 +534,9 @@ impl From<serde_json::Error> for ApiError {
 
 impl From<JsonRejection> for ApiError {
     fn from(rej: JsonRejection) -> Self {
+        if rej.status() == StatusCode::PAYLOAD_TOO_LARGE {
+            return Self::body_too_large();
+        }
         Self::new(rej.status(), codes::INVALID_INPUT, rej.body_text())
     }
 }

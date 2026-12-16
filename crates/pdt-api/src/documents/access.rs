@@ -4,6 +4,7 @@
 //! [`pdt_core::document_access`]; [`record`] keeps each such change on the document and on the agent's ticket, so the
 //! user can review it and roll it back.
 
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use pdt_core::document::{
     CHANGE_DIFF_MAX, CHANGES_PAGE, CHANGES_PAGE_MAX, Document, DocumentBackup, DocumentChange, DocumentKind,
@@ -139,6 +140,7 @@ pub(crate) async fn backup(st: &AppState, d: &Document) -> Option<DocumentBackup
         .inspect_err(|e| tracing::warn!(document = %d.id, error = %e, "could not keep a copy before an agent's change"))
         .ok()
         .flatten()
+        .map(|(backup, _)| backup)
 }
 
 /// Keeps a change an agent made without asking: on the document's changes, and in the history of the ticket the agent
@@ -185,7 +187,7 @@ pub(crate) struct ChangesQuery {
 /// page at a time (PDT-710).
 pub(crate) async fn changes(
     axum::extract::State(st): axum::extract::State<AppState>,
-    axum::extract::Path(id): axum::extract::Path<String>,
+    ApiPath(id): ApiPath<String>,
     crate::extract::ApiQuery(q): crate::extract::ApiQuery<ChangesQuery>,
 ) -> Result<axum::Json<Vec<DocumentChange>>, crate::error::ApiError> {
     let d = super::routes::document(&st, &id).await?;
@@ -207,6 +209,10 @@ pub(crate) struct RestoreQuery {
 /// again, saying it can't be undone, and sends `force`.
 pub(crate) const RESTORE_NOT_KEPT: &str = "restore_not_kept";
 
+/// The 409 a restore answers when the document changed after the copy of it as it is now was kept (PDT-918): nothing
+/// was written, and the user can try again.
+pub(crate) const RESTORE_CHANGED: &str = "restore_changed";
+
 /// `POST /api/documents/{id}/changes/{change}/restore`: puts a local document back as it was before an agent's
 /// unasked change (PDT-709). Every change since goes too, the user's as well, so the document as it was is first kept
 /// as a change of its own, by the user, that can be restored in turn; the restored change is marked, and the ticket
@@ -215,7 +221,7 @@ pub(crate) const RESTORE_NOT_KEPT: &str = "restore_not_kept";
 /// the request.
 pub(crate) async fn restore(
     axum::extract::State(st): axum::extract::State<AppState>,
-    axum::extract::Path((id, change)): axum::extract::Path<(String, String)>,
+    ApiPath((id, change)): ApiPath<(String, String)>,
     crate::extract::ApiQuery(q): crate::extract::ApiQuery<RestoreQuery>,
 ) -> Result<axum::Json<super::routes::EditResult>, crate::error::ApiError> {
     use crate::error::ApiError;
@@ -228,7 +234,10 @@ pub(crate) async fn restore(
     let not_kept = |e: &dyn std::fmt::Display| {
         ApiError::internal_as("Couldn't keep a copy of the document as it is now, so nothing was restored", e)
     };
-    let current = st.local.backup(&d.id, &d.provider_ref).await.map_err(|e| not_kept(&e))?;
+    let (current, over) = match st.local.backup(&d.id, &d.provider_ref).await.map_err(|e| not_kept(&e))? {
+        Some((current, over)) => (Some(current), Some(over)),
+        None => (None, None),
+    };
     if current.is_none() && !q.force {
         return Err(ApiError::conflict(
             RESTORE_NOT_KEPT,
@@ -258,13 +267,15 @@ pub(crate) async fn restore(
         restorable: current.is_some(),
         restored_at: None,
     };
-    match st.store.add_document_change(&restored, current.as_ref()).await {
+    match st.store.add_document_change_unpruned(&restored, current.as_ref()).await {
         Ok(true) => {}
         Ok(false) => return Err(ApiError::not_found("document")),
         Err(e) => return Err(not_kept(&e)),
     }
-    let version = match st.local.restore(&d.id, &d.provider_ref, backup).await {
-        Ok(v) => v,
+    // Written only while the document is as the copy just kept has it (PDT-918): an edit since gets a 409, and the
+    // record goes, as nothing was written.
+    let written = match st.local.restore(&d.id, &d.provider_ref, backup, over).await {
+        Ok(w) => w,
         Err(e) => {
             if let Err(e) = st.store.delete_document_change(&d.id, &restored.id).await {
                 tracing::warn!(document = %d.id, error = %e, "could not drop the record of a restore that failed");
@@ -272,6 +283,12 @@ pub(crate) async fn restore(
             return Err(e.into());
         }
     };
+    // The file is written: the record stays (it holds the only copy of what was overwritten), even when a sheet's
+    // charts weren't put back, and only now do older copies go.
+    if let Err(e) = st.store.prune_document_backups(&d.id, &restored.id).await {
+        tracing::warn!(document = %d.id, error = %e, "could not let go of older copies of a document");
+    }
+    let version = written.version;
     restored.version = Some(version.clone());
     if let Err(e) = st.store.set_document_change_version(&d.id, &restored.id, &version).await {
         tracing::warn!(document = %d.id, error = %e, "could not record the version a document's restore wrote");
@@ -290,6 +307,9 @@ pub(crate) async fn restore(
         {
             tracing::warn!(ticket = %ticket, error = %e, "could not record a document's restore on its ticket");
         }
+    }
+    if let Err(e) = written.charts {
+        return Err(ApiError::internal_as("The sheet was restored, but its charts couldn't be put back", &e));
     }
     Ok(axum::Json(super::routes::EditResult { version: Some(version), charts: vec![] }))
 }

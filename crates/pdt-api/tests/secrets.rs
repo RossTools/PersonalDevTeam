@@ -370,10 +370,17 @@ async fn secrets_are_kept_listed_replaced_and_deleted_from_settings() {
     assert_eq!(p["projects"], json!([]));
     assert_eq!(env.state.secrets.get(&format!("secret:{id}")).unwrap().as_deref(), Some("replaced-value"));
     assert_eq!(env.state.store.redactor().string("x replaced-value"), "x [secret:API]");
+    // The old value may still be in a file or a transcript: it stays redacted.
+    assert_eq!(env.state.store.redactor().string(&format!("x {VALUE}")), "x [secret:API]");
 
     let (st, _) = call(&env.app, "DELETE", &format!("/api/secrets/{id}"), None).await;
     assert_eq!(st, StatusCode::NO_CONTENT);
     assert_eq!(env.state.secrets.get(&format!("secret:{id}")).unwrap(), None, "gone from the keychain");
+    assert_eq!(
+        env.state.store.redactor().string(&format!("{VALUE} replaced-value")),
+        "[secret:API] [secret:API]",
+        "a deleted secret's values stay redacted"
+    );
     let (_, list) = call(&env.app, "GET", "/api/secrets", None).await;
     assert_eq!(list, json!([]));
 }
@@ -576,6 +583,42 @@ async fn secret_references_that_come_in_as_data_are_neither_filled_nor_an_error(
     assert!(!in_database(&env, VALUE));
 }
 
+/// PDT-888: a step that keeps its text (the workflow's state, a ticket) takes no secret, and a secret's value that
+/// reaches the state as data is stored redacted.
+#[tokio::test]
+async fn steps_that_keep_their_text_take_no_secrets() {
+    let env = setup().await;
+    let (st, s) =
+        call(&env.app, "POST", "/api/secrets", Some(json!({"name": "API", "value": VALUE, "projects": [env.project]})))
+            .await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    let keep = |node: Value| {
+        json!({
+            "name": "Keep",
+            "nodes": [{"id": "go", "kind": "manual", "version": 1}, node],
+            "edges": [{"from": "go", "to": "keep"}],
+        })
+    };
+    for node in [
+        json!({"id": "keep", "kind": "state.set", "version": 1, "config": {"key": "k", "value": "{{secret.API}}"}}),
+        json!({"id": "keep", "kind": "ticket.create", "version": 1,
+            "config": {"project": env.project, "title": "key {{secret.API}}"}}),
+    ] {
+        let r = run_workflow(&env, keep(node)).await;
+        assert_eq!(r["status"], "failed", "{r:#}");
+        assert!(step(&r, "keep")["error"].as_str().unwrap().contains("keeps its text in PDT"), "{r:#}");
+    }
+
+    let node = json!({"id": "keep", "kind": "state.set", "version": 1,
+        "config": {"key": "k", "value": "{{trigger.text}}"}});
+    let r = run_workflow_with(&env, keep(node), json!({"text": format!("got {VALUE}")})).await;
+    assert_eq!(r["status"], "quiet", "{r:#}");
+    let (_, state) =
+        call(&env.app, "GET", &format!("/api/workflows/{}/state", r["workflowId"].as_str().unwrap()), None).await;
+    assert_eq!(state["k"], "got [secret:API]", "{state:#}");
+    assert!(!in_database(&env, VALUE));
+}
+
 /// `GET /api/secrets/store` says where values are kept, as pdtd chose at startup; never a value.
 #[tokio::test]
 async fn the_store_says_where_values_are_kept() {
@@ -633,4 +676,83 @@ async fn a_secret_named_like_pdts_own_keeps_its_value() {
     for v in [pdt_own, mcp_own, &format!("{VALUE}-update-token"), &format!("{VALUE}-mcp-linear-access")] {
         assert!(!r.string(&format!("x {v} y")).contains(v), "{v} is still redacted");
     }
+}
+
+/// PDT-887: a connection's key sent as a custom header follows a redirect on its own service, never one to another.
+#[tokio::test]
+async fn a_header_secret_is_not_sent_on_a_redirect_to_another_host() {
+    use std::sync::{Arc, Mutex};
+    let env = setup().await;
+    // Another host (another port is another origin) that keeps every X-Api-Key it is sent.
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let kept = seen.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let elsewhere = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/catch",
+        axum::routing::get(move |h: axum::http::HeaderMap| async move {
+            let key = h.get("x-api-key").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            kept.lock().unwrap().push(key);
+            "caught"
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    // The service: `/away` redirects to the other host, `/home` to its own `/me`, which wants the key.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = format!("http://{}", listener.local_addr().unwrap());
+    let to = format!("{elsewhere}/catch");
+    let app = axum::Router::new()
+        .route("/away", axum::routing::get(move || async move { axum::response::Redirect::temporary(&to) }))
+        .route("/home", axum::routing::get(|| async { axum::response::Redirect::temporary("/me") }))
+        .route(
+            "/me",
+            axum::routing::get(|h: axum::http::HeaderMap| async move {
+                let ok = h.get("x-api-key").and_then(|v| v.to_str().ok()) == Some(VALUE);
+                if ok { StatusCode::OK } else { StatusCode::UNAUTHORIZED }
+            }),
+        );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+
+    let body =
+        json!({"name": "svc", "kind": "http", "url": service, "config": {"auth": "header", "header": "X-Api-Key"}});
+    let (st, c) = call(&env.app, "POST", "/api/connections", Some(body)).await;
+    assert_eq!(st, StatusCode::CREATED, "{c}");
+    let id = c["id"].as_str().unwrap();
+    let (st, _) = call(&env.app, "PUT", &format!("/api/connections/{id}/secret"), Some(json!({"secret": VALUE}))).await;
+    assert!(st.is_success());
+    let doc = |path: &str| {
+        json!({
+            "name": format!("Call {path}"),
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "call", "kind": "http.request", "version": 1, "config": {"connection": "svc", "url": path}},
+            ],
+            "edges": [{"from": "go", "to": "call"}],
+        })
+    };
+
+    let r = run_workflow(&env, doc("/home")).await;
+    assert_eq!(r["status"], "succeeded", "a redirect on the service is followed with the key: {r:#}");
+
+    let r = run_workflow(&env, doc("/away")).await;
+    assert_eq!(r["status"], "failed", "{r:#}");
+    let error = step(&r, "call")["error"].as_str().unwrap().to_string();
+    assert!(error.contains("307") && error.contains("redirects to another address"), "{error}");
+    assert!(seen.lock().unwrap().is_empty(), "the other host got nothing: {:?}", seen.lock().unwrap());
+
+    // Without a key the redirect is followed as before.
+    let r = run_workflow(
+        &env,
+        json!({
+            "name": "Plain",
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "call", "kind": "http.request", "version": 1, "config": {"url": format!("{service}/away")}},
+            ],
+            "edges": [{"from": "go", "to": "call"}],
+        }),
+    )
+    .await;
+    assert_eq!(r["status"], "succeeded", "{r:#}");
+    assert_eq!(*seen.lock().unwrap(), [String::new()], "the other host was reached, with no key");
 }

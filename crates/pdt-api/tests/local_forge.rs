@@ -130,11 +130,13 @@ async fn a_ticket_goes_through_local_ci_to_a_local_merge() {
     assert_eq!((s, ct.as_deref()), (StatusCode::OK, Some("text/plain; charset=utf-8")));
     let body = String::from_utf8_lossy(&body).into_owned();
     assert!(body.contains("$ git ls-files --error-unmatch ok.txt") && body.contains("exited with"), "{body}");
-    // A run whose log is gone reads as empty; a run that never was is not found.
+    // PDT-923: an ended run whose log is gone says it was removed; a run that never was is not found.
     let id: i64 = path.trim_end_matches("/log").rsplit('/').next().unwrap().parse().unwrap();
     std::fs::remove_file(env.state.data_dir.join("local-ci").join(format!("{id}.log"))).unwrap();
     let (s, _, body) = common::call_raw(&env.app, "GET", &path, vec![]).await;
-    assert_eq!((s, body.len()), (StatusCode::OK, 0));
+    let body = String::from_utf8_lossy(&body).into_owned();
+    assert_eq!(s, StatusCode::OK);
+    assert!(body.contains("log was removed") && body.contains("last 5 runs"), "{body}");
     let (s, _, _) = common::call_raw(&env.app, "GET", &format!("/api/local-ci/runs/{}/log", id + 100), vec![]).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
     let failed = events(&env, "ci.run_failed").await;
@@ -322,7 +324,10 @@ fn add_remote(tmp: &Path, repo: &Path) -> PathBuf {
 /// Someone else pushes a commit to the remote's `main`; its sha.
 fn push_from_elsewhere(tmp: &Path, remote: &Path, file: &str) -> String {
     let other = tmp.join(format!("other-{file}"));
-    git(tmp, &["clone", "-q", remote.to_str().unwrap(), other.to_str().unwrap()]);
+    // `--no-local`: a local-path clone copies `objects/` file by file and walks into the quarantine folder
+    // of PDT's background branch push (`[push] branches`) as it writes into the remote; git's transport
+    // reads only what the remote has received.
+    git(tmp, &["clone", "-q", "--no-local", remote.to_str().unwrap(), other.to_str().unwrap()]);
     commit(&other, file, "elsewhere");
     git(&other, &["push", "-q", "origin", "main"]);
     rev(&other, "HEAD")

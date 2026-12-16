@@ -244,6 +244,22 @@ pub struct CreateConfig {
     #[serde(default)]
     #[ts(optional)]
     pub admit: Option<Vec<String>>,
+    /// Web links to put on it (a pull request it is about), each an address and its label.
+    #[serde(default)]
+    #[ts(optional)]
+    pub links: Option<Vec<CreateLink>>,
+}
+
+/// A web link `ticket.create` puts on its ticket.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct CreateLink {
+    /// An `http(s)` address.
+    pub url: String,
+    /// Its label (the address's host when blank).
+    #[serde(default)]
+    pub label: String,
 }
 
 /// Whether the newest answer of the gates `admit` names in this run is the user's (PDT-822: "Hand to a Coder").
@@ -267,7 +283,7 @@ impl NodeKind for Create {
             "Create a ticket",
             "Creates a ticket in a project (at the top of its stage), e.g. a follow-up. With `admit` (gates of the \
              run), it is made as your own when your answer to one of them led here, so a ticket from outside input \
-             can go to To do or be labelled agentic. Output: its `id` and `key`.",
+             can go to To do or be labelled agentic. `links` puts web links on it. Output: its `id` and `key`.",
             &[("out", "Then")],
             false,
         )
@@ -306,6 +322,12 @@ impl NodeKind for Create {
                 false => TicketSource::Workflow,
             };
             let valid = ValidNewTicket { source, ..input.validate().map_err(crate::workflow::err)? };
+            let links = c
+                .links
+                .iter()
+                .flatten()
+                .map(|l| pdt_core::issue_link::web_link(&l.url, &l.label))
+                .collect::<Result<Vec<_>, _>>()?;
             let by = match c.admit.as_deref().filter(|a| !a.is_empty()) {
                 Some(gates) if answered_by_user(cx, gates).await? => Actor::User,
                 Some(gates) => {
@@ -322,6 +344,13 @@ impl NodeKind for Create {
                 .map_err(crate::workflow::err)?;
             if untrusted {
                 crate::untrusted::record_run_on_ticket(cx.st, cx.run, &t.summary.id).await;
+            }
+            for (url, label) in links {
+                cx.st
+                    .store
+                    .add_web_link(&t.summary.id, &url, &label, by, now_ms())
+                    .await
+                    .map_err(crate::workflow::err)?;
             }
             Ok(Outcome::next("out", json!({"id": t.summary.id, "key": t.summary.key})))
         })

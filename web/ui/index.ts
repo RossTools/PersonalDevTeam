@@ -5,6 +5,7 @@
 export * from './Button';
 export * from './IconButton';
 export * from './Input';
+export * from './SearchInput';
 export * from './Textarea';
 export * from './PromptBox';
 export * from './Select';
@@ -57,7 +58,10 @@ export * from './CheckTable';
 export * from './FilterBar';
 export * from './BulkActionBar';
 export * from './Timeline';
+export * from './lib/filePicker';
+export * from './lib/latest';
 export * from './lib/pointer';
+export * from './lib/storage';
 export * from './lib/time';
 export * from './lib/twoPress';
 export { download } from './lib/download';
@@ -67,8 +71,9 @@ export * from './DropZone';
 export * from './ViewHeader';
 export * from './Page';
 export * from './SplitPane';
-export { SidePanel, type SidePanelProps, type SidePanelRail } from './SidePanel';
-export { tabIndexOf, tabListKeyDown } from './tabList';
+export { SIDE_PANEL_COLLAPSE, SidePanel, type SidePanelProps, type SidePanelRail } from './SidePanel';
+export { CLOSE_TAB_KEYS, closeTabKeyDown, tabIndexOf, tabListKeyDown } from './tabList';
+export { TabClose } from './TabClose';
 // FlowGraph (React Flow) is imported as '@ui/FlowGraph' so it and its styles load only with the workflow builder, and
 // Calendar as '@ui/Calendar' so it and its date library load only with the due-date picker.
 

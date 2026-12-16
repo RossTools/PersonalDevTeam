@@ -6,10 +6,11 @@
 //! which a project on that host uses. The single GitHub login from before PDT-244 is copied in on the first read.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_forge::login::{AccountStore, DevicePoll, TokenGrant};
 use pdt_forge::{ForgeAccount, ForgeKind, ForgeLogin, ForgePlugin};
@@ -433,7 +434,7 @@ async fn sign_in(
 /// `GET /api/forges/{kind}/login`.
 pub(crate) async fn get(
     State(st): State<AppState>,
-    Path(kind): Path<String>,
+    ApiPath(kind): ApiPath<String>,
 ) -> Result<Json<ForgeLoginView>, ApiError> {
     let p = plugin(&st, &kind)?;
     Ok(Json(view(&st, p.as_ref())))
@@ -462,7 +463,7 @@ impl TokenBody {
 /// `POST /api/forges/{kind}/login/test`: who a pasted token signs in as, without saving it.
 pub(crate) async fn test_token(
     State(st): State<AppState>,
-    Path(kind): Path<String>,
+    ApiPath(kind): ApiPath<String>,
     payload: Result<Json<TokenBody>, JsonRejection>,
 ) -> Result<Json<ForgeTokenCheck>, ApiError> {
     let p = plugin(&st, &kind)?;
@@ -483,7 +484,7 @@ pub(crate) async fn test_token(
 /// token`'s), replacing that host's account.
 pub(crate) async fn put_token(
     State(st): State<AppState>,
-    Path(kind): Path<String>,
+    ApiPath(kind): ApiPath<String>,
     payload: Result<Json<TokenBody>, JsonRejection>,
 ) -> Result<Json<ForgeLoginView>, ApiError> {
     let p = plugin(&st, &kind)?;
@@ -518,7 +519,7 @@ fn cancel(st: &AppState, kind: &ForgeKind) {
 /// forge in the background and signs in once the user has entered it (`GET` shows the account, or the error).
 pub(crate) async fn start_device(
     State(st): State<AppState>,
-    Path(kind): Path<String>,
+    ApiPath(kind): ApiPath<String>,
     payload: Result<Json<DeviceBody>, JsonRejection>,
 ) -> Result<Json<ForgeLoginView>, ApiError> {
     let p = plugin(&st, &kind)?;
@@ -614,7 +615,7 @@ async fn poll(
 /// `DELETE /api/forges/{kind}/login/device`: stops waiting for the code.
 pub(crate) async fn cancel_device(
     State(st): State<AppState>,
-    Path(kind): Path<String>,
+    ApiPath(kind): ApiPath<String>,
 ) -> Result<Json<ForgeLoginView>, ApiError> {
     let p = plugin(&st, &kind)?;
     cancel(&st, &p.kind());
@@ -625,7 +626,7 @@ pub(crate) async fn cancel_device(
 /// forge keeps an OAuth App's authorization until the user revokes it there).
 pub(crate) async fn disconnect(
     State(st): State<AppState>,
-    Path((kind, host)): Path<(String, String)>,
+    ApiPath((kind, host)): ApiPath<(String, String)>,
 ) -> Result<Json<ForgeLoginView>, ApiError> {
     let p = plugin(&st, &kind)?;
     let host = host.trim().to_ascii_lowercase();

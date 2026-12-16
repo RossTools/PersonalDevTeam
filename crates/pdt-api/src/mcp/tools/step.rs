@@ -189,7 +189,7 @@ fn who(e: &TicketEvent) -> Value {
 async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     let st = cx.st;
     let Json(ticket) =
-        crate::tickets::get_one(State(st.clone()), axum::extract::Path(id.to_string())).await.map_err(api)?;
+        crate::tickets::get_one(State(st.clone()), crate::extract::ApiPath(id.to_string())).await.map_err(api)?;
     let fence = pdt_core::fence::Outside::new();
     let mut untrusted = Default::default();
     let (comments, fenced_comments) = comments_of(st, id, &fence, &mut untrusted).await?;
@@ -461,8 +461,7 @@ pub(crate) async fn add_review_comment(
     let wt = st.store.get_worktree(&wt_id).await.map_err(store)?.ok_or("the attempt's worktree is gone")?;
     let end = c.end_line.unwrap_or(c.line).max(c.line);
     let file = crate::files::clean_path(&c.file).map_err(api)?;
-    let path = std::path::Path::new(&wt.path).join(&file);
-    let text = tokio::fs::read_to_string(path).await.unwrap_or_default();
+    let text = commented_text(std::path::PathBuf::from(&wt.path), file.clone()).await?;
     let line_text: String = text
         .lines()
         .skip(usize::try_from(c.line.saturating_sub(1)).unwrap_or(0))
@@ -482,9 +481,51 @@ pub(crate) async fn add_review_comment(
     crate::review::add_comment(st, &wt_id, input, &author, true).await.map_err(api)
 }
 
+/// The text of `file` in the worktree `root`, read as the Files view reads it (PDT-891): a link that leads outside
+/// the worktree or into `.git` is refused, and the file is read through a handle on the worktree. A missing or
+/// unreadable file is empty (the comment may be on a deleted one).
+async fn commented_text(root: std::path::PathBuf, file: String) -> Result<String, String> {
+    tokio::task::spawn_blocking(move || {
+        let refuse = || format!("{file} leads outside the worktree or into .git, so it can't be commented on");
+        crate::files::contained(&root, &file).map_err(|_| refuse())?;
+        let dir = crate::files::checkout_dir(&root).map_err(api)?;
+        match dir.read_to_string(&file) {
+            Ok(text) => Ok(text),
+            Err(e) if e.kind() == std::io::ErrorKind::PermissionDenied => Err(refuse()),
+            Err(_) => Ok(String::new()),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_review_comment_quotes_only_files_in_the_worktree() {
+        let base = std::env::temp_dir().join(format!("pdt-review-quote-{}", uuid::Uuid::now_v7()));
+        let (root, outside) = (base.join("wt"), base.join("home"));
+        std::fs::create_dir_all(root.join(".git")).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(root.join("a.txt"), "one\ntwo\n").unwrap();
+        std::fs::write(outside.join("credentials"), "secret\n").unwrap();
+        assert_eq!(commented_text(root.clone(), "a.txt".into()).await.unwrap(), "one\ntwo\n");
+        assert_eq!(commented_text(root.clone(), "gone.txt".into()).await.unwrap(), "", "a deleted file is empty");
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(outside.join("credentials"), root.join("notes.txt")).unwrap();
+            std::os::unix::fs::symlink(&outside, root.join("linked")).unwrap();
+            std::fs::write(root.join(".git").join("config"), "[core]\n").unwrap();
+            std::os::unix::fs::symlink(".git/config", root.join("cfg.txt")).unwrap();
+            for bad in ["notes.txt", "linked/credentials", "cfg.txt"] {
+                let e = commented_text(root.clone(), bad.into()).await.unwrap_err();
+                assert!(e.contains("leads outside"), "{bad}: {e}");
+            }
+        }
+        std::fs::remove_dir_all(&base).unwrap();
+    }
 
     #[test]
     fn ask_user_takes_context_described_choices_and_a_recommendation() {

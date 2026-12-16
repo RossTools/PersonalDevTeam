@@ -1,13 +1,13 @@
 //! Runs and tests on a remote instance (PDT-634): an owner (`studio`) and a remote instance (`win-box`) on loopback. A
 //! `windows` attempt's worktree is on the remote, so its runs and tests run there: the owner offers only those for
 //! the remote's system, approves their commands, and shows their state and output; a web run's link is the remote's
-//! own, mapped through its `tailscale serve` to its owner-checked proxy.
+//! own, mapped through its `tailscale serve` to its own port, where only the owner gets through.
 
 use crate::common::wait::wait_until;
 use crate::common::{approve_commands, call, call_as_ui};
 use crate::port_blocks;
 use crate::remote_attempts::{Pair, paired_with, ticket};
-use crate::runs::{http_get_as, proxied, wait_state};
+use crate::runs::{http_get_as, mapped_to_pdtd, wait_state};
 use axum::http::StatusCode;
 use pdt_core::run::{RunStep, pty_id};
 use pdt_tailscale::testing::RecordingTailscale;
@@ -131,7 +131,7 @@ async fn a_remote_attempts_runs_and_tests_run_on_the_remote_instance() {
     assert_eq!((s, again["id"].as_str()), (StatusCode::OK, Some(id.as_str())), "{again}");
     wait_state(&p.owner.app, &id, &["failed"]).await;
 
-    // A web run's link is the remote's: its port is mapped there, to a proxy that lets only the owner in.
+    // A web run's link is the remote's: its port is mapped there, to the remote's pdtd, which lets only the owner through.
     let (s, run) = start_run(&p, &wt, "web", "run").await;
     assert_eq!(s, StatusCode::CREATED, "{run}");
     let web = run["id"].as_str().unwrap().to_string();
@@ -145,10 +145,12 @@ async fn a_remote_attempts_runs_and_tests_run_on_the_remote_instance() {
         .parse()
         .unwrap();
     assert!(ready["port"].is_null(), "the port is the remote's, not the owner's: {ready}");
-    let proxy = proxied(&fake.calls(), port);
-    let owner = http_get_as(proxy, "me@example.com").await;
+    let pdtd = p.remote.state.listen_port;
+    mapped_to_pdtd(&fake.calls(), port, pdtd);
+    let host = format!("win-box.t.ts.net:{port}");
+    let owner = http_get_as(pdtd, &host, "me@example.com").await;
     assert!(owner.contains(" 200 ") && owner.ends_with(branch.as_str()), "{owner}");
-    assert!(http_get_as(proxy, "eve@example.com").await.contains(" 403 "));
+    assert!(http_get_as(pdtd, &host, "eve@example.com").await.contains(" 403 "));
 
     // Stopping it on the owner stops it there, and its mapping goes.
     let (s, v) = call(&p.owner.app, "POST", &format!("/api/runs/{web}/stop"), None).await;

@@ -20,9 +20,8 @@ import { fileCheckouts, paletteItems, type NewKind, type PaletteHandlers } from 
 import { useFileFind } from '../palette/useFileFind';
 import { shortcutLabel } from '../keymap/keymap';
 import { useKeymapSync } from '../keymap/queries';
-import { AddProjectDialog } from '../projects/AddProjectDialog';
 import type { AddProjectMode } from '../projects/AddProjectForm';
-import { choiceFor, newSession, type Choice } from '../sessions/newSession';
+import { newSession, type Choice } from '../sessions/newSession';
 import { useFolderView, type FolderViewState } from '../files/useFolderView';
 import { sectionLabel } from '../common/SettingsScreens';
 import { HOST_SECTION_LABELS, PROJECT_SECTION_LABELS } from '../common/settingsSections';
@@ -43,7 +42,6 @@ import { useBacklog } from '../tickets/useBacklog';
 import { UpdateBanner } from '../host/UpdateBanner';
 import { NewBuildBanner } from '../host/NewBuildBanner';
 import { KeyHelp } from '../workspaces/KeyHelp';
-import { BugReportDialog } from '../host/BugReportDialog';
 import { usePrefixKeys, type KeyAction } from '../workspaces/keys';
 import { findTab, nextNeedingYou, type Item } from '../workspaces/model';
 import { TicketTabsContext } from '../workspaces/ticketTabs';
@@ -88,7 +86,7 @@ import { invalidateWorktrees, worktreesQuery } from '../common/worktrees';
 import { isWebUrl } from '../common/webUrl';
 import { PhoneTopBar, TopBarActionsContext, TopBarEditContext, type TopBarActions, type TopBarEdit } from './PhoneTopBar';
 import {
-  BottomPanel, ChangesView, CreateIssueDialog, DocumentPage, FileViewer, FolderList, FolderTree, HostSettingsPage, InboxView, NewTicketDialog,
+  AddProjectDialog, BottomPanel, BugReportDialog, ChangesView, CreateIssueDialog, DocumentPage, FileViewer, FolderList, FolderTree, HostSettingsPage, InboxView, NewTicketDialog,
   NewWorkflowDialog, NoteScreen, PersonaPage, PhoneInboxItem, PmView, ProjectPage, RunView, ScreenSuspense, SessionView, SetupPage, StartDialog,
   TicketView, TicketsView, WorkflowsView, WorkspaceMergedBanner,
 } from './screens';
@@ -167,13 +165,16 @@ export function AppShell() {
   // The New workflow dialog.
   const [creatingWorkflow, setCreatingWorkflow] = useState<{ templateId?: string } | null>(null);
   const [chooserOpen, setChooserOpen] = useState(false);
+  // Where the chooser opens: under the tab strip's "+", or under the Sessions list's New (its ＋ on a phone).
+  const [chooserFromList, setChooserFromList] = useState(false);
   const [renamingTabId, setRenamingTabId] = useState<string | null>(null);
-  // Phones: the tab overview (⧉), the workspace being renamed in the top bar, and the New workspace field on
-  // `/sessions` (from ⋯).
+  // Phones: the tab overview (⧉) and the workspace being renamed in the top bar. The New workspace field on `/sessions`
+  // (from the Workspaces heading's "+", or ⋯ on a phone).
   const [overviewOpen, setOverviewOpen] = useState(false);
   const [renamingWorkspace, setRenamingWorkspace] = useState(false);
   const [addingWorkspace, setAddingWorkspace] = useState(false);
   const newWorkspaceButton = useRef<HTMLButtonElement>(null);
+  const newSessionButton = useRef<HTMLButtonElement>(null);
   const [helpOpen, setHelpOpen] = useState(false);
   const [reportingBug, setReportingBug] = useState(false);
   const [rightOpen, setRightOpen] = useRightPanelOpen();
@@ -523,7 +524,8 @@ export function AppShell() {
   }, [projectList]);
   // Stable handlers for the memoized views below (PDT-454).
   const closeSheet = useCallback(() => setSheetOpen(false), []);
-  const openChooser = useCallback(() => setChooserOpen(true), []);
+  const openChooser = useCallback(() => { setChooserFromList(false); setChooserOpen(true); }, []);
+  const openChooserFromList = () => { setChooserFromList(true); setChooserOpen(true); };
   const openOverview = useCallback(() => setOverviewOpen(true), []);
   const toggleBottomMax = useCallback(() => setBottomMax((m) => !m), []);
   const wsRefresh = ws.refresh;
@@ -602,7 +604,7 @@ export function AppShell() {
         await ws.focusItem({ kind: 'session', id: s.id }, s.projectId);
       });
     },
-    openChooser: () => { setView('sessions'); setChooserOpen(true); },
+    openChooser: () => { setView('sessions'); openChooser(); },
     renameTab: (t) => { ws.selectTab(t); setRenamingTabId(t.id); },
     closeTab: (t) => void runAction(() => ws.closeTab(t)),
     moveTab: (t, workspaceId) => void runAction(() => ws.moveTab(t, workspaceId)),
@@ -648,10 +650,11 @@ export function AppShell() {
     : [];
 
   const list: ReactNode = view === 'sessions' ? (
-    // The Sidebar has its own section headings (Workspaces, Agents). A phone makes workspaces from the top bar's ⋯.
+    // New starts a session (the floating ＋ on a phone). New workspace is the "+" on the Sidebar's Workspaces heading
+    // (the top bar's ⋯ on a phone).
     <>
-      <ListColumnHeader title={label} newLabel="New workspace" newRef={newWorkspaceButton}
-        {...(phone ? {} : { onNew: () => setAddingWorkspace(true) })} />
+      <ListColumnHeader title={label} newLabel="New session" newRef={newSessionButton}
+        onNew={openChooserFromList} newDisabled={ws.projects.length === 0} />
       {ws.projectsLoaded && ws.projects.length === 0 && (
         <EmptyState action={<Button size="sm" onClick={() => { setSheetOpen(false); setAddingProject(true); }}>Add a project</Button>}>
           No projects yet.
@@ -666,8 +669,6 @@ export function AppShell() {
         adding={addingWorkspace}
         onAddingChange={setAddingWorkspace}
         newButton={newWorkspaceButton}
-        // The chooser opens under the tab strip's "+", which a phone's list screen doesn't show.
-        {...(phone ? {} : { onNewTab: openChooser })}
       />
     </>
   ) : view === 'inbox' ? (
@@ -745,17 +746,6 @@ export function AppShell() {
     await ws.deleteWorkspace(w.id);
     goBack(routePath(viewRoute('sessions')));
   });
-  // A conversation with the host's default agent, in the drawer's project (else the first), in its main checkout.
-  const newConversation = () => {
-    const projectId = ws.projects.find((p) => p.id === stored.projectId)?.id ?? ws.projects[0]?.id;
-    if (!projectId) return;
-    void runAction(async () => {
-      const s = await api.createSession(newSession(projectId, null, choiceFor(defaults.agent, 'conversation'), { permissionMode: defaults.sessionPermissionMode }));
-      void invalidateSessions(qc, s.projectId);
-      await ws.refresh();
-      await ws.focusItem({ kind: 'session', id: s.id }, s.projectId);
-    });
-  };
   const phoneTitle: ReactNode = setupShown ? 'Get started' : view === 'tickets' && !detail ? (
     <Button variant="ghost" size="sm" aria-label="Projects and filters" aria-haspopup="dialog" onClick={() => setSheetOpen(true)} className="min-w-0 font-medium">
       <span className="truncate">{ticketsProject ? `${label} · ${ticketsProject.key}` : label}</span>
@@ -795,7 +785,6 @@ export function AppShell() {
     ] : view === 'sessions' && detail ? workspaceActions()
     : view === 'sessions' ? [
       { label: 'New workspace', onSelect: () => setAddingWorkspace(true) },
-      { label: 'New conversation', onSelect: newConversation, disabled: ws.projects.length === 0 },
     ] : [];
   const hasShellActions = !setupShown && (view === 'pm' || view === 'sessions');
   const phoneActions: TopBarActions | null = hasShellActions || screenActions
@@ -901,10 +890,10 @@ export function AppShell() {
         {view === 'sessions' && !phoneList && !setupShown && mergedTicketId && (
           <Suspense fallback={null}><WorkspaceMergedBanner key={mergedTicketId} ticketId={mergedTicketId} /></Suspense>
         )}
-        {chooserOpen && view === 'sessions' && <NewTabChooser ws={ws} onClose={() => setChooserOpen(false)} anchor={plusRef} />}
+        {chooserOpen && view === 'sessions' && <NewTabChooser ws={ws} onClose={() => setChooserOpen(false)} anchor={chooserFromList ? newSessionButton : plusRef} />}
         {helpOpen && <KeyHelp onClose={() => setHelpOpen(false)} onReportBug={() => { setHelpOpen(false); setReportingBug(true); }} />}
         {reportingBug && (
-          <BugReportDialog onClose={() => setReportingBug(false)} onOpenSettings={() => { setReportingBug(false); showProjectSettings(null); }} />
+          <Suspense fallback={null}><BugReportDialog onClose={() => setReportingBug(false)} onOpenSettings={() => { setReportingBug(false); showProjectSettings(null); }} /></Suspense>
         )}
         <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} items={items} onQueryChange={setPaletteQuery} />
         {newTicket && (
@@ -938,7 +927,7 @@ export function AppShell() {
           /></Suspense>
         )}
         {addingProject && (
-          <AddProjectDialog
+          <Suspense fallback={null}><AddProjectDialog
             mode={addMode}
             onClose={() => { setAddingProject(false); setAddMode('path'); }}
             onAdded={(p) => {
@@ -958,7 +947,7 @@ export function AppShell() {
                 if (home) ws.selectWorkspace(home.id);
               });
             }}
-          />
+          /></Suspense>
         )}
         {!(bottomOpen && bottomMax) && (
           <div
@@ -988,7 +977,7 @@ export function AppShell() {
               // The scroller isn't positioned, so a list's floating ＋ (Notes, Documents) is placed in the outer box and
               // stays put while the list scrolls; the padding keeps the last row clear of it (and the search off the top bar).
               <div className="relative flex min-h-0 flex-1 flex-col">
-                <div className={cn('flex-1 overflow-auto px-1', (view === 'notes' || view === 'documents') && 'pt-2 pb-20')}>
+                <div className={cn('flex-1 overflow-auto px-1', (view === 'notes' || view === 'documents') && 'pt-2 pb-20', view === 'sessions' && 'pb-20')}>
                   {list}
                   {view === 'workflows' && creatingWorkflow && (
                     <Suspense fallback={null}><NewWorkflowDialog projects={ws.projects} templateId={creatingWorkflow.templateId}

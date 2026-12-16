@@ -654,20 +654,7 @@ async fn a_slow_fetch_in_one_project_holds_up_no_other_start() {
 async fn a_slow_worktree_holds_up_no_other_start_in_the_project() {
     let tmp = tempfile::tempdir().unwrap();
     let env = setup(tmp.path()).await;
-    let (entered, release) = (tmp.path().join("hook-entered"), tmp.path().join("hook-release"));
-    let [mark, go] = [&entered, &release].map(|p| p.to_string_lossy().replace('\\', "/"));
-    // Only the slow ticket's worktree waits (the hook runs in the new worktree).
-    let script = format!(
-        "#!/bin/sh\ncase \"$PWD\" in *slow*) touch '{mark}'; while [ ! -e '{go}' ]; do sleep 0.05; done;; esac\n"
-    );
-    let hook = env.repo.join(".git").join("hooks").join("post-checkout");
-    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
-    std::fs::write(&hook, script).unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
+    let (entered, release) = slow_hook(&env, tmp.path());
     let slow = ticket(&env, json!({"title": "Slow", "stage": "ready"})).await;
     let quick = ticket(&env, json!({"title": "Quick", "stage": "ready"})).await;
     let no_session = json!({"agent": "claude", "noSession": true});
@@ -691,6 +678,104 @@ async fn a_slow_worktree_holds_up_no_other_start_in_the_project() {
     assert_eq!(t["attempts"].as_array().unwrap().len(), 1, "{t}");
     let (_, wts) = call(&env.app, "GET", &format!("/api/projects/{}/worktrees", env.pid), None).await;
     assert_eq!(wts.as_array().unwrap().len(), 2, "one worktree each: {wts}");
+    env.state.ptys.shutdown().await;
+}
+
+/// A post-checkout hook that waits in a new worktree whose path has "slow" in it: it touches the first file on
+/// entering and waits for the second.
+fn slow_hook(env: &Env, tmp: &Path) -> (PathBuf, PathBuf) {
+    let (entered, release) = (tmp.join("hook-entered"), tmp.join("hook-release"));
+    let [mark, go] = [&entered, &release].map(|p| p.to_string_lossy().replace('\\', "/"));
+    let script = format!(
+        "#!/bin/sh\ncase \"$PWD\" in *slow*) touch '{mark}'; while [ ! -e '{go}' ]; do sleep 0.05; done;; esac\n"
+    );
+    let hook = env.repo.join(".git").join("hooks").join("post-checkout");
+    std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
+    std::fs::write(&hook, script).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    (entered, release)
+}
+
+/// PDT-920: with a branch template, a second Start of a ticket while the first makes its worktree waits for that
+/// worktree instead of making `fix/slow-2`, and is refused once the first is done: one worktree, one branch.
+#[tokio::test]
+async fn two_starts_of_a_templated_ticket_make_one_worktree() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    let (st, v) = call(
+        &env.app,
+        "PUT",
+        &format!("/api/projects/{}/branch-names", env.pid),
+        Some(json!({"template": "fix/{slug}"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (entered, release) = slow_hook(&env, tmp.path());
+    let slow = ticket(&env, json!({"title": "Slow", "stage": "ready"})).await;
+    let no_session = json!({"agent": "claude", "noSession": true});
+    let start_slow = || {
+        let (app, body, slow) = (env.app.clone(), no_session.clone(), slow.clone());
+        tokio::spawn(async move { call(&app, "POST", &format!("/api/tickets/{slow}/start"), Some(body)).await })
+    };
+    let first = start_slow();
+    wait_until("the slow worktree's hook", async || entered.exists()).await;
+    let again = start_slow();
+    // The second Start is waiting for the first's worktree (or would be making its own by now).
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    std::fs::write(&release, "").unwrap();
+    let (a, b) = (first.await.unwrap(), again.await.unwrap());
+    let mut codes = [a.0, b.0];
+    codes.sort();
+    assert_eq!(codes, [StatusCode::CREATED, StatusCode::CONFLICT], "{} / {}", a.1, b.1);
+    let t = get_ticket(&env, &slow).await;
+    assert_eq!(t["attempts"].as_array().unwrap().len(), 1, "{t}");
+    assert_eq!(t["attempts"][0]["branch"], "fix/slow", "{t}");
+    let (_, wts) = call(&env.app, "GET", &format!("/api/projects/{}/worktrees", env.pid), None).await;
+    let branches: Vec<_> = wts.as_array().unwrap().iter().map(|w| s(&w["branch"]).to_string()).collect();
+    assert_eq!(branches, ["fix/slow"], "{wts}");
+    assert!(!pdt_git::branch_exists(&env.repo, "fix/slow-2"), "no second branch");
+    env.state.ptys.shutdown().await;
+}
+
+/// PDT-920: a Start refused after making its worktree (the project's cap reached meanwhile) removes the worktree and
+/// the branch it made, so the next Start gets the same name.
+#[tokio::test]
+async fn a_start_refused_after_making_its_worktree_removes_it() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    let body = json!({"agentCredentials": null, "runOverrides": null, "maxRunningAttempts": 1});
+    let (st, v) = call(&env.app, "PUT", &format!("/api/projects/{}/settings", env.pid), Some(body)).await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (st, v) = call(
+        &env.app,
+        "PUT",
+        &format!("/api/projects/{}/branch-names", env.pid),
+        Some(json!({"template": "fix/{slug}"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK, "{v}");
+    let (entered, release) = slow_hook(&env, tmp.path());
+    let slow = ticket(&env, json!({"title": "Slow", "stage": "ready"})).await;
+    let quick = ticket(&env, json!({"title": "Quick", "stage": "ready"})).await;
+    let no_session = json!({"agent": "claude", "noSession": true});
+    let first = {
+        let (app, body, slow) = (env.app.clone(), no_session.clone(), slow.clone());
+        tokio::spawn(async move { call(&app, "POST", &format!("/api/tickets/{slow}/start"), Some(body)).await })
+    };
+    wait_until("the slow worktree's hook", async || entered.exists()).await;
+    let (st, v) = start(&env, &quick, no_session.clone()).await;
+    std::fs::write(&release, "").unwrap();
+    assert_eq!(st, StatusCode::CREATED, "{v}");
+    let (st, v) = first.await.unwrap();
+    assert_eq!((st, s(&v["code"])), (StatusCode::CONFLICT, "start_blocked"), "{v}");
+    let (_, wts) = call(&env.app, "GET", &format!("/api/projects/{}/worktrees", env.pid), None).await;
+    let branches: Vec<_> = wts.as_array().unwrap().iter().map(|w| s(&w["branch"]).to_string()).collect();
+    assert_eq!(branches, ["fix/quick"], "{wts}");
+    assert!(!pdt_git::branch_exists(&env.repo, "fix/slow"), "the branch it made is gone");
     env.state.ptys.shutdown().await;
 }
 

@@ -24,6 +24,9 @@ pub struct AttemptInfo {
     pub merge_requested: bool,
     /// A workflow's merge was refused for something its agent can fix (PDT-139, sticky).
     pub merge_refused: bool,
+    /// The base branch the user confirmed with their Merge… of a pull request retargeted from the attempt's base
+    /// (PDT-883); forgotten with `merge_requested`.
+    pub merge_base: Option<String>,
     /// PDT named the branch from the project's template (true) or was given the name (false); None for attempts
     /// from before PDT recorded it (PDT-594).
     pub branch_named: Option<bool>,
@@ -35,7 +38,7 @@ const ATTEMPT_SELECT: &str = "SELECT a.id, a.ticket_id, a.branch, a.base_branch,
                               a.ended_at, a.last_head, a.workspace_id FROM attempts a";
 const ATTEMPT_INFO_SELECT: &str = "SELECT a.id, a.ticket_id, a.branch, a.base_branch, a.worktree_id, a.state, \
                                    a.created_at, a.ended_at, a.last_head, a.workspace_id, a.base_commit, a.own_commits, \
-                                   a.finish_on_merge, a.finish_delete_branch, a.merge_requested, a.merge_refused, a.branch_named, t.project_id, COALESCE(p.key, '') AS pkey, t.number, p.repo_path, \
+                                   a.finish_on_merge, a.finish_delete_branch, a.merge_requested, a.merge_refused, a.merge_base, a.branch_named, t.project_id, COALESCE(p.key, '') AS pkey, t.number, p.repo_path, \
                                    w.path AS worktree_path, w.instance_id AS worktree_instance \
                                    FROM attempts a JOIN tickets t ON t.id = a.ticket_id \
                                    JOIN projects p ON p.id = t.project_id LEFT JOIN worktrees w ON w.id = a.worktree_id";
@@ -66,6 +69,7 @@ fn to_attempt_info(r: &SqliteRow) -> Result<AttemptInfo, StoreError> {
         finish_delete_branch: r.try_get::<i64, _>("finish_delete_branch")? != 0,
         merge_requested: r.try_get::<i64, _>("merge_requested")? != 0,
         merge_refused: r.try_get::<i64, _>("merge_refused")? != 0,
+        merge_base: r.try_get("merge_base")?,
         branch_named: r.try_get::<Option<i64>, _>("branch_named")?.map(|n| n != 0),
         instance_id: r.try_get("worktree_instance")?,
     })
@@ -376,6 +380,16 @@ impl Store {
         Ok(r.rows_affected() > 0)
     }
 
+    /// Records the base the user's Merge… confirmed (PDT-883), None for one that confirmed none.
+    pub async fn set_attempt_merge_base(&self, id: &str, base: Option<&str>) -> Result<bool, StoreError> {
+        let r = sqlx::query("UPDATE attempts SET merge_base = ? WHERE id = ?")
+            .bind(base)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
     /// Records that a workflow's merge was refused for something the attempt's agent can fix (PDT-139). True when it
     /// was news. Not while it is set to merge (that says more).
     pub async fn set_attempt_merge_refused(&self, id: &str) -> Result<bool, StoreError> {
@@ -392,7 +406,7 @@ impl Store {
     /// when either was set.
     pub async fn clear_attempt_merge_requested(&self, id: &str) -> Result<bool, StoreError> {
         let r = sqlx::query(
-            "UPDATE attempts SET merge_requested = 0, merge_refused = 0 WHERE id = ? AND \
+            "UPDATE attempts SET merge_requested = 0, merge_refused = 0, merge_base = NULL WHERE id = ? AND \
              (merge_requested = 1 OR merge_refused = 1)",
         )
         .bind(id)

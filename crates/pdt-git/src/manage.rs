@@ -75,18 +75,7 @@ impl Unpushed {
 /// [`Unpushed`] for the checkout at `dir`.
 pub fn unpushed(dir: &Path) -> Result<Unpushed, GitError> {
     let out = run(dir, &["-c", "core.quotepath=off", "status", "--porcelain=v1", "-z", "--untracked-files=no"])?;
-    let mut changed = Vec::new();
-    let mut parts = out.split('\0');
-    while let Some(e) = parts.next() {
-        if e.len() < 4 {
-            continue;
-        }
-        let (code, path) = e.split_at(3);
-        if code.starts_with('R') || code.starts_with('C') {
-            parts.next(); // the original name of a rename or copy
-        }
-        changed.push(path.to_string());
-    }
+    let changed = porcelain_entries(&out).into_iter().map(|(path, _)| path).collect();
     let tracking = |args: &[&str]| match git_with_env(dir, args, &[]) {
         Ok(Ok(s)) if !s.is_empty() => Some(s),
         _ => None,
@@ -163,20 +152,26 @@ pub fn list_files(checkout: &Path, dir: &str) -> Result<Vec<String>, GitError> {
 pub fn status(checkout: &Path, dir: &str) -> Result<Vec<(String, String)>, GitError> {
     let spec = pathspec(dir);
     let out = run(checkout, &["status", "--porcelain=v1", "-z", "--untracked-files=all", "--", &spec])?;
+    Ok(porcelain_entries(&out))
+}
+
+/// `(path, code)` for each entry of `git status --porcelain=v1 -z` output, the code trimmed (`M`, `R`, `??`, ...).
+/// A rename or copy, staged (`R `) or in the working tree (` R`), is followed by its original name, which is skipped.
+fn porcelain_entries(out: &str) -> Vec<(String, String)> {
     let mut entries = Vec::new();
     let mut parts = out.split('\0');
     while let Some(e) = parts.next() {
-        if e.len() < 4 {
+        let (Some(code), Some(path)) = (e.get(..3), e.get(3..)) else { continue };
+        if path.is_empty() {
             continue;
         }
-        let (code, path) = e.split_at(3);
-        let code = code.trim().to_string();
-        if code.starts_with('R') || code.starts_with('C') {
+        let code = code.trim();
+        if code.contains(['R', 'C']) {
             parts.next(); // the original name of a rename or copy
         }
-        entries.push((path.to_string(), code));
+        entries.push((path.to_string(), code.to_string()));
     }
-    Ok(entries)
+    entries
 }
 
 #[cfg(test)]
@@ -290,6 +285,39 @@ mod tests {
         assert_eq!((up.upstream.as_deref(), up.ahead), (Some("origin/topic"), 0), "{up:?}");
         git(&dir, &["commit", "-q", "--allow-empty", "-m", "c"]);
         assert_eq!(unpushed(&dir).unwrap().ahead, 1);
+    }
+
+    /// A rename git sees only in the working tree prints as ` R` (R second); its original name must be skipped, not
+    /// read as an entry, even when cutting it at byte 3 would split a character (PDT-896).
+    #[test]
+    fn renames_in_the_working_tree_skip_the_original_name() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("work");
+        repo(&dir);
+        for old in ["abé.txt", "plain-old.txt"] {
+            std::fs::write(dir.join(old), format!("{old}\n")).unwrap();
+        }
+        git(&dir, &["add", "."]);
+        git(&dir, &["commit", "-q", "-m", "files"]);
+        std::fs::rename(dir.join("abé.txt"), dir.join("new.txt")).unwrap();
+        std::fs::rename(dir.join("plain-old.txt"), dir.join("plain-new.txt")).unwrap();
+        git(&dir, &["add", "-N", "new.txt", "plain-new.txt"]);
+
+        let mut changed = unpushed(&dir).unwrap().changed;
+        changed.sort();
+        assert_eq!(changed, ["new.txt", "plain-new.txt"]);
+        let mut st = status(&dir, "").unwrap();
+        st.sort();
+        assert_eq!(st, [("new.txt".into(), "R".into()), ("plain-new.txt".into(), "R".into())]);
+    }
+
+    #[test]
+    fn porcelain_entries_read_every_rename_and_copy_form() {
+        let out = "R  a.txt\0abé.txt\0 R b.txt\0abé.txt\0RM c.txt\0old-c.txt\0C  d.txt\0e.txt\0 M f.txt\0?? g.txt\0";
+        let paths: Vec<_> = porcelain_entries(out).into_iter().map(|(p, c)| format!("{c}:{p}")).collect();
+        assert_eq!(paths, ["R:a.txt", "R:b.txt", "RM:c.txt", "C:d.txt", "M:f.txt", "??:g.txt"]);
+        // Malformed input never panics: a cut through a multibyte character is skipped.
+        assert!(porcelain_entries("abé.txt\0é\0").is_empty());
     }
 
     fn same(a: &Path, b: &Path) -> bool {

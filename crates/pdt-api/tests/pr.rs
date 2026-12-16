@@ -852,6 +852,49 @@ async fn merge_refuses_a_pr_whose_head_is_not_the_branchs() {
     env.state.ptys.shutdown().await;
 }
 
+/// PDT-883: a pull request retargeted from the attempt's base merges only through the user's Merge… that confirms the
+/// new base; an automated merge, or one confirming another base, is refused.
+#[tokio::test]
+async fn a_retargeted_pr_merges_only_into_the_base_the_user_confirms() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    let attempt = ticket(&env).await["attempt"]["id"].as_str().unwrap().to_string();
+    env.gh.set_pr(BRANCH, Some(ChangeRequest { base_branch: "release".into(), ..pr_at(&env) }));
+    env.gh.set_runs(BRANCH, vec![run_at(&env, 7, CiState::Passed)]);
+    pdt_api::refresh_prs(&env.state).await;
+    let url = format!("/api/attempts/{attempt}/merge");
+    let (_, v) = call(&env.app, "GET", &url, None).await;
+    assert_eq!(
+        (v["problem"].as_str(), v["base"].as_str(), v["attemptBase"].as_str()),
+        (Some("retargeted"), Some("release"), Some("main")),
+        "{v}"
+    );
+
+    for body in [
+        json!({"by": "agent"}),
+        json!({"by": "agent", "base": "release"}),
+        json!({"by": "user"}),
+        json!({"by": "user", "base": "main"}),
+    ] {
+        let (s, v) = call(&env.app, "POST", &url, Some(body.clone())).await;
+        assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("retargeted")), "{body}: {v}");
+    }
+    assert_eq!(merges(&env), 0, "nothing merged");
+
+    // A draft says so first: confirming the base wouldn't merge it.
+    env.gh.set_pr(BRANCH, Some(ChangeRequest { base_branch: "release".into(), draft: true, ..pr_at(&env) }));
+    pdt_api::refresh_prs(&env.state).await;
+    let (_, v) = call(&env.app, "GET", &url, None).await;
+    assert_eq!(v["problem"], "pr_not_mergeable", "{v}");
+    env.gh.set_pr(BRANCH, Some(ChangeRequest { base_branch: "release".into(), ..pr_at(&env) }));
+    pdt_api::refresh_prs(&env.state).await;
+
+    let (s, v) = call(&env.app, "POST", &url, Some(json!({"by": "user", "base": "release"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(merges(&env), 1);
+    env.state.ptys.shutdown().await;
+}
+
 /// A merge the forge failed is GitHub's failure (502), not a conflict in PDT's state (PDT-656).
 #[tokio::test]
 async fn a_merge_the_forge_fails_is_a_bad_gateway() {

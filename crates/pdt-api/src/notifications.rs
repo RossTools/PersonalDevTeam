@@ -12,12 +12,13 @@
 //! pass after they end makes one summary.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use crate::workflow::nodes::notification_levels::{KIND as LEVELS_KIND, Levels, LevelsConfig};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::Stream;
@@ -330,8 +331,10 @@ async fn sync_inner(st: &AppState) -> Result<(), ApiError> {
     crate::inbox::settle_notices(st, None).await;
     let now = now_ms();
     let cfg = rules(st).await;
+    // Only the kinds this pass clears: the others stay live until pruned.
+    let synced: Vec<K> = K::ALL.into_iter().filter(|k| k.cleared_by_sync()).collect();
     let live: HashMap<String, Notification> =
-        st.store.live_notifications().await?.into_iter().map(|n| (n.dedupe_key.clone(), n)).collect();
+        st.store.live_notifications(&synced).await?.into_iter().map(|n| (n.dedupe_key.clone(), n)).collect();
     let mut wanted: HashSet<String> = HashSet::new();
 
     // Sessions: waiting on the user, or a turn left unseen. A conversation with an open approval is the approval's.
@@ -480,15 +483,17 @@ async fn sync_inner(st: &AppState) -> Result<(), ApiError> {
         wanted.insert(key);
     }
 
-    // What went away.
+    // What went away. An exited session's row goes once it is running again or removed.
+    let exited: Vec<String> =
+        live.values().filter(|n| n.kind == K::SessionExited).filter_map(|n| n.session_id.clone()).collect();
+    let statuses = st.store.session_statuses(&exited).await?;
     for (key, n) in &live {
         let gone = match n.kind {
             K::SessionNeedsYou | K::SessionTurnEnded => !wanted.contains(key),
             k if k.inbox_owned() => !wanted.contains(key),
-            K::SessionExited => match &n.session_id {
-                Some(id) => st.store.get_session(id).await?.is_none_or(|s| s.status == SessionStatus::Running),
-                None => true,
-            },
+            K::SessionExited => {
+                n.session_id.as_ref().is_none_or(|id| statuses.get(id).is_none_or(|s| *s == SessionStatus::Running))
+            }
             K::PrConflict | K::PrQueueLeft => pr_fixed(st, n),
             K::HostLoopStale | K::TodoDue => !wanted.contains(key),
             _ => false,
@@ -660,7 +665,7 @@ pub(crate) async fn list(
 }
 
 /// `POST /api/notifications/{id}/read`.
-pub(crate) async fn read(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn read(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     if !st.store.read_notification(&id, now_ms()).await? {
         return Err(ApiError::not_found("notification"));
     }
@@ -679,7 +684,10 @@ pub(crate) async fn read_all(
 
 /// `POST /api/notifications/{id}/clear`: the user clears one Update from the Inbox (PDT-224). Needs-you rows are
 /// cleared by their cause, never here.
-pub(crate) async fn clear_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn clear_one(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     if !st.store.dismiss_notification(&id, now_ms()).await? {
         return match st.store.get_notification(&id).await? {
             Some(_) => Err(ApiError::conflict(codes::NEEDS_YOU, "only Updates can be cleared; this one waits on you")),

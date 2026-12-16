@@ -2,12 +2,13 @@
 
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use crate::run_manager;
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::ws::WebSocketUpgrade;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use pdt_core::brand::PROJECT_CONFIG_FILE;
@@ -82,7 +83,7 @@ fn check_os(def: &RunDef, os: &str, place: &str) -> Result<(), ApiError> {
 /// `GET /api/projects/{id}/runs?ended=` (`ended` as for sessions, [`crate::sessions::RecentQuery`]).
 pub(crate) async fn list(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     crate::extract::ApiQuery(q): crate::extract::ApiQuery<crate::sessions::RecentQuery>,
 ) -> Result<Json<Vec<Run>>, ApiError> {
     st.project(&id).await?;
@@ -96,13 +97,13 @@ pub(crate) async fn list_active(State(st): State<AppState>) -> Result<Json<Vec<R
     Ok(Json(st.store.list_active_runs().await?))
 }
 
-pub(crate) async fn get_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Run>, ApiError> {
+pub(crate) async fn get_one(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<Run>, ApiError> {
     Ok(Json(load(&st, &id).await?))
 }
 
 pub(crate) async fn branches(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<Branch>>, ApiError> {
     let p = st.project(&id).await?;
     if !p.has_repo() {
@@ -285,7 +286,7 @@ async fn attempt_placement(
 /// project's.
 pub(crate) async fn create(
     State(st): State<AppState>,
-    Path(project_id): Path<String>,
+    ApiPath(project_id): ApiPath<String>,
     headers: HeaderMap,
     payload: Result<Json<NewRun>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Run>), ApiError> {
@@ -473,7 +474,7 @@ async fn create_remote(
     Ok((if again { StatusCode::OK } else { StatusCode::CREATED }, Json(run)))
 }
 
-pub(crate) async fn stop(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn stop(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     load(&st, &id).await?;
     if !run_manager::stop(&st, &id, None).await {
         return Err(still_stopping());
@@ -483,7 +484,7 @@ pub(crate) async fn stop(State(st): State<AppState>, Path(id): Path<String>) -> 
 
 pub(crate) async fn restart(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     ApiBytes(body): ApiBytes,
 ) -> Result<Json<Run>, ApiError> {
@@ -521,7 +522,10 @@ pub(crate) async fn restart(
     Ok(Json(run_manager::relaunch(&st, run, def).await?))
 }
 
-pub(crate) async fn reset_data(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn reset_data(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     let run = load(&st, &id).await?;
     if run.state.is_active() {
         return Err(ApiError::conflict(codes::RUN_ACTIVE, "stop the run before resetting its data"));
@@ -571,7 +575,7 @@ async fn remove_files(st: &AppState, id: &str) {
     .await;
 }
 
-pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let run = load(&st, &id).await?;
     if run.state.is_active() {
         return Err(ApiError::conflict(codes::RUN_ACTIVE, "stop the run before removing it"));
@@ -600,7 +604,7 @@ pub(crate) async fn stop_and_remove(st: &AppState, id: &str) -> Result<(), ApiEr
 
 pub(crate) async fn pty(
     State(st): State<AppState>,
-    Path((id, step)): Path<(String, String)>,
+    ApiPath((id, step)): ApiPath<(String, String)>,
     crate::extract::ApiQuery(params): crate::extract::ApiQuery<crate::pty_ws::PtyParams>,
     revoke: crate::identity_guard::Revoke,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,

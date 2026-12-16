@@ -357,15 +357,45 @@ fn issues_are_read_opened_commented_labelled_and_closed() {
     assert_eq!((d.id, d.closed), (3, false), "its id is its iid, what /duplicate names");
     assert_eq!(g.issue("team/app", 4).unwrap(), None);
     let new = NewIssue { title: "Crash".into(), body: "It fell over".into(), labels: vec!["bug".into(), "p1".into()] };
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"P1"}]"#);
     assert_eq!(g.create_issue("team/app", &new).unwrap().number, 6);
-    let body: Value = serde_json::from_str(t.sent()[3].body.as_deref().unwrap()).unwrap();
-    assert_eq!((body["labels"].as_str(), body["description"].as_str()), (Some("bug,p1"), Some("It fell over")));
+    assert_eq!(t.sent()[3].method, "GET", "the project's labels");
+    let body: Value = serde_json::from_str(t.sent()[4].body.as_deref().unwrap()).unwrap();
+    assert_eq!((body["labels"].as_str(), body["description"].as_str()), (Some("bug,P1"), Some("It fell over")));
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
     g.add_labels("team/app", 3, &["triaged".into()]).unwrap();
-    assert_eq!(t.sent()[4].body.as_deref(), Some(r#"{"add_labels":"triaged"}"#));
+    assert_eq!(t.sent()[5].method, "GET", "the project's labels");
+    assert_eq!(t.sent()[6].body.as_deref(), Some(r#"{"add_labels":"Triaged"}"#), "as the project spells it");
     g.close_issue("team/app", 2, CloseReason::Duplicate, Some(3)).unwrap();
-    assert_eq!(t.sent()[5].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
+    assert_eq!(t.sent()[7].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
     g.close_issue("team/app", 3, CloseReason::NotPlanned, None).unwrap();
-    assert_eq!(t.sent()[6].body.as_deref(), Some(r#"{"state_event":"close"}"#));
+    assert_eq!(t.sent()[8].body.as_deref(), Some(r#"{"state_event":"close"}"#));
+
+    // PDT-931: opening an issue checks its labels the same way, before anything is opened.
+    let before = t.sent().len();
+    let e = g.create_issue("team/app", &NewIssue { labels: vec!["bug, p1".into()], ..new.clone() }).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
+    assert_eq!(t.sent().len(), before, "refused before asking GitLab");
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"}]"#);
+    let e = g.create_issue("team/app", &NewIssue { labels: vec!["bgu".into()], ..new.clone() }).unwrap_err();
+    assert!(
+        matches!(&e, ForgeError::Refused(m) if m == "label `bgu` doesn't exist on team/app (close: `bug`)"),
+        "{e:?}"
+    );
+    assert_eq!(t.sent().last().unwrap().method, "GET", "no issue is opened");
+
+    // PDT-916: GitLab would make a label it lacks, and split one with a comma in two.
+    let before = t.sent().len();
+    let e = g.add_labels("team/app", 3, &["bug, p1".into()]).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
+    assert_eq!(t.sent().len(), before, "refused before asking GitLab");
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
+    let e = g.add_labels("team/app", 3, &["bgu".into()]).unwrap_err();
+    assert!(
+        matches!(&e, ForgeError::Refused(m) if m == "label `bgu` doesn't exist on team/app (close: `bug`)"),
+        "{e:?}"
+    );
+    assert_eq!(t.sent().last().unwrap().method, "GET", "nothing is added");
 }
 
 #[test]
@@ -716,10 +746,12 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
 
     let mut labelled = mr(7, "opened", "abc");
     labelled["labels"] = json!(["pdt", "ready"]);
-    t.ok("PUT", &m, &labelled.to_string());
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"pdt"},{"name":"ready"}]"#).ok("PUT", &m, &labelled.to_string());
     let now = g.label_change_request("team/app", 7, &["ready".into()], &["wip".into()]).unwrap();
     assert_eq!(now, ["pdt", "ready"]);
     assert_eq!(body(t.sent().last().unwrap()), json!({"add_labels": "ready", "remove_labels": "wip"}));
+    let e = g.label_change_request("team/app", 7, &[], &["a,b".into()]).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
 
     t.ok("GET", &m, &draft.to_string())
         .ok("GET", &format!("{API}/users?username=al"), r#"[{"id":11}]"#)
@@ -751,17 +783,49 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     g.resolve_review_thread("team/app", 7, "d1", true).unwrap();
     assert_eq!(body(t.sent().last().unwrap()), json!({"resolved": true}));
 
-    t.ok("GET", &m, &mr(7, "opened", "abc").to_string()).on("PUT", &format!("{m}/rebase"), Response::new(202, "{}"));
+    // The rebase runs in the background: it is read until done. It rewrites the branch, which agents are told.
+    assert!(g.update_rebases());
+    let rebasing = |sha: &str, busy: bool, error: Option<&str>| {
+        let mut v = mr(7, "opened", sha);
+        v["rebase_in_progress"] = json!(busy);
+        v["merge_error"] = json!(error);
+        v.to_string()
+    };
+    t.ok("GET", &m, &rebasing("abc", false, None))
+        .on("PUT", &format!("{m}/rebase"), Response::new(202, r#"{"rebase_in_progress":true}"#))
+        .ok("GET", &m, &rebasing("abc", true, None))
+        .ok("GET", &m, &rebasing("new", false, Some("an old failure")));
     g.update_change_request_branch("team/app", 7, Some("abc")).unwrap();
+    let urls = t.urls();
+    assert!(urls[urls.len() - 4].ends_with("/merge_requests/7?include_rebase_in_progress=true"), "{urls:?}");
+    assert!(urls[urls.len() - 3].ends_with("/rebase"), "{urls:?}");
+    // A conflict: GitLab says so once the rebase is done, and the head stays.
+    t.ok("GET", &m, &rebasing("abc", false, None)).on("PUT", &format!("{m}/rebase"), Response::new(202, "{}")).ok(
+        "GET",
+        &m,
+        &rebasing("abc", false, Some("Rebase failed: conflicts")),
+    );
+    let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("Rebase failed: conflicts")), "{e:?}");
+    // Still rebasing after every read: not done, so not reported as rebased.
+    t.ok("GET", &m, &rebasing("abc", false, None)).on("PUT", &format!("{m}/rebase"), Response::new(202, "{}"));
+    for _ in 0..crate::forge::REBASE_POLLS {
+        t.ok("GET", &m, &rebasing("abc", true, None));
+    }
+    let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
+    assert!(matches!(&e, ForgeError::NotReady(m) if m.contains("still rebasing !7")), "{e:?}");
     t.ok("GET", &m, &mr(7, "opened", "def").to_string());
+    let before = t.sent().len();
     let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
     assert!(matches!(&e, ForgeError::Refused(m) if m.contains("moved")), "{e:?}");
+    assert_eq!(t.sent().len(), before + 1, "no rebase asked for");
     t.ok("PUT", &m, "{}");
     g.reopen_change_request("team/app", 7).unwrap();
     assert_eq!(body(t.sent().last().unwrap()), json!({"state_event": "reopen"}));
 
     let issue = format!("{P}/issues/3");
-    t.ok("GET", &issue, r#"{"iid":3,"assignees":[{"id":3,"username":"bo"}]}"#)
+    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"P1"}]"#)
+        .ok("GET", &issue, r#"{"iid":3,"assignees":[{"id":3,"username":"bo"}]}"#)
         .ok("GET", &format!("{API}/users?username=al"), r#"[{"id":11}]"#)
         .ok("PUT", &issue, "{}");
     let edit = IssueEdit {
@@ -770,16 +834,19 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
         remove_labels: vec!["triage".into()],
         add_assignees: vec!["al".into()],
         remove_assignees: vec!["bo".into()],
-        state: Some(IssueStateChange::Close(CloseReason::NotPlanned)),
+        state: Some(IssueStateChange::Close(CloseReason::Completed)),
         ..Default::default()
     };
     g.edit_issue("team/app", 3, &edit).unwrap();
     assert_eq!(
         body(t.sent().last().unwrap()),
-        json!({"title": "Crash", "add_labels": "bug,p1", "remove_labels": "triage", "state_event": "close",
+        json!({"title": "Crash", "add_labels": "bug,P1", "remove_labels": "triage", "state_event": "close",
                "assignee_ids": [11]})
     );
     let before = t.sent().len();
+    // GitLab keeps no close reason: not planned is refused, not done as a plain close.
+    let not_planned = IssueEdit { state: Some(IssueStateChange::Close(CloseReason::NotPlanned)), ..edit };
+    assert!(matches!(g.edit_issue("team/app", 3, &not_planned), Err(ForgeError::Unsupported(_))));
     g.edit_issue("team/app", 3, &IssueEdit::default()).unwrap();
     assert_eq!(t.sent().len(), before, "nothing to change sends nothing");
 }

@@ -99,12 +99,24 @@ pub fn dependabot_semver_update(author: &str, title: &str) -> Option<UpdateType>
     })
 }
 
-/// Whether a Dependabot pull request updates a group of dependencies (`Bump the npm group with 3 updates`), from its
-/// title.
+/// Whether a Dependabot pull request updates a group of dependencies (`Bump the npm group with 3 updates`, or one
+/// dependency of a group: `Bump x from 1.2 to 1.3 in the npm group`), from its title. Dependabot takes only
+/// per-dependency commands on either (`@dependabot ignore x minor version`), never `ignore this … version`.
 pub fn dependabot_grouped(author: &str, title: &str) -> bool {
     let lower = title.to_ascii_lowercase();
     let words: Vec<&str> = lower.split_whitespace().collect();
-    author.eq_ignore_ascii_case(DEPENDABOT) && group_size(&words).is_some()
+    author.eq_ignore_ascii_case(DEPENDABOT) && (group_size(&words).is_some() || in_a_group(&words))
+}
+
+/// A group's update of one dependency, which its title names (`bump x from 1.2 to 1.3 in the npm group`, also
+/// `… in /web in the npm group`).
+fn in_a_group(words: &[&str]) -> bool {
+    let n = words.len();
+    n >= 4
+        && words[n - 1].trim_end_matches(['.', ',']) == "group"
+        && words[n - 4] == "in"
+        && words[n - 3] == "the"
+        && words.contains(&"from")
 }
 
 /// How many updates a grouped update's title says it has (`bump the npm group across 2 directories with 3 updates`).
@@ -209,6 +221,19 @@ mod tests {
         assert!(dependabot_grouped(DEPENDABOT, "deps: bump the cargo-minor-patch group with 2 updates"));
         assert!(!dependabot_grouped(DEPENDABOT, "Bump serde from 1.0.1 to 1.0.2"));
         assert!(!dependabot_grouped("al", "Bump the npm group with 3 updates"), "Dependabot's only");
+        // One dependency's update, in a group: still the group's.
+        assert!(dependabot_grouped(DEPENDABOT, "Bump vite from 5.4.1 to 5.4.2 in the npm group"));
+        assert!(dependabot_grouped(DEPENDABOT, "deps: bump vite from 5.4.1 to 5.4.2 in /web in the npm-minor group."));
+        assert!(!dependabot_grouped(DEPENDABOT, "Bump group from 1.0.0 to 1.1.0 in /web"), "a package called group");
+    }
+
+    /// A group's update of one dependency gives its bump by its title, as a single update does, but can't be ignored
+    /// as "this version".
+    #[test]
+    fn a_groups_single_update_is_read_from_its_title() {
+        let title = "Bump vite from 5.4.1 to 5.4.2 in the npm group";
+        assert_eq!(dependabot_update(DEPENDABOT, title, ""), Some(UpdateType::Patch));
+        assert_eq!(dependabot_semver_update(DEPENDABOT, title), None, "grouped");
     }
 
     #[test]

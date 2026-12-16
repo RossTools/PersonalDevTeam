@@ -4,16 +4,17 @@
 //! `issue_create` tool all come here; the issue is opened as the forge's login (the user's).
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use pdt_core::forge::ForgeKind;
 use pdt_core::github_issue::{GITHUB, issue_key, repo_id};
 use pdt_core::issue_link::LinkOrigin;
 use pdt_core::ticket::{Actor, By};
-use pdt_forge::{ForgeError, NewIssue};
+use pdt_forge::NewIssue;
 use pdt_store::StoredExternalLink;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -72,16 +73,6 @@ pub struct FiledIssue {
     pub ticket_key: Option<String>,
 }
 
-fn forge_error(e: ForgeError) -> ApiError {
-    match e {
-        ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
-        ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {
-            ApiError::upstream(codes::FORGE_ERROR, m)
-        }
-        ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
-    }
-}
-
 /// The project's forge, if it has one.
 async fn info(
     st: &AppState,
@@ -99,7 +90,7 @@ async fn info(
 /// `GET /api/projects/{id}/forge`: the project's forge; null when it has none.
 pub async fn forge(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Option<ProjectForgeInfo>>, ApiError> {
     Ok(Json(info(&st, &id).await?.map(|(i, _)| i)))
 }
@@ -108,7 +99,7 @@ pub async fn forge(
 /// (its UI token, PDT-204): it publishes as the user's login, so an agent files through `issue_create`, which asks.
 pub async fn create(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     body: Result<Json<NewForgeIssue>, JsonRejection>,
 ) -> Result<(StatusCode, Json<FiledIssue>), ApiError> {
@@ -157,7 +148,9 @@ pub(crate) async fn file(st: &AppState, project_id: &str, new: NewForgeIssue, by
     let (api, repo) = (f.api.clone(), f.repo.clone());
     let title_filed = title.clone();
     let ask = NewIssue { title, body: new.body, labels };
-    let issue = crate::routes::blocking(move || api.create_issue(&repo, &ask)).await?.map_err(forge_error)?;
+    let issue = crate::routes::blocking(move || api.create_issue(&repo, &ask))
+        .await?
+        .map_err(|e| crate::forge::api_error(e, codes::FORGE_ERROR, ""))?;
     let key = issue_key(&f.repo, issue.number);
     let mut ticket_key = None;
     if let Some(t) = ticket {

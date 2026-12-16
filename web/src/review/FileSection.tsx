@@ -18,7 +18,7 @@ import { readViewState, useViewKey, useViewState, writeViewState } from '../comm
 import { anchorLabel, linesOf, relocate, type Thread } from './anchors';
 import type { DiffAnchor, LineRange } from './CodeDiff';
 import { estimatedHeight, hiddenReason, useNearViewport } from './lazy';
-import { invalidateReview, useFileSides } from './queries';
+import { invalidateComments, useFileSides } from './queries';
 import { changesState } from './state';
 
 // CodeMirror and its merge view load the first time a diff is shown.
@@ -182,7 +182,7 @@ function FileDiff({ worktreeId, file, threads, mode, phone, composer, onComposer
   const sides = useFileSides(worktreeId, file);
   // The comment being written is kept as it is typed (ChangesView clears it when the composer closes or moves).
   const draftKey = useViewKey(changesState(worktreeId, 'composerText'));
-  const refresh = () => invalidateReview(qc, worktreeId);
+  const refresh = () => void invalidateComments(qc, worktreeId);
   const act = (f: () => Promise<unknown>) => runAction(async () => { await f(); refresh(); });
   // For a typed comment, reply or edit: a failure rejects, so the composer keeps the text and shows why.
   const save = async (f: () => Promise<unknown>) => { await f(); refresh(); };

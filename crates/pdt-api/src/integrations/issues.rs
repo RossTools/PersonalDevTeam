@@ -68,7 +68,7 @@ impl Action for IssueView {
                 .map(|c| {
                     // A bot's text is outside text too (PDT-415): it can relay what an outsider wrote.
                     let inside = c.collaborator && !c.is_bot;
-                    let mut out = CommentOut::from(c);
+                    let mut out = CommentOut::new(c, &fence);
                     if !inside {
                         out.body = fence.wrap(&out.body);
                     }

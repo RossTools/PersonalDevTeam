@@ -310,6 +310,10 @@ describe('ChangesView', () => {
     await within(login).findByText('Rename this');
     await userEvent.click(within(login).getAllByRole('button', { name: 'Delete' })[0]!);
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/review-comments/c1')).toBe(true));
+    const read = (path: string) => calls.filter((c) => c.method === 'GET' && c.path === path).length;
+    const changesRead = read('/api/worktrees/w1/changes');
+    // A comment write reads the comments again, not the changes (git, for nothing).
+    await waitFor(() => expect(read('/api/worktrees/w1/comments')).toBeGreaterThan(1));
     await userEvent.click(await screen.findByRole('button', { name: 'Undo' }));
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/comments')).toHaveLength(2));
     const posted = calls.filter((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/comments').map((c) => c.body);
@@ -317,6 +321,7 @@ describe('ChangesView', () => {
       { path: 'src/login.ts', side: 'new', line: 2, endLine: 3, lineText: 'B', body: 'Rename this' },
       { path: 'src/login.ts', side: 'new', line: 2, endLine: 2, lineText: 'gone line', body: 'And this', parentId: 'c3' },
     ]);
+    expect(read('/api/worktrees/w1/changes')).toBe(changesRead);
   });
 
   it('anchors a thread under its line in its own file, and a new comment goes to that file', async () => {
@@ -602,7 +607,7 @@ describe('ChangesView on a phone', () => {
 });
 
 const preview = (over: Partial<MergePreview> = {}): MergePreview => ({
-  method: 'local', branch: 'pdt/ALP-1-fix-login', base: 'main', commits: 2, problem: null, conflicts: [], baseCheckout: null, pr: null, held: null,
+  method: 'local', branch: 'pdt/ALP-1-fix-login', base: 'main', attemptBase: 'main', commits: 2, problem: null, conflicts: [], baseCheckout: null, pr: null, held: null,
   ...over,
 });
 
@@ -679,6 +684,24 @@ describe('MergeDialog', () => {
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(calls.find((c) => c.method === 'POST' && c.path === '/api/attempts/a1/merge')?.body).toEqual({ finishOnMerge: true, deleteBranch: true, by: 'user' });
     expect(await screen.findByText(/then ALP-1 moves to Done/)).toBeInTheDocument();
+  });
+
+  it('merges a retargeted pull request only into the base the user confirms (PDT-883)', async () => {
+    const pr = { number: 12, url: 'u', forge: 'GitHub', queue: false, queueName: 'merge queue', local: false, autoMerge: true };
+    const { calls, onClose } = open(preview({ method: 'forge', problem: 'retargeted', base: 'release', pr }), {
+      'POST /api/attempts/a1/merge': { outcome: 'queued', commit: null },
+    });
+    expect(await screen.findByText('The base branch changed')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Turn on auto-merge' })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Turn on auto-merge into release' }));
+    await waitFor(() => expect(onClose).toHaveBeenCalled());
+    expect(calls.find((c) => c.method === 'POST' && c.path === '/api/attempts/a1/merge')?.body).toEqual({ finishOnMerge: true, deleteBranch: false, base: 'release', by: 'user' });
+  });
+
+  it('says a retargeted merge PDT holds waits for CI', async () => {
+    const pr = { number: 12, url: 'u', forge: 'GitHub', queue: false, queueName: 'merge queue', local: false, autoMerge: false };
+    open(preview({ method: 'forge', problem: 'retargeted', base: 'release', pr }), {});
+    expect(await screen.findByRole('button', { name: 'Merge into release when CI passes' })).toBeInTheDocument();
   });
 
   it('names the forge and what it calls its merge queue', async () => {

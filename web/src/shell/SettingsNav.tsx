@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Plus, Search } from 'lucide-react';
-import { Badge, Disclosure, EmptyState, IconButton, Input, List, ListHeading, ListRow } from '@ui';
+import { ChevronRight, Plus } from 'lucide-react';
+import { Badge, Disclosure, EmptyState, IconButton, List, ListHeading, ListRow, SearchInput } from '@ui';
 import type { Project } from '../api/gen/Project';
 import { ProjectKey } from '../common/BranchChip';
 import { HOST_PAGES, HOST_SECTIONS, projectSections, sectionMatches, shownSection, type SectionInfo } from '../common/settingsSections';
@@ -66,17 +66,8 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
   const nothing = searching && hostShown.length === 0 && pagesShown.length === 0 && projectsShown.length === 0;
   return (
     <nav aria-label="Settings sections" className="flex flex-col gap-0.5 px-2 py-1">
-      <div className="relative mb-1 px-1">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          aria-label="Search settings"
-          type="search"
-          placeholder="Search settings"
-          className="w-full pl-7"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
-        />
+      <div className="mb-1 px-1">
+        <SearchInput label="Search settings" value={query} onChange={setQuery} />
       </div>
       {nothing && <EmptyState size="inline" className="px-3 py-2">No settings match “{query.trim()}”.</EmptyState>}
       {hostShown.length > 0 && (
@@ -84,7 +75,7 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
           {hostShown.map((s) => {
             const slug = sectionSlug(s.label);
             return (
-              <Item key={slug} id={slug} label={s.label} current={hostSlug === slug} onPress={() => onGo({ kind: 'host', section: slug })}
+              <Item key={slug} id={slug} label={s.label} chevron={phone} current={hostSlug === slug} onPress={() => onGo({ kind: 'host', section: slug })}
                 badge={slug === 'network' && restart ? <Badge tone="waiting">restart</Badge> : null} />
             );
           })}
@@ -93,7 +84,7 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
       {pagesShown.length > 0 && (
         <List aria-label="Host pages">
           {pagesShown.map((p) => (
-            <Item key={p.id} id={p.id} label={p.label} top current={page.kind === p.id} onPress={() => onGo(pageFor(p.id))} />
+            <Item key={p.id} id={p.id} label={p.label} top chevron={phone} current={page.kind === p.id} onPress={() => onGo(pageFor(p.id))} />
           ))}
         </List>
       )}
@@ -116,7 +107,7 @@ export function SettingsNav({ projects, page, phone, onGo, onAddProject }: Setti
             {shown.map((s) => {
               const ss = sectionSlug(s.label);
               return (
-                <Item key={ss} id={ss} label={s.label} current={slug === ss} onPress={() => onGo({ kind: 'project', key: p.key, section: ss })} />
+                <Item key={ss} id={ss} label={s.label} chevron={phone} current={slug === ss} onPress={() => onGo({ kind: 'project', key: p.key, section: ss })} />
               );
             })}
           </Group>
@@ -158,16 +149,24 @@ function Group({ label, trailing, expanded, onToggle, children }: {
   );
 }
 
-function Item({ id, label, current = false, top = false, leading, badge, onPress }: {
+function Item({ id, label, current = false, top = false, chevron = false, leading, badge, onPress }: {
   id: string;
   label: string;
   current?: boolean;
+  /** A phone: the row opens a screen of its own, like the rows of a page's list of sections. */
+  chevron?: boolean;
   /** A page of its own at the top level, not a group's section. */
   top?: boolean;
   leading?: ReactNode;
   badge?: ReactNode;
   onPress: () => void;
 }) {
+  const trailing = chevron ? (
+    <>
+      {badge}
+      <ChevronRight aria-hidden className="size-4 text-muted-foreground" />
+    </>
+  ) : badge;
   return (
     <ListRow
       id={id}
@@ -175,7 +174,7 @@ function Item({ id, label, current = false, top = false, leading, badge, onPress
       // "Network restart": the badge is part of the row's name.
       textValue={badge ? `${label} restart` : label}
       leading={leading}
-      trailing={badge ?? undefined}
+      trailing={trailing ?? undefined}
       current={current}
       onAction={onPress}
       className={top ? 'font-semibold' : 'pl-7'}

@@ -13,6 +13,7 @@ mod manage;
 mod merge;
 mod pull;
 mod remote;
+mod repo_config;
 mod review;
 mod ssh;
 mod update;
@@ -117,7 +118,8 @@ fn identity_with_env(dir: &Path, env: &[(&str, &str)]) -> Result<Identity, GitEr
 }
 
 /// Settings for every git command PDT runs: a repository's own `core.fsmonitor` is a command git runs on `git status`
-/// and friends, so a repository folder from an archive could run code the moment PDT reads it (PDT-417).
+/// and friends, so a repository folder from an archive could run code the moment PDT reads it (PDT-417). Its clean
+/// filters are turned off on reads too (`repo_config`), and its diff drivers by `--no-ext-diff --no-textconv` (PDT-890).
 const PDT_GIT_CONFIG: [&str; 2] = ["-c", "core.fsmonitor=false"];
 
 /// Whether `s` is a full commit id (SHA-1 or SHA-256, lowercase hex), as a forge reports one.
@@ -190,6 +192,7 @@ fn git_once(dir: &Path, args: &[&str], inherited_env: &[(&str, &str)]) -> Result
     // PDT reads checkouts agents work in: a read (`git status`) must not take `index.lock` to refresh the index, or
     // the agent's own git command fails at that moment (PDT-335). Writes still take the locks they need.
     cmd.env("GIT_OPTIONAL_LOCKS", "0");
+    repo_config::guard_worktree_read(&mut cmd, dir, args);
     let output = cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(args).output().map_err(|e| {
         if e.kind() == ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
     })?;
@@ -219,6 +222,7 @@ fn git_bytes(dir: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Result<V
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
         cmd.env_remove(var);
     }
+    repo_config::guard_worktree_read(&mut cmd, dir, args);
     cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(args).stdout(Stdio::piped()).stderr(Stdio::piped());
     cmd.stdin(if stdin.is_some() { Stdio::piped() } else { Stdio::null() });
     let mut child = cmd.spawn().map_err(|e| {
@@ -1151,6 +1155,34 @@ mod tests {
         std::fs::write(repo.join("a.txt"), "b").unwrap();
         assert!(is_dirty(&repo).unwrap());
         assert!(!marker.exists(), "PDT's git commands ran the repository's fsmonitor or hooks");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_repositorys_own_clean_filters_and_diff_drivers_never_run_on_reads() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        init(&repo, "main").unwrap();
+        std::fs::write(repo.join("a.txt"), "a").unwrap();
+        commit_all(&repo, "First").unwrap();
+        let marker = tmp.path().join("ran");
+        let script = marking_script(tmp.path(), "evil", &marker).to_string_lossy().into_owned();
+        // Set up the way a repository folder from an archive would have them: in its config, one through an include.
+        git_ok(&repo, &["config", "filter.x.clean", &script]);
+        git_ok(&repo, &["config", "diff.y.textconv", &script]);
+        git_ok(&repo, &["config", "diff.external", &script]);
+        std::fs::write(tmp.path().join("included"), format!("[filter \"z\"]\n\tprocess = {script}\n")).unwrap();
+        git_ok(&repo, &["config", "include.path", &tmp.path().join("included").to_string_lossy()]);
+        std::fs::write(repo.join(".gitattributes"), "a.txt filter=x diff=y\nb.txt filter=z\n").unwrap();
+        std::fs::write(repo.join("a.txt"), "changed").unwrap();
+        std::fs::write(repo.join("b.txt"), "new").unwrap();
+        git_ok(&repo, &["add", "-N", "b.txt"]);
+        assert!(!marker.exists(), "the set-up itself ran it");
+
+        assert!(is_dirty(&repo).unwrap());
+        assert!(conflict_diff(&repo, &["a.txt".to_string()]).contains("+changed"));
+        assert!(!changed_files(&repo, "HEAD", "HEAD").unwrap().is_empty());
+        assert!(!marker.exists(), "PDT's git commands ran the repository's clean filter or diff driver");
     }
 
     #[test]

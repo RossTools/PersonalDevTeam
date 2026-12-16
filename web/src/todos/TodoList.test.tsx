@@ -44,7 +44,7 @@ const titles = () => within(open()).getAllByRole('listitem').map((li) => li.getA
 /** Picks a scope from the header's dropdown. */
 async function scope(name: string) {
   await userEvent.click(screen.getByRole('button', { name: /^Scope: / }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`^(✓ )?${name}$`) }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`^${name}( Chosen)?$`) }));
 }
 
 function show(projectId: string | null = 'p1', openTicket = vi.fn(), focus: TodoFocus | null = null) {
@@ -60,6 +60,17 @@ function show(projectId: string | null = 'p1', openTicket = vi.fn(), focus: Todo
 function transfer() {
   const data: Record<string, string> = {};
   return { data, types: ['text/plain'], setData: (k: string, v: string) => { data[k] = v; }, getData: (k: string) => data[k] ?? '', effectAllowed: 'all', dropEffect: 'none' };
+}
+
+/** The server's list, which deletes take todos out of. */
+function stubDeletable() {
+  let live = [...list];
+  const gone = (id: string) => { live = live.filter((t) => t.id !== id); };
+  calls = stubApi({
+    'GET /api/todos': () => live,
+    'DELETE /api/todos/a': () => gone('a'),
+    'DELETE /api/todos/d': () => gone('d'),
+  });
 }
 
 describe('TodoList', () => {
@@ -95,6 +106,26 @@ describe('TodoList', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Actions for Todo a' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/todos/a')).toBe(true));
+  });
+
+  it('keeps focus in the list when a row is deleted', async () => {
+    stubDeletable();
+    show();
+    await screen.findByText('Todo a');
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Todo a' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete' }));
+    // The row in its place takes focus, not the page.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Done: Todo b' })));
+  });
+
+  it('keeps focus in the list when Completed is cleared', async () => {
+    stubDeletable();
+    show();
+    await userEvent.click(await screen.findByRole('button', { name: 'Completed · 1' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Completed' })).toBeNull());
+    // The last open row, next to where Completed was.
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('checkbox', { name: 'Done: Todo c' })));
   });
 
   it('shows project and ticket chips, and the ticket chip opens the ticket', async () => {
@@ -596,6 +627,20 @@ describe('TodoList with due dates', () => {
       await act(async () => { vi.advanceTimersByTime(900); });
       await waitFor(() => expect(screen.queryByRole('list', { name: 'No date todos' })).toBeNull());
       expect(screen.getByRole('button', { name: 'Completed · 2' })).toBeInTheDocument();
+    });
+
+    it('hands focus to the row in its place once a ticked row moves to a folded Completed', async () => {
+      stubLive();
+      show();
+      await screen.findByText('Todo none');
+      const box = screen.getByRole('checkbox', { name: 'Done: Todo none' });
+      box.focus();
+      fireEvent.click(box);
+      await waitFor(() => expect(sent('PATCH', '/api/todos/none')).toEqual([{ done: true }]));
+      await act(async () => { vi.advanceTimersByTime(900); });
+      await waitFor(() => expect(screen.queryByRole('list', { name: 'No date todos' })).toBeNull());
+      await waitFor(() => expect(document.activeElement).not.toBe(document.body));
+      expect(document.activeElement?.closest('li[id^="todo-"]')).not.toBeNull();
     });
 
     it('stays put when unticked within the delay', async () => {

@@ -48,22 +48,11 @@ export function buildLanes(columns: Record<BoardStage, TicketSummary[]>, parents
 /** Every ticket id in a lane, all columns. */
 export const laneIds = (lane: Lane) => new Set(STAGES.flatMap((s) => lane.items[s].map((t) => t.id)));
 
-/** The lanes collapsed in this browser (localStorage; any failure reads as none and writes nothing). */
+/** The lanes collapsed in this browser. */
 export const COLLAPSED_KEY = 'pdt.board.collapsedLanes';
 
-export function readCollapsed(): Set<string> {
-  try {
-    const v = JSON.parse(localStorage.getItem(COLLAPSED_KEY) ?? '[]');
-    return new Set(Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
-  } catch {
-    return new Set();
-  }
-}
-
-export function writeCollapsed(ids: Set<string>) {
-  try {
-    localStorage.setItem(COLLAPSED_KEY, JSON.stringify([...ids]));
-  } catch {
-    // Private window or blocked storage: the lane stays collapsed for this visit only.
-  }
+/** The stored collapsed lanes, read back (undefined when it isn't a list). */
+export function parseCollapsed(raw: string): Set<string> | undefined {
+  const v: unknown = JSON.parse(raw);
+  return Array.isArray(v) ? new Set(v.filter((x): x is string => typeof x === 'string')) : undefined;
 }

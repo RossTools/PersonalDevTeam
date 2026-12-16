@@ -17,6 +17,7 @@ import {
   type Selection,
 } from 'react-aria-components';
 import { cn } from './lib/utils';
+import { useLatest } from './lib/latest';
 import { useCoarsePointer } from './lib/pointer';
 import { RowLongPress, RowMenus, openFocusedRowMenu, useRowMenu, type MenuPoint } from './lib/rowMenu';
 import { Checkbox as CheckboxPrimitive } from './primitives/checkbox';
@@ -126,8 +127,7 @@ export function DataList<T extends { id: string }>({
   const box = useRef<HTMLDivElement>(null);
   const hasRows = (sections ? sections.length : items?.length ?? 0) > 0;
   const scrolled = useRef(false);
-  const onScrollTop = useRef(onScrollTopChange);
-  onScrollTop.current = onScrollTopChange;
+  const onScrollTop = useLatest((top: number) => onScrollTopChange?.(top));
   // The grid is the scroll container: start it where it was, and report its scroll.
   useEffect(() => {
     const grid = box.current?.querySelector<HTMLElement>('[role="grid"]');
@@ -136,7 +136,7 @@ export function DataList<T extends { id: string }>({
       scrolled.current = true;
       if (initialScrollTop) grid.scrollTop = initialScrollTop;
     }
-    const on = () => onScrollTop.current?.(grid.scrollTop);
+    const on = () => onScrollTop(grid.scrollTop);
     grid.addEventListener('scroll', on, { passive: true });
     return () => grid.removeEventListener('scroll', on);
   }, [hasRows]);

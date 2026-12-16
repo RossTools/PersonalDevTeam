@@ -109,7 +109,8 @@ matter (Claude Code with its Read tool, Codex with `view_image`). On a ticket fr
 To attach files, give absolute paths in `files` (`add_ticket_comment`, `create_ticket`, `edit_ticket`); `pasted:1` is
 the newest image the person pasted into this conversation (`pasted:2` the one before). Files come from your
 session's folder or the temporary folder (save screenshots there); anything else is refused, as are dotfiles
-(`.env`), key and credential folders (`.ssh`, `.aws`, keychains) and PDT's own data, and a call with one bad file
+(`.env`), key, credential and login folders (`.ssh`, `.aws`, `.codex`, keychains), hidden folders in the home folder
+and PDT's own data, and a call with one bad file
 attaches none. A session that runs on another linked instance attaches only `pasted:N` images.
 
 | Call | Does |
@@ -152,7 +153,9 @@ saying so, and the rest after it don't run:
 
 A `local` document is a file PDT keeps (a `.md`, or a `.xlsx` computed by a real spreadsheet engine: formats,
 conditional formats, borders, column widths, frozen panes, sort and filter all work; `validate` doesn't yet, and
-`sort`/`filter` with `range` `""` take the sheet's used cells). Change it through PDT, so a person with it open sees
+`sort`/`filter` with `range` `""` take the sheet's used cells; a range much bigger than the used cells, like whole
+columns, is cut to them, and one that still covers more than a million used cells, or a filter over more than 50,000
+used rows, is refused). Change it through PDT, so a person with it open sees
 your change at once; a sheet's list of edits is all or none.
 
 | Call | Does |
@@ -211,7 +214,8 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
   message, or nothing for the newest failure). Logs come fenced as outside input (whatever the job ran printed them),
   and so do the job names of a run that isn't your branch's (and, in `ci_runs`, another branch's workflow and job names). The ticket's attempt has the same in `pr.ci` (or `ci`
   without a pull request).
-- `change_request_open`: opens the pull request for your pushed branch (`title`, `body`, `base?`, `draft?`).
+- `change_request_open`: opens the pull request for your pushed branch (`title`, `body`, `base?`, `draft?`). A
+  `base` other than your ticket attempt's asks the person first, in a workflow step too.
   `change_request_view`: it, with comments and reviews. `change_request_comment`: answers on it (`replyTo` answers a
   review comment in its thread). `change_request_diff`: a pull request's diff by number.
 - `ci_jobs`: the jobs of the newest runs on your ticket attempt's head commit (the pull request's head, else the
@@ -230,23 +234,29 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
 - Changing a pull request (your own when you leave out `number`):
   - `change_request_edit`: its `title`, `base` branch, `draft` (true: a draft, false: ready for review) and
     description: `body` replaces it whole, or with `section` only the text between `<!-- <section>:start -->` and
-    `<!-- <section>:end -->` (added at the end when missing), so what others wrote stays.
+    `<!-- <section>:end -->` (added at the end when missing), so what others wrote stays. A description over 60,000
+    characters, or section text holding its own markers, is refused.
   - `change_request_labels` (`add`, `remove`) and `change_request_reviewers` (`add`, `remove`: logins, or teams as
-    `org/team` on GitHub).
+    `org/team` on GitHub). Labels to add must be ones the repository has (in any case): one it lacks is refused
+    with the labels close to it, never made.
   - `change_request_threads`: its review threads with their resolved state and comments (outsiders' left out, bots'
     fenced, as in `change_request_view`); `resolve` and `unresolve` (thread ids) change them first. Resolve the
-    threads you answered with `change_request_comment`'s `replyTo`.
-  - `change_request_update_branch`: the forge brings the base branch in (GitHub merges it, GitLab rebases); pull
-    before you push again. On a conflict it refuses: merge the base yourself.
-  - `change_request_close`: closes it without merging, after posting `comment` saying why ("Replaced by #812");
+    threads you answered with `change_request_comment`'s `replyTo`. At most 2,000 threads, and 2,000 comments in
+    each, are read.
+  - `change_request_update_branch`: the forge brings the base branch in. GitHub merges it: `git pull` before you
+    push again. GitLab rebases, rewriting the branch: `git fetch && git reset --hard origin/<branch>` (or
+    `git pull --rebase`), never a plain `git pull`. On a conflict it refuses with the forge's reason: merge the base
+    yourself.
+  - `change_request_close`: closes it without merging, then posts `comment` saying why ("Replaced by #812");
     `reopen: true` opens a closed one again.
   - On your own pull request these run in a workflow step and ask the person elsewhere, like a comment. On anyone
-    else's, every call asks the person first. Approving, requesting changes and merging are the person's (or the
+    else's, every call asks the person first, and so does every change of a `base` (Merge then refuses a pull
+    request whose base isn't the attempt's until the person confirms the new one). Approving, requesting changes and merging are the person's (or the
     merge policy's): there is no tool for them.
 - `issue_view`, `issue_comment`: read and comment on issues. `issue_create`: files one (with `ticket`, from that
   ticket, which then links it). `issue_edit`: an issue's `title`, `body`, labels and assignees (`addLabels`,
-  `removeLabels`, `addAssignees`, `removeAssignees`), `close` (`completed` or `not_planned`) or `reopen`, with an
-  optional `comment` posted first. A session on a ticket edits only the issues linked to it; the PM edits any (naming
+  `removeLabels`, `addAssignees`, `removeAssignees`; labels to add must be the repository's), `close` (`completed` or `not_planned`; GitLab keeps no reason, so only `completed`) or `reopen`, with an
+  optional `comment` posted after the change. A session on a ticket edits only the issues linked to it; the PM edits any (naming
   its `project`), each call with the person's yes.
 - A forge that can't do one of these answers `not_supported: …`.
 

@@ -1,10 +1,10 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Paperclip, Trash2, X } from 'lucide-react';
-import { Button, EmptyState, IconButton, ProgressBar, useConfirm } from '@ui';
+import { Button, EmptyState, IconButton, ImageThumb, ProgressBar, useConfirm, useFilePicker } from '@ui';
 import { api } from '../api/client';
 import type { TicketAttachment } from '../api/gen/TicketAttachment';
-import { AttachmentImage, AttachmentLink } from '../common/AttachmentViews';
+import { AttachmentLink, ImageViewer } from '../common/AttachmentViews';
 import { downloadUrl } from '../common/download';
 import { actionError, runAction } from '../common/useAction';
 import { POLL } from '../common/poll';
@@ -105,23 +105,11 @@ export function UploadList({ uploads, onDismiss }: { uploads: Upload[]; onDismis
 
 /** A hidden file picker and the button that opens it. */
 export function AttachButton({ onFiles, label = 'Attach' }: { onFiles: (files: File[]) => void; label?: string }) {
-  const picker = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker({ accept: ATTACH_ACCEPT, multiple: true, onFiles });
   return (
     <>
-      <input
-        ref={picker}
-        type="file"
-        accept={ATTACH_ACCEPT}
-        multiple
-        hidden
-        aria-hidden
-        tabIndex={-1}
-        onChange={(e) => {
-          onFiles([...(e.target.files ?? [])]);
-          e.target.value = '';
-        }}
-      />
-      <Button variant="ghost" size="sm" compact onClick={() => picker.current?.click()}>
+      {picker.input}
+      <Button variant="ghost" size="sm" onClick={picker.open}>
         <Paperclip aria-hidden /> {label}
       </Button>
     </>
@@ -135,6 +123,7 @@ export function TicketAttachments({ ticketId }: { ticketId: string }) {
   const q = useTicketAttachments(ticketId);
   const { uploads, add, dismiss } = useAttachmentUploads(ticketId);
   const list = q.data ?? [];
+  const [viewing, setViewing] = useState<TicketAttachment | null>(null);
   const remove = (a: TicketAttachment) => void runAction(async () => {
     const { ok } = await confirm({
       title: `Remove ${a.name}?`,
@@ -155,29 +144,34 @@ export function TicketAttachments({ ticketId }: { ticketId: string }) {
         <ul className="flex flex-col gap-2">
           {list.map((a) => {
             const src = api.ticketAttachmentUrl(ticketId, a.id);
+            const image = a.mediaType.startsWith('image/');
             return (
               <li key={a.id} className="flex min-w-0 items-center gap-2 text-xs">
+                {image && (
+                  <ImageThumb src={src} alt={a.name} onOpen={() => setViewing(a)} downloadHref={downloadUrl(src)} onRemove={() => remove(a)} />
+                )}
                 <div className="min-w-0 flex-1">
-                  {a.mediaType.startsWith('image/') ? (
-                    <div className="w-24 [&_button]:my-0 [&_img]:max-h-16"><AttachmentImage src={src} alt={a.name} /></div>
-                  ) : (
-                    <AttachmentLink src={src} name={a.name} />
-                  )}
+                  {!image && <AttachmentLink src={src} name={a.name} />}
                   <p className="mt-0.5 truncate text-meta text-muted-foreground" title={a.name}>
-                    {a.mediaType.startsWith('image/') && `${a.name} · `}{formatBytes(Number(a.size))}
+                    {image && `${a.name} · `}{formatBytes(Number(a.size))}
                   </p>
                 </div>
-                <IconButton label={`Download ${a.name}`} size="sm" variant="ghost" href={downloadUrl(src)} download>
-                  <Download aria-hidden />
-                </IconButton>
-                <IconButton label={`Remove ${a.name}`} size="sm" variant="ghost" onClick={() => remove(a)}>
-                  <Trash2 aria-hidden />
-                </IconButton>
+                {!image && (
+                  <>
+                    <IconButton label={`Download ${a.name}`} size="sm" variant="ghost" href={downloadUrl(src)} download>
+                      <Download aria-hidden />
+                    </IconButton>
+                    <IconButton label={`Remove ${a.name}`} size="sm" variant="ghost" onClick={() => remove(a)}>
+                      <Trash2 aria-hidden />
+                    </IconButton>
+                  </>
+                )}
               </li>
             );
           })}
         </ul>
       )}
+      {viewing && <ImageViewer src={api.ticketAttachmentUrl(ticketId, viewing.id)} alt={viewing.name} onClose={() => setViewing(null)} />}
       <UploadList uploads={uploads} onDismiss={dismiss} />
       <LoadError what="Attachments" error={q.error} onRetry={() => void q.refetch()} />
     </OverviewSection>

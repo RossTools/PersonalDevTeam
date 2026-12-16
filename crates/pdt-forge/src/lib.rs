@@ -400,6 +400,19 @@ pub enum ForgeError {
     NotReady(String),
 }
 
+impl ForgeError {
+    /// The same error, its message changed by `f` (PDT-922: to say what an edit of several calls already changed).
+    pub fn map_message(self, f: impl FnOnce(String) -> String) -> Self {
+        match self {
+            Self::Unavailable(m) => Self::Unavailable(f(m)),
+            Self::Failed(m) => Self::Failed(f(m)),
+            Self::Refused(m) => Self::Refused(f(m)),
+            Self::Unsupported(m) => Self::Unsupported(f(m)),
+            Self::NotReady(m) => Self::NotReady(f(m)),
+        }
+    }
+}
+
 fn unsupported<T>(forge: &str, what: &str) -> Result<T, ForgeError> {
     Err(ForgeError::Unsupported(format!("{forge} has no {what}")))
 }
@@ -527,6 +540,11 @@ pub trait Forge: Send + Sync {
     fn update_change_request_branch(&self, _repo: &str, _number: u32, _head: Option<&str>) -> Result<(), ForgeError> {
         unsupported(self.name(), "change request branches to update")
     }
+    /// Whether [`Forge::update_change_request_branch`] rebases the branch (rewrites its history) rather than merging
+    /// the base in: then a plain `git pull` of it would bring the old commits back (PDT-922).
+    fn update_rebases(&self) -> bool {
+        false
+    }
     /// Closes change request `number` without merging it.
     fn close_change_request(&self, _repo: &str, _number: u32) -> Result<(), ForgeError> {
         unsupported(self.name(), "change requests to close")
@@ -547,7 +565,23 @@ pub trait Forge: Send + Sync {
     fn set_change_request_draft(&self, _repo: &str, _number: u32, _draft: bool) -> Result<(), ForgeError> {
         unsupported(self.name(), "draft change requests")
     }
+    /// The names of `repo`'s labels, all of them ([`Forge::known_labels`] checks the ones to add against these).
+    fn repo_labels(&self, _repo: &str) -> Result<Vec<String>, ForgeError> {
+        unsupported(self.name(), "labels")
+    }
+    /// `labels` as `repo` spells them (PDT-916: GitHub and GitLab make a label that is missing, so a typo would make a
+    /// stray one), refused when it lacks any of them, naming its labels close to each. None to add asks the forge
+    /// nothing.
+    fn known_labels(&self, repo: &str, labels: &[String]) -> Result<Vec<String>, ForgeError> {
+        if labels.is_empty() {
+            return Ok(vec![]);
+        }
+        let have = self.repo_labels(repo)?;
+        pdt_core::repo_labels::resolve(&have, labels)
+            .map_err(|unknown| ForgeError::Refused(pdt_core::repo_labels::refusal(repo, &unknown)))
+    }
     /// Adds and removes labels on change request `number` (removing one it doesn't have is no error); its labels after.
+    /// One to add that the repository doesn't have is refused ([`Forge::known_labels`]), never made.
     fn label_change_request(
         &self,
         _repo: &str,
@@ -571,7 +605,8 @@ pub trait Forge: Send + Sync {
     fn review_threads(&self, _repo: &str, _number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
         unsupported(self.name(), "review threads")
     }
-    /// Resolves (or unresolves) review thread `thread` ([`ReviewThread::id`]) of change request `number`.
+    /// Resolves (or unresolves) review thread `thread` ([`ReviewThread::id`]) of change request `number`. GitHub finds
+    /// the thread by id alone, on any pull request: callers check it is one of [`Forge::review_threads`] first.
     fn resolve_review_thread(
         &self,
         _repo: &str,
@@ -589,7 +624,8 @@ pub trait Forge: Send + Sync {
     fn issue(&self, _repo: &str, _number: u64) -> Result<Option<IssueDetail>, ForgeError> {
         unsupported(self.name(), "issues")
     }
-    /// Opens an issue in `repo`, as the forge's login; the issue as opened.
+    /// Opens an issue in `repo`, as the forge's login; the issue as opened. A label the repository doesn't have is
+    /// refused ([`Forge::known_labels`]) before the issue is opened, never made or dropped.
     fn create_issue(&self, _repo: &str, _new: &NewIssue) -> Result<Issue, ForgeError> {
         unsupported(self.name(), "issues")
     }
@@ -601,7 +637,8 @@ pub trait Forge: Send + Sync {
     fn comment_issue(&self, _repo: &str, _number: u64, _body: &str) -> Result<String, ForgeError> {
         unsupported(self.name(), "issues")
     }
-    /// Adds labels to issue `number`, keeping the ones it has.
+    /// Adds labels to issue `number`, keeping the ones it has. One the repository doesn't have is refused
+    /// ([`Forge::known_labels`]), never made.
     fn add_labels(&self, _repo: &str, _number: u64, _labels: &[String]) -> Result<(), ForgeError> {
         unsupported(self.name(), "issues")
     }

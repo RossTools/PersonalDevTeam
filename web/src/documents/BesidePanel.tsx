@@ -4,8 +4,8 @@
 // per conversation. On a phone the panel is a pane of its own beside the conversation's.
 import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ExternalLink, FileStack, PanelRightClose, Plus, X } from 'lucide-react';
-import { ContextMenu, IconButton, SegmentedControl, SidePanel, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, type MenuEntry } from '@ui';
+import { ExternalLink, FileStack, PanelRightClose, Plus } from 'lucide-react';
+import { CLOSE_TAB_KEYS, ContextMenu, IconButton, SegmentedControl, SIDE_PANEL_COLLAPSE, SidePanel, TabClose, closeTabKeyDown, Skeleton, dragData, parseDragData, tabIndexOf, tabListKeyDown, useCoarsePointer, useStoredState, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DocumentsBeside } from '../api/gen/DocumentsBeside';
@@ -15,7 +15,7 @@ import { routePath } from '../shell/route';
 import { navigate } from '../shell/router';
 import { useOpenSession } from '../common/open';
 import { LinkDocumentDialog } from './LazyDocumentDialogs';
-import { KindIcon } from './LinkedDocuments';
+import { KindIcon } from './KindIcon';
 import { documentKeys, openDocument, providerLabel, useDocument, useDocumentProviders } from './queries';
 import { POLL } from '../common/poll';
 import { ticketQuery } from '../tickets/queries';
@@ -39,28 +39,18 @@ interface PanelPrefs { width: number; collapsed: boolean }
 const prefsKey = (sessionId: string) => `pdt.beside.${sessionId}`;
 const clamp = (n: number) => Math.min(BESIDE_WIDTH.max, Math.max(BESIDE_WIDTH.min, n));
 
-function readPrefs(sessionId: string): PanelPrefs {
-  try {
-    const v = JSON.parse(localStorage.getItem(prefsKey(sessionId)) ?? 'null') as Partial<PanelPrefs> | null;
-    const width = typeof v?.width === 'number' && Number.isFinite(v.width) ? clamp(v.width) : BESIDE_WIDTH.default;
-    return { width, collapsed: v?.collapsed === true };
-  } catch {
-    return { width: BESIDE_WIDTH.default, collapsed: false };
-  }
+const NO_PREFS: PanelPrefs = { width: BESIDE_WIDTH.default, collapsed: false };
+
+function parsePrefs(raw: string): PanelPrefs {
+  const v = JSON.parse(raw) as Partial<PanelPrefs> | null;
+  const width = typeof v?.width === 'number' && Number.isFinite(v.width) ? clamp(v.width) : BESIDE_WIDTH.default;
+  return { width, collapsed: v?.collapsed === true };
 }
 
 /** The panel's width and collapsed state, kept per conversation in this browser. */
 function usePanelPrefs(sessionId: string): [PanelPrefs, (p: Partial<PanelPrefs>) => void] {
-  const [prefs, setPrefs] = useState(() => readPrefs(sessionId));
-  const set = (p: Partial<PanelPrefs>) => setPrefs((old) => {
-    const next = { ...old, ...p, width: clamp(p.width ?? old.width) };
-    try {
-      localStorage.setItem(prefsKey(sessionId), JSON.stringify({ width: Math.round(next.width), collapsed: next.collapsed }));
-    } catch {
-      // Private window or blocked storage: the panel keeps its state for this visit only.
-    }
-    return next;
-  });
+  const [prefs, setPrefs] = useStoredState(prefsKey(sessionId), parsePrefs, NO_PREFS, (p) => JSON.stringify({ width: Math.round(p.width), collapsed: p.collapsed }));
+  const set = (p: Partial<PanelPrefs>) => setPrefs((old) => ({ ...old, ...p, width: clamp(p.width ?? old.width) }));
   return [prefs, set];
 }
 
@@ -140,6 +130,8 @@ function TabStrip({ data, tabs: act, trailing }: {
                   id={`beside-tab-${id}`}
                   aria-selected={active}
                   tabIndex={tabIndexOf(active, i, anyActive)}
+                  aria-keyshortcuts={CLOSE_TAB_KEYS}
+                  onKeyDown={closeTabKeyDown(() => act.close(id))}
                   title={t.document.title}
                   draggable={!coarse}
                   onDragStart={(e) => e.dataTransfer.setData('text/plain', dragData(DRAG_KIND, id))}
@@ -150,9 +142,7 @@ function TabStrip({ data, tabs: act, trailing }: {
                   <span className="min-w-0 truncate">{t.document.title}</span>
                 </button>
               </ContextMenu>
-              <IconButton label={`Close ${t.document.title}`} size="xs" variant="ghost" className="shrink-0" onClick={() => act.close(id)}>
-                <X aria-hidden />
-              </IconButton>
+              <TabClose title={t.document.title} onClose={() => act.close(id)} />
             </div>
           );
         })}
@@ -225,7 +215,7 @@ export function DocumentsBesideLayout({ sessionId, phone, children }: { sessionI
       <IconButton label="Open a document beside" size="sm" variant="ghost" onClick={picker.pick}><Plus aria-hidden /></IconButton>
       {active && <IconButton label="Open in Documents" size="sm" variant="ghost" onClick={() => openDocument(active)}><ExternalLink aria-hidden /></IconButton>}
       {!phone && (
-        <IconButton label="Collapse the documents" size="sm" variant="ghost" aria-expanded onClick={() => setPrefs({ collapsed: true })}>
+        <IconButton label="Collapse the documents" size="sm" variant="ghost" aria-expanded {...SIDE_PANEL_COLLAPSE} onClick={() => setPrefs({ collapsed: true })}>
           <PanelRightClose aria-hidden />
         </IconButton>
       )}
