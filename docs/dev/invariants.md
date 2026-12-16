@@ -277,7 +277,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   has `--no-ext-diff --no-textconv`, clone, fetch and push set `GIT_SSH_COMMAND` (which outranks `core.sshCommand`)
   to the user's own command, never the repository's `core.sshCommand` (`ssh::core_ssh_command` reads only the global
   and system scopes, with their includes), and `git worktree add` runs the hooks and filters on purpose (a Start).
-  PDT's own commits
+  Fetch, push, `merge` and `merge-tree` leave out the commands the repository's own config names (credential helpers,
+  `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, merge drivers) until the user approves them
+  (pdt-git `repo_commands`): pdt-api's `command_trust::sync_git_settings` hands pdt-git the approved ones (as
+  run-configuration commands are approved) when a project is added, on an approval and every five minutes, so a
+  setting changed since is left out until then. PDT's own commits
   (`PDT_COMMIT_CONFIG`) run no hooks, and a branch, base or commit from a request or a forge goes after
   `--end-of-options`. Bases are checked before they are stored: a project's base names a branch of its repository
   (pdt-api `projects::valid_base`), a Start's base a commit, and a forge's head SHA is used only when it is a full

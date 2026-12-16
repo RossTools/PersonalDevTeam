@@ -158,6 +158,22 @@ describe('workspaces', () => {
     // Their tabs stay.
     expect(screen.getByRole('tab', { name: /Coder in a tab/ })).toBeInTheDocument();
   });
+  it('keeps a tab\'s ticket chip out of the tab list: pointer only, with Open <key> in the tab\'s menu', async () => {
+    const calls = stubWorkspaces({ ...stepSessions(), 'POST /api/workspaces/wa/tabs': { id: 'tk', workspaceId: 'wa', position: 2, sessionId: null, runId: null, ticketId: 't1', worktreeId: null } });
+    renderWithQuery(<AppShell />);
+    const tab = await screen.findByRole('tab', { name: /Coder in a tab/ });
+    const list = screen.getByRole('tablist', { name: 'Tabs' });
+    const chip = await within(list).findByTitle('Open PDT-1');
+    // The list holds only tabs, and the chip is no Tab stop.
+    expect(within(list).queryAllByRole('button')).toEqual([]);
+    expect(chip.closest('[aria-hidden="true"]')).not.toBeNull();
+    expect(chip.closest('[tabindex]:not([tabindex="-1"]), button, a[href]')).toBeNull();
+    fireEvent.contextMenu(tab);
+    const menu = await screen.findByRole('menu', { name: 'Tab Coder in a tab' });
+    expect(within(menu).getAllByRole('menuitem')[0]).toHaveTextContent('Open PDT-1');
+    await userEvent.click(within(menu).getByRole('menuitem', { name: 'Open PDT-1' }));
+    await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/workspaces/wa/tabs', body: { ticketId: 't1' } }));
+  });
   it('finds a step session in the palette and Bring here only while a tab holds it (or it runs with no ticket)', async () => {
     stubWorkspaces(stepSessions());
     renderWithQuery(<AppShell />);

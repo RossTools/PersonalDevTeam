@@ -9,7 +9,7 @@ use crate::api::{Account, Session};
 use crate::drive;
 use pdt_api::sdk::documents::{
     CommentReply, DocumentComment, DocumentContent, DocumentEdit, DocumentKind, DocumentProvider, NewFile,
-    ProviderCapabilities, ProviderError, ProviderFile, ProviderPicker, ProviderResult, by_agent,
+    ProviderCapabilities, ProviderError, ProviderFile, ProviderPicker, ProviderResult, ProviderSearch, by_agent,
 };
 use pdt_api::sdk::{AppState, BoxFut};
 use std::sync::Arc;
@@ -119,7 +119,7 @@ impl DocumentProvider for GoogleDocs {
     }
 
     /// Every signed-in account's Docs and Sheets PDT may open; an account that fails is left out, unless all do.
-    fn search<'a>(&'a self, q: &'a str, kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<Vec<ProviderFile>>> {
+    fn search<'a>(&'a self, q: &'a str, kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<ProviderSearch>> {
         Box::pin(async move {
             let agent = by_agent();
             let all = accounts::signed_in(&self.st, &self.shared, agent).await?;
@@ -136,7 +136,7 @@ impl DocumentProvider for GoogleDocs {
             }
             match failed {
                 Some(e) if out.is_empty() => Err(e),
-                _ => Ok(out),
+                _ => Ok(out.into()),
             }
         })
     }
@@ -304,7 +304,7 @@ mod tests {
             .ok("GET", &format!("{DRIVE}/files"), doc)
             .ok("POST", TOKEN_URL, TOKEN)
             .on("GET", &format!("{DRIVE}/files"), Response::new(503, "{}"));
-        let found = env.docs.search("plan", None).await.unwrap();
+        let found = env.docs.search("plan", None).await.unwrap().files;
         let refs: Vec<&str> = found.iter().map(|f| f.reference.as_str()).collect();
         assert_eq!(refs, ["c1/d1"]);
         assert_eq!(found[0].modified, Some(1_793_613_600_000), "Drive's modifiedTime");

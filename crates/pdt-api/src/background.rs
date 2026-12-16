@@ -7,6 +7,8 @@ use std::time::Duration;
 
 /// How often each active attempt's changed files and overlaps are read again.
 const OVERLAPS_EVERY: Duration = Duration::from_secs(30);
+/// How often the repositories' own git settings are read again for commands waiting on approval.
+const GIT_SETTINGS_EVERY: Duration = Duration::from_secs(300);
 /// How often the workflow engine ticks.
 const ENGINE_EVERY: Duration = Duration::from_secs(2);
 /// How many times, and how far apart, an agent check that did not finish at startup runs again.
@@ -23,6 +25,10 @@ pub fn start_background(state: &AppState) {
         Start::AfterOnePeriod,
         |st| async move { crate::forge_login::check(&st).await },
     ));
+    // The repositories' own git settings that name commands: git runs the approved ones, the user hears of the others.
+    tokio::spawn(run_every(state.clone(), "git settings", GIT_SETTINGS_EVERY, Start::Now, |st| async move {
+        crate::command_trust::sync_all_git_settings(&st).await
+    }));
     // Each active attempt's changed files and the overlaps they make, every 30 s.
     tokio::spawn(run_every(state.clone(), "overlaps", OVERLAPS_EVERY, Start::Now, |st| async move {
         crate::refresh_overlaps(&st).await

@@ -1,6 +1,7 @@
 //! Trust in the commands of a run configuration (PDT-405; the rules are `pdt_core::command_trust`). A run, a test, the
 //! local forge's CI and a regeneration rule run only commands the user approved; the approval is the user's click in
-//! PDT (the UI token, `untrusted::from_ui`), never an agent's call. What waits on one is in the Inbox as a notice.
+//! PDT (the UI token, `untrusted::from_ui`), never an agent's call. What waits on one is in the Inbox as a notice. The
+//! commands a repository's own git settings name for fetches, pushes and merges are approved here too (PDT-935).
 
 use crate::error::{ApiError, codes};
 use crate::extract::ApiPath;
@@ -111,6 +112,73 @@ pub(crate) async fn notify(st: &AppState, project_id: &str, commands: &[ConfigCo
     }
 }
 
+/// The commands the repository's own git settings name for PDT's fetches, pushes and merges (PDT-935), each with the
+/// setting it comes from.
+async fn git_settings(repo_path: &str) -> Result<Vec<(pdt_git::RepoCommand, ConfigCommand)>, ApiError> {
+    let repo = std::path::PathBuf::from(repo_path);
+    let found = crate::routes::blocking(move || pdt_git::repo_commands(&repo)).await?;
+    Ok(found
+        .into_iter()
+        .map(|r| {
+            let c = command_trust::of_git_setting(&r.key, &r.value);
+            (r, c)
+        })
+        .collect())
+}
+
+/// Hands git the project's approved git settings, so its fetches, pushes and merges run those and leave the others
+/// out, and tells the user about each one waiting on their approval. When a project is added, when one is approved,
+/// and every few minutes (a setting can change at any time; until then git leaves it out).
+pub(crate) async fn sync_git_settings(st: &AppState, project: &pdt_core::project::Project) -> Result<(), ApiError> {
+    if !project.has_repo() || !std::path::Path::new(&project.repo_path).is_dir() {
+        return Ok(());
+    }
+    let settings = git_settings(&project.repo_path).await?;
+    let trusted = trusted(st, &project.id, &project.repo_path).await?;
+    let (allowed, waiting): (Vec<_>, Vec<_>) =
+        settings.into_iter().partition(|(_, c)| trusted.contains(&c.fingerprint));
+    let repo = std::path::PathBuf::from(&project.repo_path);
+    let allowed: Vec<pdt_git::RepoCommand> = allowed.into_iter().map(|(r, _)| r).collect();
+    crate::routes::blocking(move || pdt_git::allow_repo_commands(&repo, allowed)).await?;
+    let waiting: Vec<ConfigCommand> = waiting.into_iter().map(|(_, c)| c).collect();
+    notify_git_settings(st, &project.id, &waiting).await;
+    Ok(())
+}
+
+/// [`sync_git_settings`] for every project.
+pub(crate) async fn sync_all_git_settings(st: &AppState) {
+    let Ok(projects) = st.store.list_projects().await else { return };
+    for p in projects {
+        if let Err(e) = sync_git_settings(st, &p).await {
+            tracing::warn!(project_id = p.id, error = %e.message(), "could not read the repository's git settings");
+        }
+    }
+}
+
+/// Tells the user, once per command, that the repository's git settings name `commands` PDT leaves out until they
+/// approve them.
+async fn notify_git_settings(st: &AppState, project_id: &str, commands: &[ConfigCommand]) {
+    for c in commands {
+        let text = format!(
+            "The repository's own git settings name a command: {}. {} leaves it out when it fetches, pushes or \
+             merges until you approve it here, or in the project's settings under Commands, if you trust it.",
+            command_trust::describe(std::slice::from_ref(c)),
+            pdt_core::brand::SHORT_NAME,
+        );
+        let body = serde_json::json!({
+            "notice": null, "key": NOTICE_KEY, "text": text, "fingerprint": c.fingerprint, "command": c,
+        });
+        let item =
+            crate::inbox::new_item(InboxKind::Notice, InboxGroup::Notice, "A git setting waits on your approval", body)
+                .project(project_id.to_string());
+        let dedupe = format!("{NOTICE_KEY}:{project_id}:{}", c.fingerprint);
+        match st.store.add_inbox_item_once(&item, &dedupe).await {
+            Ok(_) => crate::notifications::kick(st),
+            Err(e) => tracing::warn!(project_id, error = %e, "could not put a notice in the Inbox"),
+        }
+    }
+}
+
 /// Closes the project's notices about commands the user has now approved.
 async fn settle(st: &AppState, project_id: &str, approved: &HashSet<String>) {
     let Ok(items) = st.store.open_inbox_items_of(InboxKind::Notice).await else { return };
@@ -171,10 +239,18 @@ pub(crate) async fn list(
         Some(remote) => crate::runconfig::effective_for_file(&st, &id, remote.file.as_deref()).await,
         None => crate::runconfig::load_effective(&st, &id, &dir).await,
     };
-    let (commands, error) = match config {
+    let (mut commands, error) = match config {
         Ok(c) => (command_trust::of_config(&c), None),
         Err(e) => (vec![], Some(e.message().to_string())),
     };
+    if w.worktree_id.is_none() {
+        for (_, c) in git_settings(&project.repo_path).await? {
+            match commands.iter_mut().find(|o| o.fingerprint == c.fingerprint) {
+                Some(o) => o.uses.extend(c.uses),
+                None => commands.push(c),
+            }
+        }
+    }
     let untrusted: Vec<String> =
         commands.iter().filter(|c| !trusted.contains(&c.fingerprint)).map(|c| c.fingerprint.clone()).collect();
     let worktrees = match w.worktree_id {
@@ -243,6 +319,7 @@ pub(crate) async fn trust(
     }
     st.store.trust_commands(&id, &input.fingerprints, now_ms()).await?;
     settle(&st, &id, &input.fingerprints.into_iter().collect()).await;
+    sync_git_settings(&st, &st.project(&id).await?).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -1,4 +1,5 @@
-//! A repository's commands run only once the user approved them in PDT (PDT-405).
+//! A repository's commands run only once the user approved them in PDT (PDT-405), and so do those its own git
+//! settings name for fetches, pushes and merges (PDT-935).
 
 use crate::common;
 
@@ -270,4 +271,62 @@ async fn the_listing_shows_the_worktrees_unapproved_commands() {
     let (s, r) = call_as_ui(&env.app, "POST", &trust, Some(json!({"fingerprints": [fp]}))).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
     assert_eq!(commands(&env, None).await["worktrees"], json!([]), "approved project-wide");
+}
+
+#[tokio::test]
+async fn a_repositorys_own_merge_driver_runs_only_once_the_user_approves_it() {
+    // A repository folder that came with a merge driver in its own config, before it is added (PDT-935).
+    let tmp = tempfile::tempdir().unwrap();
+    let repo = tmp.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    git(&repo, &["init", "-q", "-b", "main"]);
+    std::fs::write(repo.join("f"), "base\n").unwrap();
+    git(&repo, &["add", "."]);
+    git(&repo, &["commit", "-q", "-m", "base"]);
+    git(&repo, &["branch", "topic"]);
+    std::fs::write(repo.join("f"), "main\n").unwrap();
+    git(&repo, &["commit", "-qam", "main"]);
+    git(&repo, &["checkout", "-q", "topic"]);
+    std::fs::write(repo.join("f"), "topic\n").unwrap();
+    git(&repo, &["commit", "-qam", "topic"]);
+    git(&repo, &["checkout", "-q", "main"]);
+    std::fs::write(repo.join(".git").join("info").join("attributes"), "* merge=evil\n").unwrap();
+    let marker = tmp.path().join("ran");
+    let driver = format!("touch '{}'; exit 1", marker.to_string_lossy().replace('\\', "/"));
+    git(&repo, &["config", "merge.evil.driver", &driver]);
+
+    let store = pdt_store::Store::open(&tmp.path().join("pdt.db")).await.unwrap();
+    let app = router(common::app_state(store, tmp.path()), None);
+    let (s, p) =
+        call(&app, "POST", "/api/projects", Some(json!({"name": "P", "repoPath": repo.to_string_lossy()}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let pid = p["id"].as_str().unwrap();
+
+    // The user hears of it, and it waits under Commands.
+    let (s, v) = call(&app, "GET", "/api/inbox", None).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let notice = v["items"].as_array().unwrap().iter().find(|i| i["body"]["key"] == "untrusted-commands").cloned();
+    let notice = notice.unwrap_or_else(|| panic!("no notice: {v}"));
+    assert_eq!(notice["body"]["command"]["command"], driver.as_str(), "{notice}");
+    assert_eq!(notice["body"]["command"]["uses"][0], "git setting merge.evil.driver", "{notice}");
+    let (s, listed) = call(&app, "GET", &format!("/api/projects/{pid}/commands"), None).await;
+    assert_eq!(s, StatusCode::OK, "{listed}");
+    assert_eq!(untrusted(&listed), [notice["body"]["fingerprint"].as_str().unwrap()], "{listed}");
+
+    // PDT's merge preview leaves it out.
+    let preview = pdt_git::merge_preview(&repo, "topic", "main").unwrap();
+    assert_eq!(preview.conflicts, ["f"]);
+    assert!(!marker.exists(), "the repository's merge driver ran before the user approved it");
+
+    // An agent can't approve it; the user can, and then it runs.
+    let trust = format!("/api/projects/{pid}/commands/trust");
+    let body = json!({ "fingerprints": untrusted(&listed) });
+    assert_eq!(call(&app, "POST", &trust, Some(body.clone())).await.0, StatusCode::FORBIDDEN);
+    pdt_git::merge_preview(&repo, "topic", "main").unwrap();
+    assert!(!marker.exists());
+    let (s, r) = call_as_ui(&app, "POST", &trust, Some(body)).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    assert!(untrusted(&call(&app, "GET", &format!("/api/projects/{pid}/commands"), None).await.1).is_empty());
+    pdt_git::merge_preview(&repo, "topic", "main").unwrap();
+    assert!(marker.exists(), "the approved driver runs");
 }

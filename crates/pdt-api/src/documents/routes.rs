@@ -14,8 +14,8 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use pdt_core::document::{
     ChartView, CommentReply, Document, DocumentComment, DocumentCommentInput, DocumentContent, DocumentEdit,
-    DocumentFilter, DocumentKind, FoundFile, ProjectDocumentSettings, ProviderFile, ProviderInfo, clean_title,
-    design_doc, documents_folder, effective_provider,
+    DocumentFilter, DocumentKind, FoundFile, FoundFiles, ProjectDocumentSettings, ProviderFile, ProviderInfo,
+    clean_title, design_doc, documents_folder, effective_provider,
 };
 use pdt_core::ticket::{Actor, By};
 use pdt_store::{AddDocument, DocumentLink};
@@ -153,15 +153,17 @@ pub(crate) struct SearchQuery {
 }
 
 /// `GET /api/documents/providers/{id}/files?q=&kind=`: the provider's files to import (its picker), each with PDT's
-/// document for it and that document's tickets, when PDT has one.
+/// document for it and that document's tickets, when PDT has one; `cutShort` when the provider stopped looking before
+/// the end.
 pub(crate) async fn search(
     State(st): State<AppState>,
     ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<SearchQuery>,
-) -> Result<Json<Vec<FoundFile>>, ApiError> {
+) -> Result<Json<FoundFiles>, ApiError> {
     let p = need(&provider(&st, &id), &id)?;
+    let searched = p.search(q.q.trim(), q.kind).await?;
     let mut found = Vec::new();
-    for file in p.search(q.q.trim(), q.kind).await? {
+    for file in searched.files {
         let d = st.store.document_by_ref(&id, &file.reference).await?;
         found.push(FoundFile {
             file,
@@ -169,7 +171,7 @@ pub(crate) async fn search(
             document_id: d.map(|d| d.id),
         });
     }
-    Ok(Json(found))
+    Ok(Json(FoundFiles { files: found, cut_short: searched.cut_short }))
 }
 
 /// `GET /api/documents?project=&ticket=&kind=&provider=&q=`: the most recently changed first. `project` and
