@@ -687,18 +687,46 @@ pub(crate) async fn write_in(
     tokio::task::spawn_blocking(move || {
         let dir = cap_std::fs::Dir::open_ambient_dir(&cwd, cap_std::ambient_authority())
             .map_err(|e| format!("this session's folder {}: {e}", cwd.display()))?;
-        if let Some(parent) = rel.parent().filter(|p| !p.as_os_str().is_empty()) {
-            dir.create_dir_all(parent).map_err(|e| write_err("could not make", &cwd.join(parent), e))?;
-            // Checked again now the folders are there: a symlink inside the folder may still lead into .git.
-            let root =
-                std::fs::canonicalize(&cwd).map_err(|e| format!("this session's folder {}: {e}", cwd.display()))?;
-            inside(&root, &cwd.join(parent), &shown)?;
-        }
-        write_private(&dir, &rel, text.as_bytes()).map_err(|e| write_err("could not write", &shown, e))
+        let parent = open_parent(dir, &cwd, &rel, &shown)?;
+        let name = rel.file_name().ok_or("the path names no file")?;
+        write_private(&parent, name.as_ref(), text.as_bytes()).map_err(|e| write_err("could not write", &shown, e))
     })
     .await
     .map_err(|e| e.to_string())??;
     Ok(json!({"path": path.display().to_string(), "bytes": bytes, "secrets": names}))
+}
+
+/// The folder `rel`'s file goes in, opened one folder at a time beneath `dir` (made when missing) without following
+/// a symlink, so each handle is the real folder of that name: a folder swapped for a link to `.git` after the checks
+/// can't take the write there (PDT-891). A `.git` folder on the way is refused. Blocking.
+fn open_parent(
+    mut dir: cap_std::fs::Dir,
+    cwd: &std::path::Path,
+    rel: &std::path::Path,
+    shown: &std::path::Path,
+) -> Result<cap_std::fs::Dir, String> {
+    use cap_fs_ext::DirExt;
+    let Some(parent) = rel.parent() else { return Ok(dir) };
+    let mut at = cwd.to_path_buf();
+    for part in parent.components() {
+        let std::path::Component::Normal(name) = part else {
+            return Err(format!("{} is not in this session's folder", shown.display()));
+        };
+        if name.eq_ignore_ascii_case(".git") {
+            return Err(format!("{} leads into a .git folder: secret tools never write there", shown.display()));
+        }
+        at.push(name);
+        match dir.create_dir(name) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            Err(e) => return Err(write_err("could not make", &at, e)),
+        }
+        dir = dir.open_dir_nofollow(name).map_err(|e| match e.kind() {
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied => write_err("could not open", &at, e),
+            _ => format!("could not open {}: it is a link or not a folder", at.display()),
+        })?;
+    }
+    Ok(dir)
 }
 
 /// cap-std refuses a path that leads out of its folder as `PermissionDenied`.
@@ -872,6 +900,27 @@ mod tests {
         assert!(!outside.join("x.env").exists());
         std::fs::remove_dir_all(&dir).unwrap();
         std::fs::remove_dir_all(&outside).unwrap();
+    }
+
+    #[test]
+    fn the_folders_on_the_way_are_never_links_nor_git() {
+        let dir = folder("parent");
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        let opened = open_parent(open(&dir), &dir, "conf/deep/app.env".as_ref(), &dir.join("conf/deep/app.env"));
+        assert!(opened.is_ok());
+        drop(opened);
+        assert!(dir.join("conf").join("deep").is_dir(), "made as it goes");
+        let git = open_parent(open(&dir), &dir, ".GIT/hooks/x".as_ref(), &dir.join(".GIT/hooks/x"));
+        assert!(git.unwrap_err().contains(".git"));
+        // A folder swapped for a link to .git after the checks (PDT-891) is no way in.
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join(".git"), dir.join("swapped")).unwrap();
+            let r = open_parent(open(&dir), &dir, "swapped/config".as_ref(), &dir.join("swapped/config"));
+            assert!(r.unwrap_err().contains("link"));
+            assert!(!dir.join(".git").join("config").exists());
+        }
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

@@ -169,9 +169,28 @@ pub fn clean_name(given: &str, media_type: &str) -> String {
     }
 }
 
-/// Folders an agent never attaches from, wherever they are: keys, credentials and keychains.
-const SECRET_DIRS: &[&str] =
-    &[".ssh", ".gnupg", ".aws", ".azure", ".kube", ".docker", ".password-store", "Keychains", ".config/gh"];
+/// Folders (and a few files) an agent never attaches from, wherever they are: keys, credentials, agents' and tools'
+/// logins, and keychains.
+const SECRET_DIRS: &[&str] = &[
+    ".ssh",
+    ".gnupg",
+    ".aws",
+    ".azure",
+    ".kube",
+    ".docker",
+    ".password-store",
+    "Keychains",
+    ".config/gh",
+    ".config/gcloud",
+    ".config/op",
+    ".config/hub",
+    ".codex",
+    ".terraform.d",
+    ".cargo/credentials",
+    ".cargo/credentials.toml",
+    ".gem/credentials",
+    ".local/share/keyrings",
+];
 
 /// Whether paths here are compared without case: macOS's and Windows's file systems usually ignore it, so `.SSH` is
 /// `.ssh` there.
@@ -223,6 +242,27 @@ fn refusal(path: &Path, data_dir: &Path, fold: bool) -> Option<&'static str> {
         }
     }
     None
+}
+
+/// Why an agent may not attach the file at `real` (absolute, with links resolved) for a dot folder under `home` it is
+/// in (`~/.config/…`, `~/.codex/…`: tools keep their logins there), or None. Files inside one of `own` (the session's
+/// checkouts, the temporary folder, PDT's data folder) pass when that folder is below `home` itself, so a checkout's
+/// `.github` or Linux's `~/.local/share/pdt` are fine; a root that is `home` or above it lets nothing through.
+/// Compared without case on macOS and Windows.
+pub fn home_dot_refusal(real: &Path, home: &Path, own: &[PathBuf]) -> Option<&'static str> {
+    home_dot(real, home, own, FOLD_CASE)
+}
+
+fn home_dot(real: &Path, home: &Path, own: &[PathBuf], fold: bool) -> Option<&'static str> {
+    let have = parts(real, fold);
+    let home = parts(home, fold);
+    let rel = below(&have, &home)?;
+    let in_own = own.iter().map(|r| parts(r, fold)).any(|r| r.len() > home.len() && below(&have, &r).is_some());
+    let folders = &rel[..rel.len().saturating_sub(1)];
+    match !in_own && folders.iter().any(|f| f.starts_with('.')) {
+        true => Some("files in hidden folders in the home folder (where tools keep their logins) are never attached"),
+        false => None,
+    }
 }
 
 /// Why an agent may not attach the file at `real` (absolute, with links resolved) for where it is, or None: it must be
@@ -338,8 +378,50 @@ mod tests {
         assert!(path_refusal(&home.join(".config").join("gh").join("hosts.yml"), &data).is_some());
         assert!(path_refusal(&home.join("Library").join("Keychains").join("login.db"), &data).is_some());
         assert!(path_refusal(Path::new("relative.png"), &data).is_some());
-        // A dot folder that holds no secrets is fine (Linux keeps PDT's data in ~/.local/share).
+        // A dot folder that holds no secrets is fine here (Linux keeps PDT's data in ~/.local/share); one in the home
+        // folder is refused by `home_dot_refusal`.
         assert!(path_refusal(&home.join(".cache").join("shot.png"), &data).is_none());
+    }
+
+    #[test]
+    fn tool_logins_are_refused() {
+        let data = root().join("data");
+        let home = root().join("home");
+        for bad in [
+            home.join(".codex").join("auth.json"),
+            home.join(".cargo").join("credentials.toml"),
+            home.join(".config").join("gcloud").join("application_default_credentials.json"),
+            home.join(".terraform.d").join("credentials.tfrc.json"),
+        ] {
+            assert!(path_refusal(&bad, &data).is_some(), "{}", bad.display());
+        }
+        // Cargo's other files are no secret.
+        assert!(path_refusal(&home.join(".cargo").join("config.toml"), &data).is_none());
+    }
+
+    #[test]
+    fn hidden_folders_in_home_are_refused_outside_the_sessions_own_folders() {
+        let home = root().join("home");
+        let own = [home.join("work").join("repo"), home.join(".local").join("share").join("pdt")];
+        for bad in [
+            home.join(".config").join("someapp").join("token.json"),
+            home.join(".npm").join("_logs").join("x.log"),
+            home.join("work").join(".hidden").join("notes.txt"),
+        ] {
+            assert!(home_dot(&bad, &home, &own, false).is_some(), "{}", bad.display());
+        }
+        for good in [
+            home.join("work").join("repo").join(".github").join("x.md"),
+            home.join(".local").join("share").join("pdt").join("tickets").join("t").join("attachments").join("a"),
+            home.join("Desktop").join("shot.png"),
+            root().join("elsewhere").join(".cache").join("shot.png"),
+        ] {
+            assert!(home_dot(&good, &home, &own, false).is_none(), "{}", good.display());
+        }
+        // A root that is the home folder (a PM's) lets no hidden folder through.
+        let wide = [home.clone()];
+        assert!(home_dot(&home.join(".codex").join("x.json"), &home, &wide, false).is_some());
+        assert!(home_dot(&home.join(".Config").join("x.json"), &root().join("HOME"), &[], true).is_some());
     }
 
     #[test]

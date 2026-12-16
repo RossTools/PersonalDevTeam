@@ -14,7 +14,9 @@ use axum::response::{IntoResponse, Response};
 use pdt_core::conversation::composer::MAX_IMAGE_BYTES;
 use pdt_core::session::Session;
 use pdt_core::ticket::{Actor, By};
-use pdt_core::ticket_attachment::{Refused, TicketAttachment, clean_name, outside_roots, path_refusal, sniff};
+use pdt_core::ticket_attachment::{
+    Refused, TicketAttachment, clean_name, home_dot_refusal, outside_roots, path_refusal, sniff,
+};
 use pdt_store::AddAttachment;
 use std::path::PathBuf;
 
@@ -108,10 +110,11 @@ pub(crate) async fn attach(
     }
 }
 
-/// Where an agent may attach files from ([`outside_roots`]), with links resolved: its session's folder, the temporary
-/// folder (where screenshots usually go) and PDT's data folder. Blocking.
-fn attach_roots(session_folder: PathBuf, data_dir: &std::path::Path) -> Vec<PathBuf> {
-    let mut roots = vec![session_folder, std::env::temp_dir(), data_dir.to_path_buf()];
+/// Where an agent may attach files from ([`outside_roots`]), with links resolved: its own folders (see
+/// [`own_folders`]), the temporary folder (where screenshots usually go) and PDT's data folder. Blocking.
+fn attach_roots(own: Vec<PathBuf>, data_dir: &std::path::Path) -> Vec<PathBuf> {
+    let mut roots = own;
+    roots.extend([std::env::temp_dir(), data_dir.to_path_buf()]);
     if cfg!(unix) {
         roots.push(PathBuf::from("/tmp"));
     }
@@ -119,7 +122,8 @@ fn attach_roots(session_folder: PathBuf, data_dir: &std::path::Path) -> Vec<Path
 }
 
 /// The file an agent names, as `(name, bytes)`: a local path (absolute; a readable regular file in the session's
-/// folder, the temporary folder or PDT's attachments, never a secret, see [`attach_roots`] and [`path_refusal`]), or `pasted:N`, the Nth newest image the user pasted into this conversation (`pasted:1` the
+/// folder, the temporary folder or PDT's attachments, never a secret, see [`attach_roots`], [`path_refusal`] and
+/// [`home_dot_refusal`]), or `pasted:N`, the Nth newest image the user pasted into this conversation (`pasted:1` the
 /// latest). A session on another instance attaches only `pasted:N`: its folder is on that machine, so it is no folder
 /// here, and this machine's temporary folder is none of its agent's business (PDT-740).
 pub(crate) async fn read_for_agent(st: &AppState, session: &Session, given: &str) -> Result<(String, Vec<u8>), String> {
@@ -136,15 +140,17 @@ pub(crate) async fn read_for_agent(st: &AppState, session: &Session, given: &str
         (None, None) => PathBuf::from(given),
     };
     let data_dir = st.data_dir.canonicalize().unwrap_or_else(|_| st.data_dir.clone());
-    let session_folder = PathBuf::from(&session.cwd);
+    let own = own_folders(st, session).await;
+    let home = st.home_dir.get().and_then(|h| h.canonicalize().ok());
     tokio::task::spawn_blocking(move || {
         if !path.is_absolute() {
             return Err(format!("{} is not an absolute path", path.display()));
         }
         let real = path.canonicalize().map_err(|e| format!("can't read {}: {e}", path.display()))?;
-        let refused = path_refusal(&real, &data_dir)
-            .or_else(|| path_refusal(&path, &data_dir))
-            .or_else(|| outside_roots(&real, &attach_roots(session_folder, &data_dir)));
+        let refused = path_refusal(&real, &data_dir).or_else(|| path_refusal(&path, &data_dir)).or_else(|| {
+            let roots = attach_roots(own, &data_dir);
+            outside_roots(&real, &roots).or_else(|| home.and_then(|h| home_dot_refusal(&real, &h, &roots)))
+        });
         if let Some(why) = refused {
             return Err(format!("{}: {why}", path.display()));
         }
@@ -161,6 +167,16 @@ pub(crate) async fn read_for_agent(st: &AppState, session: &Session, given: &str
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+/// The folders a session attaches its own files from: its folder, or for the PM (whose folder is the one all
+/// checkouts share, maybe the home folder) the projects' checkouts (PDT-891).
+async fn own_folders(st: &AppState, session: &Session) -> Vec<PathBuf> {
+    if !crate::pm::is_pm_session(st, session).await {
+        return vec![PathBuf::from(&session.cwd)];
+    }
+    let projects = st.store.list_projects().await.unwrap_or_default();
+    projects.into_iter().filter(|p| !p.is_host()).map(|p| PathBuf::from(p.repo_path)).collect()
 }
 
 /// The Nth newest image pasted into the session's conversation (attachment ids are time-ordered).
