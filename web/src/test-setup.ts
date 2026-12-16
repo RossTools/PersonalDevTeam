@@ -33,6 +33,27 @@ if (typeof window !== 'undefined') {
     removeListener: () => {},
     dispatchEvent: () => false,
   })) as unknown as typeof window.matchMedia;
+  // jsdom runs animation frames and focus fixup from one timer it arms with the global setTimeout and keeps until it
+  // fires. Armed while a test fakes timers, it is a fake one that never fires once they're real again, and no frame
+  // runs for the rest of the file: jsdom's own timer stays on real time.
+  const realSetTimeout = setTimeout;
+  const realClearTimeout = clearTimeout;
+  const scheduler = (window as unknown as { _renderingScheduler?: Record<string, (...args: unknown[]) => void> })._renderingScheduler;
+  for (const name of ['requestFrame', 'requestStyleUpdate', 'cancelFrame']) {
+    const run = scheduler?.[name]?.bind(scheduler);
+    if (!scheduler || !run) continue;
+    scheduler[name] = (...args) => {
+      const [set, clear] = [globalThis.setTimeout, globalThis.clearTimeout];
+      globalThis.setTimeout = realSetTimeout;
+      globalThis.clearTimeout = realClearTimeout;
+      try {
+        run(...args);
+      } finally {
+        globalThis.setTimeout = set;
+        globalThis.clearTimeout = clear;
+      }
+    };
+  }
 }
 
 // Nothing a test stubs, spies on or stores outlives it (`unstubGlobals` and `restoreMocks` in vite.config.ts undo the
