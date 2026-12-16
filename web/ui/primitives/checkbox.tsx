@@ -45,7 +45,7 @@ function Checkbox({ className, children, shape = "square", danger = false, ...pr
                       "size-4.5 rounded-full border-[1.5px] bg-transparent text-background group-hover/checkbox:border-foreground group-data-selected/checkbox:border-running group-data-selected/checkbox:bg-running [&>svg]:size-3 [&>svg]:stroke-3",
                       danger ? "border-destructive" : "border-muted-foreground"
                     )
-                  : "size-3.5 rounded-sm border-input bg-card text-primary-foreground group-data-selected/checkbox:border-primary group-data-selected/checkbox:bg-primary group-data-indeterminate/checkbox:border-primary group-data-indeterminate/checkbox:bg-primary [&>svg]:size-3"
+                  : "size-3.5 rounded-sm border-switch-off bg-card text-primary-foreground group-data-selected/checkbox:border-primary group-data-selected/checkbox:bg-primary group-data-indeterminate/checkbox:border-primary group-data-indeterminate/checkbox:bg-primary [&>svg]:size-3"
               )}
             >
               {isIndeterminate ? <MinusIcon /> : isSelected ? <CheckIcon /> : null}
