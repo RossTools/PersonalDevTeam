@@ -109,6 +109,41 @@ pub fn client() -> &'static reqwest::Client {
     })
 }
 
+/// [`client`] for requests that carry a key: it follows a redirect only to the same origin (or the same host moving to
+/// https). reqwest drops `Authorization` and `Cookie` on a redirect to another host, but not custom headers such as
+/// `X-Api-Key`, so an open redirect on the service would send them on (PDT-887). A redirect it doesn't follow is the
+/// answer itself (a 3xx).
+pub fn keyed_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(pdt_core::brand::user_agent("workflows"))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 10 {
+                    return attempt.error("too many redirects");
+                }
+                match attempt.previous().first() {
+                    Some(first) if !same_origin(first, attempt.url()) => attempt.stop(),
+                    _ => attempt.follow(),
+                }
+            }))
+            .build()
+            .expect("an HTTP client")
+    })
+}
+
+/// Whether a redirect from `from` to `to` stays with the same service: the same origin, or the same host moving from
+/// http to https on its default port.
+pub fn same_origin(from: &reqwest::Url, to: &reqwest::Url) -> bool {
+    from.origin() == to.origin()
+        || (from.scheme() == "http"
+            && to.scheme() == "https"
+            && to.port().is_none()
+            && from.host_str().is_some()
+            && from.host_str() == to.host_str())
+}
+
 /// A request's error without its URL, with its causes. reqwest's own message ends with the URL, and a URL can be a
 /// secret (a webhook URL's token, a key sent as a query parameter): every outbound call's error goes through
 /// this before it reaches a step, a run, a notification or the log. A connection macOS's Local Network permission
@@ -274,7 +309,9 @@ pub async fn call_json_with(
 ) -> Result<Option<Value>, String> {
     let who = opts.who;
     let url = full_url(Some(base), path);
-    let mut req = client().request(method.clone(), &url).header("accept", "application/json");
+    let keyed = !matches!(opts.auth, CallAuth::None) || !headers.is_empty();
+    let http = if keyed { keyed_client() } else { client() };
+    let mut req = http.request(method.clone(), &url).header("accept", "application/json");
     req = match opts.auth {
         CallAuth::None => req,
         CallAuth::Bearer(token) => req.bearer_auth(token),
@@ -376,12 +413,13 @@ impl NodeKind for Http {
             }
             let method =
                 reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| format!("{method} is not a method"))?;
-            let mut req = client().request(method.clone(), &url);
-            if let Some((conn, secret)) = &conn {
-                // The secret only goes to the connection's own address.
-                if under(&conn.url, &url) {
-                    req = authorize(req, conn, secret.as_deref())?;
-                }
+            // The secret only goes to the connection's own address, and a request with a key (the connection's, or
+            // a header, which may hold a `{{secret.*}}`) follows no redirect to another one.
+            let secret = conn.as_ref().filter(|(conn, s)| s.is_some() && under(&conn.url, &url));
+            let keyed = secret.is_some() || !c.headers.is_empty();
+            let mut req = if keyed { keyed_client() } else { client() }.request(method.clone(), &url);
+            if let Some((conn, secret)) = secret {
+                req = authorize(req, conn, secret.as_deref())?;
             }
             for (k, v) in &c.headers {
                 req = req.header(k, v);
@@ -413,6 +451,12 @@ impl NodeKind for Http {
                 if is_json { serde_json::from_str(&text).unwrap_or(Value::String(text.clone())) } else { json!(text) };
             if !expected(&c.expect, status)? {
                 let start: String = text.chars().take(300).collect();
+                if keyed && (300..400).contains(&status) && headers.contains_key("location") {
+                    return Err(format!(
+                        "{method} {url} answered {status}: it redirects to another address, and a request with a \
+                         secret or headers follows redirects only on the same one"
+                    ));
+                }
                 return Err(format!("{method} {url} answered {status}: {start}"));
             }
             Ok(Outcome::next("out", HttpOutput { status, ok: (200..300).contains(&status), headers, body }))
@@ -462,5 +506,17 @@ mod tests {
         assert!(under("http://h/", "http://h?x=1"));
         assert!(!under("http://h", "http://h.evil.com/x"));
         assert!(!under("", "http://h"));
+    }
+
+    #[test]
+    fn a_keyed_redirect_stays_with_the_same_service() {
+        let u = |s: &str| reqwest::Url::parse(s).unwrap();
+        assert!(same_origin(&u("https://h/a"), &u("https://h/b?x")));
+        assert!(same_origin(&u("http://h/a"), &u("https://h/a")), "moving to https");
+        assert!(!same_origin(&u("https://h/a"), &u("http://h/a")), "not back to http");
+        assert!(!same_origin(&u("https://h/a"), &u("https://evil/a")));
+        assert!(!same_origin(&u("https://h/a"), &u("https://h.evil/a")));
+        assert!(!same_origin(&u("http://h:1/a"), &u("http://h:2/a")));
+        assert!(!same_origin(&u("http://h/a"), &u("https://h:8443/a")));
     }
 }

@@ -54,6 +54,9 @@ itself are filled in: one that arrives in data (an issue's text, say) is passed 
 secrets this way; the agent uses its tools instead. Nor can steps that keep what they're given in PDT: **Remember**
 (the workflow's state) and the ticket steps. See [Workflows](../automation/workflows.md#steps).
 
+An HTTP request that sends a key (a connection's secret, or any header) follows a redirect only on the same
+address. A redirect to another one fails the step instead, so the key never goes to a host you didn't name.
+
 ## What's kept out
 
 PDT replaces every secret's value with `[secret:NAME]` everywhere it stores or shows text: conversations, ticket
