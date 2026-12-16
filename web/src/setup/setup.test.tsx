@@ -133,7 +133,7 @@ describe('Get started', () => {
     renderWithQuery(<SetupPage {...props()} />);
     const claude = await within(await step('Agents on this machine')).findByTitle(win);
     expect(within(claude).getByText('\\claude.cmd')).toHaveClass('shrink-0');
-    expect(within(claude).getByText('C:\\Users\\me\\AppData\\Roaming\\npm')).toHaveClass('truncate');
+    expect(within(claude).getByText('~\\AppData\\Roaming\\npm')).toHaveClass('truncate');
   });
 
   it('saves an agent path set by hand, then checks again', async () => {
@@ -183,12 +183,14 @@ describe('Get started', () => {
     expect(p.onHostSettings).toHaveBeenCalledWith('projects-folder');
   });
 
-  it('wraps a long project path in the step’s summary instead of running off the card', async () => {
+  it('cuts a long project path in the step’s summary in the middle instead of running off the card', async () => {
     const repoPath = '/private/var/folders/xc/1dctjgbs0wzc9g83j2hjy3qc0000gn/T/scratch/7600/data/website/acme-shop';
     stub(view({ steps: { agents: 'done', github: 'done', project: 'done' } }), { 'GET /api/projects': [{ id: 'p1', name: 'Acme Shop', repoPath }] });
     renderWithQuery(<SetupPage {...props()} />);
-    const summary = await within(await step('Add a project')).findByText(`Acme Shop · ${repoPath}`);
-    expect(summary).toHaveClass('wrap-anywhere');
+    const path = await within(await step('Add a project')).findByTitle(repoPath);
+    expect(path.closest('span.gap-1')?.parentElement).toHaveTextContent(`Acme Shop ·${repoPath}`);
+    expect(within(path).getByText('/acme-shop')).toHaveClass('shrink-0');
+    expect(within(path).getByText('/private/var/folders/xc/1dctjgbs0wzc9g83j2hjy3qc0000gn/T/scratch/7600/data/website')).toHaveClass('truncate');
   });
 
   it('hides Clone from GitHub while GitHub is not connected', async () => {

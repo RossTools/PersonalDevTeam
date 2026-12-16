@@ -490,6 +490,37 @@ describe('ConversationView', () => {
     expect(server().url).toMatch(/after=1$/);
   });
 
+  it('says where it works by branch and project when empty, with the folder in the tooltip', async () => {
+    const project = { id: 'p', name: 'Sample App', repoPath: '/r', baseBranch: 'main', createdAt: 1, key: 'SA', forge: null, kind: 'repo' };
+    const cwd = '/private/var/folders/xc/abc/r/.worktrees/feature-login-form';
+    stubApi({
+      'GET /api/agents/claude/capabilities': caps,
+      'GET /api/projects': [project],
+      'GET /api/projects/p/worktrees': [{ id: 'w1', projectId: 'p', branch: 'feature/login-form', path: cwd, createdAt: 1, missing: false }],
+    });
+    renderWithQuery(<ConversationView session={{ ...session, worktreeId: 'w1', cwd }} socketFactory={(u) => new FakeSocket(u)} />);
+    act(() => {
+      server().open();
+      server().send({ type: 'state', state: idle });
+      server().send({ type: 'ready' });
+    });
+    const line = await screen.findByText((_, el) => el?.tagName === 'SPAN' && el.textContent === 'Ask Claude something. It works on feature/login-form in Sample App.');
+    expect(line).toHaveAttribute('title', cwd);
+    expect(screen.queryByText(/private/)).not.toBeInTheDocument();
+  });
+
+  it('names the project when empty in its main checkout', async () => {
+    const project = { id: 'p', name: 'Sample App', repoPath: '/r', baseBranch: 'main', createdAt: 1, key: 'SA', forge: null, kind: 'repo' };
+    stubApi({ 'GET /api/agents/claude/capabilities': caps, 'GET /api/projects': [project] });
+    renderWithQuery(<ConversationView session={session} socketFactory={(u) => new FakeSocket(u)} />);
+    act(() => {
+      server().open();
+      server().send({ type: 'state', state: idle });
+      server().send({ type: 'ready' });
+    });
+    expect(await screen.findByText(/It works in Sample App\./)).toHaveAttribute('title', '/r');
+  });
+
   it('says what runs in the background until it finishes', () => {
     stubApi({ 'GET /api/agents/claude/capabilities': caps });
     renderWithQuery(<ConversationView session={session} socketFactory={(u) => new FakeSocket(u)} />);
