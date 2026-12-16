@@ -8,8 +8,9 @@
 //! count as its own after a restart: turning the setting off removes them, and so does resuming the runs when a run
 //! moved to another port or did not come back.
 //!
-//! A web run's port is never mapped to the run itself: it is mapped to a proxy of pdtd's ([`crate::remote_proxy`])
-//! that applies the owner check first, so the run is reachable only by the owner, like pdtd.
+//! A web run's port is never mapped to the run itself: it is mapped to pdtd's own port, where
+//! [`crate::remote_proxy`] picks the run by the Host and applies the owner check first, so the run is reachable only
+//! by the owner, like pdtd. A mapping that outlives its run (or pdtd) leads to pdtd's port and nowhere else.
 
 use crate::error::ApiError;
 use crate::routes::AppState;
@@ -53,8 +54,8 @@ pub(crate) struct Applied {
     loaded: bool,
     /// The tailnet name this process added to the allowlist (absent when it was already allowed by configuration).
     pub(crate) added_host: Option<String>,
-    /// The owner-checking proxy in front of each mapped web run, by the run's port (the HTTPS port it is mapped on).
-    proxies: HashMap<u16, crate::remote_proxy::RunProxy>,
+    /// The route pdtd keeps for each mapped web run, by the run's port (the HTTPS port it is mapped on).
+    routes: HashMap<u16, crate::remote_proxy::RunRoute>,
 }
 
 /// Runs one tailscale call on the blocking pool, bounded by `st.tailscale_timeout` so a hung CLI cannot stall
@@ -83,10 +84,9 @@ fn extra_ports(st: &AppState) -> Vec<u16> {
 pub(crate) async fn map_run_port(st: &AppState, port: u16) {
     let _guard = st.remote_lock.lock().await;
     load_served(st).await;
-    if !st.remote.lock().unwrap_or_else(|e| e.into_inner()).active {
-        return;
-    }
-    if let Err(e) = serve_run(st, port).await {
+    let remote = st.remote.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(dns_name) = remote.dns_name.filter(|_| remote.active) else { return };
+    if let Err(e) = serve_run(st, port, &dns_name).await {
         tracing::warn!(port, error = %e, "could not map a run port");
     }
 }
@@ -118,8 +118,8 @@ async fn unmap_locked(st: &AppState, port: u16) {
     if port == st.remote_https_port {
         return;
     }
-    // Without its proxy the mapping leads nowhere, even when removing it fails below.
-    applied(st).proxies.remove(&port);
+    // Without its route the mapping leads to pdtd's Host guard, even when removing it fails below.
+    unroute_run(st, port);
     if !applied(st).served.contains(&port) {
         return;
     }
@@ -130,6 +130,29 @@ async fn unmap_locked(st: &AppState, port: u16) {
         // Still recorded, so turning remote access off retries it.
         Err(e) => tracing::warn!(port, error = %e, "could not remove a run port's mapping"),
     }
+}
+
+/// Routes tailnet requests for `<dns_name>:<port>` (on pdtd's port) to the web run on `port`; a route there for
+/// another name is replaced. Whether it was new.
+pub(crate) fn route_run(st: &AppState, port: u16, dns_name: &str) -> bool {
+    let host = tailnet_host(dns_name, port);
+    let mut a = applied(st);
+    if a.routes.get(&port).is_some_and(|r| r.host().eq_ignore_ascii_case(&host)) {
+        return false;
+    }
+    a.routes.insert(port, crate::remote_proxy::RunRoute::new(&host));
+    true
+}
+
+/// Stops routing to the web run on `port`, ending what was opened through the route.
+pub(crate) fn unroute_run(st: &AppState, port: u16) {
+    applied(st).routes.remove(&port);
+}
+
+/// The route for a request on pdtd's port whose Host is `host` (with `port`), when it is a mapped web run's: a watch
+/// on the route's end.
+pub(crate) fn run_route(st: &AppState, port: u16, host: &str) -> Option<tokio::sync::watch::Receiver<()>> {
+    applied(st).routes.get(&port)?.open(host)
 }
 
 fn applied(st: &AppState) -> std::sync::MutexGuard<'_, Applied> {
@@ -247,7 +270,7 @@ async fn enable(st: &AppState) -> RemoteStatus {
         }
     };
     for p in extra_ports(st) {
-        if let Err(e) = serve_run(st, p).await {
+        if let Err(e) = serve_run(st, p, &s.dns_name).await {
             tracing::warn!(port = p, error = %e, "could not map a run port");
         }
     }
@@ -277,24 +300,13 @@ async fn serve(st: &AppState, https_port: u16, target_port: u16) -> Result<(), T
     r
 }
 
-/// Maps a web run's `port` on the tailnet to the run's owner-checking proxy, starting the proxy first when the run
-/// has none. A proxy started here is stopped again when the mapping failed outright.
-async fn serve_run(st: &AppState, port: u16) -> Result<(), TsError> {
-    let existing = applied(st).proxies.get(&port).map(|p| p.port);
-    let (proxy_port, fresh) = match existing {
-        Some(p) => (p, false),
-        None => {
-            let proxy = crate::remote_proxy::start(st, port)
-                .await
-                .map_err(|e| TsError::Command(format!("could not start the run's proxy: {e}")))?;
-            let p = proxy.port;
-            applied(st).proxies.insert(port, proxy);
-            (p, true)
-        }
-    };
-    let r = serve(st, port, proxy_port).await;
+/// Maps a web run's `port` on the tailnet to pdtd's own port and routes its requests there to the run (through the
+/// owner check). A route added here goes again when the mapping failed outright.
+async fn serve_run(st: &AppState, port: u16, dns_name: &str) -> Result<(), TsError> {
+    let fresh = route_run(st, port, dns_name);
+    let r = serve(st, port, st.listen_port).await;
     if fresh && matches!(&r, Err(e) if !matches!(e, TsError::TimedOut)) {
-        applied(st).proxies.remove(&port);
+        unroute_run(st, port);
     }
     r
 }
@@ -303,7 +315,7 @@ async fn serve_run(st: &AppState, port: u16) -> Result<(), TsError> {
 async fn disable(st: &AppState, previous: RemoteStatus) -> RemoteStatus {
     let (served, added_host) = {
         let mut a = applied(st);
-        a.proxies.clear();
+        a.routes.clear();
         (std::mem::take(&mut a.served), a.added_host.take())
     };
     if let Some(host) = added_host {

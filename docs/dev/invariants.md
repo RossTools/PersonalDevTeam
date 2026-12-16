@@ -564,15 +564,18 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **A tailnet connection closes when its caller loses access.** The owner check runs once per request, so a
   WebSocket or event stream would outlive a change of owner or remote access turned off. The identity guard ends a
   tailnet caller's `text/event-stream` body itself; a WebSocket handler takes `identity_guard::Revoke` and runs its
-  socket's work in `Revoke::guard`; a web run's proxy (`remote_proxy.rs`) runs each upgraded tunnel in it too, from a
-  `Revoke::watch` subscribed before its owner check. Settings saves bump `AppState::access_changed`, which makes them check again.
+  socket's work in `Revoke::guard`; a web run's proxy (`remote_proxy.rs`) runs each upgraded tunnel in it too, and ends
+  a response body of no known length (an event stream) on `Revoke::revoked`, from a `Revoke::watch` subscribed before
+  its owner check. Settings saves bump `AppState::access_changed`, which makes them check again.
 - **A browser can't change anything from another page.** The host guard refuses an `Origin` that isn't an allowed
   host, and a change (not GET, HEAD or OPTIONS) whose `Sec-Fetch-Site` is there but isn't `same-origin` or `none`. A
   route that reads its body as raw bytes and parses JSON from it reads it through `host_guard::optional_json`, which
   wants `application/json` for a non-empty body (as axum's `Json` does), so a form or `text/plain` post, which needs
   no preflight, can't carry it.
-- **Nothing is served on the tailnet without the owner check.** `tailscale serve` maps only pdtd's own port and
-  web runs' owner-checking proxies (pdt-api `remote_proxy.rs`); never map a port straight to a run or another process.
+- **Nothing is served on the tailnet without the owner check.** `tailscale serve` maps every port (pdtd's HTTPS
+  port and each web run's) to pdtd's own fixed port, and pdtd picks the run by Host (pdt-api `remote_proxy.rs`); never
+  map a port straight to a run, another process or a port pdtd may stop listening on, since `serve --bg` mappings
+  outlive pdtd. pdtd's app is served wrapped in `with_run_routes`.
 - **Every response carries the security headers** (pdt-api `security_headers.rs`, the router's outer layers): no
   framing (`X-Frame-Options: DENY`, `frame-ancestors 'none'`), `nosniff`, no referrer, and for the web UI a CSP with
   script and frames only from PDT itself and the exact origins the enabled plugins name (`Integration::web_sources`:

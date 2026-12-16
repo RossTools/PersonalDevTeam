@@ -11,6 +11,7 @@ use anyhow::Context;
 use pdt_api::loops::{Start, run_every};
 use pdt_api::{
     AppState, apply_remote_access, plan_resume_interrupted, poll_pass, resume_runs, router, with_host_guard,
+    with_run_routes,
 };
 use std::time::Duration;
 
@@ -234,7 +235,10 @@ async fn run() -> anyhow::Result<()> {
     pdt_api::recover_conversations(&state).await;
     // Sessions on remote instances ran on there: their events waited for this owner.
     pdt_api::exec::resume_pollers(&state).await;
-    let app = with_host_guard(router(state.clone(), cfg.web_dir.clone()), state.allowed_hosts.clone());
+    let app = with_run_routes(
+        with_host_guard(router(state.clone(), cfg.web_dir.clone()), state.allowed_hosts.clone()),
+        state.clone(),
+    );
     tracing::info!(
         profile = ?cfg.profile, port = cfg.port, data_dir = %cfg.data_dir.display(),
         web_dir = ?cfg.web_dir, "{PRODUCT_NAME} daemon listening on http://127.0.0.1:{}", cfg.port
@@ -360,7 +364,10 @@ async fn rehearse(
 ) -> anyhow::Result<()> {
     pdt_api::recover_conversations(&state).await;
     pdt_api::install_builtins(&state).await;
-    let app = with_host_guard(router(state.clone(), cfg.web_dir.clone()), state.allowed_hosts.clone());
+    let app = with_run_routes(
+        with_host_guard(router(state.clone(), cfg.web_dir.clone()), state.allowed_hosts.clone()),
+        state.clone(),
+    );
     tracing::info!(
         port = cfg.port, data_dir = %cfg.data_dir.display(),
         "{PRODUCT_NAME} upgrade rehearsal listening on http://127.0.0.1:{} (nothing resumes, no background loop)", cfg.port
