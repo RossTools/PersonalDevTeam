@@ -135,6 +135,14 @@ impl Here {
         self.forge.repo.clone()
     }
 
+    /// The forge's name (`GitHub`), and whether its update-branch rebases ([`Forge::update_rebases`]).
+    pub(super) fn forge_name(&self) -> &'static str {
+        self.forge.api.name()
+    }
+    pub(super) fn update_rebases(&self) -> bool {
+        self.forge.api.update_rebases()
+    }
+
     /// Runs a forge call off the async runtime.
     pub(super) async fn call<T: Send + 'static>(
         &self,

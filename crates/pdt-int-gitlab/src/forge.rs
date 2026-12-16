@@ -30,6 +30,10 @@ fn no_commas<'a>(labels: impl IntoIterator<Item = &'a String>) -> Result<(), For
 /// says only that a base branch can have one.
 pub const CAPABILITIES: Capabilities = Capabilities::ALL;
 
+/// How often a rebase is read until it is done ([`Forge::update_change_request_branch`]), and the most reads.
+const REBASE_POLL: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 10 } else { 1000 });
+pub(crate) const REBASE_POLLS: u32 = 60;
+
 /// Items per page of a list PDT reads back to an earlier point (issues, merge requests), and the most pages.
 pub const PAGE: usize = 100;
 pub const PAGES: u32 = 10;
@@ -685,23 +689,49 @@ impl Forge for GitlabApi {
         self.send_json("PUT", &Self::mr_path(repo, number), json!({"state_event": "reopen"}))?;
         Ok(())
     }
-    /// A rebase onto the target branch (GitLab has no merge of the base into the source branch); only while the head is
-    /// `head`, read first, when given.
+    /// A rebase onto the target branch (GitLab has no merge of the base into the source branch), only while the head
+    /// is `head` when given: GitLab's rebase takes no head, so it is read just before (not atomic, PDT-922). The rebase
+    /// runs in the background: it is followed until done (at most [`REBASE_POLLS`] reads; still running after them is
+    /// [`ForgeError::NotReady`]), and one that failed (a conflict) is refused with GitLab's `merge_error`.
     fn update_change_request_branch(&self, repo: &str, number: u32, head: Option<&str>) -> Result<(), ForgeError> {
         let mr = Self::mr_path(repo, number);
-        if let Some(h) = head {
-            let now = s(&self.get(&mr)?, "sha");
-            if now != h {
-                return Err(ForgeError::Refused(format!("the head of !{number} moved from {h} to {now}")));
-            }
+        let progress = format!("{mr}?include_rebase_in_progress=true");
+        let before = s(&self.get(&progress)?, "sha");
+        if let Some(h) = head
+            && before != h
+        {
+            return Err(ForgeError::Refused(format!("the head of !{number} moved from {h} to {before}")));
         }
         match self.send_json("PUT", &format!("{mr}/rebase"), json!({})) {
-            Ok(_) => Ok(()),
+            Ok(_) => {}
             Err(GlError::Status(code @ (403 | 405 | 409), m)) => {
-                Err(ForgeError::Refused(format!("GitLab can't rebase !{number} ({code}: {m})")))
+                return Err(ForgeError::Refused(format!("GitLab can't rebase !{number} ({code}: {m})")));
             }
-            Err(e) => Err(e.into()),
+            Err(e) => return Err(e.into()),
         }
+        for poll in 0..REBASE_POLLS {
+            if poll > 0 {
+                std::thread::sleep(REBASE_POLL);
+            }
+            let v = self.get(&progress)?;
+            if v["rebase_in_progress"].as_bool() == Some(true) {
+                continue;
+            }
+            // A failed rebase leaves the head where it was and says why; an old error stays after a good one.
+            return match v["merge_error"].as_str().filter(|e| !e.trim().is_empty()) {
+                Some(e) if s(&v, "sha") == before => {
+                    Err(ForgeError::Refused(format!("GitLab couldn't rebase !{number}: {e}")))
+                }
+                _ => Ok(()),
+            };
+        }
+        // Not done yet: the branch may still be the old one, so no advice to reset to it.
+        Err(ForgeError::NotReady(format!(
+            "GitLab is still rebasing !{number}: read the pull request again (change_request_view) before you pull"
+        )))
+    }
+    fn update_rebases(&self) -> bool {
+        true
     }
     fn change_request_body(&self, repo: &str, number: u32) -> Result<String, ForgeError> {
         Ok(s(&self.get(&Self::mr_path(repo, number))?, "description"))
@@ -777,8 +807,14 @@ impl Forge for GitlabApi {
         self.send_json("PUT", &path, json!({"resolved": resolved}))?;
         Ok(())
     }
-    /// One PUT; GitLab keeps no reason for a close. Assignees are set by id, so the issue's are read first.
+    /// One PUT; GitLab keeps no reason for a close, so closing as not planned is refused rather than done as a plain
+    /// close. Assignees are set by id, so the issue's are read first.
     fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
+        if edit.state == Some(IssueStateChange::Close(CloseReason::NotPlanned)) {
+            return Err(ForgeError::Unsupported(
+                "GitLab keeps no close reason: close it as `completed`, and say why in `comment`".into(),
+            ));
+        }
         no_commas(edit.add_labels.iter().chain(&edit.remove_labels))?;
         let add = self.known_labels(repo, &edit.add_labels)?;
         let path = format!("{}/issues/{number}", project_path(repo));

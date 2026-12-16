@@ -407,13 +407,17 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     assert!(!resolved(99) && resolved(12), "nothing changed");
 
     let said = say_allowed(&env, &s, "mcp: change_request_update_branch {}").await;
-    assert!(said.contains("pull before you push again"), "{said}");
+    assert!(said.contains("`git pull` before you push again"), "{said}");
     assert!(gh.calls.lock().unwrap().contains(&"update-branch o/r 12 abc".to_string()), "only while its head is abc");
 
     let said = say_allowed(&env, &s, r#"mcp: change_request_close {"comment": "Replaced by #13"}"#).await;
     assert!(said.contains("#12 closed"), "{said}");
     assert_eq!(*gh.closed_changes.lock().unwrap(), [("o/r".to_string(), 12)]);
     assert_eq!(gh.change_comments_added.lock().unwrap().last().unwrap(), &(12, None, "Replaced by #13".to_string()));
+    // The close first, then the why (PDT-922).
+    let calls = gh.calls.lock().unwrap().clone();
+    let at = |c: &str| calls.iter().position(|x| x == c).unwrap_or_else(|| panic!("{c}: {calls:?}"));
+    assert!(at("close-pr o/r 12") < at("comment-pr o/r 12"), "{calls:?}");
     let said = say_allowed(&env, &s, r#"mcp: change_request_close {"comment": "Again"}"#).await;
     assert!(said.contains("#12 is closed"), "{said}");
 
@@ -518,6 +522,15 @@ async fn an_agent_edits_only_its_tickets_issues() {
     assert!(said.contains("\"closed\": true") && said.contains("\"bug\""), "{said}");
     assert!(!said.contains("triage"), "{said}");
     assert_eq!(gh.comments_on("o/r", 3), ["Fixed by #12"]);
+    let calls = gh.calls.lock().unwrap().clone();
+    let at = |c: &str| calls.iter().position(|x| x == c).unwrap_or_else(|| panic!("{c}: {calls:?}"));
+    assert!(at("edit-issue o/r 3") < at("comment-issue o/r 3"), "the edit first, then the why: {calls:?}");
+    // An edit the forge refuses posts no comment about it.
+    *gh.repo_labels.lock().unwrap() = Some(vec!["bug".into()]);
+    let refused = r#"mcp: issue_edit {"number": 3, "addLabels": ["nope"], "comment": "Labelled"}"#;
+    let said = say_allowed(&env, &s, refused).await;
+    assert!(said.contains("nope"), "{said}");
+    assert_eq!(gh.comments_on("o/r", 3), ["Fixed by #12"], "no comment");
 
     let said = say(&env, &s, r#"mcp: issue_edit {"number": 4, "close": "not_planned"}"#).await;
     assert!(said.contains("isn't linked to this session's ticket"), "refused, not asked: {said}");
