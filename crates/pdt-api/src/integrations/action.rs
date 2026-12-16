@@ -127,6 +127,13 @@ pub trait Action: Send + Sync + 'static {
         Box::pin(async { Ok(Approval::Policy) })
     }
 
+    /// Fills in what a tool call left to its session (its pull request's `number`) before the call is put to the user
+    /// and run, so the approval, and a late Allow that runs it again, are about what it acted on then (PDT-885). Only
+    /// for a tool that asks or posts publicly; by default the arguments stay as given.
+    fn pin<'a>(&'a self, _cx: &'a ActionCx<'a>, _args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+
     fn run<'a>(&'a self, cx: &'a ActionCx<'a>, input: Self::Input) -> BoxFut<'a, Result<Self::Output, String>>;
 
     /// The port a node leaves by with `out`: its first.
@@ -221,9 +228,16 @@ impl<A: Action> AnyAction for A {
                 let conn = crate::workflow::routes::connection_of_kind(cx.st, c.kind, given.as_deref()).await?;
                 a.insert("connection".into(), json!(conn.name));
             }
-            let input: A::Input = crate::mcp::tools::args(args)?;
             let acx = ActionCx { st: cx.st, via: Via::Tool, session: Some(cx.session) };
-            if decl.asks || decl.public {
+            let asks = decl.asks || decl.public;
+            if asks {
+                self.pin(&acx, &mut args).await?;
+            }
+            // The user is asked about the call as pinned, which is what an Allow in the Inbox runs.
+            let pinned = args.clone();
+            let cx = &Cx { st: cx.st, session: cx.session, input: &pinned, confirmed: cx.confirmed };
+            let input: A::Input = crate::mcp::tools::args(args)?;
+            if asks {
                 // A call that can't run isn't put to the user.
                 self.check(&input)?;
                 match self.approval(&acx, &input).await? {
