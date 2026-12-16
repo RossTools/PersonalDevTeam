@@ -329,6 +329,9 @@ pub struct Redactor {
     known: RwLock<Vec<(String, String)>>,
     /// Each key's (value, the name its placeholder shows).
     names: RwLock<HashMap<String, (String, String)>>,
+    /// Values no key holds any more (a secret changed or deleted), each with its name, still replaced: the old value
+    /// can still be in a file an agent wrote or a transcript it reads back.
+    retired: RwLock<HashMap<String, String>>,
 }
 
 impl Redactor {
@@ -357,6 +360,15 @@ impl Redactor {
         }
     }
 
+    /// Forgets `key`'s value as its value, but keeps replacing it (for the daemon's life), shown as before.
+    pub fn retire(&self, key: &str) {
+        let mut names = self.names.write().unwrap_or_else(|e| e.into_inner());
+        if let Some((value, label)) = names.remove(key) {
+            self.retired.write().unwrap_or_else(|e| e.into_inner()).insert(value, label);
+            self.rebuild(&names);
+        }
+    }
+
     /// The value of `name`, when known.
     pub fn value(&self, name: &str) -> Option<String> {
         self.names.read().unwrap_or_else(|e| e.into_inner()).get(name).map(|(v, _)| v.clone())
@@ -364,7 +376,8 @@ impl Redactor {
 
     fn rebuild(&self, names: &HashMap<String, (String, String)>) {
         let mut known = vec![];
-        for (value, label) in names.values() {
+        let retired = self.retired.read().unwrap_or_else(|e| e.into_inner());
+        for (value, label) in names.values().map(|(v, l)| (v, l)).chain(retired.iter()) {
             let p = placeholder(label);
             known.extend(forms(value).into_iter().map(|f| (f, p.clone())));
         }
@@ -787,6 +800,22 @@ mod tests {
         r.remove("LONG");
         assert_eq!(r.text("abcdef-123456"), "[secret:SHORT]-123456");
         assert_eq!(r.value("SHORT").as_deref(), Some("abcdef"));
+    }
+
+    #[test]
+    fn a_retired_value_stays_redacted_but_is_no_value() {
+        let r = Redactor::default();
+        r.set_labelled("secret:1", "old-value-123", "TOKEN");
+        // A new value: the old one is retired first, as the vault does.
+        r.retire("secret:1");
+        r.set_labelled("secret:1", "new-value-456", "TOKEN");
+        assert_eq!(r.text("old-value-123 new-value-456"), "[secret:TOKEN] [secret:TOKEN]");
+        assert_eq!(r.value("secret:1").as_deref(), Some("new-value-456"));
+        // Deleted: no value, still redacted.
+        r.retire("secret:1");
+        assert_eq!(r.value("secret:1"), None);
+        assert_eq!(r.text("old-value-123 new-value-456"), "[secret:TOKEN] [secret:TOKEN]");
+        assert!(!r.is_empty());
     }
 
     #[test]
