@@ -12,12 +12,13 @@
 //! pass after they end makes one summary.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use crate::workflow::nodes::notification_levels::{KIND as LEVELS_KIND, Levels, LevelsConfig};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::sse::{Event, KeepAlive, Sse};
 use futures_util::Stream;
@@ -664,7 +665,7 @@ pub(crate) async fn list(
 }
 
 /// `POST /api/notifications/{id}/read`.
-pub(crate) async fn read(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn read(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     if !st.store.read_notification(&id, now_ms()).await? {
         return Err(ApiError::not_found("notification"));
     }
@@ -683,7 +684,10 @@ pub(crate) async fn read_all(
 
 /// `POST /api/notifications/{id}/clear`: the user clears one Update from the Inbox (PDT-224). Needs-you rows are
 /// cleared by their cause, never here.
-pub(crate) async fn clear_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn clear_one(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     if !st.store.dismiss_notification(&id, now_ms()).await? {
         return match st.store.get_notification(&id).await? {
             Some(_) => Err(ApiError::conflict(codes::NEEDS_YOU, "only Updates can be cleared; this one waits on you")),

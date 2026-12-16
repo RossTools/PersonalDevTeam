@@ -3,11 +3,12 @@
 //! connection's `config.agents`.
 
 use crate::error::{ApiError, OrNotFound};
+use crate::extract::ApiPath;
 use crate::mcp_client::{McpProbe, McpTools};
 use crate::mcp_oauth::OAuthStatus;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use pdt_core::mcp_servers::{self as ms, AgentAccess};
 use pdt_core::workflow::api::Connection;
 use serde::Serialize;
@@ -71,7 +72,7 @@ async fn load(st: &AppState, id: &str) -> Result<Connection, ApiError> {
 }
 
 /// `POST /api/mcp-servers/{id}/test`: connects and lists the server's tools, resources and prompts.
-pub(crate) async fn test(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<McpProbe>, ApiError> {
+pub(crate) async fn test(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<McpProbe>, ApiError> {
     let c = load(&st, &id).await?;
     Ok(Json(st.mcp.probe(&st, &c.name).await))
 }

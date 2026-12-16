@@ -4,10 +4,11 @@
 
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::AppState;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pdt_agents::adapter::ImageFile;
@@ -40,7 +41,7 @@ pub struct Attachment {
 /// `POST /api/sessions/{id}/attachments`: the body is the image itself (PNG, JPEG, GIF or WebP, at most 10 MB).
 pub(crate) async fn upload(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<Attachment>), ApiError> {
     st.session(&id).await?;
@@ -102,7 +103,7 @@ pub(crate) struct GetQuery {
 /// sends it to be saved (as `image-<id>.<ext>`).
 pub(crate) async fn get(
     State(st): State<AppState>,
-    Path((id, aid)): Path<(String, String)>,
+    ApiPath((id, aid)): ApiPath<(String, String)>,
     ApiQuery(q): ApiQuery<GetQuery>,
 ) -> Result<Response, ApiError> {
     st.store.get_session(&id).await?.or_404("session")?;
@@ -134,7 +135,7 @@ pub(crate) struct FilesQuery {
 /// match an `@` query, best first.
 pub(crate) async fn files(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<FilesQuery>,
 ) -> Result<Json<Vec<String>>, ApiError> {
     let session = st.session(&id).await?;

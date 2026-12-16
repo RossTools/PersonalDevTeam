@@ -3,10 +3,11 @@
 //! and Settings' view, preview and save (`/api/projects/{id}/branch-names`). The rules are pdt-core `branch_name`.
 
 use crate::error::ApiError;
+use crate::extract::ApiPath;
 use crate::routes::AppState;
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use pdt_core::branch_name::{BranchFacts, BranchNaming, BranchSettings, PartInfo, part_list, sample, unique};
 use pdt_core::project::Project;
 use pdt_core::ticket::{Ticket, TicketFilter, TicketSort};
@@ -205,7 +206,7 @@ async fn view(st: &AppState, project_id: &str) -> Result<BranchNamesView, ApiErr
 
 pub(crate) async fn get_branch_names(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<BranchNamesView>, ApiError> {
     Ok(Json(view(&st, &id).await?))
 }
@@ -232,7 +233,7 @@ fn setting_of(input: BranchNamesInput) -> BranchSettings {
 /// `PUT /api/projects/{id}/branch-names`: replaces the setting; an invalid template is refused.
 pub(crate) async fn put_branch_names(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<BranchNamesInput>, JsonRejection>,
 ) -> Result<Json<BranchNamesView>, ApiError> {
     let Json(input) = payload?;
@@ -245,7 +246,7 @@ pub(crate) async fn put_branch_names(
 
 pub(crate) async fn preview_branch_names(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<BranchNamesInput>, JsonRejection>,
 ) -> Result<Json<BranchNamesPreview>, ApiError> {
     let Json(input) = payload?;

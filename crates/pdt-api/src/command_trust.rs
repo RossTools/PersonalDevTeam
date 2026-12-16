@@ -3,10 +3,11 @@
 //! PDT (the UI token, `untrusted::from_ui`), never an agent's call. What waits on one is in the Inbox as a notice.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::extract::{ApiJson, ApiQuery};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use pdt_core::command_trust::{self, ConfigCommand};
 use pdt_core::inbox::{InboxGroup, InboxKind, InboxStatus};
@@ -159,7 +160,7 @@ pub(crate) struct Where {
 
 pub(crate) async fn list(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(w): ApiQuery<Where>,
 ) -> Result<Json<ProjectCommands>, ApiError> {
     let project = st.project(&id).await?;
@@ -229,7 +230,7 @@ pub struct TrustCommands {
 /// `POST /api/projects/{id}/commands/trust`: the user approves these commands (only from PDT's web app).
 pub(crate) async fn trust(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     ApiJson(input): ApiJson<TrustCommands>,
 ) -> Result<StatusCode, ApiError> {

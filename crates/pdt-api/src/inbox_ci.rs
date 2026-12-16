@@ -3,11 +3,12 @@
 //! short while, since the Inbox polls.
 
 use crate::error::{ApiError, OrNotFound};
+use crate::extract::ApiPath;
 use crate::routes::AppState;
 use crate::workflow::nodes::github_change_request::read_with_ci;
 use crate::workflow::nodes::repo_of::repo_for;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use pdt_core::pr::CiState;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -78,7 +79,7 @@ async fn read(st: &AppState, g: &GateCi) -> InboxCi {
 }
 
 /// `GET /api/inbox/{id}/ci`: the CI of the pull request the item's gate asks about, read at most every 30 s.
-async fn ci(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<InboxCi>, ApiError> {
+async fn ci(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<InboxCi>, ApiError> {
     let item = st.store.get_inbox_item(&id).await?.or_404("inbox item")?;
     let g: GateCi = item
         .body

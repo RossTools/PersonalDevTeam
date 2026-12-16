@@ -10,9 +10,10 @@ use crate::accounts::{self, Pending, Shared, SignIn, config_str};
 use crate::builtin::{self, Client};
 use crate::oauth;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Html;
+use pdt_api::sdk::ApiPath;
 use pdt_api::sdk::{ApiError, AppState, OrNotFound, codes, from_ui, now_ms};
 use pdt_api::sdk::{ApiJson, ApiQuery};
 use pdt_core::integration::{
@@ -159,7 +160,7 @@ pub async fn start_new(
 pub async fn start(
     State(st): State<AppState>,
     shared: axum::Extension<Arc<Shared>>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     ApiJson(input): ApiJson<AccountSignInInput>,
 ) -> Result<Json<AccountSignInStart>, ApiError> {
@@ -362,7 +363,7 @@ async fn finish(st: &AppState, shared: &Shared, q: CallbackQuery) -> Result<Stri
 pub async fn forget_agents(
     State(st): State<AppState>,
     shared: axum::Extension<Arc<Shared>>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     ui_only(&st, &headers)?;
@@ -375,7 +376,7 @@ pub async fn forget_agents(
 pub async fn sign_out(
     State(st): State<AppState>,
     shared: axum::Extension<Arc<Shared>>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
 ) -> Result<StatusCode, ApiError> {
     ui_only(&st, &headers)?;
@@ -388,7 +389,7 @@ pub async fn sign_out(
 pub async fn picker(
     State(st): State<AppState>,
     shared: axum::Extension<Arc<Shared>>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
 ) -> Result<Json<GooglePicker>, ApiError> {
     ui_only(&st, &headers)?;

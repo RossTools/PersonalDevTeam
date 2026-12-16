@@ -3,11 +3,12 @@
 //! never holds a worker for long.
 
 use crate::error::ApiError;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::files::{Checkout, FilesQuery, resolve};
 use crate::routes::AppState;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use serde::{Deserialize, Serialize};
 use std::path::Path as FsPath;
 use std::time::Duration;
@@ -122,7 +123,7 @@ fn search_in(checkout: &FsPath, q: SearchQuery, plain: bool, timeout: Duration) 
 
 pub(crate) async fn search(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<SearchQuery>,
 ) -> Result<Json<SearchResult>, ApiError> {
     let fq = FilesQuery { worktree_id: q.worktree_id.clone(), instance_id: q.instance_id.clone(), path: String::new() };

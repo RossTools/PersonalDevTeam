@@ -3,10 +3,11 @@
 //! parent's "Start next part" picks, a part's prompt context, and `POST /api/tickets/{id}/parts`.
 
 use crate::error::ApiError;
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::parts::{
     NewParts, NoNextPart, PartFacts, PartState, PartsCreated, PartsProgress, next_part, part_state, progress,
@@ -112,7 +113,7 @@ pub(crate) async fn next(st: &AppState, parent: &str) -> Result<Result<String, N
 /// `POST /api/tickets/{id}/parts`: makes several parts in order after the existing ones (all or none).
 pub(crate) async fn create(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     payload: Result<Json<NewParts>, JsonRejection>,
 ) -> Result<(StatusCode, Json<PartsCreated>), ApiError> {

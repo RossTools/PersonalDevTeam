@@ -7,12 +7,13 @@ use super::{
     send_message,
 };
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::AppState;
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
 use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use pdt_agents::adapter::{AdapterError, OpenSpec};
@@ -50,7 +51,7 @@ pub(crate) struct EventsQuery {
 /// `GET /api/sessions/{id}/events`: the stored events (JSON), or the live stream (WebSocket upgrade).
 pub(crate) async fn events(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<EventsQuery>,
     revoke: crate::identity_guard::Revoke,
     ws: Result<WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
@@ -231,7 +232,7 @@ async fn replay(st: &AppState, id: &str, socket: &mut WebSocket, last: &mut i64)
 /// `POST /api/sessions/{id}/messages`.
 pub(crate) async fn post_message(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<SendMessage>, JsonRejection>,
 ) -> Result<(StatusCode, Json<PendingMessage>), ApiError> {
     let Json(body) = payload?;
@@ -247,7 +248,7 @@ pub(crate) async fn post_message(
 /// `POST /api/sessions/{id}/requests/{requestId}`.
 pub(crate) async fn post_answer(
     State(st): State<AppState>,
-    Path((id, request_id)): Path<(String, String)>,
+    ApiPath((id, request_id)): ApiPath<(String, String)>,
     headers: axum::http::HeaderMap,
     payload: Result<Json<AnswerRequest>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
@@ -321,7 +322,7 @@ pub(crate) async fn answer_request(
 /// Only the user's click sends it, and nothing retries.
 pub(crate) async fn ticket_draft(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<TicketDraft>, ApiError> {
     let session = conversation_session(&st, &id).await?;
     if let Some(agent @ (AgentKind::Devin | AgentKind::Acp(_))) = session.agent {
@@ -389,7 +390,10 @@ pub(crate) async fn ticket_draft(
 }
 
 /// `POST /api/sessions/{id}/interrupt`: stops the running turn (nothing to do when none runs).
-pub(crate) async fn post_interrupt(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn post_interrupt(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     let session = conversation_session(&st, &id).await?;
     let c = conv(&st, &session).await?;
     let running = {
@@ -408,7 +412,7 @@ pub(crate) async fn post_interrupt(State(st): State<AppState>, Path(id): Path<St
 /// `GET /api/agents/{agent}/capabilities`.
 pub(crate) async fn capabilities(
     State(st): State<AppState>,
-    Path(agent): Path<String>,
+    ApiPath(agent): ApiPath<String>,
 ) -> Result<Json<AgentCapabilities>, ApiError> {
     // An ACP agent only when the host has it: the path is outside input, and parsing interns the id.
     let mut acp_modes = None;
