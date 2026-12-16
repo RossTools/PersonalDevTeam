@@ -361,8 +361,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   references (only a template's `params` may stay). So do its `args` when a shell or interpreter is the program or one
   it starts: all of them after a code flag (`sh -c`, `env bash -euxc`, `cmd /C`, `-Comm`), after `env -S`, or for
   PowerShell without `-File`, and otherwise any flag (`--eval=…`, `-c"…"`). So does its `input` when that interpreter
-  reads its code from stdin (no script file or code flag: `sh`, `bash -s`, `python -`, `pwsh -Command -`). They go
-  through `env`. `check` refuses them on save, and
+  reads its code from stdin (no script file or code flag: `sh`, `bash -s`, `python -`, `sh /dev/stdin`,
+  `pwsh -Command -`, `ssh host`, `awk -f -`, or `xargs` starting an interpreter). `ssh`, `make`, `watch` and
+  `parallel` refuse them in every arg, `awk` unless `-f` names a script. A wrapper (`env`, `timeout`, `nice`,
+  `xargs`, `sudo`, `find -exec`) refuses them in the args before the program it starts. They go through `env`. In a
+  plain program's args a reference is a value, and `run` refuses one (written as an arg, not a flag, before any `--`)
+  that came to something starting with `-`. `check` refuses them on save, and
   `NodeKind::check_at_run` (pdt-api `workflow/catalog.rs`, called by the engine before it resolves a step's input)
   stops a workflow saved before the rule. A rule that guards against injection belongs in `check_at_run` too, since
   stored documents aren't revalidated.

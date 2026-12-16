@@ -369,9 +369,14 @@ Put each one in the step's **env** (`"TITLE": "{{trigger.title}}"`) and use `"$T
 PowerShell); a workflow whose script still uses them fails at that step until you move them. The same goes for the
 **args** of a shell or interpreter that could run them as code: all of its args once one hands it code (`sh -c`,
 `python -c`, `node -e`, `cmd /C`, `pwsh -Command`), all of PowerShell's unless `-File` names a script, and any of its
-flags (`--eval=…`). Its **input** can't use them either when it reads its code from stdin, with no script file or
-code in its args (`sh`, `bash -s`, `python -`). The **program** and **cwd** can't use them at all. Any other program's **args** take them as they
-are; put `--` before them when a value could start with `-`.
+flags (`--eval=…`). This covers programs that run their args as code or a command line too: `awk` (unless `-f` names
+a script), `ssh`, `make`, `watch`, `parallel`, `npx -c`, `Rscript -e`, `julia -e`, `tsx -e`. Its **input** can't use
+them either when it reads its code from stdin, with no script file or code in its args (`sh`, `bash -s`, `python -`,
+`sh /dev/stdin`, `ssh host` with no command), or when `xargs` hands stdin to a shell or interpreter. A program that
+starts another (`env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `find -exec`) can't take them before the program
+it starts, where text could become an option or pick the program. The **program** and **cwd** can't use them at all.
+Any other program's **args** take them as values; a step whose value comes to something starting with `-` fails
+rather than hand the program an option it didn't ask for, unless `--` comes before it in the args.
 
 A step that can't run as set up (no project to work on, a repository that isn't `owner/name`) fails the run at once
 with that message.

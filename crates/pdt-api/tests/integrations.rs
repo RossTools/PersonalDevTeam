@@ -320,6 +320,100 @@ async fn input_refuses_data_references_when_stdin_is_code() {
     }
 }
 
+/// PDT-886: stdin paths, `xargs`, wrappers' program slot and more interpreters.
+#[tokio::test]
+async fn more_ways_outside_text_becomes_code_are_refused() {
+    let env = setup(vec![]).await;
+    let app = &env.app;
+    let problem = |config: Value| {
+        let doc = manual_then(json!({"id": "run", "kind": "command", "version": 1, "config": config}));
+        async move {
+            let (s, v) = call(app, "POST", "/api/workflows/validate", Some(json!({"doc": doc}))).await;
+            assert_eq!(s, StatusCode::OK);
+            v.to_string()
+        }
+    };
+    // A script file that is stdin, and xargs pasting stdin into code.
+    for (program, args) in [
+        ("sh", json!(["/dev/stdin"])),
+        ("bash", json!(["/dev/fd/0"])),
+        ("sh", json!(["/proc/self/fd/0"])),
+        ("python3", json!(["/dev/stdin"])),
+        ("node", json!(["/dev/stdin"])),
+        ("pwsh", json!(["-File", "/dev/stdin"])),
+        ("xargs", json!(["-I{}", "sh", "-c", "echo {}"])),
+        ("parallel", json!([])),
+        ("ssh", json!(["-p", "22", "host"])),
+        ("ssh", json!(["host", "bash"])),
+        ("awk", json!(["-f", "-"])),
+        ("make", json!(["-f", "/dev/stdin"])),
+        ("tclsh", json!([])),
+    ] {
+        let got = problem(json!({"program": program, "args": args, "input": "{{trigger.title}}"})).await;
+        assert!(got.contains("input can't use {{trigger.title}}"), "{program} {args}: {got}");
+    }
+    // A wrapper's option or program, and interpreters that run their args.
+    for (program, args) in [
+        ("env", json!(["{{trigger.title}}"])),
+        ("env", json!(["FOO=1", "{{trigger.title}}"])),
+        ("timeout", json!(["10", "{{trigger.title}}"])),
+        ("timeout", json!(["-s", "KILL", "10", "{{trigger.title}}"])),
+        ("nice", json!(["-n", "5", "{{trigger.title}}"])),
+        ("nohup", json!(["{{trigger.title}}", "x"])),
+        ("xargs", json!(["-I", "{}", "{{trigger.title}}"])),
+        ("find", json!([".", "-exec", "{{trigger.title}}", ";"])),
+        ("timeout", json!(["5", "env", "{{trigger.title}}"])),
+        ("awk", json!(["{{trigger.title}}"])),
+        ("gawk", json!(["-F,", "{ print \"{{trigger.title}}\" }"])),
+        ("ssh", json!(["host", "echo {{trigger.title}}"])),
+        ("make", json!(["X={{trigger.title}}"])),
+        ("npx", json!(["-c", "echo {{trigger.title}}"])),
+        ("npm", json!(["exec", "-c", "echo {{trigger.title}}"])),
+        ("Rscript", json!(["-e", "print('{{trigger.title}}')"])),
+        ("julia", json!(["-e", "{{trigger.title}}"])),
+        ("expect", json!(["-c", "{{trigger.title}}"])),
+        ("tsx", json!(["-e", "{{trigger.title}}"])),
+        ("ts-node", json!(["-e", "{{trigger.title}}"])),
+        ("watch", json!(["echo", "{{trigger.title}}"])),
+    ] {
+        let got = problem(json!({"program": program, "args": args})).await;
+        assert!(got.contains("args can't use {{trigger.title}}") && got.contains("env"), "{program} {args}: {got}");
+    }
+    for fine in [
+        json!({"program": "sh", "args": ["notify.sh"], "input": "{{trigger.title}}"}),
+        json!({"program": "xargs", "args": ["-0", "echo"], "input": "{{trigger.title}}"}),
+        json!({"program": "awk", "args": ["{ print }"], "input": "{{trigger.title}}"}),
+        json!({"program": "awk", "args": ["-f", "notify.awk", "{{trigger.title}}"]}),
+        json!({"program": "ssh", "args": ["host", "jq", "."], "input": "{{trigger.title}}"}),
+        json!({"program": "timeout", "args": ["10", "notify", "--", "{{trigger.title}}"]}),
+        json!({"program": "env", "args": ["FOO=1", "notify", "{{trigger.title}}"]}),
+        json!({"program": "find", "args": [".", "-name", "x", "-exec", "notify", "{{trigger.title}}", ";"]}),
+    ] {
+        let got = problem(fine.clone()).await;
+        assert!(!got.contains("can't use"), "{fine}: {got}");
+    }
+}
+
+/// PDT-886: a plain program's arg written as a reference that comes to an option stops at its step.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_reference_that_comes_to_an_option_fails_at_its_step() {
+    let env = setup(vec![]).await;
+    let wf = create(
+        &env,
+        manual_then(json!({"id": "run", "kind": "command", "version": 1,
+        "config": {"program": "echo", "args": ["{{trigger.title}}"], "parse": "text"}})),
+    )
+    .await;
+    let r = run_now(&env, &wf, json!({"title": "--upload-pack=touch x"})).await;
+    assert_eq!(r["status"], "failed", "{r}");
+    let e = step(&r, "run")["error"].as_str().unwrap_or_default().to_string();
+    assert!(e.contains("read as an option") && e.contains("--"), "{r}");
+
+    let r = run_now(&env, &wf, json!({"title": "hello"})).await;
+    assert_eq!(r["status"], "succeeded", "{r}");
+}
+
 /// PDT-875: a stored `sh` reading a reference from stdin stops at its step instead of running it.
 #[cfg(unix)]
 #[tokio::test]
