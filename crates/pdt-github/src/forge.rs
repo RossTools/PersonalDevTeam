@@ -265,7 +265,8 @@ impl Forge for GithubApi {
         }
         Ok(())
     }
-    /// Every thread with every comment, a page of 100 at a time (up to [`THREAD_PAGES`] pages of each).
+    /// Every thread with every comment, a page of 100 at a time, up to [`THREAD_PAGES`] pages of each: past 2,000
+    /// threads, or 2,000 comments in one thread, the rest is left out (the tool's description says so).
     fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
         let (owner, name) = owner_name(repo)?;
         let mut out = vec![];

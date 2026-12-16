@@ -792,6 +792,13 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     );
     let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
     assert!(matches!(&e, ForgeError::Refused(m) if m.contains("Rebase failed: conflicts")), "{e:?}");
+    // Still rebasing after every read: not done, so not reported as rebased.
+    t.ok("GET", &m, &rebasing("abc", false, None)).on("PUT", &format!("{m}/rebase"), Response::new(202, "{}"));
+    for _ in 0..crate::forge::REBASE_POLLS {
+        t.ok("GET", &m, &rebasing("abc", true, None));
+    }
+    let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
+    assert!(matches!(&e, ForgeError::NotReady(m) if m.contains("still rebasing !7")), "{e:?}");
     t.ok("GET", &m, &mr(7, "opened", "def").to_string());
     let before = t.sent().len();
     let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();

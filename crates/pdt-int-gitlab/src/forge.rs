@@ -32,7 +32,7 @@ pub const CAPABILITIES: Capabilities = Capabilities::ALL;
 
 /// How often a rebase is read until it is done ([`Forge::update_change_request_branch`]), and the most reads.
 const REBASE_POLL: std::time::Duration = std::time::Duration::from_millis(if cfg!(test) { 10 } else { 1000 });
-const REBASE_POLLS: u32 = 60;
+pub(crate) const REBASE_POLLS: u32 = 60;
 
 /// Items per page of a list PDT reads back to an earlier point (issues, merge requests), and the most pages.
 pub const PAGE: usize = 100;
@@ -691,8 +691,8 @@ impl Forge for GitlabApi {
     }
     /// A rebase onto the target branch (GitLab has no merge of the base into the source branch), only while the head
     /// is `head` when given: GitLab's rebase takes no head, so it is read just before (not atomic, PDT-922). The rebase
-    /// runs in the background: it is followed until done (at most [`REBASE_POLLS`] reads), and one that failed (a
-    /// conflict) is refused with GitLab's `merge_error`.
+    /// runs in the background: it is followed until done (at most [`REBASE_POLLS`] reads; still running after them is
+    /// [`ForgeError::NotReady`]), and one that failed (a conflict) is refused with GitLab's `merge_error`.
     fn update_change_request_branch(&self, repo: &str, number: u32, head: Option<&str>) -> Result<(), ForgeError> {
         let mr = Self::mr_path(repo, number);
         let progress = format!("{mr}?include_rebase_in_progress=true");
@@ -725,7 +725,10 @@ impl Forge for GitlabApi {
                 _ => Ok(()),
             };
         }
-        Ok(())
+        // Not done yet: the branch may still be the old one, so no advice to reset to it.
+        Err(ForgeError::NotReady(format!(
+            "GitLab is still rebasing !{number}: read the pull request again (change_request_view) before you pull"
+        )))
     }
     fn update_rebases(&self) -> bool {
         true

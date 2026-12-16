@@ -240,7 +240,8 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
     with the labels close to it, never made.
   - `change_request_threads`: its review threads with their resolved state and comments (outsiders' left out, bots'
     fenced, as in `change_request_view`); `resolve` and `unresolve` (thread ids) change them first. Resolve the
-    threads you answered with `change_request_comment`'s `replyTo`.
+    threads you answered with `change_request_comment`'s `replyTo`. At most 2,000 threads, and 2,000 comments in
+    each, are read.
   - `change_request_update_branch`: the forge brings the base branch in. GitHub merges it: `git pull` before you
     push again. GitLab rebases, rewriting the branch: `git fetch && git reset --hard origin/<branch>` (or
     `git pull --rebase`), never a plain `git pull`. On a conflict it refuses with the forge's reason: merge the base

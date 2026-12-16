@@ -455,7 +455,7 @@ impl Action for ChangeRequestThreads {
             "Lists the review threads of the session's pull request (or one by number), resolved or not, with their \
              comments by collaborators and bots (others' are left out, bots' fenced as outside input). `resolve` and \
              `unresolve` change threads by id first: resolve the ones you answered (`change_request_comment` with \
-             `replyTo`). Listing asks nothing; changing someone else's pull request asks the user first.",
+             `replyTo`). At most 2,000 threads, and 2,000 comments in each, are read. Listing asks nothing; changing someone else's pull request asks the user first.",
         )
     }
 
