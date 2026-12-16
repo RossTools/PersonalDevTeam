@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { ChevronDown, FilePlus2, FileSpreadsheet, FileText, Link2, PanelRight, Unlink } from 'lucide-react';
+import { ChevronDown, FilePlus2, Link2, PanelRight, Unlink } from 'lucide-react';
 import { Button, EmptyState, IconButton, Link, MenuButton, toast } from '@ui';
 import { routePath } from '../shell/route';
 import { api } from '../api/client';
@@ -9,15 +9,10 @@ import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
 import { runAction, useAction } from '../common/useAction';
 import { LoadError } from '../common/QueryStatus';
 import { besideEntries, useBesideTargets } from './BesidePanel';
+import { KindIcon } from './KindIcon';
 import { ImportDocumentDialog, LinkDocumentDialog, NewDocumentDialog } from './LazyDocumentDialogs';
 import { invalidateDocuments, openDocument, providerLabel, useDocumentProviders, useDocuments } from './queries';
 import { useProjects } from '../projects/queries';
-
-export function KindIcon({ kind }: { kind: Document['kind'] }) {
-  return kind === 'sheet'
-    ? <FileSpreadsheet aria-label="Sheet" className="size-3.5 shrink-0 text-muted-foreground" />
-    : <FileText aria-label="Doc" className="size-3.5 shrink-0 text-muted-foreground" />;
-}
 
 /**
  * One linked document: its title opens it in the Documents view; Open beside opens it beside a conversation (the
