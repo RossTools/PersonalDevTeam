@@ -51,8 +51,10 @@ pdt-host ──starts, watches, updates──▶ pdtd ◀──HTTP + WebSocket�
 - **Remote access** is `tailscale serve` in front of pdtd (pdt-api `remote.rs`, `crates/pdt-tailscale`); requests from
   the tailnet must carry the owner's Tailscale identity. pdtd only removes mappings its instance made; it keeps their
   ports in the store (host value `remote.served`), since `serve --bg` mappings outlive the process. A web run's port
-  is mapped to an owner-checking proxy of pdtd's on a free loopback port (`remote_proxy.rs`), never to the run, and
-  the proxy stops when the mapping goes; after a restart the mapping leads nowhere until the resumed run maps it again.
+  is mapped to pdtd's own port, never to the run: `remote_proxy::with_run_routes` (outside the Host guard) sends a
+  request whose Host is `<tailnet name>:<run port>` to the run after the owner check, while the run has a route
+  (`remote::route_run`). A mapping without a route (the run ended, pdtd restarted and has not resumed it, or pdtd is
+  down) reaches pdtd's Host guard or nothing.
 - **The project link** joins a project's owner instance to its remote instances (pdt-api `link.rs`, rules in pdt-core
   `link.rs`): HTTPS between two pdtds over their remote access, under `/api/link/*`. Pairing (`/link/pair`, on the
   owner) takes the code the owner shows and swaps an Ed25519 public key per end for that one project. Every later

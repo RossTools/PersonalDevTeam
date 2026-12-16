@@ -63,7 +63,7 @@ pub(crate) async fn instance_with(
     state.listen_port = listener.local_addr().unwrap().port();
     let url = format!("http://127.0.0.1:{}", state.listen_port);
     let app = router(state.clone(), None);
-    let served = app.clone();
+    let served = pdt_api::with_run_routes(app.clone(), state.clone());
     tokio::spawn(async move { axum::serve(listener, served).await });
     let (s, v) = call(&app, "PUT", "/api/host/settings", Some(json!({"instanceName": name}))).await;
     assert_eq!(s, StatusCode::OK, "{v}");
