@@ -78,7 +78,7 @@ export function DocumentComments({ id, live, headings, selection, onShow }: Docu
     <section aria-label="Comments" className="flex flex-col gap-2">
       <div className="flex items-center gap-2">
         <SectionLabel as="h2">Comments{open > 0 && ` · ${open}`}</SectionLabel>
-        {!adding && <Button variant="ghost" size="sm" compact className="ml-auto" onClick={start}><MessageSquarePlus aria-hidden /> Comment</Button>}
+        {!adding && <Button variant="ghost" size="sm" className="ml-auto" onClick={start}><MessageSquarePlus aria-hidden /> Comment</Button>}
       </div>
       {adding && (
         <div className="flex flex-col gap-1.5 rounded-md border border-border bg-card p-2">

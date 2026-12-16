@@ -97,6 +97,12 @@ pub trait Action: Send + Sync + 'static {
     /// of the user's approval.
     fn approval_title(&self, input: &Self::Input) -> String;
 
+    /// Whether each call is titled with its [`Action::approval_title`] on its approval card, Inbox item and in the
+    /// transcript, instead of the tool's title (an integration's [`super::Integration::approval_title`] asks).
+    fn titles_calls(&self) -> bool {
+        false
+    }
+
     /// Whether its node, cut short, may run again on its own ([`NodeKind::rerun_safe`]): not for one whose effect
     /// can't be told apart from doing it twice (PDT-131).
     fn rerun_safe(&self) -> bool {
@@ -184,6 +190,9 @@ pub trait AnyAction: Send + Sync {
 
     /// A call's approval title ([`Action::approval_title`]), when its arguments fit the tool.
     fn call_title(&self, args: &Value) -> Option<String>;
+
+    /// [`Action::titles_calls`].
+    fn titles_calls(&self) -> bool;
 }
 
 impl<A: Action> AnyAction for A {
@@ -235,6 +244,10 @@ impl<A: Action> AnyAction for A {
     fn call_title(&self, args: &Value) -> Option<String> {
         let input: A::Input = crate::mcp::tools::args(args.clone()).ok()?;
         Some(self.approval_title(&input))
+    }
+
+    fn titles_calls(&self) -> bool {
+        Action::titles_calls(self)
     }
 }
 

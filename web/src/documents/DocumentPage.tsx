@@ -172,10 +172,10 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
                     settle();
                   }),
                 }))}>
-                  <Button variant="ghost" size="sm" compact aria-label="Link a project"><Plus aria-hidden /> Project</Button>
+                  <Button variant="ghost" size="sm" aria-label="Link a project"><Plus aria-hidden /> Project</Button>
                 </MenuButton>
               )}
-              <Button variant="ghost" size="sm" compact aria-label="Link a ticket" onClick={() => setLinkingTicket(true)}><Plus aria-hidden /> Ticket</Button>
+              <Button variant="ghost" size="sm" aria-label="Link a ticket" onClick={() => setLinkingTicket(true)}><Plus aria-hidden /> Ticket</Button>
             </span>
           </div>
         </header>

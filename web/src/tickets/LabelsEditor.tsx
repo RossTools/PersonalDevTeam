@@ -49,7 +49,7 @@ export function LabelsEditor({ labels, onChange, suggestions = [], noun = 'Label
         placement="bottom start"
         className="w-56 p-1.5"
         trigger={
-          <Button variant="ghost" size="sm" compact aria-label={`Add ${lower}`} disabled={disabled} className="text-muted-foreground">
+          <Button variant="ghost" size="sm" aria-label={`Add ${lower}`} disabled={disabled} className="text-muted-foreground">
             <Plus aria-hidden /> Add
           </Button>
         }

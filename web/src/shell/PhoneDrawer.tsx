@@ -45,13 +45,14 @@ export function PhoneDrawer({ open, onOpenChange, view, onView, counts, dots, ws
 
   const node = (w: (typeof ws.workspaces)[number]): Node => {
     const state = workspaceState(ws, w);
+    const labelled = !!state && state.label !== 'Idle';
     return {
       id: w.id,
       label: w.ticket ? `${w.ticket.key} ${w.ticket.title}` : w.name,
       hasChildren: w.tabs.length > 0,
-      // Folded, a workspace shows its loudest state.
-      icon: state ? <AgentDot state={state} unseenDot={false} /> : <span className="inline-block size-2" />,
-      trailing: state && state.label !== 'Idle' ? <AgentLabel state={state} /> : undefined,
+      // Folded, a workspace shows its loudest state; the label says it, so the dot is only read when there is none.
+      icon: state ? <AgentDot state={state} unseenDot={false} decorative={labelled} /> : <span className="inline-block size-2" />,
+      trailing: labelled ? <AgentLabel state={state} /> : undefined,
     };
   };
   const useChildren = (n: Node): TreeChildren<Node> => {
@@ -149,7 +150,7 @@ export function PhoneDrawer({ open, onOpenChange, view, onView, counts, dots, ws
             <span>Settings</span>
           </Button>
           <span className="flex shrink-0 items-center gap-1.5 px-2 text-meta text-muted-foreground">
-            <StatusDot status={connected ? 'running' : 'failed'} label={connected ? 'Host connected' : "Can't reach the host"} />
+            <StatusDot status={connected ? 'running' : 'failed'} decorative />
             {connected ? 'Host connected' : "Can't reach the host"}
           </span>
         </div>
