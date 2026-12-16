@@ -258,3 +258,29 @@ async fn the_inbox_and_loop_queries_search_their_indexes() {
         assert!(!plan.iter().any(|d| d == "USE TEMP B-TREE FOR ORDER BY"), "{sql}\n{plan:#?}");
     }
 }
+
+/// The Notifier's 2 s pass (PDT-898): the live rows of the kinds it clears (`live_notifications`), never the rows of
+/// kinds that stay live until pruned, and its exited sessions' statuses in one query (`session_statuses`).
+#[tokio::test]
+async fn the_notifiers_pass_reads_only_rows_it_can_clear() {
+    use pdt_core::notification::NotificationKind as K;
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(&tmp.path().join("pdt.db")).await.unwrap();
+    let synced: Vec<K> = K::ALL.into_iter().filter(|k| k.cleared_by_sync()).collect();
+    let cases: &[(String, &str)] = &[
+        (
+            crate::notifications::live_sql("id", &synced),
+            "SEARCH notifications USING INDEX notifications_live_kind (kind=?)",
+        ),
+        (
+            "SELECT id, status FROM sessions WHERE id IN (?, ?)".into(),
+            "SEARCH sessions USING INDEX sqlite_autoindex_sessions_1 (id=?)",
+        ),
+    ];
+    for (sql, searches) in cases {
+        let plan = plan(&store, sql).await;
+        assert!(scans(&plan).is_empty(), "{sql}\n{plan:#?}");
+        assert!(plan.iter().any(|d| d == searches), "{sql}\n{plan:#?}");
+        assert!(!plan.iter().any(|d| d.starts_with("USE TEMP B-TREE")), "{sql}\n{plan:#?}");
+    }
+}

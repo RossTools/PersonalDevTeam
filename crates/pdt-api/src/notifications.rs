@@ -330,8 +330,10 @@ async fn sync_inner(st: &AppState) -> Result<(), ApiError> {
     crate::inbox::settle_notices(st, None).await;
     let now = now_ms();
     let cfg = rules(st).await;
+    // Only the kinds this pass clears: the others stay live until pruned.
+    let synced: Vec<K> = K::ALL.into_iter().filter(|k| k.cleared_by_sync()).collect();
     let live: HashMap<String, Notification> =
-        st.store.live_notifications().await?.into_iter().map(|n| (n.dedupe_key.clone(), n)).collect();
+        st.store.live_notifications(&synced).await?.into_iter().map(|n| (n.dedupe_key.clone(), n)).collect();
     let mut wanted: HashSet<String> = HashSet::new();
 
     // Sessions: waiting on the user, or a turn left unseen. A conversation with an open approval is the approval's.
@@ -480,15 +482,17 @@ async fn sync_inner(st: &AppState) -> Result<(), ApiError> {
         wanted.insert(key);
     }
 
-    // What went away.
+    // What went away. An exited session's row goes once it is running again or removed.
+    let exited: Vec<String> =
+        live.values().filter(|n| n.kind == K::SessionExited).filter_map(|n| n.session_id.clone()).collect();
+    let statuses = st.store.session_statuses(&exited).await?;
     for (key, n) in &live {
         let gone = match n.kind {
             K::SessionNeedsYou | K::SessionTurnEnded => !wanted.contains(key),
             k if k.inbox_owned() => !wanted.contains(key),
-            K::SessionExited => match &n.session_id {
-                Some(id) => st.store.get_session(id).await?.is_none_or(|s| s.status == SessionStatus::Running),
-                None => true,
-            },
+            K::SessionExited => {
+                n.session_id.as_ref().is_none_or(|id| statuses.get(id).is_none_or(|s| *s == SessionStatus::Running))
+            }
             K::PrConflict | K::PrQueueLeft => pr_fixed(st, n),
             K::HostLoopStale | K::TodoDue => !wanted.contains(key),
             _ => false,

@@ -46,8 +46,8 @@ pub async fn report(st: &AppState, name: &str, error: Option<&str>) {
             Err(e) => return tracing::warn!(connection = name, error = %e, "could not record a connection's state"),
         },
         // No row to keep the state on: news unless its notification is already live.
-        None => match st.store.live_notifications().await {
-            Ok(live) => error.is_some() && !live.iter().any(|n| n.dedupe_key == key),
+        None => match st.store.notification_live(&key).await {
+            Ok(live) => error.is_some() && !live,
             Err(_) => false,
         },
     };

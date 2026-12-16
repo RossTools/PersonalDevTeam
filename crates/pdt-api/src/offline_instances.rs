@@ -42,8 +42,12 @@ fn waiting_for(st: &AppState, i: &RemoteInstance, now: i64) -> Vec<String> {
 pub(crate) async fn check(st: &AppState, instances: &[RemoteInstance]) {
     let now = now_ms();
     let protocol = st.link.protocol();
-    let live: Option<Vec<String>> =
-        st.store.live_notifications().await.ok().map(|l| l.into_iter().map(|x| x.dedupe_key).collect());
+    let live: Option<Vec<String>> = st
+        .store
+        .live_notifications(&[NotificationKind::ConnectionFailed])
+        .await
+        .ok()
+        .map(|l| l.into_iter().map(|x| x.dedupe_key).filter(|k| k.starts_with(KEY_PREFIX)).collect());
     for k in live.iter().flatten().filter(|k| k.starts_with(KEY_PREFIX)) {
         if !instances.iter().any(|i| key(&i.link_id) == *k) {
             crate::notifications::clear(st, k).await;

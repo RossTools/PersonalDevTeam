@@ -51,6 +51,12 @@ async fn get_in(conn: &mut SqliteConnection, id: &str) -> Result<Notification, S
     to_row(&row)
 }
 
+/// The live rows of `kinds`. Literals, so they search `notifications_live_kind` (the kinds are pdt-core's own names).
+pub(crate) fn live_sql(columns: &str, kinds: &[NotificationKind]) -> String {
+    let list = kinds.iter().map(|k| format!("'{}'", k.as_str())).collect::<Vec<_>>().join(", ");
+    format!("SELECT {columns} FROM notifications WHERE cleared_at IS NULL AND kind IN ({list})")
+}
+
 /// What `GET /api/notifications` lists.
 #[derive(Debug, Clone, Default)]
 pub struct NotificationFilter {
@@ -159,11 +165,24 @@ impl Store {
         row.as_ref().map(to_row).transpose()
     }
 
-    /// Every live row (not cleared), oldest first.
-    pub async fn live_notifications(&self) -> Result<Vec<Notification>, StoreError> {
-        let sql = format!("SELECT {COLUMNS} FROM notifications WHERE cleared_at IS NULL ORDER BY created_at, seq");
+    /// The live rows (not cleared) of `kinds`, in no order.
+    pub async fn live_notifications(&self, kinds: &[NotificationKind]) -> Result<Vec<Notification>, StoreError> {
+        if kinds.is_empty() {
+            return Ok(vec![]);
+        }
+        let sql = live_sql(COLUMNS, kinds);
         let rows = sqlx::query(sqlx::AssertSqlSafe(sql)).fetch_all(&self.pool).await?;
         rows.iter().map(to_row).collect()
+    }
+
+    /// Whether the cause `dedupe_key` has a live row.
+    pub async fn notification_live(&self, dedupe_key: &str) -> Result<bool, StoreError> {
+        let n: i64 =
+            sqlx::query_scalar("SELECT COUNT(*) FROM notifications WHERE dedupe_key = ? AND cleared_at IS NULL")
+                .bind(dedupe_key)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(n > 0)
     }
 
     /// Rows newest first; never those the user dismissed.
@@ -378,7 +397,17 @@ mod tests {
         assert_eq!(store.list_notifications(&updates).await.unwrap().len(), 1);
         assert_eq!(store.unread_updates(None).await.unwrap(), 1);
         assert!(store.notifications_after(seq, 10).await.unwrap().is_empty());
-        assert!(store.live_notifications().await.unwrap().iter().any(|n| n.id == a.id), "still live: not made again");
+        let live = store.live_notifications(&[NotificationKind::PrConflict]).await.unwrap();
+        assert!(live.iter().any(|n| n.id == a.id), "still live: not made again");
+        assert!(store.notification_live("a").await.unwrap());
+        assert!(
+            store
+                .live_notifications(&[NotificationKind::PrMerged, NotificationKind::SessionNeedsYou])
+                .await
+                .unwrap()
+                .iter()
+                .all(|n| n.id != a.id)
+        );
 
         // Once the cause went away, a new one shows.
         store.clear_notification("a", 10).await.unwrap();
