@@ -1,6 +1,5 @@
-import { useEffect, useRef } from 'react';
-import { Brain, Pin, Search } from 'lucide-react';
-import { Button, EmptyState, Input, Kbd, List, ListHeading, SegmentedControl, Select, Skeleton } from '@ui';
+import { Brain, Pin } from 'lucide-react';
+import { Button, EmptyState, List, ListHeading, SearchInput, SegmentedControl, Select, Skeleton } from '@ui';
 import { ALL, HOST_WIDE, inScope, sectionsOf, type Whose } from './model';
 import { NoteItem } from './NoteItem';
 import { useProjects } from '../projects/queries';
@@ -17,10 +16,6 @@ const WHOSE_OPTIONS = [
 
 /** Notes loaded at a time; Show more loads the next ones. */
 const PAGE = 100;
-
-/** Typing in a field, where `/` is text rather than the search key. */
-const typing = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName) || !!t.closest('[role=textbox], .xterm'));
 
 /**
  * The Notes view's list column (PDT-143): New note, a search (`/` focuses it), Mine | PM's memory and a scope (all,
@@ -43,44 +38,14 @@ export function NotesList({ filters, selectedId, onOpen, onNew, onWhose }: {
   const keyOf = (id: string | null) => (id ? projects.data?.find((p) => p.id === id)?.key ?? '?' : null);
   const shown = inScope(notes.data ?? [], scope);
   const sections = sectionsOf(shown);
-  const searchRef = useRef<HTMLInputElement>(null);
   const mine = whose === 'user';
   const phone = useMediaQuery(PHONE_QUERY);
-
-  // `/` anywhere but a field focuses the search.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented || typing(e.target)) return;
-      e.preventDefault();
-      searchRef.current?.focus();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, []);
 
   const filtered = !!q.trim() || scope !== ALL;
   return (
     <div className="flex flex-col pb-2">
       <ListColumnHeader title="Notes" newLabel="New note" onNew={onNew} />
-      <div className="relative mx-2">
-        <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          ref={searchRef}
-          type="search"
-          aria-label="Search notes"
-          placeholder="Search notes"
-          value={q}
-          onChange={(e) => setQ(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape' && q) {
-              e.stopPropagation();
-              setQ('');
-            }
-          }}
-          className="pr-8 pl-8"
-        />
-        {!q && <Kbd className="pointer-events-none absolute top-1/2 right-2 -translate-y-1/2 pointer-coarse:hidden">/</Kbd>}
-      </div>
+      <SearchInput label="Search notes" value={q} onChange={setQ} slashToFocus className="mx-2 w-auto" />
       <div className="mx-2 mt-2 flex items-center gap-1.5">
         <SegmentedControl aria-label="Whose notes" size="sm" options={WHOSE_OPTIONS} value={whose} onChange={onWhose} />
         <Select

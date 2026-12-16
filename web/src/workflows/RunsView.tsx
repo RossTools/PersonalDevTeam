@@ -6,7 +6,7 @@
 // output, with nothing to act on.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, EmptyState, List, ListRow, RelativeTime, Skeleton, Switch, formatDuration } from '@ui';
+import { Alert, Badge, Button, Callout, EmptyState, List, ListRow, RelativeTime, Skeleton, Switch, formatDuration } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import { WatchButton, Watchers } from '../common/Watch';
@@ -127,16 +127,18 @@ function RunDetail({ id, workflowId, catalog, viewOnly }: { id: string; workflow
             key: s.id, nodeId: s.nodeId, kind: s.kind, status: STEP_STATUS[s.status], port: s.port, error: s.error,
             input: s.input, output: s.output, attempts: s.attempts,
             ...(gate && viewOnly ? {
-              actions: <p className="rounded-md bg-waiting-soft p-2 text-sm">Waiting for an answer: {gate.question}</p>,
+              actions: <Callout tone="warning" aria-label="Waiting for an answer" title="Waiting for an answer">{gate.question}</Callout>,
             } : gate ? {
+              // Its fixed choices only: a gate takes no answer in the user's own words, so not a QuestionCard.
               actions: (
-                <div className="flex flex-wrap items-center gap-2 rounded-md bg-waiting-soft p-2 text-sm">
-                  <span className="min-w-0 flex-1">{gate.question}</span>
-                  {gate.choices.map((c) => (
-                    <Button key={c} size="sm" variant="secondary" pending={answer.isPending && answer.variables?.choice === c}
-                      onClick={() => answer.mutate({ step: s.id, choice: c })}>{c}</Button>
-                  ))}
-                </div>
+                <Callout tone="warning" aria-label="Waiting for an answer" title={gate.question}>
+                  <div className="mt-1 flex flex-wrap gap-2">
+                    {gate.choices.map((c) => (
+                      <Button key={c} size="sm" variant="secondary" pending={answer.isPending && answer.variables?.choice === c}
+                        onClick={() => answer.mutate({ step: s.id, choice: c })}>{c}</Button>
+                    ))}
+                  </div>
+                </Callout>
               ),
             } : openButton ? { actions: openButton } : {}),
           };

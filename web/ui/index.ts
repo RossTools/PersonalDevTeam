@@ -5,6 +5,7 @@
 export * from './Button';
 export * from './IconButton';
 export * from './Input';
+export * from './SearchInput';
 export * from './Textarea';
 export * from './PromptBox';
 export * from './Select';

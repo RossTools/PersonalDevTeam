@@ -24,4 +24,12 @@ describe('ImageThumb', () => {
     rerender(<ImageThumb alt="Image 2" />);
     expect(screen.getByRole('img', { name: 'Image 2' }).tagName).toBe('SPAN');
   });
+
+  it('opens in a viewer of the caller\'s with onOpen', async () => {
+    const onOpen = vi.fn();
+    render(<ImageThumb src="/a.png" alt="shot.png" onOpen={onOpen} downloadHref="/a.png?download" />);
+    await userEvent.click(screen.getByRole('button', { name: 'Open shot.png full size' }));
+    expect(onOpen).toHaveBeenCalled();
+    expect(screen.queryByRole('link', { name: /^Open/ })).toBeNull();
+  });
 });
