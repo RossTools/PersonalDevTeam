@@ -190,6 +190,20 @@ impl Here {
     }
 }
 
+/// [`Action::pin`] for a tool on the session's own pull request by default: a call that names no `number` gets the
+/// one its branch's pull request has now, so a late Allow runs on that one, not on whichever the branch has by then.
+pub(super) async fn pin_number(cx: &ActionCx<'_>, args: &mut Value) -> Result<(), String> {
+    if args.get("number").is_some_and(|n| !n.is_null()) {
+        return Ok(());
+    }
+    let project = args.get("project").and_then(Value::as_str).map(String::from);
+    let (pr, _) = here_in(cx, project.as_deref()).await?.target(None).await?;
+    if let Some(a) = args.as_object_mut() {
+        a.insert("number".into(), pr.number.into());
+    }
+    Ok(())
+}
+
 pub(super) fn tool(decl: ToolDecl, title: &'static str, description: &'static str) -> ToolFace {
     ToolFace { decl, title, description }
 }
@@ -202,7 +216,7 @@ pub struct CommentOut {
     pub bot: bool,
     pub body: String,
     pub url: String,
-    /// A review comment's file and line.
+    /// A review comment's file (fenced: the pull request's author named it) and line.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -211,15 +225,16 @@ pub struct CommentOut {
     pub review_comment: bool,
 }
 
-impl From<ChangeComment> for CommentOut {
-    fn from(c: ChangeComment) -> Self {
+impl CommentOut {
+    /// `c` as an agent reads it, its file name fenced as the diff's are (PDT-885); its text is the caller's to fence.
+    pub(super) fn new(c: ChangeComment, fence: &pdt_core::fence::Fence) -> Self {
         CommentOut {
             id: c.id,
             author: c.author,
             bot: c.is_bot,
             body: c.body,
             url: c.url,
-            path: c.path,
+            path: c.path.map(|p| fence.wrap(&p)),
             line: c.line,
             review_comment: c.in_review,
         }
@@ -328,7 +343,7 @@ impl Action for ChangeRequestView {
                 .into_iter()
                 .filter(|c| c.collaborator || c.is_bot)
                 .map(|c| {
-                    let mut out = CommentOut::from(c);
+                    let mut out = CommentOut::new(c, &fence);
                     out.body = fenced(out.bot, out.body);
                     out
                 })
@@ -537,6 +552,10 @@ impl Action for ChangeRequestComment {
 
     fn check(&self, i: &CommentInput) -> Result<(), String> {
         if i.body.trim().is_empty() { Err("the comment is empty".into()) } else { Ok(()) }
+    }
+
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
     }
 
     fn approval_title(&self, i: &CommentInput) -> String {

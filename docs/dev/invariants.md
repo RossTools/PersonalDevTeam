@@ -229,6 +229,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   in a step too, never "always", whatever the policy): the pull request tools do for anyone else's pull request and
   for the PM, `issue_edit` for the PM (and refuses other sessions an issue not linked to their ticket). Who owns a
   pull request is decided by its head branch (`Here::target`), never by the agent's word.
+  Before asking, `Action::pin` fills in what the call left to the session (the pull request tools' `number`,
+  `forge::pin_number`): the user is asked about, and a late Allow runs, the pull request the branch had then.
 - **Claude's prompt for an asking tool can't be switched off by a settings file** (pdt-agents `mcp::claude_permissions`):
   `confirmable` trusts Claude to have asked, so every Claude session not launched in Bypass gets an ask rule for each of
   its asking tools (`mcp__pdt__<tool>`) in the `--settings` file PDT passes (a terminal's hook settings file, a

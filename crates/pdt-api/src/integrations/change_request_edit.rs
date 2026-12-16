@@ -8,7 +8,7 @@
 //! every change of a base branch (PDT-883).
 
 use super::action::{Action, ActionCx, Approval, ToolFace};
-use super::forge::{CommentOut, Here, here_in, names, tool};
+use super::forge::{CommentOut, Here, here_in, names, pin_number, tool};
 use crate::workflow::catalog::BoxFut;
 use pdt_core::integration::ToolDecl;
 use pdt_core::pr::PrState;
@@ -16,6 +16,7 @@ use pdt_core::text::and_list;
 use pdt_forge::{ChangeRequest, MAX_COMMENT, Reviewer};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 /// How a call on pull request `number` (the session's own when None) of `project` (the session's when None) is put to
 /// the user.
@@ -132,6 +133,10 @@ impl Action for ChangeRequestEdit {
             pdt_core::pr_section::valid_text(&name, b)?;
         }
         Ok(())
+    }
+
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
     }
 
     fn approval_title(&self, i: &EditInput) -> String {
@@ -271,6 +276,10 @@ impl Action for ChangeRequestLabels {
         Ok(())
     }
 
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
+    }
+
     fn approval_title(&self, i: &LabelsInput) -> String {
         let (add, remove) = (names(&i.add), names(&i.remove));
         let on = which(i.number);
@@ -350,6 +359,10 @@ impl Action for ChangeRequestReviewers {
         Ok(())
     }
 
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
+    }
+
     fn approval_title(&self, i: &ReviewersInput) -> String {
         let (add, remove) = (names(&i.add), names(&i.remove));
         let on = which(i.number);
@@ -407,6 +420,7 @@ pub struct ThreadOut {
     pub resolved: bool,
     /// The lines it is on changed since.
     pub outdated: bool,
+    /// Fenced, as the diff's file names.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -454,6 +468,10 @@ impl Action for ChangeRequestThreads {
              `unresolve` change threads by id first: resolve the ones you answered (`change_request_comment` with \
              `replyTo`). At most 2,000 threads, and 2,000 comments in each, are read. Listing asks nothing; changing someone else's pull request asks the user first.",
         )
+    }
+
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
     }
 
     fn approval_title(&self, i: &ThreadsInput) -> String {
@@ -506,7 +524,7 @@ impl Action for ChangeRequestThreads {
                     id: t.id,
                     resolved: t.resolved,
                     outdated: t.outdated,
-                    path: t.path,
+                    path: t.path.map(|p| fence.wrap(&p)),
                     line: t.line,
                     comments: t
                         .comments
@@ -517,7 +535,7 @@ impl Action for ChangeRequestThreads {
                             keep
                         })
                         .map(|c| {
-                            let mut out = CommentOut::from(c);
+                            let mut out = CommentOut::new(c, &fence);
                             if out.bot {
                                 out.body = fence.wrap(&out.body);
                             }
@@ -571,6 +589,10 @@ impl Action for ChangeRequestUpdateBranch {
              and says why: then merge the base in yourself, resolve it and push. Someone else's pull request asks the \
              user first.",
         )
+    }
+
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
     }
 
     fn approval_title(&self, i: &UpdateBranchInput) -> String {
@@ -657,6 +679,10 @@ impl Action for ChangeRequestClose {
 
     fn check(&self, i: &CloseInput) -> Result<(), String> {
         if i.comment.trim().is_empty() { Err("say why in `comment`".into()) } else { Ok(()) }
+    }
+
+    fn pin<'a>(&'a self, cx: &'a ActionCx<'a>, args: &'a mut Value) -> BoxFut<'a, Result<(), String>> {
+        Box::pin(pin_number(cx, args))
     }
 
     fn approval_title(&self, i: &CloseInput) -> String {
