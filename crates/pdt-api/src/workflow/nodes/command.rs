@@ -177,6 +177,14 @@ impl NodeKind for Command {
     fn run<'a>(&'a self, cx: &'a StepCx<'a>, input: Value) -> BoxFut<'a, Result<Outcome, String>> {
         Box::pin(async move {
             let c: CommandConfig = parse(&input)?;
+            let written: CommandConfig = parse(&cx.st.registry().catalog().current_config(cx.node)?)?;
+            if let Some((r, value)) = option_from_ref(&written.args, &c.args) {
+                return Err(format!(
+                    "args: {{{{{r}}}}} came to {value:?}, which {} would read as an option. Put \"--\" before it in \
+                     args, or pass it in env",
+                    c.program
+                ));
+            }
             if cx.dry_run {
                 let would = match &c.script {
                     Some(script) => format!("run a {} script in {}:\n{script}", c.shell.program(), c.cwd),
@@ -194,10 +202,12 @@ impl NodeKind for Command {
     }
 }
 
-/// PDT-412, PDT-824: outside text (an issue title, a webhook body) never becomes code or picks what runs. A `script`, the
-/// `program`, the `cwd`, and the `args` of a shell or interpreter told to run code from them (`sh -c`) refuse data
-/// references; in `env` (or a plain program's args) they are only ever values. A template's parameters are filled in
-/// when it is installed, by the user, so they may stay.
+/// PDT-412, PDT-824, PDT-886: outside text (an issue title, a webhook body) never becomes code or picks what runs. A
+/// `script`, the `program`, the `cwd`, the `args` of a shell or interpreter told to run code from them (`sh -c`), and
+/// the args a wrapper (`env`, `timeout`, `xargs`) reads before the program it starts refuse data references. In `env`
+/// they are only ever values; in a plain program's args they are values unless they come to something starting with
+/// `-`, which `option_from_ref` refuses as the step runs. A template's parameters are filled in when it is installed,
+/// by the user, so they may stay.
 fn refs_ok(c: &CommandConfig) -> Result<(), String> {
     if let Some(script) = &c.script
         && let Some(r) = data_refs(script).into_iter().next()
@@ -212,6 +222,13 @@ fn refs_ok(c: &CommandConfig) -> Result<(), String> {
             "program can't use {{{{{r}}}}}: outside text would choose what runs. Name the program itself"
         ));
     }
+    if let Some((r, wrapper)) = wrapper_arg_ref(c) {
+        return Err(format!(
+            "args can't use {{{{{r}}}}}: {wrapper} reads it as an option or as the program to start, so outside text \
+             could choose what runs. {}",
+            use_env(&r)
+        ));
+    }
     if let Some((r, why)) = code_arg_ref(c) {
         return Err(format!("args can't use {{{{{r}}}}}: {why}, so it would be pasted in unquoted. {}", use_env(&r)));
     }
@@ -221,7 +238,7 @@ fn refs_ok(c: &CommandConfig) -> Result<(), String> {
              attempt or a full path"
         ));
     }
-    // PDT-875: `sh` with no script file reads its code from stdin, where `input` goes.
+    // PDT-875: `sh` with no script file reads its code from stdin, where `input` goes (PDT-886: or `sh /dev/stdin`).
     if c.script.is_none()
         && let Some(reader) = stdin_code_reader(c)
         && let Some(r) =
@@ -280,7 +297,153 @@ const INTERPRETERS: &[&str] = &[
     "php",
     "lua",
     "osascript",
+    "tclsh",
+    "wish",
+    "expect",
+    "rscript",
+    "julia",
+    "tsx",
+    "ts-node",
+    "npx",
+    "npm",
+    "su",
+    "flock",
+    "awk",
+    "gawk",
+    "mawk",
+    "nawk",
+    "ssh",
+    "make",
+    "gmake",
+    "bmake",
+    "watch",
+    "parallel",
 ];
+
+/// Programs that take every arg as code or a command line: `ssh` runs them on the host, `make` expands `$(shell …)` in
+/// them, `watch` and `parallel` hand them to a shell.
+const ALL_CODE: &[&str] = &["ssh", "make", "gmake", "bmake", "watch", "parallel"];
+
+/// awk takes its first arg as code unless `-f` names a script.
+const AWKS: &[&str] = &["awk", "gawk", "mawk", "nawk"];
+
+/// Programs that start the program named in their args (`env sh`, `timeout 10 sh`, `xargs sh`).
+const WRAPPERS: &[&str] = &[
+    "env",
+    "timeout",
+    "nice",
+    "nohup",
+    "xargs",
+    "stdbuf",
+    "ionice",
+    "chrt",
+    "taskset",
+    "setsid",
+    "sudo",
+    "doas",
+    "command",
+    "exec",
+    "time",
+    "caffeinate",
+    "unbuffer",
+    "flock",
+    "chroot",
+];
+
+/// A wrapper's flag that takes the next arg as its value (`timeout -s KILL`, `nice -n 5`).
+fn wrapper_value_flag(wrapper: &str, arg: &str) -> bool {
+    let flags: &[&str] = match wrapper {
+        "env" => &["-u", "--unset", "-C", "--chdir", "-P"],
+        "timeout" => &["-s", "--signal", "-k", "--kill-after"],
+        "nice" => &["-n", "--adjustment"],
+        "xargs" => &[
+            "-I",
+            "-L",
+            "-n",
+            "-P",
+            "-s",
+            "-d",
+            "-E",
+            "-a",
+            "--arg-file",
+            "--delimiter",
+            "--max-args",
+            "--max-lines",
+            "--max-procs",
+            "--max-chars",
+            "--process-slot-var",
+        ],
+        "stdbuf" => &["-i", "-o", "-e"],
+        "ionice" => &["-c", "-n", "-p", "-P", "-u", "--class", "--classdata"],
+        "taskset" => &["-c", "--cpu-list"],
+        "sudo" => &["-u", "-g", "-C", "-D", "-h", "-p", "-r", "-t", "-U", "-T", "--user", "--group", "--chdir"],
+        "doas" => &["-u", "-C"],
+        "time" => &["-f", "-o", "--format", "--output"],
+        "caffeinate" => &["-t", "-w"],
+        "flock" => &["-w", "--timeout", "-E", "--conflict-exit-code"],
+        "chroot" => &["--userspec", "--groups"],
+        _ => &[],
+    };
+    flags.contains(&arg)
+}
+
+/// A reference among the args a wrapper (the program, or one another wrapper starts) reads before the program it
+/// starts, and that wrapper: there outside text could be an option (`-S sh -c …`) or the program itself. `find -exec`
+/// counts too.
+fn wrapper_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
+    let first = base_name(&c.program);
+    let mut wrapper = WRAPPERS.contains(&first.as_str()).then_some(first.clone());
+    // flock and chroot name a lock file or a folder before the program.
+    let mut skip = usize::from(matches!(first.as_str(), "flock" | "chroot"));
+    let mut find = first == "find";
+    let mut value_next = false;
+    for a in &c.args {
+        let t = a.trim();
+        if find && wrapper.is_none() {
+            if matches!(t, "-exec" | "-execdir" | "-ok" | "-okdir") {
+                wrapper = Some("find -exec".into());
+            }
+            continue;
+        }
+        let w = wrapper.clone()?;
+        if let Some(r) = data_refs(a).into_iter().next() {
+            return Some((r, w));
+        }
+        if std::mem::take(&mut value_next) {
+            continue;
+        }
+        if wrapper_value_flag(&w, t) {
+            value_next = true;
+            continue;
+        }
+        // Options, `NAME=value`, and durations, priorities and CPU masks (`10s`, `-5`, `0x3`).
+        if t.starts_with(['-', '+']) || t.contains('=') || t.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
+        // The program it starts, which may be a wrapper too.
+        let name = base_name(t);
+        skip = usize::from(matches!(name.as_str(), "flock" | "chroot"));
+        find = name == "find";
+        wrapper = WRAPPERS.contains(&name.as_str()).then_some(name);
+    }
+    None
+}
+
+/// `-`, or a path that is stdin (`/dev/stdin`, `/dev/fd/0`, `/proc/self/fd/0`).
+fn stdin_arg(arg: &str) -> bool {
+    let a = arg.trim();
+    if a == "-" {
+        return true;
+    }
+    let mut parts = a.rsplit(['/', '\\']).filter(|p| !p.is_empty() && *p != ".");
+    let last = parts.next().unwrap_or_default();
+    a.contains('/')
+        && (last == "stdin" || (!last.is_empty() && last.chars().all(|c| c == '0') && parts.next() == Some("fd")))
+}
 
 /// A reference in the args that a shell or interpreter (the program, or one it starts: `env sh -c`) could run as code,
 /// and why. With a code flag (`sh -c`, `cmd /C`, `pwsh -Command`) every arg counts; PowerShell runs its args as code
@@ -296,6 +459,12 @@ fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
     }
     if !names.iter().any(|n| INTERPRETERS.contains(&n.as_str())) {
         return None;
+    }
+    if let Some(n) = names.iter().find(|n| ALL_CODE.contains(&n.as_str())) {
+        return all(format!("{n} runs them as code or a command line"));
+    }
+    if names.iter().any(|n| AWKS.contains(&n.as_str())) && !c.args.iter().any(|a| awk_file_flag(a)) {
+        return all("awk runs its first arg as code unless -f names a script".into());
     }
     let powershell = names.iter().any(|n| matches!(n.as_str(), "powershell" | "pwsh"));
     if let Some(flag) = c.args.iter().find(|a| code_flag(a, powershell)) {
@@ -316,22 +485,66 @@ fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
 const SHELLS: &[&str] = &["sh", "bash", "zsh", "dash", "ksh", "mksh", "ash", "fish", "csh", "tcsh"];
 
 /// The shell or interpreter (the program, or one it starts: `env sh`) that reads its code from stdin, if one does:
-/// nothing names a script file or hands it code (no args, options only, `-s`, `-`, `pwsh -Command -`). `env -S` could
-/// start anything.
+/// nothing names a script file or hands it code (no args, options only, `-s`, `-`, `/dev/stdin`, `pwsh -Command -`),
+/// `ssh` with no remote command, `awk -f -`, `make -f -`. `env -S` could start anything; `xargs` pastes stdin into
+/// an interpreter's args.
 fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
     let names: Vec<String> = std::iter::once(&c.program).chain(&c.args).map(|a| base_name(a)).collect();
     if names.iter().any(|n| n == "env") && c.args.iter().any(|a| split_string_flag(a)) {
         return Some("the program env -S starts".into());
     }
+    // xargs pastes stdin into the args of what it starts (`xargs -I{} sh -c 'echo {}'`); parallel into a shell's.
+    if let Some(x) = names.iter().position(|n| n == "xargs" || n == "parallel")
+        && (names[x] == "parallel" || names[x + 1..].iter().any(|n| INTERPRETERS.contains(&n.as_str())))
+    {
+        return Some(format!("{} with a shell or interpreter", names[x]));
+    }
     let at = names.iter().position(|n| INTERPRETERS.contains(&n.as_str()))?;
     let name = names[at].as_str();
     let reads = Some(name.to_string());
+    let rest = &c.args[at..];
+    match name {
+        // With no command after the host, the host's shell reads stdin; with one, it is a command line on the host.
+        "ssh" => {
+            let mut args = rest.iter().map(|a| a.trim());
+            while let Some(a) = args.next() {
+                if ssh_value_flag(a) {
+                    args.next();
+                } else if !a.starts_with('-') {
+                    let after: Vec<&str> = args.collect();
+                    return (after.is_empty() || after.iter().any(|w| INTERPRETERS.contains(&base_name(w).as_str())))
+                        .then(|| name.to_string());
+                }
+            }
+            return None;
+        }
+        // Their code comes from stdin only when `-f` names it.
+        "make" | "gmake" | "bmake" | "awk" | "gawk" | "mawk" | "nawk" => {
+            let mut args = rest.iter().map(|a| a.trim());
+            while let Some(a) = args.next() {
+                let joined = a.strip_prefix("--file=").or_else(|| a.strip_prefix("--makefile=")).or_else(|| {
+                    a.strip_prefix("-f").filter(|v| (!v.is_empty() && !v.starts_with(['-', '='])) || *v == "-")
+                });
+                let file = match joined {
+                    Some(v) => Some(v),
+                    None if matches!(a, "-f" | "--file" | "--makefile") => args.next(),
+                    None => None,
+                };
+                if file.is_some_and(stdin_arg) {
+                    return reads;
+                }
+            }
+            return None;
+        }
+        "npm" | "npx" | "watch" | "su" | "flock" => return None,
+        _ => {}
+    }
     let powershell = matches!(name, "powershell" | "pwsh");
     let shell = SHELLS.contains(&name);
     // The interpreter's own args: all of them for the program, those after it when another program starts it.
-    let mut args = c.args[at..].iter().map(|a| a.trim());
+    let mut args = rest.iter().map(|a| a.trim());
     while let Some(a) = args.next() {
-        if a == "-" {
+        if stdin_arg(a) {
             return reads;
         }
         // A flag that takes the next arg as its value, not a script file.
@@ -366,9 +579,9 @@ fn stdin_code_reader(c: &CommandConfig) -> Option<String> {
             }
             continue;
         }
-        // Code or a script given on the command line, unless it is `-` (stdin).
+        // Code or a script given on the command line, unless it is stdin (`-`, `/dev/stdin`).
         if code_flag(a, powershell) || (powershell && file_flag(a)) {
-            return if args.next() == Some("-") { reads } else { None };
+            return if args.next().is_some_and(stdin_arg) { reads } else { None };
         }
         let option = a.starts_with(['-', '+']) || (name == "cmd" && a.starts_with('/'));
         if !option {
@@ -435,6 +648,34 @@ fn value_flag(name: &str, arg: &str) -> bool {
     flags.contains(&arg)
 }
 
+/// An ssh option that takes the next arg as its value (`-p 22`, `-i key`), so that arg isn't the host.
+fn ssh_value_flag(arg: &str) -> bool {
+    matches!(
+        arg,
+        "-B" | "-b"
+            | "-c"
+            | "-D"
+            | "-E"
+            | "-e"
+            | "-F"
+            | "-I"
+            | "-i"
+            | "-J"
+            | "-L"
+            | "-l"
+            | "-m"
+            | "-O"
+            | "-o"
+            | "-P"
+            | "-p"
+            | "-Q"
+            | "-R"
+            | "-S"
+            | "-W"
+            | "-w"
+    )
+}
+
 /// `/usr/bin/python3.12` → `python`; `C:\\Windows\\cmd.exe` → `cmd`.
 fn base_name(program: &str) -> String {
     let name = program.trim().rsplit(['/', '\\']).next().unwrap_or_default().to_ascii_lowercase();
@@ -473,6 +714,29 @@ fn split_string_flag(arg: &str) -> bool {
     a.strip_prefix('-').is_some_and(|rest| {
         !rest.starts_with('-') && rest.chars().take_while(char::is_ascii_alphabetic).any(|c| c == 'S')
     })
+}
+
+/// PDT-886: an arg written as a reference (not as a flag) that came to something starting with `-`, before any `--`:
+/// the program would read outside text as an option (`git fetch origin --upload-pack=…`). The reference and its value.
+fn option_from_ref(written: &[String], resolved: &[String]) -> Option<(String, String)> {
+    for (w, v) in written.iter().zip(resolved) {
+        if w.trim() == "--" {
+            return None;
+        }
+        if w.trim_start().starts_with('-') || !v.trim_start().starts_with('-') {
+            continue;
+        }
+        if let Some(r) = data_refs(w).into_iter().next() {
+            return Some((r, v.clone()));
+        }
+    }
+    None
+}
+
+/// awk's `-f` (or `--file`, `-ffile`, `--file=file`): its program comes from a file.
+fn awk_file_flag(arg: &str) -> bool {
+    let a = arg.trim();
+    a.starts_with("-f") || a.starts_with("--file")
 }
 
 /// PowerShell's `-File` (or a prefix of it, `-f`): the args after it go to a script, not run as code.
@@ -656,5 +920,28 @@ mod tests {
         for f in ["-s", "-i", "--", "sh", "--unset=S"] {
             assert!(!split_string_flag(f), "{f}");
         }
+        for a in ["-", "/dev/stdin", "/dev/fd/0", "/proc/self/fd/0", "//dev//stdin", "/dev/./stdin", "../../dev/stdin"]
+        {
+            assert!(stdin_arg(a), "{a}");
+        }
+        for a in ["script.sh", "/opt/stdin.sh", "/dev/null", "/dev/fd/1", "stdin", "--", "0"] {
+            assert!(!stdin_arg(a), "{a}");
+        }
+    }
+
+    #[test]
+    fn an_option_from_a_reference_is_refused() {
+        let s = |v: &[&str]| v.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        let written = s(&["fetch", "origin", "{{trigger.comment.body}}"]);
+        let got = option_from_ref(&written, &s(&["fetch", "origin", "--upload-pack=touch x"]));
+        assert_eq!(got, Some(("trigger.comment.body".into(), "--upload-pack=touch x".into())));
+        assert_eq!(option_from_ref(&written, &s(&["fetch", "origin", "main"])), None);
+        // After `--`, written as a flag, or a template's parameter: the user chose it.
+        let after = s(&["fetch", "--", "{{trigger.title}}"]);
+        assert_eq!(option_from_ref(&after, &s(&["fetch", "--", "-rf"])), None);
+        let flag = s(&["--branch={{trigger.title}}"]);
+        assert_eq!(option_from_ref(&flag, &s(&["--branch=-x"])), None);
+        assert_eq!(option_from_ref(&s(&["{{params.flag}}"]), &s(&["-v"])), None);
+        assert_eq!(option_from_ref(&s(&["{{trigger.title}}"]), &s(&["-o"])).map(|r| r.1), Some("-o".into()));
     }
 }
