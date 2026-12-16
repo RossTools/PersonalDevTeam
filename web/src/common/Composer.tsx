@@ -1,6 +1,7 @@
 import { useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode } from 'react';
 import { Paperclip } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
+import { useFilePicker } from '@ui/lib/filePicker';
 import { Alert } from '@ui/Alert';
 import { Button } from '@ui/Button';
 import { IconButton } from '@ui/IconButton';
@@ -59,13 +60,13 @@ export function Composer({
 }: ComposerProps) {
   const [text, setText] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
   const attach = async (files: File[]) => {
     if (!onFiles || files.length === 0) return;
     const snippets = await onFiles(files);
     if (snippets.length) setText((t) => insertAtCaret(t, box.current, snippets.join('\n')));
   };
+  const picker = useFilePicker({ accept, multiple: true, onFiles: (files) => void attach(files) });
   const { run, pending, error } = useFormAction(async (message: string) => {
     await onSend(message);
     setText('');
@@ -134,20 +135,8 @@ export function Composer({
         <div className="flex flex-col gap-1">
           {onFiles && (
             <>
-              <input
-                ref={picker}
-                type="file"
-                accept={accept}
-                multiple
-                hidden
-                aria-hidden
-                tabIndex={-1}
-                onChange={(e) => {
-                  void attach([...(e.target.files ?? [])]);
-                  e.target.value = '';
-                }}
-              />
-              <IconButton label="Attach files" variant="ghost" className="self-end" onClick={() => picker.current?.click()}>
+              {picker.input}
+              <IconButton label="Attach files" variant="ghost" className="self-end" onClick={picker.open}>
                 <Paperclip aria-hidden />
               </IconButton>
             </>

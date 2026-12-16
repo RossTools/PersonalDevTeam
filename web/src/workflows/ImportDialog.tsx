@@ -2,9 +2,9 @@
 // the same box; Check shows what it holds and needs here. Each missing connection, persona and project is mapped to one
 // here or left unmapped (nothing imports until each is), each workflow gets where it applies and, on a name clash, a
 // copy or a new version. Workflows import off; what is left to do shows after.
-import { useRef, useState, type DragEvent } from 'react';
+import { useState, type DragEvent } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Dialog, Field, Select, Textarea } from '@ui';
+import { Alert, Badge, Button, Dialog, Field, Select, Textarea, useFilePicker } from '@ui';
 import { api } from '../api/client';
 import type { ImportCheck } from '../api/gen/ImportCheck';
 import type { ImportMapping } from '../api/gen/ImportMapping';
@@ -152,7 +152,6 @@ export function ImportDialog({ projects, onClose, onImported }: {
   const [answers, setAnswers] = useState<Answers>(noAnswers);
   const [choices, setChoices] = useState<Choice[]>([]);
   const [result, setResult] = useState<ImportResult | null>(null);
-  const picker = useRef<HTMLInputElement>(null);
   const check = useMutation({
     meta: { errorShown: true },
     mutationFn: () => api.checkImport(text),
@@ -173,6 +172,7 @@ export function ImportDialog({ projects, onClose, onImported }: {
   });
   const edit = (t: string) => { setText(t); check.reset(); run.reset(); };
   const load = async (f: File | undefined) => { if (f) edit(await f.text()); };
+  const picker = useFilePicker({ accept: '.json,application/json,text/plain', onFiles: ([f]) => void load(f) });
   const onDrop = (e: DragEvent) => { e.preventDefault(); void load(e.dataTransfer.files[0]); };
   const waiting = report ? unanswered(report, answers) : [];
   const unplaced = report ? report.workflows.some((w, i) => !whereOf(choices[i], w, report, answers)) : false;
@@ -210,11 +210,10 @@ export function ImportDialog({ projects, onClose, onImported }: {
           <Textarea mono rows={report ? 4 : 12} aria-label="Export to import" placeholder="Paste the export here, or drop its file"
             value={text} onChange={(e) => edit(e.target.value)} className="max-h-[40vh] text-xs" />
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" onClick={() => picker.current?.click()}>Choose file</Button>
+            <Button size="sm" variant="secondary" onClick={picker.open}>Choose file</Button>
             <span className="text-meta text-muted-foreground">or drop it on the box</span>
           </div>
-          <input ref={picker} type="file" accept=".json,application/json,text/plain" hidden aria-hidden tabIndex={-1}
-            onChange={(e) => { void load(e.target.files?.[0]); e.target.value = ''; }} />
+          {picker.input}
         </div>
         {check.error && <Alert tone="error">{check.error.message}</Alert>}
         {report && <Report check={report} answers={answers} setAnswers={setAnswers} choices={choices} setChoices={setChoices} projects={projects} />}

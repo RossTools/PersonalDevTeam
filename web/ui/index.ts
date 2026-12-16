@@ -57,6 +57,7 @@ export * from './CheckTable';
 export * from './FilterBar';
 export * from './BulkActionBar';
 export * from './Timeline';
+export * from './lib/filePicker';
 export * from './lib/latest';
 export * from './lib/pointer';
 export * from './lib/storage';
