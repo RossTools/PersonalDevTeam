@@ -3,7 +3,7 @@ import { cn } from '@ui/lib/utils';
 export type BarTone = 'accent' | 'neutral' | 'running' | 'waiting' | 'failed';
 
 const fill: Record<BarTone, string> = {
-  accent: 'bg-primary',
+  accent: 'bg-link',
   neutral: 'bg-muted-foreground',
   running: 'bg-running',
   waiting: 'bg-waiting',

@@ -213,3 +213,30 @@ describe('code comment contrast (PDT-764)', () => {
     });
   }
 });
+
+describe('checkbox and progress bar contrast (PDT-902)', () => {
+  // An unticked box's edge is the control itself, and a bar is read where its fill meets the surface-2 track: both
+  // 3:1 in both themes (WCAG 1.4.11). Fields keep the softer `--pdt-input` edge.
+  const surfaces = ['--pdt-bg', '--pdt-surface', '--pdt-surface-2'];
+  it('draws the checkbox edge and the accent bar fill with the checked tokens', () => {
+    expect(read('./primitives/checkbox.tsx')).toContain('border-switch-off bg-card');
+    expect(read('./ProgressBar.tsx')).toContain("accent: 'bg-link'");
+  });
+  for (const [theme, marker] of [
+    ['light', ':root {'],
+    ['dark', ":root[data-theme='dark']"],
+  ] as const) {
+    const palette = block(marker);
+    const get = (t: string) => {
+      const v = palette.get(t);
+      expect(v, `${theme} ${t}`).toMatch(/^#[0-9a-f]{6}$/i);
+      return v!;
+    };
+    it.each(surfaces)(`${theme}: an unticked checkbox's edge passes 3:1 on %s`, (bg) => {
+      expect(contrast(get('--pdt-switch-off'), get(bg))).toBeGreaterThanOrEqual(3);
+    });
+    it(`${theme}: the accent bar fill passes 3:1 on its track`, () => {
+      expect(contrast(get('--pdt-link'), get('--pdt-surface-2'))).toBeGreaterThanOrEqual(3);
+    });
+  }
+});
