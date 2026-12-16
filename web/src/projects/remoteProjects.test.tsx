@@ -283,6 +283,21 @@ describe('Remote projects (the remote instance)', () => {
     await waitFor(() => expect(calls).toContainEqual({ method: 'DELETE', path: '/api/remote-projects/rp?deleteCheckout=true', body: undefined }));
   });
 
+  it('says when Leave left the project but couldn\'t delete its checkout', async () => {
+    const error = vi.spyOn(toast, 'error');
+    stubApi({
+      'GET /api/remote-projects': [{ ...remote, hasCheckout: true }],
+      'DELETE /api/remote-projects/rp': { told: true, checkoutLeft: true },
+      'GET /api/host/settings': { settings: {}, remote: { active: true } },
+      'GET /api/secrets': [],
+    });
+    renderWithQuery(<RemoteProjectsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: /Leave/ }));
+    await userEvent.click(await screen.findByRole('checkbox', { name: /Also delete the checkout/ }));
+    await userEvent.click(screen.getByRole('button', { name: 'Leave project' }));
+    await waitFor(() => expect(error).toHaveBeenCalledWith("Left Valley, but its checkout couldn't be deleted (PDT's log says why). Delete the folder by hand."));
+  });
+
   it('keeps secrets here for the project, never for the owner to read, and picks whose update channel to use', async () => {
     const cert = { id: 's1', name: 'CERT', description: 'For Valley', projects: ['rp'], personas: [], createdAt: 1, updatedAt: 1, lastUsedAt: null, lastUsedBy: null };
     const other = { ...cert, id: 's2', name: 'OTHER', projects: [] };

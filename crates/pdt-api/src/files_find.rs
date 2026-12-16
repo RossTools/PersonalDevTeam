@@ -3,11 +3,12 @@
 //! so typing doesn't run `git ls-files` on every keystroke.
 
 use crate::error::ApiError;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::files::{Checkout, FilesQuery, resolve};
 use crate::routes::AppState;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use pdt_core::conversation::composer::rank_paths;
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -69,7 +70,7 @@ static LISTS: LazyLock<FileLists> = LazyLock::new(FileLists::default);
 /// 20). A Personal project's plain folder, or an empty query, finds nothing.
 pub(crate) async fn find(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<FindQuery>,
 ) -> Result<Json<Vec<String>>, ApiError> {
     let fq = FilesQuery { worktree_id: q.worktree_id, instance_id: q.instance_id, path: String::new() };

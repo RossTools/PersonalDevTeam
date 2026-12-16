@@ -1,8 +1,9 @@
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::AppState;
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use pdt_core::host::{CredentialPolicy, effective_credentials};
 use pdt_core::integration::IntegrationSettings;
 use pdt_core::policy::{AgentDocuments, AutoStart, AutoStartOrder, MergeBy, ProjectPolicy, TriageApproval};
@@ -164,14 +165,14 @@ fn override_commands(text: Option<&str>) -> std::collections::HashSet<String> {
 
 pub(crate) async fn get_settings(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<ProjectSettingsView>, ApiError> {
     Ok(Json(view(&st, &id).await?))
 }
 
 pub(crate) async fn put_settings(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     payload: Result<Json<ProjectSettingsInput>, JsonRejection>,
 ) -> Result<Json<ProjectSettingsView>, ApiError> {

@@ -4,6 +4,7 @@
 //! [`pdt_core::document_access`]; [`record`] keeps each such change on the document and on the agent's ticket, so the
 //! user can review it and roll it back.
 
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use pdt_core::document::{
     CHANGE_DIFF_MAX, CHANGES_PAGE, CHANGES_PAGE_MAX, Document, DocumentBackup, DocumentChange, DocumentKind,
@@ -186,7 +187,7 @@ pub(crate) struct ChangesQuery {
 /// page at a time (PDT-710).
 pub(crate) async fn changes(
     axum::extract::State(st): axum::extract::State<AppState>,
-    axum::extract::Path(id): axum::extract::Path<String>,
+    ApiPath(id): ApiPath<String>,
     crate::extract::ApiQuery(q): crate::extract::ApiQuery<ChangesQuery>,
 ) -> Result<axum::Json<Vec<DocumentChange>>, crate::error::ApiError> {
     let d = super::routes::document(&st, &id).await?;
@@ -220,7 +221,7 @@ pub(crate) const RESTORE_CHANGED: &str = "restore_changed";
 /// the request.
 pub(crate) async fn restore(
     axum::extract::State(st): axum::extract::State<AppState>,
-    axum::extract::Path((id, change)): axum::extract::Path<(String, String)>,
+    ApiPath((id, change)): ApiPath<(String, String)>,
     crate::extract::ApiQuery(q): crate::extract::ApiQuery<RestoreQuery>,
 ) -> Result<axum::Json<super::routes::EditResult>, crate::error::ApiError> {
     use crate::error::ApiError;

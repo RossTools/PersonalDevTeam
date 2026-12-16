@@ -2,11 +2,12 @@
 //! `list_todos` tool. Checking off a repeating todo (PDT-141) makes the next one.
 
 use crate::error::{ApiError, OrNotFound};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::todo::{self, NewTodo, Todo, TodoPatch, TodosDelete};
 use pdt_store::TodoFilter;
@@ -110,7 +111,7 @@ pub(crate) async fn create(
 /// and moving the todo to another project (or none) drops the ticket.
 pub(crate) async fn patch(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<TodoPatch>, JsonRejection>,
 ) -> Result<Json<Todo>, ApiError> {
     let Json(p) = payload?;
@@ -215,7 +216,7 @@ pub(crate) struct DeleteQuery {
 /// as checking it off would; "stop the series" doesn't.
 pub(crate) async fn delete(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<DeleteQuery>,
 ) -> Result<StatusCode, ApiError> {
     let stop = match q.series.as_deref().unwrap_or("only") {

@@ -2,11 +2,11 @@
 //! limits) plus the open permission requests of live conversations (approvals), most urgent first.
 
 use crate::error::{ApiError, OrNotFound, codes};
-use crate::extract::ApiQuery;
+use crate::extract::{ApiPath, ApiQuery};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use pdt_core::conversation::{AgentEvent, RequestKind, RequestState};
 use pdt_core::inbox::{
@@ -97,7 +97,7 @@ async fn snoozed(st: &AppState, items: &mut Vec<InboxItem>, all: bool) -> Result
 /// id or key) is Done or Won't do, whichever comes first. Any item, stored or listed.
 pub(crate) async fn snooze(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<SnoozeRequest>, JsonRejection>,
 ) -> Result<StatusCode, ApiError> {
     let Json(r) = payload?;
@@ -161,7 +161,7 @@ pub(crate) async fn snooze(
 }
 
 /// `DELETE /api/inbox/{id}/snooze`: the item is back now.
-pub(crate) async fn unsnooze(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn unsnooze(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     st.store.unsnooze_inbox_items(&[id]).await?;
     crate::notifications::kick(&st);
     Ok(StatusCode::NO_CONTENT)
@@ -515,7 +515,7 @@ async fn load(st: &AppState, id: &str) -> Result<InboxItem, ApiError> {
 /// `POST /api/inbox/{id}/answer`.
 pub(crate) async fn answer(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     payload: Result<Json<InboxAnswer>, JsonRejection>,
 ) -> Result<Json<Value>, ApiError> {
@@ -599,7 +599,7 @@ pub(crate) async fn answer(
 
 /// `POST /api/inbox/{id}/dismiss`: closes a question, a secret request or a stalled item without acting (its step keeps
 /// waiting), or an unheard notice. A dismissed question no longer holds its ticket's merge (PDT-628).
-pub(crate) async fn dismiss(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn dismiss(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let item = load(&st, &id).await?;
     if !matches!(item.kind, InboxKind::Question | InboxKind::Secret | InboxKind::Stalled | InboxKind::Notice) {
         return Err(ApiError::conflict(

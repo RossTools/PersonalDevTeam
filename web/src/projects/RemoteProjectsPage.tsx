@@ -175,8 +175,9 @@ function RemoteProjectRow({ r, onGone }: { r: RemoteProjectView; onGone: (row: E
     });
     if (!ok) return;
     onGone(row.current);
-    const { told } = await api.leaveRemoteProject(r.project.id, checked);
+    const { told, checkoutLeft } = await api.leaveRemoteProject(r.project.id, checked);
     if (!told) toast.info(`${owner} couldn't be told; remove this instance from ${r.project.name} there too.`);
+    if (checkoutLeft) toast.error(`Left ${r.project.name}, but its checkout couldn't be deleted (PDT's log says why). Delete the folder by hand.`);
     await refresh();
   });
   return (

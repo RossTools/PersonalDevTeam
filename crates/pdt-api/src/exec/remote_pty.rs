@@ -8,12 +8,13 @@ use super::checkout::ensure_checkout;
 use super::remote::{mcp_server, write_instructions};
 use super::*;
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::link::Signed;
 use crate::link::{self, PeerError};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::response::Response;
 use base64::Engine;
 use pdt_core::link::OwnerLink;
@@ -283,7 +284,7 @@ pub(crate) async fn attach_route(
 /// `/link/exec/pty/ws/{ticket}`: the owner's WebSocket to a terminal, with a ticket it got just now (once).
 pub(crate) async fn ws_route(
     State(st): State<AppState>,
-    Path(ticket): Path<String>,
+    ApiPath(ticket): ApiPath<String>,
     ApiQuery(params): ApiQuery<crate::pty_ws::PtyParams>,
     revoke: crate::identity_guard::Revoke,
     ws: Result<axum::extract::WebSocketUpgrade, axum::extract::ws::rejection::WebSocketUpgradeRejection>,
@@ -309,10 +310,23 @@ pub(crate) async fn write_route(
     if !ours(&st, &link.link_id, &req.session_id) || !st.ptys.is_running(&req.session_id) {
         return Err(ApiError::conflict(codes::AGENT_NOT_RUNNING, "the terminal is not running"));
     }
-    st.ptys
-        .write(&req.session_id, &data)
-        .map_err(|_| ApiError::conflict(codes::AGENT_NOT_RUNNING, "the terminal is not running"))?;
+    st.ptys.write(&req.session_id, &data).map_err(|e| write_failed(&req.session_id, e))?;
     Ok(Json(Value::Null))
+}
+
+/// Typing the owner's input failed: not running answers as above, which the owner reads as its own terminal's; the
+/// rest say what went wrong, as they would here (a full input is a conflict, not a terminal that stopped).
+fn write_failed(session: &str, e: pdt_agents::PtyError) -> ApiError {
+    use pdt_agents::PtyError;
+    match e {
+        PtyError::NotFound(_) | PtyError::NotRunning(_) => {
+            ApiError::conflict(codes::AGENT_NOT_RUNNING, "the terminal is not running")
+        }
+        e => {
+            tracing::warn!(session = %session, error = %e, "couldn't type the owner's input into a terminal");
+            ApiError::from(e)
+        }
+    }
 }
 
 /// A hook report for a session this instance runs for an owner: passed on to the owner (Ok), or None when `session`
@@ -343,4 +357,24 @@ async fn relay(
         .await
         .map_err(|err: PeerError| err.into_api(&link.owner_name))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use pdt_agents::PtyError;
+
+    /// Only a terminal that isn't there or has stopped answers not running (PDT-897).
+    #[test]
+    fn a_failed_write_says_why() {
+        let code = |e: PtyError| {
+            let e = write_failed("s", e);
+            (e.status().as_u16(), e.code())
+        };
+        assert_eq!(code(PtyError::NotRunning("s".into())), (409, codes::AGENT_NOT_RUNNING));
+        assert_eq!(code(PtyError::NotFound("s".into())), (409, codes::AGENT_NOT_RUNNING));
+        assert_eq!(code(PtyError::InputFull("s".into())), (409, codes::CONFLICT));
+        assert_eq!(code(PtyError::ShuttingDown), (503, codes::SHUTTING_DOWN));
+        assert_eq!(code(PtyError::Io("broken pipe".into())), (500, codes::INTERNAL));
+    }
 }

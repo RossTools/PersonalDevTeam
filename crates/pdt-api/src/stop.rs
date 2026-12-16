@@ -5,11 +5,12 @@
 //! `stop_ticket`.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use pdt_core::ticket::{Actor, AttemptState, By, TicketStage};
 use pdt_store::AttemptInfo;
 use serde::{Deserialize, Serialize};
@@ -50,7 +51,7 @@ pub struct StopResult {
 /// `POST /api/tickets/{id}/stop`. In a task of its own, so it completes when the caller goes away.
 pub(crate) async fn stop_route(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     payload: Result<Json<StopRequest>, JsonRejection>,
 ) -> Result<Json<StopResult>, ApiError> {

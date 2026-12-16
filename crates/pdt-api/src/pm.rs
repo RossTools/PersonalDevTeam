@@ -3,12 +3,13 @@
 //! entry, the notes routes, and the project policy that answers the PM's asking tools for the user.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::conversation::{Answer, PermissionMode, SessionMode};
 use pdt_core::pm::{
@@ -87,7 +88,7 @@ pub(crate) async fn list(
 /// `GET /api/pm/sessions/{id}`: one PM conversation with its whole journal (PDT-760: lists have its first line).
 pub(crate) async fn get_one(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<PmSessionInfo>, ApiError> {
     let rows = st.store.list_pm_sessions().await?;
     let in_flight = st.pm_resets.lock().map(|r| r.clone()).unwrap_or_default();
@@ -228,7 +229,7 @@ pub async fn send_from_user(st: &AppState, id: &str, text: &str) -> Result<(), A
 
 /// Closes a PM conversation the way the web's Close does: it writes its journal entry, then ends.
 pub async fn close_conversation(st: &AppState, id: &str) -> Result<(), ApiError> {
-    close(State(st.clone()), Path(id.to_string())).await.map(|_| ())
+    close(State(st.clone()), ApiPath(id.to_string())).await.map(|_| ())
 }
 
 /// A PM conversation by id (404 for any other session).
@@ -242,7 +243,7 @@ async fn pm_session(st: &AppState, id: &str) -> Result<(PmSessionRow, Session), 
 /// `PATCH /api/pm/sessions/{id}`: renames a PM conversation.
 pub(crate) async fn patch(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<PmSessionPatch>, JsonRejection>,
 ) -> Result<Json<Session>, ApiError> {
     let Json(input) = payload?;
@@ -258,7 +259,7 @@ pub(crate) async fn patch(
 /// `DELETE /api/pm/sessions/{id}`: closes a PM conversation, the only way one ends. One that said anything
 /// is asked for its journal first and ends when that turn does; one that never did ends at once. Closing one that is
 /// already ending does nothing.
-pub(crate) async fn close(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn close(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let (row, s) = pm_session(&st, &id).await?;
     if row.rotation != Rotation::None {
         return Ok(StatusCode::NO_CONTENT);
@@ -279,7 +280,7 @@ pub(crate) async fn close(State(st): State<AppState>, Path(id): Path<String>) ->
 
 /// `POST /api/pm/sessions/{id}/reset` (PDT-308): the conversation writes its journal and ends, and a fresh one with
 /// its title, agent, model, permission mode and list position carries on from that journal. Returns the fresh one.
-pub(crate) async fn reset(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Session>, ApiError> {
+pub(crate) async fn reset(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<Session>, ApiError> {
     Ok(Json(reset_conversation(&st, &id).await?))
 }
 
@@ -1229,14 +1230,17 @@ pub(crate) async fn create_note(
 }
 
 /// `GET /api/pm/notes/{id}`.
-pub(crate) async fn get_note(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<PmNote>, ApiError> {
+pub(crate) async fn get_note(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<PmNote>, ApiError> {
     Ok(Json(st.store.get_note(&id).await?.or_404("note")?))
 }
 
 /// `PATCH /api/pm/notes/{id}`.
 pub(crate) async fn patch_note(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<NotePatch>, JsonRejection>,
 ) -> Result<Json<PmNote>, ApiError> {
     let Json(input) = payload?;
@@ -1244,7 +1248,10 @@ pub(crate) async fn patch_note(
 }
 
 /// `DELETE /api/pm/notes/{id}`.
-pub(crate) async fn delete_note(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn delete_note(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     if !st.store.delete_note(&id).await? {
         return Err(ApiError::not_found("note"));
     }

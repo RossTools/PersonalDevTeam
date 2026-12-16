@@ -211,7 +211,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                     let by = Some(by).filter(|b| !b.trim().is_empty());
                     let s = crate::workflow::routes::SaveWorkflow { doc: Some(a.doc), note: a.note, propose: true, by };
                     let Json(d) =
-                        crate::workflow::routes::save(State(st.clone()), axum::extract::Path(id), Ok(Json(s)))
+                        crate::workflow::routes::save(State(st.clone()), crate::extract::ApiPath(id), Ok(Json(s)))
                             .await
                             .map_err(api)?;
                     d

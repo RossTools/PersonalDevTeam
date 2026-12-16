@@ -7,8 +7,8 @@ use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::{ApiPath, ApiQuery};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::workflow::api::{
     Author, Connection, LogEvent, Run, RunDetail, RunStatus, Scope, Source, VersionStatus, Workflow, WorkflowDetail,
@@ -152,7 +152,7 @@ pub(crate) async fn create_workflow(
 
 pub(crate) async fn get_one(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<WorkflowDetail>, ApiError> {
     let w = load(&st, &id).await?;
     Ok(Json(detail(&st, w).await?))
@@ -178,7 +178,7 @@ pub struct SaveWorkflow {
 /// `PUT /api/workflows/{id}`: a new version, or with `propose` a proposal.
 pub(crate) async fn save(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<SaveWorkflow>, JsonRejection>,
 ) -> Result<Json<WorkflowDetail>, ApiError> {
     let s = body(payload)?;
@@ -246,7 +246,7 @@ pub struct WorkflowPatch {
 /// `PATCH /api/workflows/{id}`: enable or disable (enabling is consent to what it does).
 pub(crate) async fn patch(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<WorkflowPatch>, JsonRejection>,
 ) -> Result<Json<Workflow>, ApiError> {
     let p = body(payload)?;
@@ -265,7 +265,7 @@ pub(crate) async fn patch(
     Ok(Json(load(&st, &id).await?))
 }
 
-pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let w = load(&st, &id).await?;
     if w.builtin.is_some() {
         return Err(ApiError::conflict(codes::BUILTIN_WORKFLOW, format!("{} is built in: disable it instead", w.name)));
@@ -282,7 +282,7 @@ pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -
 
 pub(crate) async fn versions(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<WorkflowVersion>>, ApiError> {
     load(&st, &id).await?;
     Ok(Json(st.store.list_workflow_versions(&id).await?))
@@ -308,7 +308,7 @@ pub(crate) struct DiffQuery {
 /// `GET /api/workflows/{id}/diff?from=&to=`: by default the current version against the one before.
 pub(crate) async fn version_diff(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<DiffQuery>,
 ) -> Result<Json<DocDiff>, ApiError> {
     let w = load(&st, &id).await?;
@@ -319,7 +319,7 @@ pub(crate) async fn version_diff(
     Ok(Json(diff(&a, &b, &format!("v{from}"), &format!("v{to}"))))
 }
 
-pub(crate) async fn state(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Value>, ApiError> {
+pub(crate) async fn state(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<Json<Value>, ApiError> {
     load(&st, &id).await?;
     Ok(Json(Value::Object(st.store.workflow_state(&id).await?)))
 }
@@ -345,7 +345,7 @@ pub struct Started {
 /// `POST /api/workflows/{id}/run`: Run now (the `manual` trigger), enabled or not.
 pub(crate) async fn run_now(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<RunNow>, JsonRejection>,
 ) -> Result<Json<Started>, ApiError> {
     let r = body(payload)?;
@@ -502,11 +502,17 @@ async fn run_detail(st: &AppState, id: &str) -> Result<RunDetail, ApiError> {
     Ok(RunDetail { run, steps, resume_from })
 }
 
-pub(crate) async fn get_run(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<RunDetail>, ApiError> {
+pub(crate) async fn get_run(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<RunDetail>, ApiError> {
     Ok(Json(run_detail(&st, &id).await?))
 }
 
-pub(crate) async fn retry_run(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<RunDetail>, ApiError> {
+pub(crate) async fn retry_run(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<RunDetail>, ApiError> {
     run_detail(&st, &id).await?;
     engine::retry_run(&st, &id).await.map_err(|e| e.into_api(codes::CANNOT_RETRY))?;
     Ok(Json(run_detail(&st, &id).await?))
@@ -515,7 +521,7 @@ pub(crate) async fn retry_run(State(st): State<AppState>, Path(id): Path<String>
 /// `POST /api/workflow-runs/{id}/resume`: runs the agent step it timed out or stopped at again (PDT-123).
 pub(crate) async fn resume_run(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<RunDetail>, ApiError> {
     run_detail(&st, &id).await?;
     engine::resume_run(&st, &id, None).await.map_err(|e| e.into_api(codes::CANNOT_RESUME))?;
@@ -524,7 +530,7 @@ pub(crate) async fn resume_run(
 
 pub(crate) async fn cancel_run(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<RunDetail>, ApiError> {
     run_detail(&st, &id).await?;
     engine::cancel_run(&st, &id).await.map_err(|e| e.into_api(codes::CANNOT_CANCEL))?;
@@ -544,7 +550,7 @@ pub struct GateAnswer {
 
 pub(crate) async fn answer(
     State(st): State<AppState>,
-    Path((id, step)): Path<(String, String)>,
+    ApiPath((id, step)): ApiPath<(String, String)>,
     payload: Result<Json<GateAnswer>, JsonRejection>,
 ) -> Result<Json<RunDetail>, ApiError> {
     let a = body(payload)?;
@@ -590,7 +596,10 @@ pub(crate) async fn list_events(
     Ok(Json(st.store.list_log_events(&f).await?))
 }
 
-pub(crate) async fn get_event(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<LogEvent>, ApiError> {
+pub(crate) async fn get_event(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<LogEvent>, ApiError> {
     Ok(Json(st.store.get_log_event(&id).await?.or_404("event")?))
 }
 
@@ -682,14 +691,14 @@ async fn load_connection(st: &AppState, id: &str) -> Result<Connection, ApiError
 
 pub(crate) async fn get_connection(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Connection>, ApiError> {
     Ok(Json(load_connection(&st, &id).await?))
 }
 
 pub(crate) async fn patch_connection(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<ConnectionInput>, JsonRejection>,
 ) -> Result<Json<Connection>, ApiError> {
     let p = body(payload)?;
@@ -727,7 +736,7 @@ pub(crate) async fn patch_connection(
 
 pub(crate) async fn delete_connection(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<StatusCode, ApiError> {
     let c = load_connection(&st, &id).await?;
     // Its integration forgets what it keeps for it (Google's sign-in), turned on or not.
@@ -758,7 +767,7 @@ pub struct ConnectionSecret {
 /// `PUT /api/connections/{id}/secret`: kept in the OS keychain, never returned.
 pub async fn put_secret(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<ConnectionSecret>, JsonRejection>,
 ) -> Result<Json<Connection>, ApiError> {
     let s = body(payload)?;
@@ -780,7 +789,7 @@ pub async fn put_secret(
 
 pub(crate) async fn delete_secret(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Connection>, ApiError> {
     let mut c = load_connection(&st, &id).await?;
     let secrets = st.secrets.clone();
@@ -798,7 +807,7 @@ pub(crate) async fn delete_secret(
 /// `GET /api/connections/{id}/tools`: an `mcp` connection's tools as last listed (null before the first listing).
 pub(crate) async fn connection_tools(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Option<crate::mcp_client::McpTools>>, ApiError> {
     let c = mcp_connection(&st, &id).await?;
     Ok(Json(st.mcp.cached(&c.name)))
@@ -807,7 +816,7 @@ pub(crate) async fn connection_tools(
 /// `POST /api/connections/{id}/tools`: lists an `mcp` connection's tools now (starting its server if need be).
 pub(crate) async fn refresh_connection_tools(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<crate::mcp_client::McpTools>, ApiError> {
     let c = mcp_connection(&st, &id).await?;
     Ok(Json(st.mcp.refresh(&st, &c.name).await))

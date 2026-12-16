@@ -67,7 +67,7 @@ async fn two_first_tickets_share_one_clone_whose_folder_stays_until_leave_delete
     assert_eq!((s, v["checkoutPath"].as_str()), (StatusCode::OK, checkout.to_str()), "{v}");
 
     let (s, v) = call(&remote.app, "DELETE", &format!("{url}?deleteCheckout=true"), None).await;
-    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!((s, &v["checkoutLeft"]), (StatusCode::OK, &json!(false)), "{v}");
     assert!(!checkout.exists(), "Leave deleted the checkout");
 }
 
@@ -223,4 +223,30 @@ async fn link_exec_routes_refuse_an_unsigned_request_before_reading_it() {
         assert_eq!(s, StatusCode::FORBIDDEN, "{path}: {v}");
         assert_eq!(v["code"], "link_refused", "{path}: {v}");
     }
+}
+
+/// A checkout that won't delete doesn't fail a Leave that already happened: the reply says it was left, without the
+/// folder's path, and the project is gone (PDT-897).
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread")]
+async fn leave_that_cant_delete_the_checkout_still_leaves() {
+    use std::os::unix::fs::PermissionsExt;
+    let p = paired().await;
+    // A folder whose files can't be removed: its own permissions forbid it.
+    let stuck = p.checkout.join("stuck");
+    std::fs::create_dir(&stuck).unwrap();
+    std::fs::write(stuck.join("f"), "x").unwrap();
+    std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o555)).unwrap();
+
+    let url = format!("/api/remote-projects/{}?deleteCheckout=true", p.remote_project);
+    let (s, v) = call(&p.remote.app, "DELETE", &url, None).await;
+    std::fs::set_permissions(&stuck, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["checkoutLeft"], true, "{v}");
+    assert!(!v.to_string().contains(&*p.checkout.to_string_lossy()), "no path: {v}");
+    let (_, listed) = call(&p.remote.app, "GET", "/api/remote-projects", None).await;
+    assert_eq!(listed.as_array().unwrap().len(), 0, "{listed}");
+    // Asking again finds nothing to leave, rather than failing the same way.
+    let (s, v) = call(&p.remote.app, "DELETE", &url, None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND, "{v}");
 }

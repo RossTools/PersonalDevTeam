@@ -5,11 +5,12 @@
 
 use crate::error::{ApiError, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use crate::workflow::nodes::webhook::WEBHOOK_CONNECTION;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{HeaderMap, Method, StatusCode};
 use hmac::{Hmac, KeyInit, Mac};
 use pdt_core::workflow::api::NewLogEvent;
@@ -121,7 +122,7 @@ fn delivery(headers: &HeaderMap) -> Option<String> {
 
 pub(crate) async fn receive(
     State(st): State<AppState>,
-    Path(name): Path<String>,
+    ApiPath(name): ApiPath<String>,
     ApiQuery(query): ApiQuery<BTreeMap<String, String>>,
     method: Method,
     headers: HeaderMap,

@@ -4,10 +4,11 @@
 //! `issue_create` tool all come here; the issue is opened as the forge's login (the user's).
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use pdt_core::forge::ForgeKind;
 use pdt_core::github_issue::{GITHUB, issue_key, repo_id};
@@ -99,7 +100,7 @@ async fn info(
 /// `GET /api/projects/{id}/forge`: the project's forge; null when it has none.
 pub async fn forge(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Option<ProjectForgeInfo>>, ApiError> {
     Ok(Json(info(&st, &id).await?.map(|(i, _)| i)))
 }
@@ -108,7 +109,7 @@ pub async fn forge(
 /// (its UI token, PDT-204): it publishes as the user's login, so an agent files through `issue_create`, which asks.
 pub async fn create(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     body: Result<Json<NewForgeIssue>, JsonRejection>,
 ) -> Result<(StatusCode, Json<FiledIssue>), ApiError> {

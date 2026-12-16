@@ -363,17 +363,18 @@ async fn remove(
     st.store.delete_project(&p.id).await?;
     link::delete_key(&st, &l.link_id).await;
     tracing::info!(project = %p.name, owner = %l.owner_name, told, "left a remote project");
-    if q.delete_checkout {
-        // Only a checkout: a folder chosen for it that never got one is left as it is.
-        let dir = crate::exec::checkout_dir(&st, &l);
-        if crate::exec::has_checkout(&dir) {
-            let d = dir.clone();
-            crate::routes::blocking(move || remove_soon(&d))
-                .await?
-                .map_err(|e| ApiError::io(&format!("deleting the checkout at {}", dir.display()), e))?;
+    // Only a checkout: a folder chosen for it that never got one is left as it is. The project is gone by now, so a
+    // checkout that won't go is logged and said, not an error: Leave worked, and asking again would find nothing.
+    let mut checkout_left = false;
+    let dir = crate::exec::checkout_dir(&st, &l);
+    if q.delete_checkout && crate::exec::has_checkout(&dir) {
+        let d = dir.clone();
+        if let Err(e) = tokio::task::spawn_blocking(move || remove_soon(&d)).await.unwrap_or_else(|e| Err(e.into())) {
+            tracing::warn!(project = %p.name, dir = %dir.display(), error = %e, "couldn't delete a left project's checkout");
+            checkout_left = true;
         }
     }
-    Ok(Json(LinkEnded { told }))
+    Ok(Json(LinkEnded { told, checkout_left }))
 }
 
 /// Deletes a folder, trying again for a few seconds: an agent that just stopped can still hold a file open for a

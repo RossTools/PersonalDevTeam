@@ -1,9 +1,10 @@
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::project::Project;
 use pdt_core::worktree::{NewWorktree, WORKTREES_DIR, Worktree, worktree_path};
@@ -18,7 +19,10 @@ fn mark_missing(mut w: Worktree) -> Worktree {
     w
 }
 
-pub(crate) async fn list(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Vec<Worktree>>, ApiError> {
+pub(crate) async fn list(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Vec<Worktree>>, ApiError> {
     st.project(&id).await?;
     Ok(Json(st.store.list_worktrees(&id).await?.into_iter().map(mark_missing).collect()))
 }
@@ -36,7 +40,7 @@ pub(crate) fn adoptable(repo: &FsPath, path: &FsPath, branch: &str) -> Option<St
 
 pub(crate) async fn create(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<NewWorktree>, JsonRejection>,
 ) -> Result<(StatusCode, Json<Worktree>), ApiError> {
     let Json(input) = payload?;
@@ -146,7 +150,7 @@ pub(crate) struct RemoveQuery {
 /// just forgotten.
 pub(crate) async fn remove(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<RemoveQuery>,
 ) -> Result<StatusCode, ApiError> {
     remove_worktree(&st, &id, q.force, q.delete_branch).await?;
