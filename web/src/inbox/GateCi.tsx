@@ -22,7 +22,7 @@ export function GateCi({ itemId }: { itemId: string }) {
   const jobs = jobsOf(data?.failedJobs ?? null);
   const state = data?.state;
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs" aria-label="CI now">
+    <div role="group" className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs" aria-label="CI now">
       <span className="text-meta text-muted-foreground">CI now</span>
       {data?.ci
         ? <Badge tone={CI_TONE[data.ci]}>{CI_LABEL[data.ci]}</Badge>

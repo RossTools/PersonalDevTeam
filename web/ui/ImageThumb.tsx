@@ -15,6 +15,8 @@ export interface ImageThumbProps {
   error?: string;
   /** Opens the full image in a new tab. */
   href?: string;
+  /** Opens the full image in a viewer of the caller's (instead of `href`). */
+  onOpen?: () => void;
   /** Shows a download button that saves the image from here. */
   downloadHref?: string;
   size?: 'sm' | 'md';
@@ -22,7 +24,7 @@ export interface ImageThumbProps {
 }
 
 /** A square image preview: an attachment in the composer (removable) or on a sent message (opens full size). */
-export function ImageThumb({ src, alt, onRemove, pending = false, error, href, downloadHref, size = 'md', className }: ImageThumbProps) {
+export function ImageThumb({ src, alt, onRemove, pending = false, error, href, onOpen, downloadHref, size = 'md', className }: ImageThumbProps) {
   const box = size === 'sm' ? 'size-12' : 'size-20';
   const img = src ? (
     <img src={src} alt={alt} className="size-full object-cover" draggable={false} />
@@ -41,7 +43,16 @@ export function ImageThumb({ src, alt, onRemove, pending = false, error, href, d
         className,
       )}
     >
-      {href ? (
+      {onOpen ? (
+        <button
+          type="button"
+          onClick={onOpen}
+          aria-label={`Open ${alt} full size`}
+          className="block size-full cursor-zoom-in outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+        >
+          {img}
+        </button>
+      ) : href ? (
         <a href={href} target="_blank" rel="noopener noreferrer" className="block size-full outline-none focus-visible:ring-2 focus-visible:ring-ring">
           {img}
         </a>

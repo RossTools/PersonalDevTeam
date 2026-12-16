@@ -38,7 +38,7 @@ describe('KeymapEditor', () => {
     // A Mac's second key (⌘K) is off elsewhere: a + adds it.
     expect(within(row('Command palette')).getByRole('button', { name: 'Add a key: Command palette (anywhere)' })).toBeInTheDocument();
     // An action with no key in a column says so.
-    expect(within(row('Rename the tab')).getByLabelText('No key anywhere')).toBeInTheDocument();
+    expect(within(row('Rename the tab')).getByText('No key anywhere')).toBeInTheDocument();
   });
 
   it('shows the keys on touch screens too (not the hint that hides there)', () => {

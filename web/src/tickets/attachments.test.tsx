@@ -88,6 +88,17 @@ describe('ticket attachments', () => {
     expect(calls.some((c) => c.method === 'DELETE')).toBe(true);
   });
 
+  it('shows an image as a thumbnail that opens full size, with its own Download and Remove', async () => {
+    stubApi({ 'GET /api/tickets/t1/attachments': [shot] });
+    renderWithQuery(<TicketAttachments ticketId="t1" />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Open shot.png full size' }));
+    expect(await screen.findByRole('dialog', { name: 'shot.png' })).toBeInTheDocument();
+    await userEvent.keyboard('{Escape}');
+    expect(screen.getByRole('link', { name: 'Download shot.png' })).toHaveAttribute('href', '/api/tickets/t1/attachments/a1?download=1');
+    await userEvent.click(screen.getByRole('button', { name: 'Remove shot.png' }));
+    expect(await screen.findByRole('alertdialog')).toBeInTheDocument();
+  });
+
   it('a text attachment opens in a viewer as plain text', async () => {
     stubApi({ 'GET /api/tickets/t1/attachments/a2': new Response('<b>not bold</b>', { status: 200 }) });
     renderWithQuery(<Markdown>{'See [build.log](/api/tickets/t1/attachments/a2)'}</Markdown>);

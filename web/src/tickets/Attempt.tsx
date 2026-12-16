@@ -51,9 +51,9 @@ export function AttemptSection({ ticket: t, compact = false }: { ticket: Ticket;
     <OverviewSection
       title="Attempt"
       actions={a.state === 'active' ? (
-        <Button variant="ghost" size="sm" compact pending={abandoning} onClick={() => void abandon()}>Abandon…</Button>
+        <Button variant="ghost" size="sm" pending={abandoning} onClick={() => void abandon()}>Abandon…</Button>
       ) : a.state === 'abandoned' && a.worktreeId !== null && (
-        <Button variant="ghost" size="sm" compact pending={cleaning} onClick={() => void cleanUp()}>Clean up…</Button>
+        <Button variant="ghost" size="sm" pending={cleaning} onClick={() => void cleanUp()}>Clean up…</Button>
       )}
     >
       <div className="flex min-w-0 items-center gap-2 text-xs">

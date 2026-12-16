@@ -7,8 +7,8 @@
 // hints, so they show on touch screens too (an iPad with a keyboard). Given the changes and told of new ones, so the
 // gallery shows it without a host.
 import { useEffect, useRef, useState } from 'react';
-import { Plus, Search } from 'lucide-react';
-import { Alert, Badge, Button, Dialog, DialogActions, EmptyState, Input, MenuButton, Section, SectionList, type MenuEntry } from '@ui';
+import { Plus } from 'lucide-react';
+import { Alert, Badge, Button, Dialog, DialogActions, EmptyState, MenuButton, SearchInput, Section, SectionList, type MenuEntry } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { KeymapOverrides } from '../api/gen/KeymapOverrides';
 import { chordKeyOf, comboOf, formatChordKey, MODIFIER_KEYS } from './combo';
@@ -235,7 +235,7 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
   /** A column's keys: each one on as a chip, then a + for the first one off; a dash when the action has none here. */
   const cell = (r: ActionRow, k: Kind) => {
     const of = r.shortcuts.filter((s) => s.kind === k);
-    if (of.length === 0) return <span className="text-muted-foreground" aria-label={`No key ${HOW[k].toLowerCase()}`}>—</span>;
+    if (of.length === 0) return <><span className="text-muted-foreground" aria-hidden>—</span><span className="sr-only">No key {HOW[k].toLowerCase()}</span></>;
     const on = of.filter((s) => km.keys.get(s.id) != null || recording === s.id);
     const off = of.find((s) => !on.includes(s));
     return (
@@ -268,18 +268,7 @@ export function KeymapEditor({ overrides: saved, onChange, mac = isMac() }: Keym
       <span role="status" className="sr-only">{said}</span>
       <p className="hidden text-sm text-muted-foreground pointer-coarse:block">Shortcuts need a hardware keyboard.</p>
       <div className="flex flex-wrap items-center gap-2">
-        <div className="relative min-w-48 flex-1">
-          <Search aria-hidden className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            aria-label="Search shortcuts"
-            type="search"
-            placeholder="Search shortcuts"
-            className="w-full pl-7"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Escape') setQuery(''); }}
-          />
-        </div>
+        <SearchInput label="Search shortcuts" value={query} onChange={setQuery} className="w-auto min-w-48 flex-1" />
         <Button variant="secondary" disabled={!anyChanged} onClick={() => setResetting(true)}>Reset all…</Button>
       </div>
       {prefixShown && (
