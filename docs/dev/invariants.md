@@ -350,8 +350,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
   check runs at once.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
-  data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
-  drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
+  data, and never into a node that sends text to an agent or keeps it (`state.set`, `ticket.*`: `vault::keeps_text`);
+  the workflow's state is redacted as it is stored. Stored step inputs, outputs and errors are redacted. Errors from
+  outbound HTTP go through `send_error`, which drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
   `sdk::http::call_json_with` (a timeout, an answer cap, its auth, the service's error message, 404 as none), not its
   own send-and-check.
 - **Every HTTP client names itself with `brand::user_agent`** (the build's version) and connects within pdt-core
@@ -480,6 +481,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   (`secret:<id>`) with its name as the label, and reads values back only under that key; PDT's own values use their
   account (`update-token`, `mcp-oauth:<id>/…`, `google-access:<id>`), which `Redacting` never writes under `secret:`.
   Keyed by name, a secret called `update-token` would be handed PDT's own token by `run_with_secrets`.
+- **A value the redactor knew stays redacted for the daemon's life.** A user secret replaced or deleted is
+  `Redactor::retire`d (the vault's `know`/`forget`), never removed: the old value can still be in a file
+  `write_secret_file` wrote or a transcript. `Redacting` keeps PDT's own deleted values the same way.
 - **Redact before cutting.** Output cut to a size is redacted first and then loses any end that could start a value
   (`Redactor::string_cut`), so a cut never leaves part of one.
 - **A bug report bound for GitHub goes through `bug_report::redact` with the user's own names.** pdt-api
@@ -576,15 +580,18 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **A tailnet connection closes when its caller loses access.** The owner check runs once per request, so a
   WebSocket or event stream would outlive a change of owner or remote access turned off. The identity guard ends a
   tailnet caller's `text/event-stream` body itself; a WebSocket handler takes `identity_guard::Revoke` and runs its
-  socket's work in `Revoke::guard`; a web run's proxy (`remote_proxy.rs`) runs each upgraded tunnel in it too, from a
-  `Revoke::watch` subscribed before its owner check. Settings saves bump `AppState::access_changed`, which makes them check again.
+  socket's work in `Revoke::guard`; a web run's proxy (`remote_proxy.rs`) runs each upgraded tunnel in it too, and ends
+  a response body of no known length (an event stream) on `Revoke::revoked`, from a `Revoke::watch` subscribed before
+  its owner check. Settings saves bump `AppState::access_changed`, which makes them check again.
 - **A browser can't change anything from another page.** The host guard refuses an `Origin` that isn't an allowed
   host, and a change (not GET, HEAD or OPTIONS) whose `Sec-Fetch-Site` is there but isn't `same-origin` or `none`. A
   route that reads its body as raw bytes and parses JSON from it reads it through `host_guard::optional_json`, which
   wants `application/json` for a non-empty body (as axum's `Json` does), so a form or `text/plain` post, which needs
   no preflight, can't carry it.
-- **Nothing is served on the tailnet without the owner check.** `tailscale serve` maps only pdtd's own port and
-  web runs' owner-checking proxies (pdt-api `remote_proxy.rs`); never map a port straight to a run or another process.
+- **Nothing is served on the tailnet without the owner check.** `tailscale serve` maps every port (pdtd's HTTPS
+  port and each web run's) to pdtd's own fixed port, and pdtd picks the run by Host (pdt-api `remote_proxy.rs`); never
+  map a port straight to a run, another process or a port pdtd may stop listening on, since `serve --bg` mappings
+  outlive pdtd. pdtd's app is served wrapped in `with_run_routes`.
 - **Every response carries the security headers** (pdt-api `security_headers.rs`, the router's outer layers): no
   framing (`X-Frame-Options: DENY`, `frame-ancestors 'none'`), `nosniff`, no referrer, and for the web UI a CSP with
   script and frames only from PDT itself and the exact origins the enabled plugins name (`Integration::web_sources`:
