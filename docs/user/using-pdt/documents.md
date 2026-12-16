@@ -59,13 +59,14 @@ answer and resolve comments too.
   are several), then search **Files PDT can open** and pick one (click it, or move with ↑ ↓ and press Enter). PDT
   links the file; it doesn't copy it. Each file shows when it was last edited, **On this ticket** when it is linked to
   the ticket already, **In PDT** when PDT has it elsewhere, and **Open** to see it at the provider. **Local** lists the
-  `.md` and `.xlsx` files in the local documents folders and their subfolders (not hidden ones); to bring in a `.csv`,
-  drop it below.
+  `.md` and `.xlsx` files in the local documents folders and their subfolders (not hidden ones), up to four folders
+  down; in a folder holding a large tree it stops after 20,000 files and folders, so a file it doesn't list can still be
+  dropped below. To bring in a `.csv`, drop it below.
 - **From your computer** (in **Import a document**): drop a file anywhere on the dialog, or click **Choose file…**. A
   `.md` file becomes a doc, a `.xlsx` or `.csv` file a sheet, copied into the local documents folder. A spreadsheet's
-  charts, pictures and pivot tables aren't kept; PDT says so. PDT refuses a spreadsheet with more than a million cells,
-  one that unpacks to more than 200 MB, or a formula longer than 8,192 characters, nested more than 64 brackets deep or
-  with more than 1,024 operators, and says why.
+  charts, pictures and pivot tables aren't kept; PDT says so. PDT refuses a file larger than 50 MB, a spreadsheet with
+  more than a million cells, one that unpacks to more than 200 MB, or a formula longer than 8,192 characters, nested
+  more than 64 brackets deep or with more than 1,024 operators, and says why.
 - The **⋯** menu exports a doc as **Export as Markdown (.md)**, and a sheet as **Export as Excel (.xlsx)** (every
   sheet, with formulas and formats) or as CSV (the sheet you're on, as shown). Charts aren't in the exported file. In
   a CSV, text that starts with `=`, `+`, `-` or `@` gets a leading `'`, so a spreadsheet opening it shows the text

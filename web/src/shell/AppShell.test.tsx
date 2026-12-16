@@ -205,7 +205,7 @@ describe('settings page', () => {
     expect(within(nav).getByRole('button', { name: /This host/ })).toBeInTheDocument();
     expect(screen.queryByRole('radio', { name: 'Clone a URL' })).not.toBeInTheDocument();
     await userEvent.click(within(nav).getByRole('button', { name: 'Add project' }));
-    const dialog = screen.getByRole('dialog', { name: 'Add project' });
+    const dialog = await screen.findByRole('dialog', { name: 'Add project' });
     expect(within(dialog).getByRole('radio', { name: 'Clone a URL' })).toBeInTheDocument();
   });
 

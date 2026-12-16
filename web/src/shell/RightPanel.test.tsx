@@ -41,7 +41,7 @@ describe('RightPanel', () => {
     const strip = await screen.findByRole('button', { name: 'Open the todo list (2 open)' });
     expect(within(panel()).queryByRole('heading', { name: 'Todos' })).toBeNull();
     await userEvent.click(strip);
-    expect(within(panel()).getByRole('heading', { name: 'Todos' })).toBeInTheDocument();
+    expect(await within(panel()).findByRole('heading', { name: 'Todos' })).toBeInTheDocument();
     expect(await within(panel()).findByText('Todo a')).toBeInTheDocument();
     expect(localStorage.getItem(RIGHT_PANEL_OPEN_KEY)).toBe('true');
     await userEvent.click(screen.getByRole('button', { name: 'Collapse the right panel' }));

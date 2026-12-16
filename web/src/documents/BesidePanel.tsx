@@ -15,7 +15,7 @@ import { routePath } from '../shell/route';
 import { navigate } from '../shell/router';
 import { useOpenSession } from '../common/open';
 import { LinkDocumentDialog } from './LazyDocumentDialogs';
-import { KindIcon } from './LinkedDocuments';
+import { KindIcon } from './KindIcon';
 import { documentKeys, openDocument, providerLabel, useDocument, useDocumentProviders } from './queries';
 import { POLL } from '../common/poll';
 import { ticketQuery } from '../tickets/queries';

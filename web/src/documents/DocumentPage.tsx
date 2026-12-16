@@ -15,7 +15,7 @@ import { runAction } from '../common/useAction';
 import { useOpenTicket } from '../common/open';
 import { useTopBarActions } from '../shell/PhoneTopBar';
 import { TicketPicker } from '../tickets/TicketPicker';
-import { KindIcon } from './LinkedDocuments';
+import { KindIcon } from './KindIcon';
 import { openBesideEntry, useBesideTargets } from './BesidePanel';
 import { AgentChanges } from './AgentChanges';
 import { DocumentBody, type SheetHandle } from './DocumentBody';
