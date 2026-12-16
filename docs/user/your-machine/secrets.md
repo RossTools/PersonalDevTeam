@@ -51,14 +51,16 @@ use secrets at all. See [Outside contributions](../automation/outside-contributi
 In a workflow step, write `{{secret.NAME}}` where the value goes (a header, a URL, a request body). PDT fills it in
 only as the step runs; the step's record keeps the reference, not the value. Only references written in the step
 itself are filled in: one that arrives in data (an issue's text, say) is passed on as written. Agent steps can't take
-secrets this way; the agent uses its tools instead. See [Workflows](../automation/workflows.md#steps).
+secrets this way; the agent uses its tools instead. Nor can steps that keep what they're given in PDT: **Remember**
+(the workflow's state) and the ticket steps. See [Workflows](../automation/workflows.md#steps).
 
 ## What's kept out
 
 PDT replaces every secret's value with `[secret:NAME]` everywhere it stores or shows text: conversations, ticket
 comments, workflow runs, the Inbox, notifications, its own logs, and bug reports' log excerpts. It looks for the value
 as it is and in hex, base64 and URL-encoded form. The keys PDT keeps for itself are replaced the same way: a
-connection's secret, a plugin's sign-in, your forge logins and the update token.
+connection's secret, a plugin's sign-in, your forge logins and the update token. A value you replace or delete stays
+replaced until PDT restarts, since it can still be in a file or an agent's transcript.
 
 ## What secrets don't protect against
 

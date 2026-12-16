@@ -350,8 +350,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
   check runs at once.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
-  data. Stored step inputs, outputs and errors are redacted. Errors from outbound HTTP go through `send_error`, which
-  drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
+  data, and never into a node that sends text to an agent or keeps it (`state.set`, `ticket.*`: `vault::keeps_text`);
+  the workflow's state is redacted as it is stored. Stored step inputs, outputs and errors are redacted. Errors from
+  outbound HTTP go through `send_error`, which drops the URL (it can carry a secret). An integration calls its service's JSON API through pdt-api
   `sdk::http::call_json_with` (a timeout, an answer cap, its auth, the service's error message, 404 as none), not its
   own send-and-check.
 - **Every HTTP client names itself with `brand::user_agent`** (the build's version) and connects within pdt-core
@@ -476,6 +477,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   (`secret:<id>`) with its name as the label, and reads values back only under that key; PDT's own values use their
   account (`update-token`, `mcp-oauth:<id>/…`, `google-access:<id>`), which `Redacting` never writes under `secret:`.
   Keyed by name, a secret called `update-token` would be handed PDT's own token by `run_with_secrets`.
+- **A value the redactor knew stays redacted for the daemon's life.** A user secret replaced or deleted is
+  `Redactor::retire`d (the vault's `know`/`forget`), never removed: the old value can still be in a file
+  `write_secret_file` wrote or a transcript. `Redacting` keeps PDT's own deleted values the same way.
 - **Redact before cutting.** Output cut to a size is redacted first and then loses any end that could start a value
   (`Redactor::string_cut`), so a cut never leaves part of one.
 - **A bug report bound for GitHub goes through `bug_report::redact` with the user's own names.** pdt-api
