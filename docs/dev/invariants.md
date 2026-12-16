@@ -264,7 +264,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `git status` would otherwise refresh the index under `index.lock`, failing a git command the agent runs in the same
   worktree at that moment (the background size measuring reads worktrees agents work in).
 - **PDT's git never runs the repository's own programs or reads a value as an option.** Every git pdt-git runs has
-  `core.fsmonitor=false` (a repository's `core.fsmonitor` is a command `git status` runs), PDT's own commits
+  `core.fsmonitor=false` (a repository's `core.fsmonitor` is a command `git status` runs). Its reads of a working
+  tree (`git status`, `git diff`) turn off the clean filters the repository's own config sets up, Git LFS's aside
+  (pdt-git `repo_config`), but never a write's, which would store or check out the wrong content. Every `git diff`
+  has `--no-ext-diff --no-textconv`, fetch and push set `GIT_SSH_COMMAND` (which outranks `core.sshCommand`), and
+  `git worktree add` runs the hooks and filters on purpose (a Start). PDT's own commits
   (`PDT_COMMIT_CONFIG`) run no hooks, and a branch, base or commit from a request or a forge goes after
   `--end-of-options`. Bases are checked before they are stored: a project's base names a branch of its repository
   (pdt-api `projects::valid_base`), a Start's base a commit, and a forge's head SHA is used only when it is a full
