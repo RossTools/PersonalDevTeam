@@ -29,4 +29,12 @@ describe('Alert', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Retry' }));
     expect(onClick).toHaveBeenCalled();
   });
+
+  it('puts its action under the text while the Alert is narrow, on the right once it is wide', () => {
+    render(<Alert tone="warning" action={<button>Turn on</button>}>Remote access is off.</Alert>);
+    const slot = screen.getByRole('button', { name: 'Turn on' }).parentElement!;
+    expect(screen.getByRole('status').className).toContain('@container');
+    expect(slot.className).toContain('basis-full');
+    expect(slot.className).toContain('@sm:basis-auto');
+  });
 });

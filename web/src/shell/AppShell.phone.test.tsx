@@ -338,6 +338,10 @@ describe('phone', () => {
     expect(here()).toBe('/settings');
     const list = await within(main).findByRole('navigation', { name: 'Settings sections' });
     expect([...within(list).getAllByRole('button'), ...within(list).getAllByRole('row')].map((r) => r.textContent)).toEqual(expect.arrayContaining(['This host', 'Plugins', 'All connections', 'Notifications', 'Add project']));
+    // Each row that opens a screen has a chevron, like a page's list of sections (PDT-911); Add project opens a dialog.
+    for (const row of within(list).getAllByRole('row')) {
+      expect(row.querySelector('.lucide-chevron-right') !== null, row.textContent ?? '').toBe(row.textContent !== 'Add project');
+    }
     // A section in the list is a screen of its own, and Back comes out of it.
     await userEvent.click(within(list).getByRole('button', { name: /Alpha/ }));
     await userEvent.click(within(within(list).getByRole('group', { name: 'Alpha' })).getByRole('row', { name: 'Danger zone' }));
