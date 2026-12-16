@@ -159,7 +159,6 @@ export function PartsSection({ ticket: t, startNext = true }: { ticket: Ticket; 
           <Button
             variant="ghost"
             size="sm"
-            compact
             title={typeof next === 'string' ? `Nothing to start: ${next}` : `Start ${next.key}`}
             onClick={() => void runAction(() => startNextPart(start, t))}
           >
@@ -239,7 +238,7 @@ export function MakePartsDialog({ ticket, onClose }: { ticket: Pick<Ticket, 'id'
             </li>
           ))}
         </ol>
-        <Button variant="ghost" size="sm" compact className="self-start" onClick={() => setRows((list) => [...list, ''])}>
+        <Button variant="ghost" size="sm" className="self-start" onClick={() => setRows((list) => [...list, ''])}>
           <Plus aria-hidden /> Add part
         </Button>
         <Checkbox checked={chain} onChange={setChain}>Each part starts after the previous one</Checkbox>
@@ -270,10 +269,10 @@ export function ParentField({ ticket }: { ticket: Ticket }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1">
       {ticket.parent ? <ParentChip parent={ticket.parent} projectId={ticket.projectId} /> : <span className="text-muted-foreground">None</span>}
-      <Button variant="ghost" size="sm" compact onClick={() => { setError(null); setPicking(true); }}>
+      <Button variant="ghost" size="sm" onClick={() => { setError(null); setPicking(true); }}>
         {ticket.parent ? 'Change…' : 'Set…'}
       </Button>
-      {ticket.parent && <Button variant="ghost" size="sm" compact onClick={() => void set('')}>Detach</Button>}
+      {ticket.parent && <Button variant="ghost" size="sm" onClick={() => void set('')}>Detach</Button>}
       {picking && (
         <Dialog onClose={() => setPicking(false)} title={`Make ${ticket.key} a part of…`} size="md">
           <div className="flex flex-col gap-2">

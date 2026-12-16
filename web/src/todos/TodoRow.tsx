@@ -13,7 +13,7 @@ import { ProjectKey } from '../common/BranchChip';
 import { InlineRename } from '../common/InlineRename';
 import { dayText } from './due';
 import { DuePicker } from './LazyDuePicker';
-import { bodyPreview, formatDay, repeatText, type DueGroupId } from './model';
+import { bodyPreview, formatDay, projectEntries, repeatText, type DueGroupId } from './model';
 
 const TODO_DRAG_KIND = 'todo';
 
@@ -89,10 +89,7 @@ export function TodoRow({ todo: t, now, group, showProject, projects, highlighte
     ...(t.ticketId ? [{ label: `Unlink ${t.ticketKey ?? 'the ticket'}`, onSelect: () => onPatch({ ticket: '' }) }] : []),
     {
       submenu: 'Project',
-      entries: [
-        { label: t.projectId ? 'No project' : '✓ No project', onSelect: () => onPatch({ project: '' }) },
-        ...projects.map((p) => ({ label: p.id === t.projectId ? `✓ ${p.key || p.name}` : p.key || p.name, onSelect: () => onPatch({ project: p.id }) })),
-      ],
+      entries: projectEntries(projects, t.projectId, (project) => onPatch({ project })),
     },
     { separator: true },
     { label: 'Delete', danger: true, onSelect: onDelete },

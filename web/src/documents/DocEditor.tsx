@@ -133,7 +133,7 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
           <PreviewEdit value={mode} onChange={setMode} />
           {mode === 'edit' && (
             <>
-              <Button variant="ghost" size="sm" compact onClick={imagePicker.open}><ImagePlus aria-hidden /> Add image</Button>
+              <Button variant="ghost" size="sm" onClick={imagePicker.open}><ImagePlus aria-hidden /> Add image</Button>
               {imagePicker.input}
             </>
           )}

@@ -164,7 +164,7 @@ export function TicketDescription({ ticket, onDirtyChange }: {
     <OverviewSection
       title="Description"
       actions={!editing && (
-        <Button variant="ghost" size="sm" compact onClick={begin}>
+        <Button variant="ghost" size="sm" onClick={begin}>
           <Pencil aria-hidden /> Edit
         </Button>
       )}
@@ -391,11 +391,11 @@ export function TicketLinks({ ticket }: { ticket: Ticket }) {
     <OverviewSection
       title="Links"
       actions={
-        <span className="flex items-center">
-          <Button variant="ghost" size="sm" compact onClick={() => setLinking(true)}>
+        <span className="flex items-center gap-1">
+          <Button variant="ghost" size="sm" onClick={() => setLinking(true)}>
             <Link2 aria-hidden /> Link ticket…
           </Button>
-          <Button variant="ghost" size="sm" compact data-link-issue onClick={() => setLinkingIssue(true)}>
+          <Button variant="ghost" size="sm" data-link-issue onClick={() => setLinkingIssue(true)}>
             Link issue…
           </Button>
         </span>
@@ -594,7 +594,7 @@ export function TicketTimeline({ ticketId, recent, composer = false }: { ticketI
   return (
     <OverviewSection title="Activity">
       {recent === undefined && full.hasNextPage && (
-        <Button variant="ghost" size="sm" compact className="self-start" pending={full.isFetchingNextPage} onClick={() => void full.fetchNextPage()}>
+        <Button variant="ghost" size="sm" className="self-start" pending={full.isFetchingNextPage} onClick={() => void full.fetchNextPage()}>
           Show earlier
         </Button>
       )}

@@ -12,7 +12,7 @@ import { EndOfText } from '../common/EndOfText';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../common/LazyMarkdownEditor';
 import { DraftSaveStatus } from '../notes/DraftSaveStatus';
 import { DuePicker } from './LazyDuePicker';
-import { dueState, formatDay, repeatText } from './model';
+import { dueState, formatDay, projectEntries, repeatText } from './model';
 import { useTodoDraft } from './useTodoDraft';
 
 const TITLE_MAX = 500;
@@ -64,10 +64,6 @@ export function TodoView({ todo: t, now, projects, onBack, onPatch, onDelete, on
   const when = t.dueOn ? `${formatDay(t.dueOn, now)}${t.dueTime ? ` ${t.dueTime}` : ''}` : null;
   const ticket = t.ticketKey && t.ticketId && t.projectId ? t.ticketKey : null;
   const project = projects.find((p) => p.id === t.projectId) ?? null;
-  const projectEntries = (): MenuEntry[] => [
-    { label: t.projectId ? 'No project' : '✓ No project', onSelect: () => onPatch({ project: '' }) },
-    ...projects.map((p) => ({ label: p.id === t.projectId ? `✓ ${p.key || p.name}` : p.key || p.name, onSelect: () => onPatch({ project: p.id }) })),
-  ];
   const actions = (): MenuEntry[] => [
     ...(t.recurrence && !t.done ? [{ label: 'Stop repeating', onSelect: () => onPatch({ recurrence: null }) }] : []),
     ...(t.ticketId ? [{ label: `Unlink ${t.ticketKey ?? 'the ticket'}`, onSelect: () => onPatch({ ticket: '' }) }] : []),
@@ -152,7 +148,7 @@ export function TodoView({ todo: t, now, projects, onBack, onPatch, onDelete, on
                 Link a ticket
               </Button>
             )}
-            <MenuButton label="Project" entries={projectEntries} placement="bottom start">
+            <MenuButton label="Project" entries={() => projectEntries(projects, t.projectId, (project) => onPatch({ project }))} placement="bottom start">
               <Button variant="secondary" size="sm" aria-label={`Project: ${project ? project.key || project.name : 'none'}`} className="font-normal">
                 <FolderGit2 aria-hidden />
                 {project ? project.key || project.name : 'No project'}

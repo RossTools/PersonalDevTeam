@@ -191,7 +191,7 @@ export function QuickAdd({ now, projects, projectId, focusSeq, onAdd, onCustomRe
               label="Project for the new todo"
               placement="bottom start"
               onOpenChange={setMenuOpen}
-              entries={() => projects.map((p) => ({ label: p.id === chosenProject ? `✓ ${p.key || p.name}` : p.key || p.name, onSelect: () => setProject(p.id) }))}
+              entries={() => projects.map((p) => ({ label: p.key || p.name, checked: p.id === chosenProject, onSelect: () => setProject(p.id) }))}
             >
               <button type="button" className={dashed}>
                 <Hash aria-hidden />

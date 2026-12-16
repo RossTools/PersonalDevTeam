@@ -267,7 +267,7 @@ function SessionBody({ session, onRemoved, branchLink, branch, forge, baseBranch
         ...(running && !conversation ? [{ label: 'Compose', onSelect: () => setComposing((c) => !c) }] : []),
         {
           submenu: `Font size (${fontSize})`,
-          entries: FONT_SIZES.map((n) => ({ label: n === fontSize ? `${n} ✓` : String(n), onSelect: () => setTerminalFontSize(n) })),
+          entries: FONT_SIZES.map((n) => ({ label: String(n), checked: n === fontSize, onSelect: () => setTerminalFontSize(n) })),
         },
         { separator: true } as const,
       ]
