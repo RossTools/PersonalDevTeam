@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, CircleAlert, CircleArrowRight, Inbox, Sun, Sunrise } from 'lucide-react';
 import { useKeepFocus } from '@ui/lib/focusLost';
 import { cn } from '@ui/lib/utils';
-import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton, readStored, writeStored } from '@ui';
+import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton, readStored, useLatest, writeStored } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Recurrence } from '../api/gen/Recurrence';
 import type { RepeatFrom } from '../api/gen/RepeatFrom';
@@ -144,11 +144,10 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
     return () => pending.forEach(clearTimeout);
   }, []);
 
-  const openChange = useRef(onOpenChange);
-  openChange.current = onOpenChange;
+  const openChange = useLatest((open: boolean) => onOpenChange?.(open));
   const isOpen = openId !== null;
   useEffect(() => {
-    openChange.current?.(isOpen);
+    openChange(isOpen);
   }, [isOpen]);
   // Back to the list: the todo that was open keeps a ring for a moment, so the eye finds it.
   const closeTodo = () => {
@@ -159,8 +158,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   // Opened from a notification: open it (and, behind it, show it in the list: All if the filter hides it, Completed
   // unfolded if it is done), then hand the request back (`onFocused`) so a later mount of the list (the panel
   // reopened) doesn't open it again.
-  const focused = useRef(onFocused);
-  focused.current = onFocused;
+  const focused = useLatest(() => onFocused?.());
   const focusId = focus?.id ?? null;
   const focusSeq = focus?.seq ?? 0;
   const loaded = todos.isSuccess;
@@ -172,7 +170,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
       if (t.done) setDoneOpen(true);
       setOpenId(focusId);
     }
-    focused.current?.();
+    focused();
     // Once per request (the list re-renders on every poll).
   }, [focusId, focusSeq, loaded]);
   useEffect(() => {

@@ -4,6 +4,7 @@ import {
   Alert, ApprovalCard, Button, clockDuration, clockTime, Dialog, DiffStat, diffStats, DiffViewer, Disclosure, formatDuration, ImageThumb, MessageBubble, parseDiff, RelativeTime, SectionLabel, Spinner, ToolCallRow, ToolOutput, useNow, type ApprovalAnswer,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
+import { useLatest } from '@ui/lib/latest';
 import type { AgentEvent } from '../api/gen/AgentEvent';
 import type { AgentKind } from '../api/gen/AgentKind';
 import type { ConversationEvent } from '../api/gen/ConversationEvent';
@@ -502,18 +503,6 @@ function useBlocks(rows: ConversationEvent[], turnRunning: boolean): Block[] {
     prev.current = next;
     return next;
   }, [rows, turnRunning]);
-}
-
-/** The latest `f`, behind a function that never changes (callers pass new closures every render). */
-function useLatest<A extends unknown[], R>(f: (...args: A) => R): (...args: A) => R;
-function useLatest<A extends unknown[], R>(f: ((...args: A) => R) | undefined): ((...args: A) => R) | undefined;
-function useLatest<A extends unknown[], R>(f: ((...args: A) => R) | undefined) {
-  const ref = useRef(f);
-  useLayoutEffect(() => {
-    ref.current = f;
-  });
-  const stable = useCallback((...args: A) => ref.current!(...args), []);
-  return f ? stable : undefined;
 }
 
 /** Where block `key` is on screen (its top), if it is shown. */

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { Inbox } from 'lucide-react';
-import { Button, EmptyState, Link, RelativeTime, Skeleton, ViewHeader } from '@ui';
+import { Button, EmptyState, Link, RelativeTime, Skeleton, useLatest, ViewHeader } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import type { NotificationTarget } from '../api/gen/NotificationTarget';
@@ -58,15 +58,14 @@ export function InboxView({ items, snoozed = [], updates = [], selectedId, onSel
   const item = updateId ? null : items.find((i) => i.id === selectedId) ?? snoozed.find((i) => i.id === selectedId) ?? null;
 
   // `u` undoes the last answer still held, with or without an item on screen (the last one answered).
-  const select = useRef(onSelect);
-  select.current = onSelect;
+  const select = useLatest(onSelect);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (foreign(e) || inboxKeyOf(getKeymap(), e) !== 'undo') return;
       const id = undoLast();
       if (!id) return;
       e.preventDefault();
-      select.current(id);
+      select(id);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
