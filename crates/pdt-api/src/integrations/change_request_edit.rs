@@ -12,7 +12,7 @@ use super::forge::{CommentOut, Here, here_in, tool};
 use crate::workflow::catalog::BoxFut;
 use pdt_core::integration::ToolDecl;
 use pdt_core::pr::PrState;
-use pdt_forge::{ChangeRequest, Reviewer};
+use pdt_forge::{ChangeRequest, MAX_COMMENT, Reviewer};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +50,16 @@ fn and_list(items: &[String]) -> String {
         [one] => one.clone(),
         [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
     }
+}
+
+/// Why `text` is too long for a description, if it is: the forge would cut it (PDT-922), and with a section, perhaps
+/// its end marker.
+fn fits(what: &str, text: &str) -> Result<(), String> {
+    let n = text.chars().count();
+    if n > MAX_COMMENT {
+        return Err(format!("{what} would be {n} characters; the most is {MAX_COMMENT}: shorten it"));
+    }
+    Ok(())
 }
 
 /// PDT tracks the session's own pull request's change (its state, base, draft) from now, not from the next poll.
@@ -128,11 +138,13 @@ impl Action for ChangeRequestEdit {
         if i.base.as_deref().is_some_and(|b| b.trim().is_empty()) {
             return Err("name the base branch".into());
         }
+        if let Some(b) = &i.body {
+            fits("the description", b)?;
+        }
         if let Some(s) = &i.section {
-            pdt_core::pr_section::valid_name(s)?;
-            if i.body.is_none() {
-                return Err("a section needs its new text in `body`".into());
-            }
+            let name = pdt_core::pr_section::valid_name(s)?;
+            let Some(b) = &i.body else { return Err("a section needs its new text in `body`".into()) };
+            pdt_core::pr_section::valid_text(&name, b)?;
         }
         Ok(())
     }
@@ -181,7 +193,9 @@ impl Action for ChangeRequestEdit {
                 (Some(text), Some(section)) => {
                     let section = pdt_core::pr_section::valid_name(&section)?;
                     let now = h.call(move |f, r| f.change_request_body(r, n)).await?;
-                    Some(pdt_core::pr_section::replace(&now, &section, &text))
+                    let body = pdt_core::pr_section::replace(&now, &section, &text);
+                    fits("the description with that section", &body)?;
+                    Some(body)
                 }
                 (body, _) => body,
             };
@@ -549,10 +563,12 @@ impl Action for ChangeRequestUpdateBranch {
             .public()
             .pm(),
             "Update the pull request's branch",
-            "Brings the base branch into the session's pull request (or one by number) on the forge (GitHub merges it \
-             in, GitLab rebases), only while its head is the one just read. The forge refuses on a conflict: then \
-             merge the base in yourself, resolve it and push. Pull afterwards before you push again. Someone else's \
-             pull request asks the user first.",
+            "Brings the base branch into the session's pull request (or one by number) on the forge, only while its \
+             head is the one just read. GitHub merges the base in: `git pull` before you push again. GitLab rebases \
+             (it rewrites the branch; PDT waits for it to finish): `git fetch && git reset --hard origin/<branch>` \
+             (or `git pull --rebase`) before you push again, never a plain `git pull`. On a conflict the forge refuses \
+             and says why: then merge the base in yourself, resolve it and push. Someone else's pull request asks the \
+             user first.",
         )
     }
 
@@ -572,7 +588,18 @@ impl Action for ChangeRequestUpdateBranch {
             let (n, head) = (pr.number, Some(pr.head_sha.clone()).filter(|h| !h.is_empty()));
             h.call(move |f, r| f.update_change_request_branch(r, n, head.as_deref())).await?;
             refresh(cx, &h, own).await;
-            let message = format!("#{n}: the forge is bringing {} in; pull before you push again", pr.base_branch);
+            let base = &pr.base_branch;
+            let branch = if own { h.branch(None).ok() } else { None }.unwrap_or_else(|| "<branch>".into());
+            // A rebase gives the branch new history, so a plain pull would merge the old commits back in.
+            let message = if h.update_rebases() {
+                format!(
+                    "#{n}: {} rebased it onto {base}; run `git fetch && git reset --hard origin/{branch}` (or \
+                     `git pull --rebase`) before you push again",
+                    h.forge_name()
+                )
+            } else {
+                format!("#{n}: {} is bringing {base} in; `git pull` before you push again", h.forge_name())
+            };
             Ok(Changed { number: n, url: pr.url, message })
         })
     }
@@ -597,7 +624,7 @@ pub struct CloseInput {
     /// The project (key or id) whose repository it is in; the session's when left out (the PM names one).
     #[serde(default)]
     pub project: Option<String>,
-    /// Markdown: why (e.g. "Replaced by #812"), posted on it first.
+    /// Markdown: why (e.g. "Replaced by #812"), posted on it once it is closed (or reopened).
     pub comment: String,
     /// Reopen it instead (one closed, not merged).
     #[serde(default)]
@@ -617,9 +644,9 @@ impl Action for ChangeRequestClose {
                 .public()
                 .pm(),
             "Close the pull request",
-            "Closes the session's pull request (or one by number) without merging it, after posting `comment` on it \
-             to say why (e.g. \"Replaced by #812\"); `reopen` opens a closed one again. Someone else's pull request \
-             asks the user first.",
+            "Closes the session's pull request (or one by number) without merging it, then posts `comment` on it to \
+             say why (e.g. \"Replaced by #812\"); `reopen` opens a closed one again. Someone else's pull request asks \
+             the user first.",
         )
     }
 
@@ -648,15 +675,22 @@ impl Action for ChangeRequestClose {
                 (true, PrState::Open) => return Err(format!("#{n} is open")),
                 (_, _) => open(&pr)?,
             }
-            let body = i.comment;
-            let posted = h.call(move |f, r| f.comment_change_request(r, n, &body)).await?;
+            // The state first, then the why (PDT-922): a close that fails leaves no "Closing: …" on an open pull
+            // request, and a retry posts it once.
             if i.reopen {
                 h.call(move |f, r| f.reopen_change_request(r, n)).await?;
             } else {
                 h.call(move |f, r| f.close_change_request(r, n)).await?;
             }
             refresh(cx, &h, own).await;
-            let message = format!("#{n} {}; said why at {posted}", if i.reopen { "reopened" } else { "closed" });
+            let did = if i.reopen { "reopened" } else { "closed" };
+            let body = i.comment;
+            let message = match h.call(move |f, r| f.comment_change_request(r, n, &body)).await {
+                Ok(posted) => format!("#{n} {did}; said why at {posted}"),
+                Err(e) => format!(
+                    "#{n} {did}, but the comment saying why wasn't posted ({e}): post it with change_request_comment"
+                ),
+            };
             Ok(Changed { number: n, url: pr.url, message })
         })
     }
@@ -707,6 +741,11 @@ mod tests {
         assert!(ChangeRequestEdit.check(&section).unwrap_err().contains("body"));
         let bad = EditInput { body: Some("x".into()), section: Some("a -->".into()), ..section };
         assert!(ChangeRequestEdit.check(&bad).is_err());
+        // PDT-922: text the forge would cut, or a section holding its own end marker, is refused, not sent.
+        let long = EditInput { body: Some("x".repeat(MAX_COMMENT + 1)), section: None, ..bad };
+        assert!(ChangeRequestEdit.check(&long).unwrap_err().contains("the most is"));
+        let marker = EditInput { body: Some("a\n<!-- pdt:end -->\nb".into()), section: Some("pdt".into()), ..long };
+        assert!(ChangeRequestEdit.check(&marker).unwrap_err().contains("<!-- pdt:end -->"));
         assert!(
             ChangeRequestLabels
                 .check(&LabelsInput { number: None, project: None, add: vec![" ".into()], remove: vec![] })

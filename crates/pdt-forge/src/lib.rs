@@ -400,6 +400,19 @@ pub enum ForgeError {
     NotReady(String),
 }
 
+impl ForgeError {
+    /// The same error, its message changed by `f` (PDT-922: to say what an edit of several calls already changed).
+    pub fn map_message(self, f: impl FnOnce(String) -> String) -> Self {
+        match self {
+            Self::Unavailable(m) => Self::Unavailable(f(m)),
+            Self::Failed(m) => Self::Failed(f(m)),
+            Self::Refused(m) => Self::Refused(f(m)),
+            Self::Unsupported(m) => Self::Unsupported(f(m)),
+            Self::NotReady(m) => Self::NotReady(f(m)),
+        }
+    }
+}
+
 fn unsupported<T>(forge: &str, what: &str) -> Result<T, ForgeError> {
     Err(ForgeError::Unsupported(format!("{forge} has no {what}")))
 }
@@ -526,6 +539,11 @@ pub trait Forge: Send + Sync {
     /// it, a conflict).
     fn update_change_request_branch(&self, _repo: &str, _number: u32, _head: Option<&str>) -> Result<(), ForgeError> {
         unsupported(self.name(), "change request branches to update")
+    }
+    /// Whether [`Forge::update_change_request_branch`] rebases the branch (rewrites its history) rather than merging
+    /// the base in: then a plain `git pull` of it would bring the old commits back (PDT-922).
+    fn update_rebases(&self) -> bool {
+        false
     }
     /// Closes change request `number` without merging it.
     fn close_change_request(&self, _repo: &str, _number: u32) -> Result<(), ForgeError> {

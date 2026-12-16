@@ -176,8 +176,13 @@ impl Forge for GithubApi {
             Some(h) => json!({"expected_head_sha": h}),
             None => json!({}),
         };
-        self.send_json("PUT", &format!("repos/{repo}/pulls/{number}/update-branch"), body)?;
-        Ok(())
+        match self.send_json("PUT", &format!("repos/{repo}/pulls/{number}/update-branch"), body) {
+            Ok(_) => Ok(()),
+            Err(GhError::Status(422, m)) => {
+                Err(ForgeError::Refused(format!("GitHub can't bring the base into #{number}: {m}")))
+            }
+            Err(e) => Err(e.into()),
+        }
     }
     fn close_change_request(&self, repo: &str, number: u32) -> Result<(), ForgeError> {
         self.send_json("PATCH", &format!("repos/{repo}/pulls/{number}"), json!({"state": "closed"}))?;
@@ -260,17 +265,38 @@ impl Forge for GithubApi {
         }
         Ok(())
     }
-    /// The first 100 threads, each with its first 100 comments.
+    /// Every thread with every comment, a page of 100 at a time (up to [`THREAD_PAGES`] pages of each).
     fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
         let (owner, name) = owner_name(repo)?;
-        Ok(parse_threads(&self.graphql(THREADS_QUERY, json!({"owner": owner, "name": name, "number": number}))?))
+        let mut out = vec![];
+        let mut after: Option<String> = None;
+        for _ in 0..THREAD_PAGES {
+            let vars = json!({"owner": owner, "name": name, "number": number, "after": after});
+            let (page, next) = parse_threads(&self.graphql(THREADS_QUERY, vars)?);
+            for (mut thread, mut more) in page {
+                for _ in 0..THREAD_PAGES {
+                    let Some(cursor) = more.take() else { break };
+                    let d = self.graphql(THREAD_COMMENTS_QUERY, json!({"id": thread.id, "after": cursor}))?;
+                    let comments = &d["node"]["comments"];
+                    thread.comments.extend(parse_thread_comments(comments, thread.path.as_deref(), thread.line));
+                    more = next_page(comments);
+                }
+                out.push(thread);
+            }
+            match next {
+                Some(c) => after = Some(c),
+                None => break,
+            }
+        }
+        Ok(out)
     }
     fn resolve_review_thread(&self, _repo: &str, _number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
         self.graphql(if resolved { RESOLVE } else { UNRESOLVE }, json!({"id": thread}))?;
         Ok(())
     }
-    /// The title, description and state with one PATCH; labels and assignees added and removed with their own calls, so
-    /// the others' stay.
+    /// Labels and assignees added and removed with their own calls, so the others' stay; then the title, description
+    /// and state with one PATCH, last, so a call that fails before it leaves them (and a close) undone. A failure after
+    /// the first change says what had changed (PDT-922).
     fn edit_issue(&self, repo: &str, number: u64, edit: &IssueEdit) -> Result<(), ForgeError> {
         let add = self.known_labels(repo, &edit.add_labels)?;
         let mut body = json!({});
@@ -292,24 +318,40 @@ impl Forge for GithubApi {
             None => {}
         }
         let issue = format!("repos/{repo}/issues/{number}");
-        if body.as_object().is_some_and(|o| !o.is_empty()) {
-            self.send_json("PATCH", &issue, body)?;
-        }
-        if !add.is_empty() {
-            self.send_json("POST", &format!("{issue}/labels"), json!({"labels": add}))?;
-        }
-        for l in &edit.remove_labels {
-            match self.delete(&format!("{issue}/labels/{}", encode(l))) {
-                Ok(_) | Err(GhError::Status(404, _)) => {}
-                Err(e) => return Err(e.into()),
+        let mut done: Vec<&str> = vec![];
+        let steps = || -> Result<(), GhError> {
+            if !add.is_empty() {
+                self.send_json("POST", &format!("{issue}/labels"), json!({"labels": add}))?;
+                done.push("labels added");
             }
-        }
-        for (method, who) in [("POST", &edit.add_assignees), ("DELETE", &edit.remove_assignees)] {
-            if !who.is_empty() {
-                self.send_json(method, &format!("{issue}/assignees"), json!({"assignees": who}))?;
+            for l in &edit.remove_labels {
+                match self.delete(&format!("{issue}/labels/{}", encode(l))) {
+                    Ok(_) | Err(GhError::Status(404, _)) => {}
+                    Err(e) => return Err(e),
+                }
             }
-        }
-        Ok(())
+            if !edit.remove_labels.is_empty() {
+                done.push("labels removed");
+            }
+            for (method, who, what) in [
+                ("POST", &edit.add_assignees, "assignees added"),
+                ("DELETE", &edit.remove_assignees, "assignees removed"),
+            ] {
+                if !who.is_empty() {
+                    self.send_json(method, &format!("{issue}/assignees"), json!({"assignees": who}))?;
+                    done.push(what);
+                }
+            }
+            if body.as_object().is_some_and(|o| !o.is_empty()) {
+                self.send_json("PATCH", &issue, body)?;
+            }
+            Ok(())
+        };
+        let res = steps();
+        res.map_err(|e| {
+            let e = ForgeError::from(e);
+            if done.is_empty() { e } else { e.map_message(|m| format!("{m} (already done: {})", done.join(", "))) }
+        })
     }
     fn repo_labels(&self, repo: &str) -> Result<Vec<String>, ForgeError> {
         let all = self.get_pages(&format!("repos/{repo}/labels?per_page=100"))?;

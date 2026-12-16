@@ -768,11 +768,35 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     g.resolve_review_thread("team/app", 7, "d1", true).unwrap();
     assert_eq!(body(t.sent().last().unwrap()), json!({"resolved": true}));
 
-    t.ok("GET", &m, &mr(7, "opened", "abc").to_string()).on("PUT", &format!("{m}/rebase"), Response::new(202, "{}"));
+    // The rebase runs in the background: it is read until done. It rewrites the branch, which agents are told.
+    assert!(g.update_rebases());
+    let rebasing = |sha: &str, busy: bool, error: Option<&str>| {
+        let mut v = mr(7, "opened", sha);
+        v["rebase_in_progress"] = json!(busy);
+        v["merge_error"] = json!(error);
+        v.to_string()
+    };
+    t.ok("GET", &m, &rebasing("abc", false, None))
+        .on("PUT", &format!("{m}/rebase"), Response::new(202, r#"{"rebase_in_progress":true}"#))
+        .ok("GET", &m, &rebasing("abc", true, None))
+        .ok("GET", &m, &rebasing("new", false, Some("an old failure")));
     g.update_change_request_branch("team/app", 7, Some("abc")).unwrap();
+    let urls = t.urls();
+    assert!(urls[urls.len() - 4].ends_with("/merge_requests/7?include_rebase_in_progress=true"), "{urls:?}");
+    assert!(urls[urls.len() - 3].ends_with("/rebase"), "{urls:?}");
+    // A conflict: GitLab says so once the rebase is done, and the head stays.
+    t.ok("GET", &m, &rebasing("abc", false, None)).on("PUT", &format!("{m}/rebase"), Response::new(202, "{}")).ok(
+        "GET",
+        &m,
+        &rebasing("abc", false, Some("Rebase failed: conflicts")),
+    );
+    let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m.contains("Rebase failed: conflicts")), "{e:?}");
     t.ok("GET", &m, &mr(7, "opened", "def").to_string());
+    let before = t.sent().len();
     let e = g.update_change_request_branch("team/app", 7, Some("abc")).unwrap_err();
     assert!(matches!(&e, ForgeError::Refused(m) if m.contains("moved")), "{e:?}");
+    assert_eq!(t.sent().len(), before + 1, "no rebase asked for");
     t.ok("PUT", &m, "{}");
     g.reopen_change_request("team/app", 7).unwrap();
     assert_eq!(body(t.sent().last().unwrap()), json!({"state_event": "reopen"}));
@@ -788,7 +812,7 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
         remove_labels: vec!["triage".into()],
         add_assignees: vec!["al".into()],
         remove_assignees: vec!["bo".into()],
-        state: Some(IssueStateChange::Close(CloseReason::NotPlanned)),
+        state: Some(IssueStateChange::Close(CloseReason::Completed)),
         ..Default::default()
     };
     g.edit_issue("team/app", 3, &edit).unwrap();
@@ -798,6 +822,9 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
                "assignee_ids": [11]})
     );
     let before = t.sent().len();
+    // GitLab keeps no close reason: not planned is refused, not done as a plain close.
+    let not_planned = IssueEdit { state: Some(IssueStateChange::Close(CloseReason::NotPlanned)), ..edit };
+    assert!(matches!(g.edit_issue("team/app", 3, &not_planned), Err(ForgeError::Unsupported(_))));
     g.edit_issue("team/app", 3, &IssueEdit::default()).unwrap();
     assert_eq!(t.sent().len(), before, "nothing to change sends nothing");
 }
