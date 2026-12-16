@@ -15,6 +15,7 @@ import type { AcpAgentView } from '../api/gen/AcpAgentView';
 import { agentProductName, isAcp, PRODUCT_NAME, useAcpAgents, useAgentsOff, type BuiltinAgent } from '../common/agents';
 import { checkOf } from '../common/useAgentAvailability';
 import { LoginHint } from '../common/LoginHint';
+import { PathText } from '../common/PathText';
 import { useProjects } from '../projects/queries';
 import { hostKeys, useHostSettings, setHostSettings, useHostChecks } from '../host/queries';
 import { POLL } from '../common/poll';
@@ -257,7 +258,7 @@ function AgentsStep({ checks, loading, onHostSettings, ...step }: StepProps & { 
                   <td className="py-1.5 pr-3 font-medium whitespace-nowrap">{r.name}</td>
                   {/* `w-full max-w-0`: the path takes the room left over, and cuts in the middle when that isn't enough (PDT-465). */}
                   <td className="w-full max-w-0 truncate py-1.5 pr-2 font-mono text-xs text-muted-foreground">
-                    {c?.found && c.path ? <MiddlePath path={c.path} /> : c?.found ? '' : 'not found'}
+                    {c?.found && c.path ? <PathText path={c.path} /> : c?.found ? '' : 'not found'}
                   </td>
                   <td className="py-1.5 text-right whitespace-nowrap">
                     {c?.found && !c.ok && c.inconclusive && r.id !== 'git' ? <span className="text-waiting" title={c.detail}>Couldn’t check</span>
@@ -295,20 +296,6 @@ function AgentsStep({ checks, loading, onHostSettings, ...step }: StepProps & { 
         <p className="text-xs text-muted-foreground">Install git and one agent, log in to it once in a terminal, then Check again.</p>
       )}
     </Step>
-  );
-}
-
-/** A path on one line, cut in the middle when it doesn't fit: the folders shrink, the last part stays. The full path is in the tooltip. */
-function MiddlePath({ path }: { path: string }) {
-  // Either separator: on Windows the checks return native paths (`C:\…\npm\claude.cmd`).
-  const cut = Math.max(path.lastIndexOf('/', path.length - 2), path.lastIndexOf('\\', path.length - 2));
-  const head = cut > 0 ? path.slice(0, cut) : '';
-  const tail = cut > 0 ? path.slice(cut) : path;
-  return (
-    <span className="flex min-w-0" title={path}>
-      {head && <span className="truncate">{head}</span>}
-      <span className={head ? 'shrink-0' : 'truncate'}>{tail}</span>
-    </span>
   );
 }
 
@@ -438,7 +425,9 @@ function ProjectStep({ onAddProject, onHostSettings, ...step }: StepProps & Setu
   const host = useHostSettings();
   const github = useForgeLogin('github');
   const first = projects.data?.[0];
-  const summary = first ? `${first.name}${first.repoPath ? ` · ${first.repoPath}` : ''}` : 'A folder with a git repo. PDT makes a worktree for each ticket.';
+  const summary = !first ? 'A folder with a git repo. PDT makes a worktree for each ticket.' : first.repoPath ? (
+    <span className="flex min-w-0 gap-1"><span className="shrink-0">{first.name} ·</span><PathText path={first.repoPath} /></span>
+  ) : first.name;
   return (
     <Step {...step} title="Add a project" summary={summary}>
       <div className="flex flex-wrap items-center gap-2">

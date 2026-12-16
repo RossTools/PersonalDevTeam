@@ -166,7 +166,10 @@ describe('ProjectPage', () => {
     const { unmount } = renderWithQuery(<ProjectPage project={personal} onRemoved={() => {}} />);
     const form = screen.getByRole('region', { name: 'General' });
     expect(within(form).getByText(/Personal project \(no repository\)/)).toBeInTheDocument();
-    expect(within(form).getByText('/data/personal/p')).toBeInTheDocument();
+    // The folder's last part stays whole; the full path is in the tooltip, with Copy.
+    expect(within(form).getByTitle('/data/personal/p')).toHaveTextContent('/data/personal/p');
+    expect(within(form).getByText('/p')).toHaveClass('shrink-0');
+    expect(within(form).getByRole('button', { name: 'Copy the path' })).toBeInTheDocument();
     expect(within(form).queryByRole('button', { name: /Base branch/ })).toBeNull();
     unmount();
     // On a phone its list of sections has no worktrees, runs or review.

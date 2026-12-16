@@ -20,6 +20,7 @@ import { SettingsScreens, type SettingsSection } from '../common/SettingsScreens
 import { repoUrl } from './forgeLinks';
 import { invalidateWorktrees, worktreesQuery } from '../common/worktrees';
 import { useOpenChanges } from '../common/open';
+import { PathText } from '../common/PathText';
 import { ProjectDocuments } from '../documents/DocumentSettings';
 import { formatBytes } from '../common/text';
 import { invalidateProjects, invalidateStorage, projectKeys } from './queries';
@@ -73,11 +74,11 @@ function General({ project, onKeyChange }: { project: Project; onKeyChange?: (ke
       <LoadError what="Branches" error={branches.error} />
       {personal ? (
         <SettingsRow label="Folder" description="Personal project (no repository): each ticket works in its own folder here.">
-          <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={project.repoPath}>{project.repoPath}</span>
+          <PathText copy path={project.repoPath} className="text-xs text-muted-foreground" />
         </SettingsRow>
       ) : (
         <SettingsRow label="Repository folder">
-          <span className="min-w-0 truncate font-mono text-xs text-muted-foreground" title={project.repoPath}>{project.repoPath}</span>
+          <PathText copy path={project.repoPath} className="text-xs text-muted-foreground" />
         </SettingsRow>
       )}
       {project.forge && (
@@ -127,7 +128,7 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
         )}
       </>}
       meta={<>
-        <span className="min-w-0 truncate font-mono" title={wt.path}>{wt.path}</span>
+        <PathText path={wt.path} />
         {!wt.missing && <span>{sizeText(size)}</span>}
       </>}
     />
