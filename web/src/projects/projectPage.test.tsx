@@ -22,6 +22,12 @@ const base = {
   'GET /api/projects/p/branches': [{ name: 'main', local: true }, { name: 'release', local: false }],
 };
 
+/** Remove… is in the worktree row's ⋯ menu. */
+async function removeFrom(row: HTMLElement, branch: string) {
+  await userEvent.click(within(row).getByRole('button', { name: `More actions for ${branch}` }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: 'Remove…' }));
+}
+
 describe('ProjectPage', () => {
   it('saves the name and key as they are left, and follows the new key', async () => {
     const onKeyChange = vi.fn();
@@ -85,7 +91,7 @@ describe('ProjectPage', () => {
     await userEvent.click(within(row).getByRole('button', { name: 'Branch feature/x' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Open PR' }));
     expect(open).toHaveBeenCalledWith('https://github.com/o/pdt/compare/main...feature/x?expand=1', '_blank', 'noopener,noreferrer');
-    await userEvent.click(within(row).getByRole('button', { name: 'Remove…' }));
+    await removeFrom(row, 'feature/x');
     const ask = await screen.findByRole('alertdialog', { name: 'Remove worktree feature/x?' });
     await userEvent.click(within(ask).getByRole('checkbox', { name: 'Also delete the branch' }));
     await userEvent.click(within(ask).getByRole('button', { name: 'Remove worktree' }));
@@ -96,6 +102,38 @@ describe('ProjectPage', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/api/worktrees/w1?force=true&deleteBranch=true')).toBe(true));
   });
 
+  it('lists a worktree on one row with its menu, and its cleanup settings in a card of their own', async () => {
+    const storage = {
+      disks: [], lowDiskGb: 20, criticalDiskGb: 5, autoStartPaused: false, pickupPause: null, measuring: false,
+      projects: [{
+        projectId: 'p', name: 'PDT', key: 'PDT', buildOutput: { paths: ['target'], detected: true, error: null },
+        settings: { cleanAfterDays: 2, removeAfterDays: 0, wontDo: 'now', wontDoAfterDays: 7 }, total: 2048, build: 1024,
+        worktrees: [{ id: 'w1', branch: 'feature/x', path: '/r/.worktrees/feature/x', missing: false,
+          size: { total: 2048, build: 1024, uncommitted: false, unpushed: 0, neverPushed: false, measuredAt: 1 },
+          ticket: { id: 't1', key: 'PDT-7', title: 'Login form', stage: 'in_progress', finished: false } }],
+      }],
+    };
+    const calls = stubApi({ ...base, 'GET /api/storage?project=p': storage, 'POST /api/worktrees/w1/clean': { removed: ['target'], freed: 1024 } });
+    renderWithQuery(<ProjectPage project={project} onRemoved={() => {}} section="worktrees" />);
+    const list = await screen.findByRole('region', { name: 'Worktrees' });
+    const cleanup = await screen.findByRole('region', { name: 'Automatic cleanup' });
+    expect(within(cleanup).getByRole('textbox', { name: 'Clean build output after (days)' })).toHaveValue('2');
+    expect(within(list).queryByText('Clean build output after')).toBeNull();
+    const row = (await within(list).findByText('PDT-7')).closest('li')!;
+    expect(row).toHaveTextContent('2.0 KB');
+    expect(within(row).getByRole('button', { name: 'Review changes' })).toBeInTheDocument();
+    expect(within(row).queryByRole('button', { name: /Clean|Remove/ })).toBeNull();
+    await userEvent.click(within(row).getByRole('button', { name: 'More actions for feature/x' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Clean build output' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/clean')).toBe(true));
+  });
+
+  it('says how a project gets worktrees when it has none', async () => {
+    stubApi({ ...base, 'GET /api/projects/p/worktrees': [] });
+    renderWithQuery(<ProjectPage project={project} onRemoved={() => {}} section="worktrees" />);
+    expect(await screen.findByText('No worktrees. Starting a ticket makes one.')).toBeInTheDocument();
+  });
+
   it('removes nothing when either worktree confirmation is cancelled', async () => {
     const calls = stubApi({
       ...base,
@@ -103,11 +141,11 @@ describe('ProjectPage', () => {
     });
     renderWithQuery(<ProjectPage project={project} onRemoved={() => {}} section="worktrees" />);
     const row = (await screen.findByText('feature/x')).closest('li')!;
-    await userEvent.click(within(row).getByRole('button', { name: 'Remove…' }));
+    await removeFrom(row, 'feature/x');
     await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Cancel' }));
     await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
     expect(calls.some((c) => c.method === 'DELETE')).toBe(false);
-    await userEvent.click(within(row).getByRole('button', { name: 'Remove…' }));
+    await removeFrom(row, 'feature/x');
     await userEvent.click(await screen.findByRole('button', { name: 'Remove worktree' }));
     const again = await screen.findByRole('alertdialog', { name: 'feature/x has uncommitted changes' });
     await userEvent.click(within(again).getByRole('button', { name: 'Cancel' }));

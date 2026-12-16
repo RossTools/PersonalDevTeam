@@ -50,9 +50,9 @@ function useSettle() {
 }
 
 /** Clean build output: removes what the project counts as build output, never tracked files or work. */
-export function CleanButton({ id, label = 'Clean build output' }: { id: string; label?: string }) {
+export function useCleanWorktree(id: string) {
   const settle = useSettle();
-  const [clean, cleaning] = useAction(async () => {
+  return useAction(async () => {
     try {
       const r = await api.cleanWorktree(id);
       toast.success(r.removed.length ? `Freed ${formatBytes(r.freed)}` : 'No build output to remove');
@@ -60,6 +60,10 @@ export function CleanButton({ id, label = 'Clean build output' }: { id: string; 
       settle();
     }
   });
+}
+
+export function CleanButton({ id, label = 'Clean build output' }: { id: string; label?: string }) {
+  const [clean, cleaning] = useCleanWorktree(id);
   return (
     <Button size="sm" pending={cleaning} onClick={() => void clean()}>
       <Eraser aria-hidden /> {label}

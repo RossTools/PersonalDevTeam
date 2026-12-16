@@ -15,7 +15,8 @@ PDT makes one for each ticket it starts and each branch you run, so several agen
 other's files or your main checkout. `.worktrees` must be a plain folder in the repository: when it is a symbolic
 link (or leads outside the repository), PDT refuses to make worktrees there.
 
-The project's **Worktrees** section in **Settings** lists them, with **Review changes** and **Remove worktree**. PDT
+The project's **Worktrees** section in **Settings** lists them, one per line, with **Review changes**; **Clean build
+output** and **Remove…** are in the row's **⋯** menu. PDT
 asks before removing one with uncommitted changes and won't remove one a ticket is working in. Finishing a merged
 ticket removes its worktree for you.
 

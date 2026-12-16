@@ -1,7 +1,7 @@
 import { useId } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
-import { Badge, Button, EmptyState, Link, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, useConfirm } from '@ui';
+import { Eraser, Trash2 } from 'lucide-react';
+import { Badge, Button, EmptyState, Link, MenuButton, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, useConfirm, type MenuEntry } from '@ui';
 import { AutoSaveText, SaveStatus, useSaveState } from '../common/AutoSave';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
@@ -11,7 +11,7 @@ import type { WontDoCleanup } from '../api/gen/WontDoCleanup';
 import type { WorktreeStorage } from '../api/gen/WorktreeStorage';
 import { TicketKey } from '../common/TicketKey';
 import { StageBadge } from '../common/StageBadge';
-import { CleanButton, sizeText, useRemoveWorktree, useStorage } from './worktreeStorage';
+import { sizeText, useCleanWorktree, useRemoveWorktree, useStorage } from './worktreeStorage';
 import { BranchChip, ProjectKey } from '../common/BranchChip';
 import { branchOptions } from '../common/branchOptions';
 import { useAction } from '../common/useAction';
@@ -90,6 +90,10 @@ function General({ project, onKeyChange }: { project: Project; onKeyChange?: (ke
   );
 }
 
+/**
+ * One line per worktree (PDT-912): branch, ticket and stage, then size and path in what room is left, with Review
+ * changes and a ⋯ menu (Clean, Remove…). On a phone, size and path wrap to a second line.
+ */
 function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree; storage: WorktreeStorage | null }) {
   const qc = useQueryClient();
   const openChanges = useOpenChanges();
@@ -102,7 +106,12 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
       void invalidateStorage(qc);
     }
   });
-  const [remove, removing] = useRemoveWorktree(wt, size);
+  const [clean] = useCleanWorktree(wt.id);
+  const [remove] = useRemoveWorktree(wt, size);
+  const menu = (): MenuEntry[] => [
+    { label: 'Clean build output', icon: <Eraser aria-hidden />, onSelect: () => void clean() },
+    { label: 'Remove…', icon: <Trash2 aria-hidden />, danger: true, onSelect: () => void remove() },
+  ];
   return (
     <SectionItem
       title={
@@ -117,19 +126,16 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
         {storage?.ticket && <TicketKey ticketKey={storage.ticket.key} title={storage.ticket.title} />}
         {storage?.ticket && <StageBadge stage={storage.ticket.stage} />}
         {wt.missing && <Badge tone="waiting">folder missing</Badge>}
+        <span className="flex min-w-0 flex-1 basis-0 items-center gap-2 text-meta text-muted-foreground max-sm:order-last max-sm:basis-full">
+          {!wt.missing && <span className="shrink-0" title={sizeText(size)}>{size ? formatBytes(size.total) : 'Not measured yet'}</span>}
+          <PathText path={wt.path} />
+        </span>
       </>}
-      actions={<>
-        {!wt.missing && <Button size="sm" variant="ghost" onClick={() => openChanges({ id: wt.id, projectId: project.id })}>Review changes</Button>}
-        {!wt.missing && <CleanButton id={wt.id} label="Clean" />}
-        {wt.missing ? (
-          <Button size="sm" pending={forgetting} onClick={() => void forget()}>Forget</Button>
-        ) : (
-          <Button size="sm" pending={removing} onClick={() => void remove()}><Trash2 aria-hidden /> Remove…</Button>
-        )}
-      </>}
-      meta={<>
-        <PathText path={wt.path} />
-        {!wt.missing && <span>{sizeText(size)}</span>}
+      actions={wt.missing ? (
+        <Button size="sm" pending={forgetting} onClick={() => void forget()}>Forget</Button>
+      ) : <>
+        <Button size="sm" variant="ghost" onClick={() => openChanges({ id: wt.id, projectId: project.id })}>Review changes</Button>
+        <MenuButton label={`More actions for ${wt.branch}`} size="sm" entries={menu} />
       </>}
     />
   );
@@ -146,7 +152,7 @@ const WONT_DO_OPTIONS: { value: WontDoCleanup; label: string }[] = [
   { value: 'keep', label: 'Keep' },
 ];
 
-/** The project's automatic cleanup of finished tickets' worktrees. */
+/** The project's automatic cleanup of finished tickets' worktrees, in a card of its own under the list. */
 function Cleanup({ project, settings }: { project: Project; settings: StorageSettings }) {
   const qc = useQueryClient();
   const save = async (s: Partial<StorageSettings>) => {
@@ -154,7 +160,7 @@ function Cleanup({ project, settings }: { project: Project; settings: StorageSet
     await invalidateStorage(qc);
   };
   return (
-    <>
+    <Section label="Automatic cleanup" description="When finished tickets' worktrees and build output are removed.">
       <SettingsRow label="Clean build output after" description="Days after a ticket is Done or Won't do that its worktree's build output is removed (0: never).">
         <AutoSaveText aria-label="Clean build output after (days)" inputMode="numeric" className="w-20" value={String(settings.cleanAfterDays)}
           onSave={(t) => save({ cleanAfterDays: days(t) })} />
@@ -173,7 +179,7 @@ function Cleanup({ project, settings }: { project: Project; settings: StorageSet
             onSave={(t) => save({ wontDoAfterDays: Math.max(1, days(t)) })} />
         </SettingsRow>
       )}
-    </>
+    </Section>
   );
 }
 
@@ -186,17 +192,19 @@ function Worktrees({ project }: { project: Project }) {
     ? `Checkouts in .worktrees, one per branch: ${formatBytes(mine.total)}${mine.build ? `, ${formatBytes(mine.build)} of it build output` : ''}. Removing one deletes its folder.`
     : 'Checkouts in .worktrees, one per branch. Removing one deletes its folder.';
   return (
-    <Section label="Worktrees" description={description}>
-      {list.isPending && <Skeleton lines={3} label="Loading worktrees" />}
-      <LoadError what="Worktrees" error={list.error} />
-      {list.data?.length === 0 && <EmptyState size="inline">No worktrees. Running a branch makes one.</EmptyState>}
-      {!!list.data?.length && (
-        <SectionList>
-          {list.data.map((w) => <WorktreeRow key={w.id} project={project} wt={w} storage={byId.get(w.id) ?? null} />)}
-        </SectionList>
-      )}
+    <>
+      <Section label="Worktrees" description={description}>
+        {list.isPending && <Skeleton lines={3} label="Loading worktrees" />}
+        <LoadError what="Worktrees" error={list.error} />
+        {list.data?.length === 0 && <EmptyState size="inline">No worktrees. Starting a ticket makes one.</EmptyState>}
+        {!!list.data?.length && (
+          <SectionList>
+            {list.data.map((w) => <WorktreeRow key={w.id} project={project} wt={w} storage={byId.get(w.id) ?? null} />)}
+          </SectionList>
+        )}
+      </Section>
       {mine && <Cleanup project={project} settings={mine.settings} />}
-    </Section>
+    </>
   );
 }
 
