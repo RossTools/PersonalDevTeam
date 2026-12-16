@@ -394,7 +394,7 @@ export default function SheetEditor({ id, onReady }: SheetEditorProps) {
       </div>
       {notice && (
         <Alert tone="warning">
-          {notice} <Button variant="ghost" size="sm" compact onClick={() => setNotice(null)}>Dismiss</Button>
+          {notice} <Button variant="ghost" size="sm" onClick={() => setNotice(null)}>Dismiss</Button>
         </Alert>
       )}
       <div ref={host} className="relative h-[70dvh] min-h-96 overflow-hidden rounded-md border border-border">

@@ -44,7 +44,7 @@ const titles = () => within(open()).getAllByRole('listitem').map((li) => li.getA
 /** Picks a scope from the header's dropdown. */
 async function scope(name: string) {
   await userEvent.click(screen.getByRole('button', { name: /^Scope: / }));
-  await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`^(✓ )?${name}$`) }));
+  await userEvent.click(await screen.findByRole('menuitem', { name: new RegExp(`^${name}( Chosen)?$`) }));
 }
 
 function show(projectId: string | null = 'p1', openTicket = vi.fn(), focus: TodoFocus | null = null) {

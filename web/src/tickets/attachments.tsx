@@ -109,7 +109,7 @@ export function AttachButton({ onFiles, label = 'Attach' }: { onFiles: (files: F
   return (
     <>
       {picker.input}
-      <Button variant="ghost" size="sm" compact onClick={picker.open}>
+      <Button variant="ghost" size="sm" onClick={picker.open}>
         <Paperclip aria-hidden /> {label}
       </Button>
     </>

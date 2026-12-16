@@ -84,7 +84,7 @@ function LinkedDocuments({ link, projectId, ticket, empty, wrap }: {
   const actions = (
     <>
       {ticket && canMake && (
-        <Button variant="ghost" size="sm" compact pending={making} onClick={() => void designDoc()}>
+        <Button variant="ghost" size="sm" pending={making} onClick={() => void designDoc()}>
           <FilePlus2 aria-hidden /> Create design doc
         </Button>
       )}
@@ -97,7 +97,7 @@ function LinkedDocuments({ link, projectId, ticket, empty, wrap }: {
           { label: 'Import…', onSelect: () => setDialog('import'), disabled: !canImport },
         ]}
       >
-        <Button variant="ghost" size="sm" compact>Add <ChevronDown aria-hidden /></Button>
+        <Button variant="ghost" size="sm">Add <ChevronDown aria-hidden /></Button>
       </MenuButton>
     </>
   );

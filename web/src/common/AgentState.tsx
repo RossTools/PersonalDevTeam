@@ -123,15 +123,17 @@ function stateTitle(s: AgentStateValue): string | undefined {
 }
 
 /** One state dot per item (named by its label, else its dot), plus the unseen dot. A Background one lists its tasks on hover. */
-export function AgentDot({ state: s, unseenDot = true, className }: {
+export function AgentDot({ state: s, unseenDot = true, decorative = false, className }: {
   state: AgentStateValue;
   /** Draw the unseen dot (default true); off where the label row already shows it. */
   unseenDot?: boolean;
+  /** Hide the dot from screen readers where an AgentLabel beside it already says the state. */
+  decorative?: boolean;
   className?: string;
 }) {
   return (
     <span className={cn('inline-flex shrink-0 items-center gap-1', className)} title={stateTitle(s)}>
-      <StatusDot status={s.dot} pulse={s.pulse} label={s.label ?? s.dot} />
+      <StatusDot status={s.dot} pulse={s.pulse} label={s.label ?? s.dot} decorative={decorative} />
       {unseenDot && s.unseen && <UnseenDot />}
     </span>
   );
