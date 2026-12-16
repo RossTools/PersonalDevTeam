@@ -91,7 +91,19 @@ pub fn diff_files(worktree: &Path, merge_base: &str) -> Result<Vec<DiffEntry>, G
     // `--raw`: status and blob ids (a working-tree side that differs from the index shows as zeros).
     let raw = run_bytes(
         worktree,
-        &["-c", "core.quotepath=off", "diff", "-M", "--raw", "--no-abbrev", "-z", merge_base, "--"],
+        &[
+            "-c",
+            "core.quotepath=off",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-M",
+            "--raw",
+            "--no-abbrev",
+            "-z",
+            merge_base,
+            "--",
+        ],
         None,
     )?;
     let fields = nul_fields(&raw);
@@ -153,8 +165,22 @@ pub fn diff_files(worktree: &Path, merge_base: &str) -> Result<Vec<DiffEntry>, G
     }
 
     // `--numstat`: line counts (`-` for binary). A rename is `a\tr\t` then both names as their own fields.
-    let num =
-        run_bytes(worktree, &["-c", "core.quotepath=off", "diff", "-M", "--numstat", "-z", merge_base, "--"], None)?;
+    let num = run_bytes(
+        worktree,
+        &[
+            "-c",
+            "core.quotepath=off",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "-M",
+            "--numstat",
+            "-z",
+            merge_base,
+            "--",
+        ],
+        None,
+    )?;
     let fields = nul_fields(&num);
     let mut i = 0;
     while i < fields.len() {
@@ -217,7 +243,11 @@ pub fn diff_files(worktree: &Path, merge_base: &str) -> Result<Vec<DiffEntry>, G
         }
     }
     // Files that differ from `HEAD` are not committed yet.
-    let head = run_bytes(worktree, &["-c", "core.quotepath=off", "diff", "--name-only", "-z", "HEAD", "--"], None)?;
+    let head = run_bytes(
+        worktree,
+        &["-c", "core.quotepath=off", "diff", "--no-ext-diff", "--no-textconv", "--name-only", "-z", "HEAD", "--"],
+        None,
+    )?;
     for path in nul_fields(&head) {
         if let Some(e) = entries.get_mut(&path) {
             e.uncommitted = true;
@@ -292,6 +322,7 @@ fn merge_tree(repo: &Path, base: &str, branch: &str) -> Result<(String, Vec<Stri
         cmd.env_remove(var);
     }
     let out = cmd
+        .args(crate::PDT_GIT_CONFIG)
         .arg("-C")
         .arg(repo)
         .args(["-c", "core.quotepath=off", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, branch])

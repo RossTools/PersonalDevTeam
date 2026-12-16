@@ -17,7 +17,19 @@ pub fn changed_files(worktree: &Path, base: &str, fallback: &str) -> Result<Vec<
     let mut files = BTreeSet::new();
     let diff = run(
         worktree,
-        &["-c", "core.quotepath=off", "diff", "--name-only", "--no-renames", "-z", "--end-of-options", &mb, "--"],
+        &[
+            "-c",
+            "core.quotepath=off",
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--name-only",
+            "--no-renames",
+            "-z",
+            "--end-of-options",
+            &mb,
+            "--",
+        ],
     )?;
     files.extend(nul_list(&diff).map(String::from));
     let untracked = run(worktree, &["ls-files", "--others", "--exclude-standard", "-z"])?;
