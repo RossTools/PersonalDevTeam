@@ -107,6 +107,7 @@ async fn documents_are_created_browsed_filtered_and_linked() {
     assert_eq!(titles(&env, "").await, ["Budget", "Plan"]);
     assert_eq!(titles(&env, &format!("?ticket={tid}")).await, ["Budget"]);
     let (_, found) = call(&env.app, "GET", "/api/documents/providers/fake/files?q=budget", None).await;
+    let found = &found["files"];
     assert_eq!(found[0]["ticketIds"], json!([tid]), "{found}");
     assert_eq!(titles(&env, &format!("?ticket={key}")).await, ["Budget"]);
     assert_eq!(titles(&env, &format!("?project={}", env.project)).await, ["Budget", "Plan"]);
@@ -133,6 +134,7 @@ async fn documents_are_created_browsed_filtered_and_linked() {
     let (s, d) = call(&env.app, "PATCH", &format!("/api/documents/{plan_id}"), Some(json!({"title": "Q4 plan"}))).await;
     assert_eq!((s, &d["title"]), (StatusCode::OK, &json!("Q4 plan")));
     let (_, f) = call(&env.app, "GET", "/api/documents/providers/fake/files?q=q4", None).await;
+    let f = &f["files"];
     assert_eq!(f[0]["title"], "Q4 plan", "{f}");
     let (s, _) = call(&env.app, "PATCH", &format!("/api/documents/{plan_id}"), Some(json!({"title": " "}))).await;
     assert_eq!(s, StatusCode::BAD_REQUEST);
@@ -153,6 +155,7 @@ async fn files_are_imported_once_and_read_edited_and_commented_on() {
     env.other.put("Theirs", DocumentKind::Sheet, "");
 
     let (_, found) = call(&env.app, "GET", "/api/documents/providers/fake/files?q=road", None).await;
+    let found = &found["files"];
     assert_eq!(found[0]["reference"], reference.as_str(), "{found}");
     assert_eq!((&found[0]["documentId"], &found[0]["ticketIds"]), (&json!(null), &json!([])), "PDT hasn't it yet");
     let (s, e) = call(&env.app, "GET", "/api/documents/providers/other/files", None).await;
@@ -165,6 +168,7 @@ async fn files_are_imported_once_and_read_edited_and_commented_on() {
     assert_eq!((s, &again["id"]), (StatusCode::OK, &d["id"]), "imported once");
     // The search names PDT's document for a file it has, and the tickets it is linked to.
     let (_, found) = call(&env.app, "GET", "/api/documents/providers/fake/files?q=road", None).await;
+    let found = &found["files"];
     assert_eq!((&found[0]["documentId"], &found[0]["ticketIds"]), (&d["id"], &json!([])), "{found}");
     let (s, _) =
         call(&env.app, "POST", "/api/documents/import", Some(json!({"provider": "fake", "reference": "nope"}))).await;
@@ -207,12 +211,14 @@ async fn files_are_imported_once_and_read_edited_and_commented_on() {
     let (s, _) = call(&env.app, "DELETE", &format!("/api/documents/{sid}"), None).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "PDT forgets it; the file stays");
     let (_, f) = call(&env.app, "GET", "/api/documents/providers/fake/files", None).await;
+    let f = &f["files"];
     assert_eq!(f.as_array().unwrap().len(), 1);
 
     // Deleting with the file deletes it at the provider too.
     let (s, _) = call(&env.app, "DELETE", &format!("/api/documents/{id}?file=true"), None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     let (_, f) = call(&env.app, "GET", "/api/documents/providers/fake/files", None).await;
+    let f = &f["files"];
     assert_eq!(f.as_array().unwrap().len(), 0);
     let (s, _) = call(&env.app, "GET", &format!("/api/documents/{id}"), None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);

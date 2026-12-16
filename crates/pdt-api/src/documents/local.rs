@@ -13,7 +13,7 @@ use crate::error::ApiError;
 use crate::workflow::catalog::BoxFut;
 use pdt_core::document::{
     Chart, ChartSeriesView, ChartView, CommentReply, DocumentBackup, DocumentComment, DocumentContent, DocumentEdit,
-    DocumentKind, ProviderCapabilities, ProviderFile, cell_name, documents_folder, parse_range,
+    DocumentKind, ProviderCapabilities, ProviderFile, ProviderSearch, cell_name, documents_folder, parse_range,
 };
 use pdt_core::document_ops::{EditError, apply_doc_edit};
 use pdt_core::ticket::Actor;
@@ -800,17 +800,29 @@ impl Files {
 
     /// The docs and sheets in `folders` and their subfolders whose names have every word of `q` (lowercase), newest
     /// first. Hidden folders (`.git`) and docs' image folders (`.assets`) are skipped, and the walk stops at
-    /// [`SEARCH_DEPTH`] folders down and [`SEARCH_ENTRIES`] entries, so a folder holding a large tree stays quick.
-    fn search(folders: &[PathBuf], q: &str, kind: Option<DocumentKind>) -> Vec<ProviderFile> {
+    /// [`SEARCH_DEPTH`] folders down and [`SEARCH_ENTRIES`] entries, so a folder holding a large tree stays quick; it
+    /// says when either left something unlooked at (PDT-934).
+    fn search(folders: &[PathBuf], q: &str, kind: Option<DocumentKind>) -> ProviderSearch {
+        Self::search_within(folders, q, kind, SEARCH_DEPTH, SEARCH_ENTRIES)
+    }
+
+    fn search_within(
+        folders: &[PathBuf],
+        q: &str,
+        kind: Option<DocumentKind>,
+        max_depth: usize,
+        mut entries_left: usize,
+    ) -> ProviderSearch {
         let mut found: Vec<(SystemTime, ProviderFile)> = Vec::new();
         let mut seen = HashSet::new();
-        let mut entries_left = SEARCH_ENTRIES;
+        let mut cut_short = false;
         let mut stack: Vec<(PathBuf, usize)> = folders.iter().rev().map(|f| (f.clone(), 0)).collect();
-        while let Some((folder, depth)) = stack.pop() {
+        'walk: while let Some((folder, depth)) = stack.pop() {
             let Ok(entries) = std::fs::read_dir(&folder) else { continue };
             for e in entries.flatten() {
                 if entries_left == 0 {
-                    break;
+                    cut_short = true;
+                    break 'walk;
                 }
                 entries_left -= 1;
                 let p = e.path();
@@ -818,8 +830,12 @@ impl Files {
                 if ft.is_dir() {
                     let name = e.file_name();
                     let name = name.to_string_lossy();
-                    if depth < SEARCH_DEPTH && !name.starts_with('.') && !name.ends_with(".assets") {
-                        stack.push((p, depth + 1));
+                    if !name.starts_with('.') && !name.ends_with(".assets") {
+                        if depth < max_depth {
+                            stack.push((p, depth + 1));
+                        } else {
+                            cut_short = true;
+                        }
                     }
                     continue;
                 }
@@ -844,7 +860,7 @@ impl Files {
             }
         }
         found.sort_by_key(|f| std::cmp::Reverse(f.0));
-        found.into_iter().map(|(_, f)| f).collect()
+        ProviderSearch { files: found.into_iter().map(|(_, f)| f).collect(), cut_short }
     }
 }
 
@@ -1103,7 +1119,7 @@ impl DocumentProvider for LocalProvider {
         })
     }
 
-    fn search<'a>(&'a self, q: &'a str, kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<Vec<ProviderFile>>> {
+    fn search<'a>(&'a self, q: &'a str, kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<ProviderSearch>> {
         Box::pin(async move {
             let q = q.to_lowercase();
             let folders = self.folders().await?;
@@ -1484,7 +1500,8 @@ mod tests {
         }
         sheet_file(&root.join("plans"), "Plan sheet.xlsx");
         let titles = |q: &str, kind| {
-            let mut t: Vec<_> = Files::search(&[root.to_path_buf()], q, kind).into_iter().map(|f| f.title).collect();
+            let mut t: Vec<_> =
+                Files::search(&[root.to_path_buf()], q, kind).files.into_iter().map(|f| f.title).collect();
             t.sort();
             t
         };
@@ -1493,7 +1510,33 @@ mod tests {
         assert_eq!(titles("", None).len(), 4);
         // A folder inside another one searched lists its files once.
         let both = Files::search(&[root.to_path_buf(), root.join("plans")], "plan b", None);
-        assert_eq!(both.len(), 1);
+        assert_eq!(both.files.len(), 1);
+        assert!(!both.cut_short, "went through everything");
+    }
+
+    #[test]
+    fn search_says_when_it_stopped_short() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("a/b")).unwrap();
+        std::fs::create_dir_all(root.join(".git/deep")).unwrap();
+        for f in ["One.md", "Two.md", "a/Three.md", "a/b/Four.md"] {
+            std::fs::write(root.join(f), "").unwrap();
+        }
+        let search = |depth, entries| Files::search_within(&[root.to_path_buf()], "", None, depth, entries);
+        // Root: One, Two, a, .git; a: Three, b; b: Four.
+        let all = search(2, 7);
+        assert_eq!((all.files.len(), all.cut_short), (4, false), "exactly enough entries");
+        let count = search(2, 6);
+        assert_eq!((count.files.len(), count.cut_short), (3, true), "out of entries before the last");
+        let shallow = search(1, 100);
+        assert_eq!((shallow.files.len(), shallow.cut_short), (3, true), "a folder too deep to open");
+        // A hidden folder at the limit isn't one it would have opened.
+        std::fs::remove_dir_all(root.join("a/b")).unwrap();
+        let hidden = search(0, 100);
+        assert_eq!((hidden.files.len(), hidden.cut_short), (2, true), "`a` is past the limit");
+        std::fs::remove_dir_all(root.join("a")).unwrap();
+        assert!(!search(0, 100).cut_short, "only .git is past it, and it's skipped anyway");
     }
 
     #[test]

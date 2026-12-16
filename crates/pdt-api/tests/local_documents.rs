@@ -197,7 +197,9 @@ async fn a_local_doc(dog: &Watchdog) {
 
     dog.step("search and import");
     // The local provider finds its files to import, and deleting removes the file and its images.
-    let (_, files) = call(&env.app, "GET", "/api/documents/providers/local/files?q=launch", None).await;
+    let (_, found) = call(&env.app, "GET", "/api/documents/providers/local/files?q=launch", None).await;
+    assert_eq!(found["cutShort"], false, "{found}");
+    let files = &found["files"];
     assert_eq!(files.as_array().unwrap().len(), 2, "{files}");
     assert!(files[0]["modified"].as_i64().is_some_and(|ms| ms > 0), "the file's last change: {files}");
     // A file dropped into the folder can be imported; one elsewhere on the machine can't.
@@ -495,6 +497,7 @@ async fn the_local_provider_finds_files_in_the_home_the_state_has() {
     std::fs::create_dir_all(&notes).unwrap();
     std::fs::write(notes.join("Field notes.md"), "# Notes\n").unwrap();
     let (_, files) = call(&env.app, "GET", "/api/documents/providers/local/files?q=field", None).await;
+    let files = &files["files"];
     assert_eq!(files.as_array().unwrap().len(), 1, "{files}");
     let reference = notes.join("Field notes.md").to_string_lossy().into_owned();
     let (s, d) =

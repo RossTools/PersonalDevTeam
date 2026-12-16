@@ -418,6 +418,31 @@ pub struct ProviderFile {
     pub modified_by: Option<String>,
 }
 
+/// What a provider's search found: the files, and whether it stopped looking before it had been through them all
+/// (the local folder's search stops at a depth and a count, so a big tree isn't walked whole).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProviderSearch {
+    pub files: Vec<ProviderFile>,
+    pub cut_short: bool,
+}
+
+impl From<Vec<ProviderFile>> for ProviderSearch {
+    /// A search that went through everything it looks at.
+    fn from(files: Vec<ProviderFile>) -> Self {
+        ProviderSearch { files, cut_short: false }
+    }
+}
+
+/// The import dialog's list of a provider's files.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FoundFiles {
+    pub files: Vec<FoundFile>,
+    /// The provider stopped looking before the end: a file it holds may be missing from the list.
+    pub cut_short: bool,
+}
+
 /// A provider's file as the import dialog lists it: with PDT's record of it, when PDT has one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

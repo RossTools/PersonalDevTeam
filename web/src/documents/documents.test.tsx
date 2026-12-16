@@ -33,6 +33,12 @@ const providers: DocumentProvidersView = {
   folder: '/data/documents',
 };
 
+/** A file a provider's search found. */
+const found = (reference: string, title: string, over: object = {}) => ({
+  reference, title, kind: 'doc', url: null, version: null, modified: null, documentId: null, ticketIds: [], ...over,
+});
+/** A provider's search that found nothing. */
+const noFiles = { files: [], cutShort: false };
 const project = { id: 'p1', name: 'PDT', key: 'PDT', repoPath: '/r', baseBranch: 'main', createdAt: 0, kind: 'repo' };
 
 function doc(id: string, title: string, over: Partial<Document> = {}): Document {
@@ -553,7 +559,7 @@ describe('documents', () => {
     const calls = stubApi({
       'GET /api/ui/token': { token: 'ui' },
       'GET /api/documents/providers': { ...providers, providers: [drive], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [],
+      'GET /api/documents/providers/drive/files': noFiles,
       'GET /api/drive/accounts': [
         { connectionId: 'c1', name: 'Work', signedIn: true, email: 'me@work.com', hasClient: true, builtIn: true, agents: false, picker: true, note: null },
         { connectionId: 'c2', name: 'Home', signedIn: false, email: null, hasClient: true, builtIn: true, agents: false, picker: true, note: null },
@@ -574,7 +580,7 @@ describe('documents', () => {
     stubApi({
       'GET /api/ui/token': { token: 'ui' },
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [],
+      'GET /api/documents/providers/drive/files': noFiles,
       'GET /api/drive/accounts': [
         { connectionId: 'c1', name: 'Work', signedIn: true, email: 'me@work.com', hasClient: true, builtIn: true, agents: false, picker: true, note: null },
       ],
@@ -589,7 +595,7 @@ describe('documents', () => {
     const picker = { label: 'Browse the drive', module: '/api/drive/picker.js', accounts: '/api/drive/accounts', help: 'Sign in to pick.' };
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [],
+      'GET /api/documents/providers/drive/files': noFiles,
       'GET /api/drive/accounts': [],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -611,7 +617,7 @@ describe('documents', () => {
   it('a built-in account in a build without the picker hears so, and is never asked for a key', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [],
+      'GET /api/documents/providers/drive/files': noFiles,
       'GET /api/drive/accounts': [account({})],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -628,7 +634,7 @@ describe('documents', () => {
     const conn = { id: 'c1', name: 'Work', kind: 'drive', url: '', config: { clientId: 'cid' }, hasSecret: true, createdAt: 0, updatedAt: 0 };
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [],
+      'GET /api/documents/providers/drive/files': noFiles,
       'GET /api/drive/accounts': [account({ builtIn: false })],
       'GET /api/connections': [conn],
       'GET /api/connections/kinds': [{ id: 'drive', label: 'Drive account', plural: 'Drive accounts', setup: '', description: '', fields: [{ key: 'apiKey', label: 'Picker API key', optional: true }] }],
@@ -646,7 +652,7 @@ describe('documents', () => {
     vi.spyOn(pickerModules, 'load').mockResolvedValue({ pick });
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [],
+      'GET /api/documents/providers/drive/files': noFiles,
       'GET /api/drive/accounts': [account({ picker: true })],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -664,7 +670,7 @@ describe('documents', () => {
   it('under the files found, says what the search misses and that the picker has the rest', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [foundFile],
+      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false },
       'GET /api/drive/accounts': [account({ picker: true })],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -674,7 +680,7 @@ describe('documents', () => {
   it('under the files found, says only what the search misses when no account opens the picker', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [foundFile],
+      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false },
       'GET /api/drive/accounts': [account({})],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -686,7 +692,7 @@ describe('documents', () => {
   it('a provider without a search note adds no line under its files', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: { ...textPicker, searchNote: null } }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [foundFile],
+      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false },
       'GET /api/drive/accounts': [account({})],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -708,11 +714,30 @@ describe('documents', () => {
   it('the local folder says what it lists, and that a .csv is dropped below', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }], default: 'local' },
-      'GET /api/documents/providers/local/files': [],
+      'GET /api/documents/providers/local/files': noFiles,
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
     expect(await screen.findByText(/Docs \(\.md\) and sheets \(\.xlsx\) in the folder and its subfolders/)).toBeInTheDocument();
     expect(screen.getByText('/data/documents')).toBeInTheDocument();
+  });
+
+  it('a local search that stopped before the end says so, and points at the drop zone', async () => {
+    stubApi({
+      'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }], default: 'local' },
+      'GET /api/documents/providers/local/files': { files: [found('r1', 'Release plan')], cutShort: true },
+    });
+    renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
+    expect(await screen.findByText(/PDT stopped looking before the end.*Drop a file below to bring in one not listed/)).toBeInTheDocument();
+  });
+
+  it('a search that went through everything says nothing of it', async () => {
+    stubApi({
+      'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }], default: 'local' },
+      'GET /api/documents/providers/local/files': { files: [found('r1', 'Release plan')], cutShort: false },
+    });
+    renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
+    await screen.findByText('Release plan');
+    expect(screen.queryByText(/PDT stopped looking/)).toBeNull();
   });
 
   it('the provider block names the account, and with several the browse button is a menu of them', async () => {
@@ -720,7 +745,7 @@ describe('documents', () => {
     vi.spyOn(pickerModules, 'load').mockResolvedValue({ pick });
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': [],
+      'GET /api/documents/providers/drive/files': noFiles,
       'GET /api/drive/accounts': [account({ picker: true }), account({ connectionId: 'c2', name: 'Home', email: 'me@home.com', picker: true })],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -735,8 +760,8 @@ describe('documents', () => {
   it('several providers are a segmented control', async () => {
     const calls = stubApi({
       'GET /api/documents/providers': { ...providers, providers: [providers.providers[0], { id: 'more', label: 'More', capabilities: all, picker: null }] },
-      'GET /api/documents/providers/fake/files': [],
-      'GET /api/documents/providers/more/files': [],
+      'GET /api/documents/providers/fake/files': noFiles,
+      'GET /api/documents/providers/more/files': noFiles,
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
     const group = await screen.findByRole('radiogroup', { name: 'Provider' });
@@ -745,19 +770,16 @@ describe('documents', () => {
   });
 
   it('rows show the kind, when they were edited, whether PDT has them and a link; the one importing spins', async () => {
-    const found = (reference: string, title: string, over: object = {}) => ({
-      reference, title, kind: 'doc', url: null, version: null, modified: null, documentId: null, ticketIds: [], ...over,
-    });
     let finish: (d: Document) => void = () => {};
     const onImported = vi.fn();
     const calls = stubApi({
       'GET /api/documents/providers': providers,
       'GET /api/projects': [project],
-      'GET /api/documents/providers/fake/files': [
+      'GET /api/documents/providers/fake/files': { cutShort: false, files: [
         found('r1', 'Release plan', { modified: Date.now() - 2 * 3_600_000 }),
         found('r2', 'Launch checklist', { documentId: 'd2', ticketIds: ['t9'], url: 'https://example.com/r2' }),
         found('r3', 'Runner costs', { kind: 'sheet', documentId: 'd3', ticketIds: ['other'] }),
-      ],
+      ] },
       'POST /api/documents/import': () => new Promise<Document>((resolve) => { finish = resolve; }),
     });
     renderWithQuery(<ImportDocumentDialog ticket={{ id: 't9', key: 'PDT-9', projectId: 'p1' }} onClose={() => {}} onImported={onImported} />);
@@ -786,7 +808,7 @@ describe('documents', () => {
     const calls = stubApi({
       'GET /api/documents/providers': providers,
       'GET /api/projects': [project],
-      'GET /api/documents/providers/fake/files': [],
+      'GET /api/documents/providers/fake/files': noFiles,
     });
     renderWithQuery(<ImportDocumentDialog projectId="p1" onClose={() => {}} onImported={() => {}} />);
     await screen.findByRole('dialog', { name: 'Import a document' });
@@ -805,7 +827,7 @@ describe('documents', () => {
     const onImported = vi.fn();
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [...providers.providers, { id: 'local', label: 'Local', capabilities: all, picker: null }] },
-      'GET /api/documents/providers/fake/files': [],
+      'GET /api/documents/providers/fake/files': noFiles,
     });
     const upload = vi.spyOn(api, 'uploadDocument').mockResolvedValue({ document: doc('d5', 'Q4 plan', { kind: 'sheet' }), dropped: [] });
     renderWithQuery(<ImportDocumentDialog projectId="p1" onClose={() => {}} onImported={onImported} />);
@@ -824,7 +846,7 @@ describe('documents', () => {
   it('the local folder says what it lists, and that a .csv is dropped', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }], default: 'local' },
-      'GET /api/documents/providers/local/files': [],
+      'GET /api/documents/providers/local/files': noFiles,
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
     expect(await screen.findByText(/in the folder and its subfolders\. Drop a \.csv below/)).toBeInTheDocument();
@@ -832,7 +854,7 @@ describe('documents', () => {
   });
 
   it('without the local provider there is no drop zone', async () => {
-    stubApi({ 'GET /api/documents/providers': providers, 'GET /api/documents/providers/fake/files': [] });
+    stubApi({ 'GET /api/documents/providers': providers, 'GET /api/documents/providers/fake/files': noFiles });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
     await screen.findByText('No files PDT can open yet');
     expect(screen.queryByText('From your computer')).toBeNull();
