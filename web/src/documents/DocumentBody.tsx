@@ -5,7 +5,7 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BarChart3 } from 'lucide-react';
-import { EmptyState, SegmentedControl, Skeleton } from '@ui';
+import { EmptyState, SegmentedControl, Skeleton, useStoredState } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { CommentAnchor } from '../api/gen/CommentAnchor';
 import type { DocumentContent } from '../api/gen/DocumentContent';
@@ -199,7 +199,7 @@ export function DocumentBody({ id, providerLabel, className, onSheet }: {
   }, [qc, id, updatedAt]);
   const changed = useChangedCells(content.data?.content);
   const embed = content.data?.embedUrl ?? null;
-  const [view, setView] = useState<View>(() => (localStorage.getItem(VIEW_KEY) === 'pdt' ? 'pdt' : 'live'));
+  const [view, pickView] = useStoredState<View>(VIEW_KEY, (v) => (v === 'pdt' ? v : undefined), 'live');
   const live = embed !== null && view === 'live';
   // Edits made at the provider (in its own editor) don't pass through PDT: its version says when to read again. The
   // embedded editor follows them itself, and a provider without one is only changed through PDT (`updatedAt`).
@@ -211,10 +211,6 @@ export function DocumentBody({ id, providerLabel, className, onSheet }: {
       void qc.invalidateQueries({ queryKey: documentKeys.content(id) });
     }
   }, [qc, id, nowVersion, shownVersion]);
-  const pickView = (v: View) => {
-    localStorage.setItem(VIEW_KEY, v);
-    setView(v);
-  };
 
   if (content.isPending) return <Skeleton lines={6} label="Reading the document" className={className} />;
   if (content.isError) return <LoadError what="The document" error={content.error} onRetry={() => void content.refetch()} className={className} />;

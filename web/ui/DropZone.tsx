@@ -2,6 +2,7 @@ import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { Upload } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { Button } from './Button';
+import { useFilePicker } from './lib/filePicker';
 
 /** A file being dragged: its name when the browser says (most say only on drop), and its type ("text/csv", or ""). */
 export interface FileDrag {
@@ -103,7 +104,7 @@ export function DropZone({
   const off = disabled || pending;
   const own = useFileDrop(onFile, off || drop !== undefined);
   const drag = (drop ?? own).drag;
-  const input = useRef<HTMLInputElement>(null);
+  const picker = useFilePicker({ accept, onFiles: ([f]) => onFile(f) });
   return (
     <div
       data-slot="drop-zone"
@@ -121,22 +122,11 @@ export function DropZone({
         {drag ? (describe?.(drag) ?? 'Drop to import it') : children}
       </span>
       {!drag && (
-        <Button variant="secondary" size="sm" pending={pending} disabled={disabled} onClick={() => input.current?.click()}>
+        <Button variant="secondary" size="sm" pending={pending} disabled={disabled} onClick={picker.open}>
           {chooseLabel}
         </Button>
       )}
-      <input
-        ref={input}
-        type="file"
-        accept={accept}
-        aria-label="File to import"
-        className="hidden"
-        onChange={(e) => {
-          const f = e.target.files?.[0];
-          e.target.value = '';
-          if (f) onFile(f);
-        }}
-      />
+      {picker.input}
     </div>
   );
 }

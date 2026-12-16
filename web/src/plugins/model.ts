@@ -74,20 +74,5 @@ export function stuckOn(p: Plugin): string | null {
 
 export type PluginLayout = 'cards' | 'list';
 
-const LAYOUT_KEY = 'pdt.plugins.layout';
-
-export function loadLayout(): PluginLayout {
-  try {
-    return localStorage.getItem(LAYOUT_KEY) === 'list' ? 'list' : 'cards';
-  } catch {
-    return 'cards';
-  }
-}
-
-export function storeLayout(l: PluginLayout) {
-  try {
-    localStorage.setItem(LAYOUT_KEY, l);
-  } catch {
-    // Storage blocked (private window): the choice lasts for this page only.
-  }
-}
+/** The layout picked in this browser (Cards at first). */
+export const LAYOUT_KEY = 'pdt.plugins.layout';

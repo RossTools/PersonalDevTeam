@@ -291,3 +291,18 @@ describe('query rules', () => {
     ]);
   });
 });
+
+describe('shared helpers', () => {
+  it('keeps choices in this browser with ui/lib/storage.ts, never localStorage by hand', () => {
+    // readStored/writeStored/useStoredState read blocked storage and unreadable values as the fallback.
+    expect(offenders(/\blocalStorage\.(getItem|setItem|removeItem)\b/, (p) => p !== 'ui/lib/storage.ts')).toEqual([]);
+  });
+
+  it('opens the file picker with useFilePicker, never a hand-made <input type="file">', () => {
+    expect(offenders(/type=["']file["']/, (p) => p !== 'ui/lib/filePicker.tsx')).toEqual([]);
+  });
+
+  it('reads a callback prop from an effect through useLatest, never a ref assigned in render', () => {
+    expect(offenders(/^\s*\w+\.current = on[A-Z]\w*;$/)).toEqual([]);
+  });
+});

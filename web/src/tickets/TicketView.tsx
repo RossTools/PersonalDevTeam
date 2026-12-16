@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Play } from 'lucide-react';
-import { Banner, Button, DiffStat, EmptyState, MenuButton, Skeleton, TabPanel, Tabs, useConfirm, ViewHeader } from '@ui';
+import { Banner, Button, DiffStat, EmptyState, MenuButton, Skeleton, TabPanel, Tabs, useConfirm, useStoredState, ViewHeader } from '@ui';
 import type { Ticket } from '../api/gen/Ticket';
 import { BranchChip } from '../common/BranchChip';
 import { PriorityIcon } from '../common/PriorityIcon';
@@ -42,25 +42,8 @@ const HUB_TABS: { id: HubTab; label: string }[] = [
 const SECTION_KEY = (ticketId: string) => `pdt.ticket.section.${ticketId}`;
 
 /** The section last shown for a ticket on this browser (Overview the first time). */
-export function useSection(ticketId: string): [HubTab, (t: HubTab) => void] {
-  const [tab, setTab] = useState<HubTab>(() => {
-    try {
-      const v = localStorage.getItem(SECTION_KEY(ticketId));
-      return HUB_TABS.some((t) => t.id === v) ? (v as HubTab) : 'overview';
-    } catch {
-      return 'overview';
-    }
-  });
-  const set = (t: HubTab) => {
-    setTab(t);
-    try {
-      localStorage.setItem(SECTION_KEY(ticketId), t);
-    } catch {
-      // Storage blocked: remembered for this page only.
-    }
-  };
-  return [tab, set];
-}
+export const useSection = (ticketId: string) =>
+  useStoredState<HubTab>(SECTION_KEY(ticketId), (v) => HUB_TABS.find((t) => t.id === v)?.id, 'overview');
 
 /**
  * Overview · Conversation · Changes (with the branch's diff size) and the stage stepper on the same row, and what each

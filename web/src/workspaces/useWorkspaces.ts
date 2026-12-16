@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { useQueries, useQuery, useQueryClient, type Query, type QueryClient } from '@tanstack/react-query';
-import { useConfirm, type ConfirmOptions, type Status } from '@ui';
+import { useConfirm, useStoredState, type ConfirmOptions, type Status } from '@ui';
 import { api } from '../api/client';
 import type { Activity } from '../api/gen/Activity';
 import type { Project } from '../api/gen/Project';
@@ -27,22 +27,12 @@ import { POLL } from '../common/poll';
 
 const STORAGE_KEY = 'pdt.workspaces.current';
 
-function loadChoice(): CurrentChoice {
-  try {
-    const v = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? 'null');
-    if (v && typeof v === 'object' && typeof v.tabs === 'object') return { workspaceId: v.workspaceId ?? null, tabs: v.tabs ?? {} };
-  } catch {
-    // Unreadable or blocked storage: start from the first workspace.
-  }
-  return { workspaceId: null, tabs: {} };
-}
+const NO_CHOICE: CurrentChoice = { workspaceId: null, tabs: {} };
 
-function saveChoice(c: CurrentChoice) {
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(c));
-  } catch {
-    // Storage blocked (private window): the choice lasts for this page only.
-  }
+function parseChoice(raw: string): CurrentChoice | undefined {
+  const v = JSON.parse(raw);
+  if (v && typeof v === 'object' && typeof v.tabs === 'object') return { workspaceId: v.workspaceId ?? null, tabs: v.tabs ?? {} };
+  return undefined;
 }
 
 /** What the UI needs to show an item in a tab or the tree. */
@@ -234,14 +224,7 @@ export function useWorkspaces(routed?: RoutedChoice) {
     [everyInfo, workspaces],
   );
 
-  const [stored, setChoiceState] = useState<CurrentChoice>(loadChoice);
-  const setChoice = useCallback((f: (c: CurrentChoice) => CurrentChoice) => {
-    setChoiceState((c) => {
-      const next = f(c);
-      saveChoice(next);
-      return next;
-    });
-  }, []);
+  const [stored, setChoice] = useStoredState(STORAGE_KEY, parseChoice, NO_CHOICE, JSON.stringify);
   const routedWs = routed?.workspaceId ?? null;
   const routedTab = routed?.tabId ?? null;
   const choice: CurrentChoice = useMemo(

@@ -130,6 +130,13 @@
 - **Downloads.** A link that saves a file is `<Link download>`, or a `Button`/`IconButton` with `href` and `download`,
   never a raw `<a download>`. An action that makes the file first (a Blob, an export from a menu) calls
   `download(urlOrBlob, name?)`.
+- **Shared hooks.** A choice kept in this browser (a layout, a collapsed panel, a width) is `useStoredState(key,
+  parse, fallback, serialize?)`, or `readStored`/`writeStored` outside React (`lib/storage.ts`): blocked storage and an
+  unreadable value read as the fallback. A button that picks files renders `useFilePicker({ accept, multiple, onFiles })`'s
+  hidden `input` and calls its `open` (`lib/filePicker.tsx`). A callback prop called from an effect or a listener goes
+  through `useLatest(onX)` (`lib/latest.ts`), never a ref assigned in render. All from `@ui`; `src/lint.test.ts` fails on
+  `localStorage` or `type="file"` elsewhere. Markdown shown as a one-line preview goes through
+  `web/src/common/markdownText.ts` (`plainLines`, `firstPlainLine`, `lastPlainLine`).
 - **Small buttons.** A list's row actions (Undo, Unsnooze, Mark all read) are `Button size="xs"`: 24px with small text,
   44px on touch. Nothing is shorter than `h-control-sm`.
 - **Dates.** `Calendar` (a month to pick a day from: Monday first, ‹ › to page, arrows move, Enter picks) takes and

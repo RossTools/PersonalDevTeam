@@ -217,27 +217,19 @@ export const READY_TO_START: SavedFilter = {
   filters: { ...DEFAULT_FILTERS, stages: ['ready'], blocked: false, conflicts: false },
 };
 
-const SAVED_KEY = 'pdt.tickets.savedFilters';
+/** The user's saved filters, kept in this browser. */
+export const SAVED_KEY = 'pdt.tickets.savedFilters';
 
-export function loadSavedFilters(): SavedFilter[] {
-  try {
-    const v = JSON.parse(localStorage.getItem(SAVED_KEY) ?? '[]');
-    if (!Array.isArray(v)) return [];
-    return v
-      .filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string' && x.filters && typeof x.filters === 'object' && !x.builtin)
-      .map((x) => ({ id: x.id, name: x.name, projectId: x.projectId ?? null, filters: normaliseFilters(x.filters) }));
-  } catch {
-    return [];
-  }
+/** The stored saved filters, read back (the built-in one isn't stored). */
+export function parseSavedFilters(raw: string): SavedFilter[] | undefined {
+  const v: unknown = JSON.parse(raw);
+  if (!Array.isArray(v)) return undefined;
+  return v
+    .filter((x) => x && typeof x.id === 'string' && typeof x.name === 'string' && x.filters && typeof x.filters === 'object' && !x.builtin)
+    .map((x) => ({ id: x.id, name: x.name, projectId: x.projectId ?? null, filters: normaliseFilters(x.filters) }));
 }
 
-export function storeSavedFilters(list: SavedFilter[]) {
-  try {
-    localStorage.setItem(SAVED_KEY, JSON.stringify(list.filter((f) => !f.builtin)));
-  } catch {
-    // Storage blocked (private window): saved filters last for this page only.
-  }
-}
+export const serializeSavedFilters = (list: SavedFilter[]) => JSON.stringify(list.filter((f) => !f.builtin));
 
 // ---------------------------------------------------------------------------------------------------------------
 // Links and the timeline

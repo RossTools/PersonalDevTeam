@@ -130,14 +130,12 @@ export const earlier = (sessions: PmSessionInfo[]) => {
  */
 export const resetting = (info: PmSessionInfo) => info.open && info.rotation !== 'none' && info.reason === 'reset';
 
-/** A journal's first line, for list rows. */
 /** Where a conversation is held besides PDT, for its list row and header (PDT-304: a chat plugin's DMs): `via` is the
  * plugin's id, named as Settings → Plugins names it. */
 export function useViaLabel() {
   const plugins = usePlugins();
   return (info: PmSessionInfo) => (info.via ? `via ${plugins.data?.find((p) => p.id === info.via)?.label ?? info.via}` : null);
 }
-export const firstLine = (text: string | null) => (text ?? '').split('\n').find((l) => l.trim())?.replace(/^#+\s*/, '') ?? '';
 
 /**
  * Whether a PM conversation has a reply the user hasn't seen (PDT-145): its turn ended since they last looked, it

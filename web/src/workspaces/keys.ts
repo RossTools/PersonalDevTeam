@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { useLatest } from '@ui/lib/latest';
 import { chordKeyOf, MODIFIER_KEYS } from '../keymap/combo';
 import { chordShortcut, directShortcut, getKeymap, isPrefixPress, isRecording } from '../keymap/keymap';
 import type { KeyAction } from '../keymap/shortcuts';
@@ -29,10 +30,9 @@ export function runPrefixKey(key: string): boolean {
  */
 export function usePrefixKeys(onAction: (a: KeyAction) => void) {
   const armed = useRef(false);
-  const handler = useRef(onAction);
-  handler.current = onAction;
+  const handler = useLatest(onAction);
   useEffect(() => {
-    const run = (a: KeyAction) => handler.current(a);
+    const run = (a: KeyAction) => handler(a);
     current = run;
     const onKey = (e: KeyboardEvent) => {
       // Settings is recording a key: it wants the key, not what it does.
@@ -49,7 +49,7 @@ export function usePrefixKeys(onAction: (a: KeyAction) => void) {
         e.stopPropagation();
         const key = chordKeyOf(e);
         const action = key ? chordAction(key) : null;
-        if (action) handler.current(action);
+        if (action) handler(action);
         return;
       }
       if (isPrefixPress(km, e)) {
@@ -63,7 +63,7 @@ export function usePrefixKeys(onAction: (a: KeyAction) => void) {
         // A held key's repeats stay hidden from the terminal, but only tab stepping runs again.
         e.preventDefault();
         e.stopPropagation();
-        if (!e.repeat || direct.repeats) handler.current(direct.action);
+        if (!e.repeat || direct.repeats) handler(direct.action);
       }
     };
     window.addEventListener('keydown', onKey, true);
