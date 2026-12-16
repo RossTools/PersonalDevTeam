@@ -4,12 +4,13 @@
 //! closed.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use crate::sessions::{CreateSession, create_session};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::conversation::{PermissionMode, SessionMode};
 use pdt_core::parts::TicketParent;
@@ -86,7 +87,7 @@ impl Drop for Making {
 /// `POST /api/tickets/{id}/start`.
 pub(crate) async fn start(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: axum::http::HeaderMap,
     payload: Result<Json<StartTicket>, JsonRejection>,
 ) -> Result<(StatusCode, Json<StartResult>), ApiError> {
@@ -510,7 +511,7 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
 /// tab opens after the ticket's (else at the end of the project's workspace).
 pub(crate) async fn start_agent(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<AttemptAgent>, JsonRejection>,
 ) -> Result<(StatusCode, Json<pdt_core::session::Session>), ApiError> {
     let Json(input) = payload?;
@@ -784,7 +785,10 @@ async fn open_tabs(
 /// `POST /api/attempts/{id}/abandon`: stops the ticket's work and ends the attempt (PDT-159: its runs are cancelled
 /// and its sessions stop), then winds it down as Won't do does (PDT-339): its pull request closes and the worktree,
 /// branch and workspace go as the project says, when nothing would be lost. Abandoning an ended attempt changes nothing.
-pub(crate) async fn abandon(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn abandon(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     let info = st.store.get_attempt(&id).await?.or_404("attempt")?;
     if info.attempt.state == AttemptState::Active {
         let (st, ticket, attempt) = (st.clone(), info.ticket_id.clone(), info.attempt.id.clone());
@@ -807,7 +811,10 @@ pub(crate) async fn abandon(State(st): State<AppState>, Path(id): Path<String>) 
 
 /// `POST /api/attempts/{id}/clean-up`: the Clean up action on an ended attempt whose worktree was kept (PDT-339):
 /// removes the worktree (uncommitted changes and all), the branch (and PDT's copy on the remote) and the workspace.
-pub(crate) async fn clean_up(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn clean_up(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     let info = st.store.get_attempt(&id).await?.or_404("attempt")?;
     if info.attempt.state == AttemptState::Active {
         return Err(ApiError::conflict(codes::ATTEMPT_ACTIVE, "the attempt is still active; abandon it first"));
@@ -851,7 +858,10 @@ pub(crate) async fn close_attempt(
 }
 
 /// `POST /api/tickets/{id}/check-merge`: merge detection for the ticket's active attempt, now.
-pub(crate) async fn check_merge(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn check_merge(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     st.store.get_ticket_summary(&id).await?.or_404("ticket")?;
     if let Some(info) = st.store.active_attempt(&id).await? {
         crate::github::refresh_attempt(&st, &info).await;
@@ -1074,7 +1084,7 @@ async fn outside_ticket(st: &AppState, t: &pdt_core::ticket::TicketSummary, sess
 /// its next run tries it again.
 pub(crate) async fn retry_auto_start(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Ticket>, ApiError> {
     crate::overlap::load_ticket(&st, &id).await?;
     crate::scheduler::forget_failed_start(&st, &id);

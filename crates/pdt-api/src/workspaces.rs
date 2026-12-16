@@ -1,11 +1,12 @@
 //! Workspace and tab routes.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::workspace::{
     NewWorkspace, OpenTab, Tab, TabItem, TabPatch, TabPlacement, Workspace, WorkspacePatch, valid_workspace_name,
@@ -39,7 +40,7 @@ pub(crate) async fn create(
 
 pub(crate) async fn update(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<WorkspacePatch>, JsonRejection>,
 ) -> Result<Json<Workspace>, ApiError> {
     let Json(patch) = payload?;
@@ -65,7 +66,7 @@ pub(crate) struct RemoveQuery {
 
 pub(crate) async fn remove(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<RemoveQuery>,
 ) -> Result<StatusCode, ApiError> {
     match st.store.delete_workspace(&id, q.close_tabs).await? {
@@ -88,7 +89,7 @@ async fn item_exists(st: &AppState, item: &TabItem) -> Result<bool, ApiError> {
 
 pub(crate) async fn open_tab(
     State(st): State<AppState>,
-    Path(workspace_id): Path<String>,
+    ApiPath(workspace_id): ApiPath<String>,
     payload: Result<Json<OpenTab>, JsonRejection>,
 ) -> Result<Json<Tab>, ApiError> {
     let Json(input) = payload?;
@@ -106,7 +107,7 @@ pub(crate) async fn open_tab(
 
 pub(crate) async fn update_tab(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<TabPatch>, JsonRejection>,
 ) -> Result<Json<Tab>, ApiError> {
     let Json(patch) = payload?;
@@ -117,7 +118,10 @@ pub(crate) async fn update_tab(
 
 /// Closes a tab. A session or run tab also stops and removes what it shows, so nothing is left without a tab (PDT-28);
 /// a ticket or changes tab only closes. If the item cannot be stopped the tab stays open.
-pub(crate) async fn close_tab(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn close_tab(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     let tab = st.store.get_tab(&id).await?.or_404("tab")?;
     if let Some(sid) = &tab.session_id {
         crate::sessions::stop_and_remove(&st, sid).await?;

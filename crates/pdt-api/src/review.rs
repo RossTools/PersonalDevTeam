@@ -7,13 +7,14 @@
 
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::forge::ProjectForge;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::{HeaderMap, StatusCode};
 use pdt_core::brand::SHORT_NAME;
 use pdt_core::conversation::SessionMode;
@@ -106,7 +107,10 @@ fn to_status(s: pdt_git::FileStatus) -> ChangeStatus {
 }
 
 /// `GET /api/worktrees/{id}/changes`.
-pub(crate) async fn changes(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Changes>, ApiError> {
+pub(crate) async fn changes(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Changes>, ApiError> {
     let (wt, project, attempt, remote) = load(&st, &id).await?;
     let (base, fallback) = base_of(&wt, &project, attempt.as_ref());
     let (merge_base, head, dirty, files) = match &remote {
@@ -163,7 +167,7 @@ fn side_text(bytes: Option<Vec<u8>>) -> (Option<String>, bool, bool) {
 /// `GET /api/worktrees/{id}/changes/file?path=&oldPath=`.
 pub(crate) async fn file(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<FileQuery>,
 ) -> Result<Json<FileSides>, ApiError> {
     let (wt, project, attempt, remote) = load(&st, &id).await?;
@@ -224,7 +228,7 @@ pub(crate) fn sides_at(
 /// `GET /api/worktrees/{id}/comments`.
 pub(crate) async fn list_comments(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<ReviewComment>>, ApiError> {
     st.store.get_worktree(&id).await?.or_404("worktree")?;
     Ok(Json(st.store.list_review_comments(&id).await?))
@@ -244,7 +248,7 @@ fn check_body(body: &str) -> Result<String, ApiError> {
 /// `POST /api/worktrees/{id}/comments`: a new draft. A reply takes its thread root's anchor.
 pub(crate) async fn create_comment(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<NewReviewComment>, JsonRejection>,
 ) -> Result<(StatusCode, Json<ReviewComment>), ApiError> {
     let Json(input) = payload?;
@@ -321,7 +325,7 @@ fn sent_already() -> ApiError {
 /// `PATCH /api/review-comments/{id}`: a draft's text, a thread's resolved state.
 pub(crate) async fn update_comment(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<ReviewCommentPatch>, JsonRejection>,
 ) -> Result<Json<ReviewComment>, ApiError> {
     let Json(patch) = payload?;
@@ -345,7 +349,10 @@ pub(crate) async fn update_comment(
 }
 
 /// `DELETE /api/review-comments/{id}`: drafts only (a root's replies go with it).
-pub(crate) async fn delete_comment(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn delete_comment(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<StatusCode, ApiError> {
     let c = get_comment(&st, &id).await?;
     if c.sent_at.is_some() {
         return Err(sent_already());
@@ -397,7 +404,7 @@ async fn deliver(st: &AppState, session: &Session, text: &str) -> Result<(), Api
 /// `POST /api/worktrees/{id}/feedback`: every draft in one message to the coder session; the drafts become sent.
 pub(crate) async fn feedback(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<FeedbackResult>, ApiError> {
     let wt = st.store.get_worktree(&id).await?.or_404("worktree")?;
     let attempt = st.store.attempt_for_worktree(&id).await?;
@@ -438,7 +445,10 @@ async fn load_attempt(st: &AppState, id: &str) -> Result<AttemptInfo, ApiError> 
 }
 
 /// `POST /api/attempts/{id}/approve`: records the approval at the branch's head.
-pub(crate) async fn approve(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Ticket>, ApiError> {
+pub(crate) async fn approve(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Ticket>, ApiError> {
     let info = load_attempt(&st, &id).await?;
     if info.attempt.state != AttemptState::Active {
         return Err(ApiError::conflict(codes::ATTEMPT_INACTIVE, "this attempt has ended"));
@@ -631,7 +641,7 @@ pub(crate) fn merge_check_in(
 /// `GET /api/attempts/{id}/merge`.
 pub(crate) async fn merge_preview(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<MergePreview>, ApiError> {
     let info = load_attempt(&st, &id).await?;
     Ok(Json(preview(&st, &info, None).await?))
@@ -675,7 +685,7 @@ impl Refusal {
 /// `POST /api/attempts/{id}/merge`: merges locally (the attempt ends as merged) or turns on auto-merge for its PR.
 pub(crate) async fn merge(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     headers: HeaderMap,
     ApiBytes(body): ApiBytes,
 ) -> Result<Json<MergeResult>, ApiError> {
@@ -1104,7 +1114,7 @@ async fn expected_ci(
 /// resolve the conflicts, or open a pull request (a project that merges through them).
 pub(crate) async fn ask_agent(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<FeedbackResult>, ApiError> {
     let info = load_attempt(&st, &id).await?;
     let p = preview(&st, &info, None).await?;

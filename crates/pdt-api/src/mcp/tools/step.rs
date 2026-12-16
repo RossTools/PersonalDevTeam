@@ -189,7 +189,7 @@ fn who(e: &TicketEvent) -> Value {
 async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     let st = cx.st;
     let Json(ticket) =
-        crate::tickets::get_one(State(st.clone()), axum::extract::Path(id.to_string())).await.map_err(api)?;
+        crate::tickets::get_one(State(st.clone()), crate::extract::ApiPath(id.to_string())).await.map_err(api)?;
     let fence = pdt_core::fence::Outside::new();
     let mut untrusted = Default::default();
     let (comments, fenced_comments) = comments_of(st, id, &fence, &mut untrusted).await?;

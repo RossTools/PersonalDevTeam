@@ -1,7 +1,7 @@
 //! Extractors that refuse a request as an [`ApiError`] (JSON `{code, message}`), where axum's own answer in plain text.
 //!
 //! Handlers take these, or `Result<Json<T>, JsonRejection>` when they treat a missing body themselves; the test below
-//! keeps bare `Json`, `Query`, `Bytes` and typed `Path` out of handler signatures.
+//! keeps axum's `Json`, `Query`, `Bytes` and `Path` out of handler signatures.
 
 use crate::error::{ApiError, codes};
 use axum::body::Bytes;
@@ -18,7 +18,7 @@ pub struct ApiJson<T>(pub T);
 /// A query string: 400 `invalid_input` naming the field that did not parse.
 pub struct ApiQuery<T>(pub T);
 
-/// Path segments parsed as more than a string (a version number): 400 `invalid_input` when one does not parse.
+/// Path segments: 400 `invalid_input` when one does not parse (a version number) or isn't UTF-8 once decoded.
 pub struct ApiPath<T>(pub T);
 
 /// A raw body (an upload, a relayed request): 413 `too_large` past the route's `DefaultBodyLimit`, 400 `invalid_input`
@@ -114,6 +114,12 @@ mod tests {
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], "invalid_input");
 
+        // A string segment that isn't UTF-8 once decoded.
+        let app = app.route("/s/{v}", get(|ApiPath(_): ApiPath<String>| async {}));
+        let (status, body) = refusal(app.clone(), Request::get("/s/%FF").body(Body::empty()).unwrap()).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert_eq!(body["code"], "invalid_input");
+
         let json = |b: &'static str| {
             Request::post("/j").header(header::CONTENT_TYPE, "application/json").body(Body::from(b)).unwrap()
         };
@@ -161,7 +167,8 @@ mod tests {
         assert_eq!(json["message"], bytes["message"]);
     }
 
-    /// Handlers take the extractors above: axum's own `Json`, `Query`, `Bytes` and typed `Path` refuse in plain text.
+    /// Handlers take the extractors above: axum's own `Json`, `Query`, `Bytes` and `Path` refuse in plain text (even
+    /// `Path<String>`, for a segment that isn't UTF-8).
     #[test]
     fn handlers_refuse_in_json() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -173,19 +180,14 @@ mod tests {
             }
         }
         // Split, so this list doesn't match itself.
-        let bare = [concat!("): Json", "<"), concat!("): Query", "<")];
-        let path = concat!("): Path", "<");
+        let bare = [concat!("): Json", "<"), concat!("): Query", "<"), concat!("): Path", "<")];
         let bytes = [concat!(": Bytes", ","), concat!(": Bytes", ")")];
         let mut found = vec![];
         for f in files {
             let text = std::fs::read_to_string(&f).unwrap();
             for (n, line) in text.lines().enumerate() {
                 let line = line.replace("axum::extract::", "").replace("axum::body::", "").replace("axum::", "");
-                let path_typed = line.match_indices(path).any(|(at, _)| {
-                    let ty = &line[at + path.len()..];
-                    !["String>", "(String, String)>"].iter().any(|ok| ty.starts_with(ok))
-                });
-                if bare.iter().chain(&bytes).any(|b| line.contains(b)) || path_typed {
+                if bare.iter().chain(&bytes).any(|b| line.contains(b)) {
                     found.push(format!("{}:{}: {}", f.display(), n + 1, line.trim()));
                 }
             }

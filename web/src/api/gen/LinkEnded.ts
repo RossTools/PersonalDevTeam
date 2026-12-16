@@ -8,4 +8,9 @@ export type LinkEnded = {
  * The other end was told. False: it couldn't be reached, and still lists the project until it finds out (or is
  * removed there too).
  */
-told: boolean, };
+told: boolean, 
+/**
+ * Leave was asked to delete the checkout and couldn't (PDT's log says why): the project is left all the same, and
+ * the folder is still there to delete by hand.
+ */
+checkoutLeft: boolean, };

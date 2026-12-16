@@ -6,9 +6,10 @@
 //! the server opens the browser and keeps the credentials itself; PDT never sees them.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::routes::AppState;
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::StatusCode;
 use pdt_core::acp_agent::{AcpAgentDef, AcpFlavor};
 use pdt_core::acp_registry::{self, RegistryRelease};
@@ -288,7 +289,7 @@ fn builtin_installable(id: &str) -> Result<AcpAgentDef, ApiError> {
 /// `POST /api/host/acp-agents/{id}/install`: installs or updates the program; answers with Settings.
 pub(crate) async fn post_install(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<crate::host::HostSettingsView>, ApiError> {
     let def = builtin_installable(&id)?;
     install(&st, &def).await?;
@@ -325,7 +326,7 @@ fn sign_in_method(flavor: AcpFlavor) -> Option<&'static str> {
 /// finished there (or after about five minutes).
 pub(crate) async fn post_sign_in(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<crate::host::HostSettingsView>, ApiError> {
     let def = builtin_installable(&id)?;
     let Some(method) = sign_in_method(def.flavor) else {

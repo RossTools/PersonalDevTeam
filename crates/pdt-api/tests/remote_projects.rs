@@ -426,7 +426,7 @@ async fn removing_at_either_end_revokes_the_link_at_both() {
     let (owner, remote, p, rp) = paired().await;
     let link = instances(&owner, &p).await["instances"][0]["linkId"].as_str().unwrap().to_string();
     let (s, v) = call(&owner.app, "DELETE", &format!("/api/projects/{p}/remote-instances/{link}"), None).await;
-    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": true})));
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": true, "checkoutLeft": false})));
     let (_, listed) = call(&remote.app, "GET", "/api/remote-projects", None).await;
     assert_eq!(listed, json!([]), "the remote instance was told");
     assert!(remote.state.secrets.get(&format!("project-link:{link}")).unwrap().is_none(), "its key is gone");
@@ -439,7 +439,7 @@ async fn removing_at_either_end_revokes_the_link_at_both() {
     assert_eq!(s, StatusCode::CREATED);
     let rp = v["project"]["id"].as_str().unwrap();
     let (s, v) = call(&remote.app, "DELETE", &format!("/api/remote-projects/{rp}"), None).await;
-    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": true})));
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": true, "checkoutLeft": false})));
     assert!(instances(&owner, &p).await["instances"].as_array().unwrap().is_empty(), "the owner was told");
 }
 
@@ -468,7 +468,7 @@ async fn removing_an_instance_that_is_offline_says_so_and_it_finds_out_later() {
     let link = instances(&owner, &p).await["instances"][0]["linkId"].as_str().unwrap().to_string();
     owner.state.link.set_offline(true);
     let (s, v) = call(&owner.app, "DELETE", &format!("/api/projects/{p}/remote-instances/{link}"), None).await;
-    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": false})), "win-box couldn't be told");
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": false, "checkoutLeft": false})), "win-box couldn't be told");
     assert!(instances(&owner, &p).await["instances"].as_array().unwrap().is_empty());
     assert!(owner.state.secrets.get(&format!("project-link:{link}")).unwrap().is_none(), "the owner's key is gone");
     owner.state.link.set_offline(false);
@@ -484,7 +484,7 @@ async fn removing_an_instance_that_is_offline_says_so_and_it_finds_out_later() {
 
     // Leaving it then has nothing left to tell the owner.
     let (s, v) = call(&remote.app, "DELETE", &format!("/api/remote-projects/{rp}"), None).await;
-    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": true})));
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": true, "checkoutLeft": false})));
     assert_eq!(remote_projects(&remote).await, json!([]));
     assert!(remote.state.secrets.get(&format!("project-link:{link}")).unwrap().is_none(), "win-box's key is gone");
 }
@@ -507,7 +507,7 @@ async fn leaving_while_the_owner_is_offline_says_so_and_its_heartbeats_say_it_le
     let link = instances(&owner, &p).await["instances"][0]["linkId"].as_str().unwrap().to_string();
     remote.state.link.set_offline(true);
     let (s, v) = call(&remote.app, "DELETE", &format!("/api/remote-projects/{rp}"), None).await;
-    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": false})), "studio couldn't be told");
+    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": false, "checkoutLeft": false})), "studio couldn't be told");
     assert_eq!(remote_projects(&remote).await, json!([]));
     assert!(remote.state.secrets.get(&format!("project-link:{link}")).unwrap().is_none(), "win-box's key is gone");
 
@@ -515,7 +515,11 @@ async fn leaving_while_the_owner_is_offline_says_so_and_its_heartbeats_say_it_le
     let i = &instances(&owner, &p).await["instances"][0];
     assert_eq!(i["lastError"], "win-box left the project; remove it here too", "{i}");
     let (s, v) = call(&owner.app, "DELETE", &format!("/api/projects/{p}/remote-instances/{link}"), None).await;
-    assert_eq!((s, &v), (StatusCode::OK, &json!({"told": true})), "win-box no longer has it: nothing to tell");
+    assert_eq!(
+        (s, &v),
+        (StatusCode::OK, &json!({"told": true, "checkoutLeft": false})),
+        "win-box no longer has it: nothing to tell"
+    );
 }
 
 #[tokio::test]

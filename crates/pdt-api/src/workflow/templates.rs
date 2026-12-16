@@ -3,10 +3,11 @@
 
 use super::routes::{body, checked, create_workflow};
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::workflow::api::{Author, Scope, Source, Workflow, WorkflowDetail};
 use pdt_core::workflow::doc::WorkflowDoc;
@@ -418,7 +419,10 @@ pub(crate) async fn list(State(st): State<AppState>) -> Result<Json<Vec<GalleryT
     Ok(Json(out))
 }
 
-pub(crate) async fn get_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Template>, ApiError> {
+pub(crate) async fn get_one(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Template>, ApiError> {
     Ok(Json(find(&st, &id).await?))
 }
 
@@ -478,7 +482,7 @@ fn read_only(t: &Template) -> ApiError {
 
 pub(crate) async fn save(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<TemplateInput>, JsonRejection>,
 ) -> Result<Json<Template>, ApiError> {
     let mut t = find(&st, &id).await?;
@@ -491,7 +495,7 @@ pub(crate) async fn save(
     Ok(Json(t))
 }
 
-pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let t = find(&st, &id).await?;
     if t.builtin {
         return Err(read_only(&t));
@@ -517,7 +521,7 @@ pub struct Instantiate {
 /// `POST /api/workflow-templates/{id}/instantiate`: a new workflow from the template, disabled.
 pub(crate) async fn instantiate(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<Instantiate>, JsonRejection>,
 ) -> Result<(StatusCode, Json<WorkflowDetail>), ApiError> {
     let i = body(payload)?;

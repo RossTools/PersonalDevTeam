@@ -4,10 +4,11 @@
 
 use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::ApiBytes;
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use pdt_core::conversation::composer::MAX_IMAGE_BYTES;
@@ -286,7 +287,7 @@ pub(crate) struct UploadQuery {
 /// to 1 MB).
 pub(crate) async fn upload(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<UploadQuery>,
     ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<TicketAttachment>), ApiError> {
@@ -299,7 +300,7 @@ pub(crate) async fn upload(
 /// `GET /api/tickets/{id}/attachments`: oldest first.
 pub(crate) async fn list(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<TicketAttachment>>, ApiError> {
     let id = ticket_id(&st, &id).await?;
     Ok(Json(st.store.ticket_attachments(&id).await?))
@@ -316,7 +317,7 @@ pub(crate) struct GetQuery {
 /// `?download=1` sends it to be saved under its name.
 pub(crate) async fn get(
     State(st): State<AppState>,
-    Path((id, aid)): Path<(String, String)>,
+    ApiPath((id, aid)): ApiPath<(String, String)>,
     ApiQuery(q): ApiQuery<GetQuery>,
 ) -> Result<Response, ApiError> {
     let id = ticket_id(&st, &id).await?;
@@ -343,7 +344,7 @@ pub(crate) async fn get(
 /// `DELETE /api/tickets/{id}/attachments/{aid}`.
 pub(crate) async fn remove(
     State(st): State<AppState>,
-    Path((id, aid)): Path<(String, String)>,
+    ApiPath((id, aid)): ApiPath<(String, String)>,
 ) -> Result<StatusCode, ApiError> {
     let id = ticket_id(&st, &id).await?;
     let a = st.store.get_ticket_attachment(&id, &aid).await?.or_404("attachment")?;

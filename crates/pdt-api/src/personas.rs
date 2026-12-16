@@ -5,8 +5,8 @@ use crate::error::{ApiError, OrNotFound, codes};
 use crate::extract::{ApiPath, ApiQuery};
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::persona::{
     BUILTIN_PERSONAS, NewPersona, Persona, PersonaAuthor, PersonaDiff, PersonaPatch, PersonaVersion, SavePersona,
@@ -61,14 +61,17 @@ async fn known_agent(st: &AppState, agent: pdt_core::session::AgentKind) -> Resu
     Ok(())
 }
 
-pub(crate) async fn get_one(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Persona>, ApiError> {
+pub(crate) async fn get_one(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Persona>, ApiError> {
     Ok(Json(load(&st, &id).await?))
 }
 
 /// `PUT /api/personas/{id}`: a new version.
 pub(crate) async fn save(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<SavePersona>, JsonRejection>,
 ) -> Result<Json<Persona>, ApiError> {
     let Json(s) = payload?;
@@ -87,7 +90,7 @@ pub(crate) async fn save(
 
 pub(crate) async fn patch(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<PersonaPatch>, JsonRejection>,
 ) -> Result<Json<Persona>, ApiError> {
     let Json(p) = payload?;
@@ -126,7 +129,7 @@ async fn used_by(st: &AppState, p: &Persona) -> Result<Vec<String>, ApiError> {
     Ok(out)
 }
 
-pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn remove(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let p = load(&st, &id).await?;
     if p.builtin.is_some() {
         return Err(ApiError::conflict(codes::BUILTIN_PERSONA, format!("{} is built in: archive it instead", p.name)));
@@ -144,7 +147,7 @@ pub(crate) async fn remove(State(st): State<AppState>, Path(id): Path<String>) -
 
 pub(crate) async fn versions(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<PersonaVersion>>, ApiError> {
     load(&st, &id).await?;
     Ok(Json(st.store.list_persona_versions(&id).await?))
@@ -166,7 +169,7 @@ pub(crate) struct DiffQuery {
 /// `GET /api/personas/{id}/diff?from=&to=`: by default the current version against the one before.
 pub(crate) async fn diff(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<DiffQuery>,
 ) -> Result<Json<PersonaDiff>, ApiError> {
     let p = load(&st, &id).await?;
@@ -180,7 +183,7 @@ pub(crate) async fn diff(
 /// `GET /api/personas/{id}/template` (PDT-100): a built-in persona's current template, for "Load PDT's template".
 pub(crate) async fn template(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
 ) -> Result<Json<pdt_core::persona::PersonaTemplate>, ApiError> {
     let p = load(&st, &id).await?;
     let b = p.builtin.as_deref().and_then(pdt_core::persona::builtin_persona).ok_or_else(|| {

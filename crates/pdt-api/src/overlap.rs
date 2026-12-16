@@ -2,9 +2,10 @@
 //! memory, refreshed every 30 s by pdtd), and the per-ticket overlaps every ticket response and the backlog carry.
 
 use crate::error::ApiError;
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use pdt_core::overlap::{AreaSet, OverlapNews, Participant, compute, compute_for, overlap_news};
 use pdt_core::project::Project;
 use pdt_core::runconfig::ProjectAreas;
@@ -28,7 +29,10 @@ pub(crate) async fn project_areas(st: &AppState, project: &Project) -> ProjectAr
 }
 
 /// `GET /api/projects/{id}/areas`.
-pub(crate) async fn areas(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<ProjectAreas>, ApiError> {
+pub(crate) async fn areas(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<ProjectAreas>, ApiError> {
     let project = st.project(&id).await?;
     Ok(Json(project_areas(&st, &project).await))
 }

@@ -3,11 +3,12 @@
 //! `.git`. Neither reads a whole file into memory.
 
 use crate::error::{ApiError, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::files::{Checkout, FilesQuery, at, checkout_dir, contained, io_err, is_git_name, leads_away, resolve};
 use crate::routes::AppState;
 use axum::body::{Body, Bytes};
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use cap_std::fs::Dir;
@@ -105,7 +106,7 @@ fn name_of(checkout: &std::path::Path, rel: &str) -> String {
 /// to include what `.gitignore` leaves out).
 pub(crate) async fn get(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<DownloadQuery>,
 ) -> Result<Response, ApiError> {
     let how = Download { zip: flag(&q.zip), ignored: flag(&q.ignored), check: flag(&q.check) };

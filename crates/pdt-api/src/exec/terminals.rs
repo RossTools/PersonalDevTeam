@@ -118,16 +118,39 @@ pub(crate) async fn close(st: &AppState, s: &Session) -> Result<(), ApiError> {
 
 /// Types into a remote terminal.
 pub(crate) async fn write(st: &AppState, id: &str, bytes: &[u8]) -> Result<(), pdt_agents::PtyError> {
-    let not_running = || pdt_agents::PtyError::NotRunning(id.to_string());
-    let s = st.store.get_session(id).await.ok().flatten().ok_or_else(not_running)?;
+    use pdt_agents::PtyError;
+    let not_running = || PtyError::NotRunning(id.to_string());
+    // Only a session or instance that is gone means not running; a lookup that failed is said (and logged) as one.
+    let failed = |e: &dyn std::fmt::Display| {
+        tracing::warn!(session = %id, error = %e, "couldn't type into a remote terminal");
+        PtyError::Io(e.to_string())
+    };
+    let s = st.store.get_session(id).await.map_err(|e| failed(&e))?.ok_or_else(not_running)?;
     let on = s.instance.as_ref().ok_or_else(not_running)?;
-    let i = instance(st, &s.project_id, &on.id).await.map_err(|_| not_running())?;
+    let i = match instance(st, &s.project_id, &on.id).await {
+        Ok(i) => i,
+        // The instance left the project, and its terminals with it.
+        Err(e) if e.code() == codes::REMOTE_PROJECT => return Err(not_running()),
+        Err(e) => return Err(failed(&e)),
+    };
     let req = PtyWriteReq { session_id: id.to_string(), data: base64::engine::general_purpose::STANDARD.encode(bytes) };
-    let _: Value = call(st, &i, PTY_WRITE_PATH, &req, SMALL_TIMEOUT).await.map_err(|e| match e {
-        PeerError::Refused { code, .. } if code == codes::AGENT_NOT_RUNNING => not_running(),
-        e => pdt_agents::PtyError::Io(format!("{}: {}", i.name, e.text())),
-    })?;
+    let _: Value =
+        call(st, &i, PTY_WRITE_PATH, &req, SMALL_TIMEOUT).await.map_err(|e| write_refused(id, &i.name, e))?;
     Ok(())
+}
+
+/// What a remote instance answering a write means for the terminal here.
+fn write_refused(id: &str, who: &str, e: PeerError) -> pdt_agents::PtyError {
+    use pdt_agents::PtyError;
+    match e {
+        PeerError::Refused { code, .. } if code == codes::AGENT_NOT_RUNNING => PtyError::NotRunning(id.to_string()),
+        // The only conflict its write route answers besides not running: the terminal isn't reading its input.
+        PeerError::Refused { code, .. } if code == codes::CONFLICT => PtyError::InputFull(id.to_string()),
+        e => {
+            tracing::warn!(session = %id, instance = %who, error = %e.text(), "couldn't type into a remote terminal");
+            PtyError::Io(format!("{who}: {}", e.text()))
+        }
+    }
 }
 
 /// A remote terminal ended (or its instance no longer runs it: `code` None): the session ends as a local terminal's
@@ -313,5 +336,20 @@ mod tests {
     fn instance_addresses_become_websocket_ones() {
         assert_eq!(ws_url("http://127.0.0.1:7/", "/api/x"), "ws://127.0.0.1:7/api/x");
         assert_eq!(ws_url("https://win-box.t.ts.net", "/api/x"), "wss://win-box.t.ts.net/api/x");
+    }
+
+    /// Only not running there is not running here: a full input stays a conflict, anything else an error (PDT-897).
+    #[test]
+    fn a_refused_write_keeps_its_reason() {
+        use pdt_agents::PtyError;
+        let refused =
+            |code: &str| PeerError::Refused { status: 409, code: code.into(), message: "m".into(), data: None };
+        assert!(matches!(write_refused("s", "win-box", refused(codes::AGENT_NOT_RUNNING)), PtyError::NotRunning(_)));
+        let full = ApiError::from(write_refused("s", "win-box", refused(codes::CONFLICT)));
+        assert_eq!((full.status().as_u16(), full.code()), (409, codes::CONFLICT));
+        let down = write_refused("s", "win-box", refused(codes::SHUTTING_DOWN));
+        assert!(matches!(&down, PtyError::Io(m) if m == "win-box: m"), "{down:?}");
+        let gone = write_refused("s", "win-box", PeerError::Unreachable("timed out".into()));
+        assert!(matches!(&gone, PtyError::Io(m) if m.contains("timed out")), "{gone:?}");
     }
 }

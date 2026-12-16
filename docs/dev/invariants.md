@@ -25,7 +25,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   release's tag and `SHA256SUMS`, and the asset only once it matches. On macOS pdt-host also runs `codesign --verify`
   against `brand::MACOS_TEAM_ID` on the extracted `.app` before it removes quarantine and swaps it in. The install
   scripts pin the same key (a test checks) and check the same signature, and install.sh checks a fresh `.app` against
-  the same Team ID and bundle id. Pinning a key or changing it:
+  the same Team ID and bundle id. A signature binds a release, not that it is current, so the install scripts also
+  refuse a newest release that isn't a plain `vX.Y.Z` (on the stable channel) or is older than the floor the website's
+  build writes into them (`site/src/install-floor.mjs`); only an exact `--version` gets past it. Pinning a key or changing it:
   [SDLC.md](../SDLC.md) "Release signing". Downloads follow redirects only to https, and pdt-host extracts an update
   into a fresh owner-only folder (`install::staging_beside`), never one with a fixed name another user could prepare.
 - **A clone by URL is never left half-made where the user's retry goes.** git writes into a staging folder beside the
@@ -371,6 +373,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Notifications never wait on a run.** The Notification rules' levels and quiet hours are read from its document as
   each notification is made (`notifications::rules`); only escalation and chat posts run as workflow steps. With the
   workflow off or every workflow off, every kind still notifies at its default level.
+- **The Notifier's sync pass reads only the kinds it clears.** `notifications::sync_inner` reads the live rows of
+  `NotificationKind::cleared_by_sync` kinds (by `notifications_live_kind`); the rest stay live until pruned. A kind
+  that pass makes or clears from state joins `cleared_by_sync`, or it is made again every 2 s and never cleared.
 - **A stuck agent step is never left without anyone told.** A step handed to "When an agent is stuck" has no Inbox
   item until the workflow acts; `stuck::sweep` falls back to PDT's own handling when it is off, its run ends without
   acting, or no run starts in time. Code that ends or moves a step on takes its escalation (`take_escalation`).

@@ -201,7 +201,9 @@ last heard from.
 - **Pause** stops this instance taking work for the project; **Resume** starts it again.
 - **Leave…** stops working on the project and revokes the link; the owner keeps the project. Tick **Also delete the
   checkout** to remove the project's checkout and its worktrees from this machine too; otherwise they stay on disk.
-  If the owner can't be reached, PDT says so: remove this instance from the project on the owner too.
+  If the checkout can't be deleted (a program still has a file in it open), the project is left all the same and PDT
+  says so: delete the folder yourself. If the owner can't be reached, PDT says so: remove this instance from the
+  project on the owner too.
 - **Removed by its owner** means the owner removed this instance, or the project, while the two couldn't reach each
   other. Nothing more comes from the owner; **Leave…** to finish.
 - **Checkout** is the folder the project's checkout and worktrees go in. Change it before the first ticket runs here:

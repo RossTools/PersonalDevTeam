@@ -15,11 +15,12 @@
 //! The PM's tools `watch`, `unwatch` and `list_watches` run [`watch`], [`unwatch`] and [`infos`].
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::extract::ApiQuery;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::notification::{NewNotification, NotificationKind, NotificationTarget};
 use pdt_core::pm::Rotation;
@@ -260,7 +261,7 @@ pub(crate) async fn create(
 }
 
 /// `DELETE /api/watches/{id}`: anyone's watch (the user removes a PM's from the ticket's page too).
-pub(crate) async fn delete(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn delete(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     unwatch(&st, &id, None).await?;
     Ok(StatusCode::NO_CONTENT)
 }

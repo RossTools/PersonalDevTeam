@@ -7,7 +7,9 @@ installing PDT: [the first run](first-run.md) checks for them.
 ## Install with one command
 
 The command downloads the latest release for your system, checks it against the release's checksums (and installs
-nothing if they don't match), installs it without admin rights and starts it.
+nothing if they don't match), installs it without admin rights and starts it. It also installs nothing if GitHub
+offers a release older than the newest one when the website was last updated: name a release with `--version` to
+install an older one on purpose.
 
 If PDT is already installed and running, the command changes nothing. If it's installed but stopped, the command tells
 you how to start it. If an earlier install didn't finish, the command installs PDT again.

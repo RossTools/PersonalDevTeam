@@ -328,6 +328,11 @@ Releases are deliberate: merges don't ship. Stable releases happen when the user
 - **Updates** never install an older version. The stable channel (the default) takes GitHub's latest release; the
   nightly channel also takes nightly pre-releases, whichever is newer. The update banner shows the notes of every
   release in between.
+- **Fresh installs** (the install scripts) have a floor: `pages.yml` writes the newest published stable release (by
+  version, not the one marked latest) into the scripts it deploys, and they refuse a newest release older than that,
+  or on the stable channel one that isn't a plain `vX.Y.Z`. To withdraw a bad release, delete it or mark it a
+  pre-release, then redeploy the site (`pages.yml`): marking an older release latest alone makes the install scripts
+  refuse it.
 
 ### Releasing
 

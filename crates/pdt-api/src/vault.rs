@@ -5,10 +5,11 @@
 //! `{{secret.<name>}}` and `{"$secret": "<name>"}`, filled in at the moment of the call; every use is recorded.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use pdt_core::inbox::{InboxAnswer, InboxItem, InboxKind};
 use pdt_core::limits::OUTPUT_CAP;
@@ -273,7 +274,7 @@ fn exists(name: &str) -> ApiError {
 /// `PATCH /api/secrets/{id}`: its description, who may use it, or a new value.
 pub(crate) async fn patch(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<SecretPatch>, JsonRejection>,
 ) -> Result<Json<Secret>, ApiError> {
     let Json(p) = payload?;
@@ -296,7 +297,7 @@ pub(crate) async fn patch(
 }
 
 /// `DELETE /api/secrets/{id}`: the value leaves the keychain, the row and its uses go.
-pub(crate) async fn delete(State(st): State<AppState>, Path(id): Path<String>) -> Result<StatusCode, ApiError> {
+pub(crate) async fn delete(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<StatusCode, ApiError> {
     let s = load(&st, &id).await?;
     keychain_delete(&st, &s.id).await?;
     st.store.delete_secret(&s.id).await?;
@@ -305,7 +306,10 @@ pub(crate) async fn delete(State(st): State<AppState>, Path(id): Path<String>) -
 }
 
 /// `GET /api/secrets/{id}/uses`: the newest 200 uses.
-pub(crate) async fn uses(State(st): State<AppState>, Path(id): Path<String>) -> Result<Json<Vec<SecretUse>>, ApiError> {
+pub(crate) async fn uses(
+    State(st): State<AppState>,
+    ApiPath(id): ApiPath<String>,
+) -> Result<Json<Vec<SecretUse>>, ApiError> {
     let s = load(&st, &id).await?;
     Ok(Json(st.store.secret_uses(&s.id, 200).await?))
 }

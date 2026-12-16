@@ -4,11 +4,12 @@
 //! worktree (and the branch when asked), deletes the workspace Start made and pulls the base branch.
 
 use crate::error::{ApiError, OrNotFound, codes};
+use crate::extract::ApiPath;
 use crate::log_err::LogErr;
 use crate::routes::{AppState, now_ms};
 use axum::Json;
+use axum::extract::State;
 use axum::extract::rejection::JsonRejection;
-use axum::extract::{Path, State};
 use pdt_core::project::PullResult;
 use pdt_core::session::SessionStatus;
 use pdt_core::ticket::{Actor, AttemptState, TicketStage};
@@ -125,7 +126,7 @@ impl Drop for Entered<'_> {
 /// worktree and workspace still there.
 pub(crate) async fn finish_route(
     State(st): State<AppState>,
-    Path(id): Path<String>,
+    ApiPath(id): ApiPath<String>,
     payload: Result<Json<FinishRequest>, JsonRejection>,
 ) -> Result<Json<FinishResult>, ApiError> {
     let req = match payload {
