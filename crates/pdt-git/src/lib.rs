@@ -16,6 +16,7 @@ mod remote;
 mod repo_commands;
 mod repo_config;
 mod review;
+mod ssh;
 mod update;
 pub use bounded::WORKTREE_ADD_TIMEOUT;
 pub use bundle::*;

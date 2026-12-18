@@ -35,23 +35,16 @@ pub fn clone(url: &str, dest: &Path) -> Result<(), GitError> {
 /// complete: a clone cut short (the process stopped) is never left at `dest`. A `staging` left by an earlier clone
 /// is removed first.
 pub fn clone_watched(url: &str, dest: &Path, staging: &Path, watch: CloneWatch<'_>) -> Result<(), GitError> {
-    let ssh = match std::env::var("GIT_SSH_COMMAND") {
-        Ok(own) => batch_mode(&own),
-        Err(_) => "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-new".to_string(),
-    };
-    clone_with_ssh(url, dest, staging, &ssh, watch)
+    clone_with_ssh(url, dest, staging, Some(&crate::ssh::ssh_command(None)), watch)
 }
 
-/// A user's own `GIT_SSH_COMMAND` with `-o BatchMode=yes` added, so ssh fails rather than asks for a passphrase or
-/// password. Only when it runs ssh itself: a wrapper script or plink may not take ssh's options.
-fn batch_mode(own: &str) -> String {
-    let program = own.split_whitespace().next().unwrap_or("");
-    let name = program.rsplit(['/', '\\']).next().unwrap_or(program).trim_matches(['"', '\'']);
-    let is_ssh = name.eq_ignore_ascii_case("ssh") || name.eq_ignore_ascii_case("ssh.exe");
-    if is_ssh && !own.contains("BatchMode") { format!("{own} -o BatchMode=yes") } else { own.to_string() }
-}
-
-fn clone_with_ssh(url: &str, dest: &Path, staging: &Path, ssh: &str, watch: CloneWatch<'_>) -> Result<(), GitError> {
+fn clone_with_ssh(
+    url: &str,
+    dest: &Path,
+    staging: &Path,
+    ssh: Option<&str>,
+    watch: CloneWatch<'_>,
+) -> Result<(), GitError> {
     if dest.exists() {
         return Err(GitError::Command(format!("{} already exists", dest.display())));
     }
@@ -95,17 +88,19 @@ fn rename_soon(from: &Path, to: &Path) -> Result<(), GitError> {
     }
 }
 
-fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: &str, watch: CloneWatch<'_>) -> Result<(), GitError> {
+fn run_clone(url: &str, dest: &Path, parent: &Path, ssh: Option<&str>, watch: CloneWatch<'_>) -> Result<(), GitError> {
     let mut cmd = Command::new("git");
     cmd.env("LC_ALL", "C")
         .env("LANGUAGE", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_SSH_COMMAND", ssh)
         // Git Credential Manager shows its own window, which `GIT_TERMINAL_PROMPT=0` doesn't stop.
         .env("GCM_INTERACTIVE", "never")
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped());
+    if let Some(ssh) = ssh {
+        cmd.env("GIT_SSH_COMMAND", ssh);
+    }
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
         cmd.env_remove(var);
     }
@@ -335,7 +330,7 @@ mod tests {
         let cancel = AtomicBool::new(false);
         let watch = CloneWatch { stall: Duration::from_secs(1), cancel: &cancel, progress: &mut |_| {} };
         let started = Instant::now();
-        let r = clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, SILENT_SSH, watch);
+        let r = clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, Some(SILENT_SSH), watch);
         assert!(matches!(&r, Err(GitError::Command(m)) if m.contains("stalled")), "{r:?}");
         assert!(started.elapsed() < Duration::from_secs(10), "killed, not waited out");
         assert!(!dest.exists());
@@ -353,7 +348,7 @@ mod tests {
                 cancel.store(true, Ordering::Relaxed);
             });
             let watch = CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} };
-            clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, SILENT_SSH, watch)
+            clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, Some(SILENT_SSH), watch)
         });
         assert!(matches!(r, Err(GitError::Cancelled)), "{r:?}");
         assert!(started.elapsed() < Duration::from_secs(10));
@@ -380,7 +375,7 @@ mod tests {
                 cancel.store(true, Ordering::Relaxed);
             });
             let watch = CloneWatch { stall: CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} };
-            clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, &ssh, watch)
+            clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &dest, Some(&ssh), watch)
         });
         assert!(matches!(r, Err(GitError::Cancelled)), "{r:?}");
         let pid: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
@@ -398,14 +393,6 @@ mod tests {
         }
         assert!(!alive, "the ssh helper outlived the cancelled clone");
         assert!(!dest.exists());
-    }
-
-    #[test]
-    fn a_users_ssh_command_never_prompts() {
-        assert_eq!(batch_mode("ssh -i ~/.ssh/work"), "ssh -i ~/.ssh/work -o BatchMode=yes");
-        assert_eq!(batch_mode("/usr/bin/ssh"), "/usr/bin/ssh -o BatchMode=yes");
-        assert_eq!(batch_mode("ssh -o BatchMode=no"), "ssh -o BatchMode=no", "the user's own choice stands");
-        assert_eq!(batch_mode("plink -batch"), "plink -batch", "not ssh: left as is");
     }
 
     #[test]
@@ -438,7 +425,7 @@ mod tests {
 
         let (dest, staging) = (tmp.path().join("cut"), tmp.path().join(".cut.cloning"));
         let watch = CloneWatch { stall: Duration::from_secs(1), cancel: &cancel, progress: &mut |_| {} };
-        let r = clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &staging, SILENT_SSH, watch);
+        let r = clone_with_ssh("ssh://example.invalid/o/r.git", &dest, &staging, Some(SILENT_SSH), watch);
         assert!(r.is_err());
         assert!(!dest.exists() && !staging.exists());
     }
