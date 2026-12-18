@@ -77,7 +77,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
   keeps only runs whose head is the repository's own, never a fork's same-named branch; `Forge::change_request` likewise never answers a fork's PR, and Merge merges the PR only at the branch's own head, pinned with `Forge::merge_head`: `review::pr_at_branch_head`), a ticket comment a workflow
   step wrote, and an agent step's outcome (summary and line
-  comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`), the
+  comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`; such a
+  comment in Start's first prompt too, both through `untrusted::OutsideRuns`), the
   messages of a session `untrusted::triaging` says reads outside input or that runs on a linked remote instance
   (`get_session`), step and run errors in `list_workflow_runs` when the run is outside input or the step's kind reads
   outside text (`outside_output`, or a `command`), and a failed run's `error` (`run.failed`), documents' titles, content and comments (the document tools, `get_ticket`'s `documents`), webhook

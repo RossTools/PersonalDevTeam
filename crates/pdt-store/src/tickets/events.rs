@@ -103,17 +103,6 @@ impl Store {
         Ok(row.and_then(|(d,)| d).and_then(|d| serde_json::from_str(&d).ok()))
     }
 
-    /// The text of the ticket's comments, oldest first (for Start's first prompt).
-    pub async fn comment_bodies(&self, ticket_id: &str) -> Result<Vec<String>, StoreError> {
-        let rows: Vec<(Option<String>,)> =
-            sqlx::query_as("SELECT body FROM ticket_events WHERE ticket_id = ? AND kind = ? ORDER BY created_at, id")
-                .bind(ticket_id)
-                .bind(EventKind::Comment.as_str())
-                .fetch_all(&self.pool)
-                .await?;
-        Ok(rows.into_iter().filter_map(|(b,)| b).collect())
-    }
-
     /// Whether an agent session created the ticket with `create_ticket` (its note says so, PDT-162).
     pub async fn created_by_session(&self, ticket_id: &str, session_id: &str) -> Result<bool, StoreError> {
         let row: Option<(i64,)> = sqlx::query_as(

@@ -1,7 +1,6 @@
 //! The tools a workflow step's agent works with: its ticket, its outcome, questions and comments.
 
 use super::*;
-use std::collections::HashMap;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -191,7 +190,7 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     let Json(ticket) =
         crate::tickets::get_one(State(st.clone()), crate::extract::ApiPath(id.to_string())).await.map_err(api)?;
     let fence = pdt_core::fence::Outside::new();
-    let mut untrusted = Default::default();
+    let mut untrusted = crate::untrusted::OutsideRuns::default();
     let (comments, fenced_comments) = comments_of(st, id, &fence, &mut untrusted).await?;
     let history: Vec<Value> = st
         .store
@@ -320,39 +319,18 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     Ok(v)
 }
 
-/// Whether workflow run `run` reads outside input ([`crate::untrusted::untrusted_run`]), or is gone (a run since
-/// deleted can't say what started it); `cache` remembers the runs already looked at.
-async fn outside_run(st: &AppState, run: &str, cache: &mut HashMap<String, bool>) -> Result<bool, String> {
-    if let Some(&u) = cache.get(run) {
-        return Ok(u);
-    }
-    let u = match st.store.get_workflow_run(run).await.map_err(store)? {
-        Some(r) => crate::untrusted::untrusted_run(st, &r).await,
-        None => true,
-    };
-    cache.insert(run.to_string(), u);
-    Ok(u)
-}
-
-/// A ticket's comments for `get_ticket`, and whether any went in a block of `fence`: one a workflow step wrote (not a
-/// user's gate answer, which names its run too) in a run that outside input started (PDT-647: its body is templated,
-/// and can quote the issue or webhook that started it), or whose run is gone.
+/// A ticket's comments for `get_ticket`, and whether any went in a block of `fence`: the outside ones
+/// ([`crate::untrusted::OutsideRuns::comment`]).
 async fn comments_of(
     st: &AppState,
     id: &str,
     fence: &pdt_core::fence::Outside,
-    untrusted: &mut HashMap<String, bool>,
+    untrusted: &mut crate::untrusted::OutsideRuns,
 ) -> Result<(Vec<Value>, bool), String> {
     let (mut out, mut fenced) = (vec![], false);
     for e in st.store.events_of(id, &[EventKind::Comment], 1000).await.map_err(store)? {
         let Some(body) = &e.body else { continue };
-        // Only what the workflow wrote: the user's answer to a gate carries its run too, and is the user's own word.
-        let wrote = e.actor == pdt_core::ticket::Actor::System;
-        let run = e.data.as_ref().and_then(|d| d.get("runId")).and_then(Value::as_str).filter(|_| wrote);
-        let outside = match run {
-            Some(run) => outside_run(st, run, untrusted).await?,
-            None => false,
-        };
+        let outside = untrusted.comment(st, &e).await.map_err(store)?;
         fenced |= outside;
         let mut v = who(&e);
         v["body"] = json!(if outside { fence.wrap(body) } else { body.clone() });
@@ -368,14 +346,14 @@ async fn outcomes_of(
     st: &AppState,
     id: &str,
     fence: &pdt_core::fence::Outside,
-    untrusted: &mut HashMap<String, bool>,
+    untrusted: &mut crate::untrusted::OutsideRuns,
 ) -> Result<(Vec<Value>, bool), String> {
     let (mut out, mut fenced) = (vec![], false);
     for a in st.store.ticket_outcomes(id).await.map_err(store)? {
         let mut v = json!({"persona": a.persona_name, "outcome": a.outcome, "summary": a.summary,
                            "comments": a.comments, "by": if a.by_user { "user" } else { "agent" },
                            "at": a.updated_at});
-        if !a.by_user && outside_run(st, &a.run_id, untrusted).await? {
+        if !a.by_user && untrusted.run(st, &a.run_id).await.map_err(store)? {
             fenced |= fence.wrap_paths(&mut v, &["summary", "comments.*.body"]);
         }
         out.push(v);
