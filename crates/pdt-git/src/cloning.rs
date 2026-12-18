@@ -35,7 +35,7 @@ pub fn clone(url: &str, dest: &Path) -> Result<(), GitError> {
 /// complete: a clone cut short (the process stopped) is never left at `dest`. A `staging` left by an earlier clone
 /// is removed first.
 pub fn clone_watched(url: &str, dest: &Path, staging: &Path, watch: CloneWatch<'_>) -> Result<(), GitError> {
-    clone_with_ssh(url, dest, staging, crate::ssh::ssh_command(None).as_deref(), watch)
+    clone_with_ssh(url, dest, staging, Some(&crate::ssh::ssh_command(None)), watch)
 }
 
 fn clone_with_ssh(

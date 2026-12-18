@@ -40,8 +40,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   folder. It never prompts: `GIT_TERMINAL_PROMPT=0`, `GCM_INTERACTIVE=never`, `credential.interactive=never`, and
   `-o BatchMode=yes` on ssh. Clone, fetch and push run the user's own ssh, picked as their terminal's git would
   (`ssh::ssh_command`: `GIT_SSH_COMMAND`, then `core.sshCommand` from the user's global or system config, then
-  `GIT_SSH`, else PDT's own), with BatchMode added when it runs ssh; PDT sets `GIT_SSH_COMMAND`, which would otherwise
-  hide `core.sshCommand` and `GIT_SSH`.
+  `GIT_SSH`, else PDT's own), with BatchMode added when it runs ssh. PDT always sets `GIT_SSH_COMMAND`, a `GIT_SSH`
+  that isn't ssh (plink) included: without it git would take the repository's own `core.sshCommand` before `GIT_SSH`.
 - **A clone by URL checks what would refuse its project before git starts.** The key in use and a repository that is
   a remote project here are checked in `project_clones::clone` before the job starts, and again by `projects::add`
   (a race), so a long download is never thrown away over them. A finished clone stays on `GET /projects/clones`

@@ -9,28 +9,29 @@ const DEFAULT_SSH: &str = "ssh -o BatchMode=yes -o StrictHostKeyChecking=accept-
 
 /// The `GIT_SSH_COMMAND` for a git command against a remote, run in `repo` (None for a clone). The user's own
 /// choice, in git's order: `GIT_SSH_COMMAND`, then their `core.sshCommand` (never the repository's own), then
-/// `GIT_SSH`, else ssh. None leaves the environment as it is: `GIT_SSH` names a program that isn't ssh (plink),
-/// which git runs itself.
-pub(crate) fn ssh_command(repo: Option<&Path>) -> Option<String> {
+/// `GIT_SSH`, else ssh. Always set, even for a `GIT_SSH` that isn't ssh (plink): without `GIT_SSH_COMMAND`, git would
+/// take the repository's own `core.sshCommand` before `GIT_SSH`.
+pub(crate) fn ssh_command(repo: Option<&Path>) -> String {
     let env = |name: &str| std::env::var(name).ok().filter(|v| !v.trim().is_empty());
     choose(env("GIT_SSH_COMMAND"), || core_ssh_command(repo), env("GIT_SSH"))
 }
 
 /// [`ssh_command`]'s choice, from the user's `GIT_SSH_COMMAND`, their `core.sshCommand` (only looked up without
 /// the first) and their `GIT_SSH`.
-fn choose(
+pub(crate) fn choose(
     env_command: Option<String>,
     config: impl FnOnce() -> Option<String>,
     git_ssh: Option<String>,
-) -> Option<String> {
+) -> String {
     if let Some(own) = env_command.or_else(config) {
-        return Some(batch_mode(&own));
+        return batch_mode(&own);
     }
     match git_ssh {
-        // `GIT_SSH` is a program, not a shell command: quoted, so a path with spaces stays one word.
-        Some(program) if is_ssh(&program) => Some(format!("{} -o BatchMode=yes", shell_quote(&program))),
-        Some(_) => None,
-        None => Some(DEFAULT_SSH.to_string()),
+        // `GIT_SSH` is a program, not a shell command: quoted, so a path with spaces stays one word. Git tells plink
+        // and tortoiseplink from `GIT_SSH_COMMAND`'s first word as it does from `GIT_SSH`.
+        Some(program) if is_ssh(&program) => format!("{} -o BatchMode=yes", shell_quote(&program)),
+        Some(program) => shell_quote(&program),
+        None => DEFAULT_SSH.to_string(),
     }
 }
 
@@ -119,12 +120,12 @@ mod tests {
     fn picks_the_users_ssh_in_gits_order() {
         let no_config = || None;
         let config = || s("ssh -i ~/.ssh/work_key");
-        assert_eq!(choose(s("ssh -p 22"), config, s("plink")), s("ssh -p 22 -o BatchMode=yes"), "the variable first");
-        assert_eq!(choose(None, config, s("plink")), s("ssh -i ~/.ssh/work_key -o BatchMode=yes"), "then the config");
-        assert_eq!(choose(None, no_config, s("/opt/bin/ssh")), s("'/opt/bin/ssh' -o BatchMode=yes"), "then GIT_SSH");
-        assert_eq!(choose(None, no_config, s(r"C:\PuTTY\plink.exe")), None, "plink: git runs GIT_SSH itself");
-        assert_eq!(choose(None, no_config, None), s(DEFAULT_SSH));
-        assert_eq!(choose(s("ssh"), || panic!("not looked up"), None), s("ssh -o BatchMode=yes"));
+        assert_eq!(choose(s("ssh -p 22"), config, s("plink")), "ssh -p 22 -o BatchMode=yes", "the variable first");
+        assert_eq!(choose(None, config, s("plink")), "ssh -i ~/.ssh/work_key -o BatchMode=yes", "then the config");
+        assert_eq!(choose(None, no_config, s("/opt/bin/ssh")), "'/opt/bin/ssh' -o BatchMode=yes", "then GIT_SSH");
+        assert_eq!(choose(None, no_config, s(r"C:\PuTTY\plink.exe")), r"'C:\PuTTY\plink.exe'", "plink: as it is");
+        assert_eq!(choose(None, no_config, None), DEFAULT_SSH);
+        assert_eq!(choose(s("ssh"), || panic!("not looked up"), None), "ssh -o BatchMode=yes");
     }
 
     #[test]
@@ -155,10 +156,10 @@ mod tests {
             let own = users_value(&String::from_utf8_lossy(&out.stdout));
             choose(None, || own, None)
         };
-        assert_eq!(lookup(""), Some(DEFAULT_SSH.to_string()), "only the repository's: PDT's own ssh");
+        assert_eq!(lookup(""), DEFAULT_SSH, "only the repository's: PDT's own ssh");
         assert_eq!(
             lookup("[core]\n\tsshCommand = ssh -i ~/.ssh/work_key\n"),
-            Some("ssh -i ~/.ssh/work_key -o BatchMode=yes".into())
+            "ssh -i ~/.ssh/work_key -o BatchMode=yes"
         );
         let included = tmp.path().join("work.gitconfig");
         std::fs::write(&included, "[core]\n\tsshCommand = ssh -i ~/.ssh/second\n").unwrap();
@@ -166,7 +167,7 @@ mod tests {
             "[includeIf \"gitdir:**/work/r/\"]\n\tpath = {}\n",
             included.display().to_string().replace('\\', "/")
         );
-        assert_eq!(lookup(&text), Some("ssh -i ~/.ssh/second -o BatchMode=yes".into()), "an includeIf for the folder");
+        assert_eq!(lookup(&text), "ssh -i ~/.ssh/second -o BatchMode=yes", "an includeIf for the folder");
     }
 
     #[test]

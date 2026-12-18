@@ -24,22 +24,7 @@ pub(crate) struct RemoteOutput {
 
 /// Runs `git -C repo args…` with no prompts (`GIT_TERMINAL_PROMPT=0`, ssh in batch mode), killed after `timeout`.
 pub(crate) fn run_remote(repo: &Path, args: &[&str], timeout: Duration) -> Result<RemoteOutput, GitError> {
-    let mut cmd = Command::new("git");
-    cmd.env("LC_ALL", "C")
-        .env("LANGUAGE", "C")
-        .env("GIT_TERMINAL_PROMPT", "0")
-        .env("GIT_OPTIONAL_LOCKS", "0")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    if let Some(ssh) = crate::ssh::ssh_command(Some(repo)) {
-        cmd.env("GIT_SSH_COMMAND", ssh);
-    }
-    for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
-        cmd.env_remove(var);
-    }
-    let guarded = crate::repo_commands::guard(&mut cmd, repo, args);
-    cmd.args(PDT_GIT_CONFIG).arg("-C").arg(repo).args(&guarded);
+    let mut cmd = remote_command(repo, args, &crate::ssh::ssh_command(Some(repo)));
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
     })?;
@@ -74,6 +59,26 @@ pub(crate) fn run_remote(repo: &Path, args: &[&str], timeout: Duration) -> Resul
         stdout: stdout.join().unwrap_or_default(),
         stderr: stderr.join().unwrap_or_default(),
     })
+}
+
+/// `git -C repo args…` against a remote, with no prompts and `ssh` as `GIT_SSH_COMMAND`.
+fn remote_command(repo: &Path, args: &[&str], ssh: &str) -> Command {
+    let mut cmd = Command::new("git");
+    cmd.env("LC_ALL", "C")
+        .env("LANGUAGE", "C")
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        // Always set: without it git takes the repository's own `core.sshCommand` before `GIT_SSH`.
+        .env("GIT_SSH_COMMAND", ssh);
+    for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
+        cmd.env_remove(var);
+    }
+    let guarded = crate::repo_commands::guard(&mut cmd, repo, args);
+    cmd.args(PDT_GIT_CONFIG).arg("-C").arg(repo).args(&guarded);
+    cmd
 }
 
 /// What [`push`] did.
@@ -165,8 +170,8 @@ mod tests {
         assert!(push(&mine, "--upload-pack=x", &["main"], t).is_err(), "a remote is never an option");
     }
 
-    /// A repository's own `core.sshCommand` is never run (PDT-919): one in a repository from an archive would run a
-    /// command on a fetch. The stand-in notes that it ran.
+    /// A repository's own `core.sshCommand` is never run (PDT-919), with PDT's ssh or the user's `GIT_SSH`: one in a
+    /// repository from an archive would run a command on a fetch. The stand-ins note that they ran.
     #[cfg(unix)]
     #[test]
     fn a_fetch_never_runs_the_repositorys_core_ssh_command() {
@@ -185,5 +190,19 @@ mod tests {
 
         assert!(crate::fetch(&repo, "origin", "main", REMOTE_TIMEOUT).is_err());
         assert!(!said.exists(), "the repository's core.sshCommand ran");
+
+        // The user's `GIT_SSH` names a program that isn't ssh (plink): it runs, still not the repository's command
+        // (git takes `core.sshCommand` before `GIT_SSH`, so `GIT_SSH_COMMAND` is set to the program).
+        let plink = bin.join("plink");
+        let plink_said = tmp.path().join("plink-said");
+        std::fs::write(&plink, format!("#!/bin/sh\necho \"$@\" > '{}'\nexit 1\n", plink_said.display())).unwrap();
+        std::fs::set_permissions(&plink, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let program = plink.to_str().unwrap().to_string();
+        let ssh_command = crate::ssh::choose(None, || None, Some(program.clone()));
+        let out = remote_command(&repo, &["fetch", "origin"], &ssh_command).env("GIT_SSH", &program).output().unwrap();
+        assert!(!out.status.success());
+        assert!(!said.exists(), "the repository's core.sshCommand ran");
+        let plink_said = std::fs::read_to_string(&plink_said).expect("the user's GIT_SSH ran");
+        assert!(plink_said.contains("example.invalid"), "{plink_said}");
     }
 }
