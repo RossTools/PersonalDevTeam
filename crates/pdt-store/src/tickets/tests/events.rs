@@ -22,8 +22,6 @@ async fn comments_and_timeline_paging() {
         }
     }
     assert_eq!(seen, ["c4", "c3", "c2", "c1", "c0", ""]);
-    assert_eq!(store.comment_bodies("a").await.unwrap(), ["c0", "c1", "c2", "c3", "c4"]);
-    assert!(store.comment_bodies("nope").await.unwrap().is_empty());
     assert!(store.list_events("nope", None, 2, false).await.unwrap().is_none());
     assert!(matches!(store.list_events("a", Some("junk"), 2, false).await, Err(TicketError::Invalid(_))));
 }

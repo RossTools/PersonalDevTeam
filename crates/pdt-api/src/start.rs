@@ -16,7 +16,7 @@ use pdt_core::conversation::{PermissionMode, SessionMode};
 use pdt_core::parts::TicketParent;
 use pdt_core::session::{SessionKind, ValidSession};
 use pdt_core::start::{
-    AttemptAgent, StartMode, StartResult, StartTicket, ValidStart, outside_start_prompt, start_prompt,
+    AttemptAgent, PromptComment, StartMode, StartResult, StartTicket, ValidStart, outside_start_prompt, start_prompt,
     started_session_title,
 };
 use pdt_core::ticket::{
@@ -464,7 +464,7 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
             None
         }
     };
-    let comments = match st.store.comment_bodies(id).await {
+    let comments = match prompt_comments(st, id).await {
         Ok(c) => c,
         Err(e) => {
             tracing::warn!(ticket = %id, error = ?e, "could not read the ticket's comments for its prompt");
@@ -478,12 +478,13 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
         v.agent.default_permission_mode()
     }));
     let (title, description, part) = (&ticket.summary.title, &ticket.description, part_context.as_ref());
-    // An external ticket's title and description are what someone outside PDT wrote (PDT-933): fenced, as
-    // `get_ticket` gives them.
+    // An external ticket's title and description are what someone outside PDT wrote (PDT-933), and an outside
+    // workflow run's comments can quote what started it (PDT-936): fenced, as `get_ticket` gives them.
+    let fence = pdt_core::fence::Fence::random();
     let prompt = if ticket.summary.source == TicketSource::External {
-        outside_start_prompt(key, title, description, at.branch, part, &comments, &pdt_core::fence::Fence::random())
+        outside_start_prompt(key, title, description, at.branch, part, &comments, &fence)
     } else {
-        start_prompt(key, title, description, at.branch, part, &comments)
+        start_prompt(key, title, description, at.branch, part, &comments, &fence)
     };
     CreateSession {
         valid: ValidSession {
@@ -508,6 +509,17 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
         cwd: at.cwd,
         id: None,
     }
+}
+
+/// A ticket's comments for Start's first prompt, oldest first, each marked outside text as `get_ticket` fences it.
+async fn prompt_comments(st: &AppState, id: &str) -> Result<Vec<PromptComment>, pdt_store::StoreError> {
+    let mut runs = crate::untrusted::OutsideRuns::default();
+    let mut out = vec![];
+    for e in st.store.events_of(id, &[EventKind::Comment], 1000).await? {
+        let Some(body) = &e.body else { continue };
+        out.push(PromptComment { body: body.clone(), outside: runs.comment(st, &e).await? });
+    }
+    Ok(out)
 }
 
 /// `POST /api/attempts/{id}/session`: starts an agent on an active attempt that has none at work (its branch made by

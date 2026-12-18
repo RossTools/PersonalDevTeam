@@ -10,7 +10,7 @@ use axum::Json;
 use axum::extract::State;
 use axum::http::HeaderMap;
 use pdt_core::session::Session;
-use pdt_core::ticket::{TicketSource, TicketSummary};
+use pdt_core::ticket::{Actor, TicketEvent, TicketSource, TicketSummary};
 use pdt_core::workflow::api::{LogEvent, NewLogEvent, Run};
 use pdt_core::workflow::events::{self as ev, TriageCap};
 use serde_json::Value;
@@ -266,6 +266,40 @@ pub(crate) async fn untrusted_run(st: &AppState, run: &Run) -> bool {
     match st.store.list_steps(&run.id).await {
         Ok(steps) => steps.iter().any(|s| fenced_input(&s.input)),
         Err(_) => true,
+    }
+}
+
+/// Workflow runs looked at for whether they read outside input, for the text they wrote on a ticket: what `get_ticket`
+/// and Start's first prompt fence.
+#[derive(Default)]
+pub(crate) struct OutsideRuns(std::collections::HashMap<String, bool>);
+
+impl OutsideRuns {
+    /// Whether workflow run `run` reads outside input ([`untrusted_run`]), or is gone (a run since deleted can't say
+    /// what started it).
+    pub(crate) async fn run(&mut self, st: &AppState, run: &str) -> Result<bool, pdt_store::StoreError> {
+        if let Some(&u) = self.0.get(run) {
+            return Ok(u);
+        }
+        let u = match st.store.get_workflow_run(run).await? {
+            Some(r) => untrusted_run(st, &r).await,
+            None => true,
+        };
+        self.0.insert(run.to_string(), u);
+        Ok(u)
+    }
+
+    /// Whether ticket comment `e` is outside text: a workflow step wrote it in a run that outside input started
+    /// (PDT-647: its body is templated, and can quote the issue or webhook that started it), or whose run is gone.
+    pub(crate) async fn comment(&mut self, st: &AppState, e: &TicketEvent) -> Result<bool, pdt_store::StoreError> {
+        // Only what the workflow wrote: the user's answer to a gate carries its run too, and is the user's own word.
+        if e.actor != Actor::System {
+            return Ok(false);
+        }
+        match e.data.as_ref().and_then(|d| d.get("runId")).and_then(Value::as_str) {
+            Some(run) => self.run(st, run).await,
+            None => Ok(false),
+        }
     }
 }
 
