@@ -194,8 +194,9 @@ command = "cargo test"  # optional
 - **CI:** on each new commit, PDT runs the `[ci]` command in the ticket's folder (with `CI=true`); exit 0 passes. A
   newer commit stops the run on the older one, and a run longer than two hours fails. Failures and conflicts reach
   the agent as they would on GitHub. Beside the run's **Log**, **Stop** ends a run that hangs (it counts as failed,
-  so the change doesn't merge) and **Re-run** runs CI on the latest commit again, for a flaky test or a tool you
-  installed since; agents can re-run it too.
+  so the change doesn't merge, but the agent isn't asked to fix it) and **Re-run** runs CI on the latest commit
+  again, for a flaky test or a tool you installed since; agents can re-run it too. Re-run says why when CI can't
+  start: the ticket's folder is gone, or the project no longer has a `[ci]` command.
 - **Merging:** **Merge…** merges the branch into its base on your machine once CI passes (a fast-forward when the base
   hasn't moved, else a merge commit). A conflict goes back to the agent. Approval and review rules apply as usual.
 - There is no merge queue, issues or forge reviews (PDT's own review still works), and agents are told to commit but

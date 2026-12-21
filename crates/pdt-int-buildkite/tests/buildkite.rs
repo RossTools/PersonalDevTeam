@@ -286,6 +286,7 @@ async fn a_pr_shows_both_providers() {
             branch: branch.clone(),
             created_at: "2026-10-22T00:00:00Z".into(),
             failed_jobs: vec![],
+            stopped_by_user: false,
         }],
     );
     env.bk.lock().unwrap().builds = vec![build(3, "failed", &env.head, 0)];

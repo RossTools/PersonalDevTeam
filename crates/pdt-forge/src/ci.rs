@@ -298,6 +298,7 @@ pub mod testing {
                 branch: branch.into(),
                 created_at: at.into(),
                 failed_jobs: vec![],
+                stopped_by_user: false,
             }
         }
 

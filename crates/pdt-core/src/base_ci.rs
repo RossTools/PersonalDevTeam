@@ -249,6 +249,7 @@ mod tests {
             branch: String::new(),
             created_at: at.into(),
             failed_jobs: jobs.iter().map(|j| j.to_string()).collect(),
+            stopped_by_user: false,
         }
     }
 

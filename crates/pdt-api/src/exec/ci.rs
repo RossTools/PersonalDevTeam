@@ -5,6 +5,7 @@
 
 use super::owner::{call, ensure_poller};
 use super::runs::{RunOut, START_PATH, STOP_PATH, StartReq, Started, WireRunEvent};
+use crate::link::PeerError;
 use crate::routes::{AppState, now_ms};
 use base64::Engine;
 use pdt_agents::log_file;
@@ -116,13 +117,65 @@ pub(crate) async fn start(
     }
 }
 
-/// Stops the local CI run `id` on `i` (best effort: one it doesn't run has stopped); its reports are ignored from now.
+/// Stops the local CI run `id` on `i` (one it doesn't run has stopped); its reports are ignored from now. A stop that
+/// can't reach the instance is sent again in the background until it answers (PDT-960): the run is recorded stopped
+/// here, so the command running on there would go on beside the next run.
 pub(crate) async fn stop(st: &AppState, i: &RemoteInstance, id: i64) {
-    let rid = run_id(id);
-    st.exec.ci.map().remove(&rid);
-    let req = super::runs::RunReq { run_id: rid };
-    if let Err(e) = call::<serde_json::Value>(st, i, STOP_PATH, &req, CALL_TIMEOUT).await {
-        tracing::info!(run = id, instance = %i.name, error = %e.text(), "could not stop a remote CI run");
+    st.exec.ci.map().remove(&run_id(id));
+    if send_stop(st, i, id, true).await {
+        return;
+    }
+    let (st, i) = (st.clone(), i.clone());
+    tokio::spawn(async move {
+        if !until_delivered(|| send_stop(&st, &i, id, false), stop_retry_gaps()).await {
+            tracing::warn!(run = id, instance = %i.name, "gave up stopping a remote CI run: its instance never answered");
+        }
+    });
+}
+
+/// How long to wait before each new try of an undelivered stop: soon at first, then every 5 minutes for about as long
+/// as a CI run may take.
+fn stop_retry_gaps() -> impl Iterator<Item = Duration> {
+    [10, 30, 60, 120].into_iter().chain(std::iter::repeat_n(300, 24)).map(Duration::from_secs)
+}
+
+/// Sends `send` again after each of `gaps` until it is delivered; whether it was.
+async fn until_delivered<F, Fut>(mut send: F, gaps: impl IntoIterator<Item = Duration>) -> bool
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = bool>,
+{
+    for gap in gaps {
+        tokio::time::sleep(gap).await;
+        if send().await {
+            return true;
+        }
+    }
+    false
+}
+
+/// Sends the stop of CI run `id` to `i`: whether the instance answered (an error it answers with is its own, and
+/// sending again won't change it). `first`: the first try, whose failure is the one logged.
+async fn send_stop(st: &AppState, i: &RemoteInstance, id: i64, first: bool) -> bool {
+    let req = super::runs::RunReq { run_id: run_id(id) };
+    match call::<serde_json::Value>(st, i, STOP_PATH, &req, CALL_TIMEOUT).await {
+        Ok(_) => {
+            if !first {
+                tracing::info!(run = id, instance = %i.name, "stopped a remote CI run once its instance answered");
+            }
+            true
+        }
+        Err(e @ PeerError::Unreachable(_)) => {
+            if first {
+                tracing::warn!(run = id, instance = %i.name, error = %e.text(),
+                    "could not reach a remote CI run's instance to stop it; trying again");
+            }
+            false
+        }
+        Err(e) => {
+            tracing::warn!(run = id, instance = %i.name, error = %e.text(), "a remote instance refused to stop a CI run");
+            true
+        }
     }
 }
 
@@ -204,6 +257,22 @@ pub(super) fn end_link(st: &AppState, link_id: &str, why: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// PDT-960: a stop the instance didn't get is sent again until it answers, for about as long as CI may run.
+    #[tokio::test]
+    async fn an_undelivered_stop_is_sent_again_until_it_is_delivered() {
+        let tries = std::sync::atomic::AtomicU32::new(0);
+        let send = || async {
+            let n = tries.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+            n == 3
+        };
+        assert!(until_delivered(send, [Duration::from_millis(1); 5]).await);
+        assert_eq!(tries.load(std::sync::atomic::Ordering::SeqCst), 3, "it stops once delivered");
+        tries.store(10, std::sync::atomic::Ordering::SeqCst);
+        assert!(!until_delivered(send, [Duration::from_millis(1); 2]).await, "never delivered");
+        let total: Duration = stop_retry_gaps().sum();
+        assert!(total >= Duration::from_secs(2 * 60 * 60), "{total:?}");
+    }
 
     #[test]
     fn a_run_id_from_the_owner_is_a_uuid_or_a_ci_runs() {

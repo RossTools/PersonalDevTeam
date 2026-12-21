@@ -178,6 +178,7 @@ fn ci_run(id: u64, workflow: &str, sha: &str, state: CiState) -> CiRun {
         branch: BRANCH.into(),
         created_at: format!("2026-10-28T12:00:{:02}Z", id % 60),
         failed_jobs: vec![],
+        stopped_by_user: false,
     }
 }
 
