@@ -355,8 +355,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   runs it with no prompts, kills it with its process group (process tree on Windows) after
   `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).
 - **So do merges, commits, fetches and pushes** (`bounded::wait_bounded`): merges, commits, `commit-tree` and
-  fast-forwards of a checkout run hooks, merge drivers and signing (`MERGE_TIMEOUT`; `merge-tree` in previews,
-  `MERGE_PREVIEW_TIMEOUT`), and fetches and pushes run ssh and credential helpers (their caller's timeout, never
+  fast-forwards of a checkout, and merging the base into a worktree (`update.rs`, aborted on a timeout), run hooks,
+  merge drivers and signing (`MERGE_TIMEOUT`; `merge-tree` in previews, `MERGE_PREVIEW_TIMEOUT`), and fetches and pushes run ssh and credential helpers (their caller's timeout, never
   prompting, `GCM_INTERACTIVE=never` and `credential.interactive=never` as a clone). Each runs in its own process group,
   killed with it at the deadline. Its output is read on threads into a channel and waited for at most a second once git
   exits: a hook's background process (a dev server) holding the pipes open never holds up the answer.
