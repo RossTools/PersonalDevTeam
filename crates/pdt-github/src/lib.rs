@@ -191,7 +191,6 @@ impl GithubApi {
         Self { rest: RestClient::offline() }
     }
 
-    /// A GraphQL query's `data`; its first error as [`GhError::Status`].
     /// A branch's newest open pull request from the repository itself, else its newest one. Pages on past forks'
     /// pull requests from a branch of the same name (PDT-961: enough of them would fill a page), until an open one of
     /// its own turns up or there are no more (at most [`PR_PAGES`]).
@@ -214,6 +213,7 @@ impl GithubApi {
         Ok(pick_pr(&own).map(parse_pr))
     }
 
+    /// A GraphQL query's `data`; its first error as [`GhError::Status`].
     fn graphql(&self, query: &str, variables: Value) -> Result<Value, GhError> {
         let a = self.signed_in()?;
         let v =
