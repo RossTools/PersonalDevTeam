@@ -1,5 +1,7 @@
 //! A repository's own settings that name a command git runs when PDT fetches, pushes or merges (PDT-935): a credential
-//! helper, `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, a merge driver. Set in a
+//! helper, `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, a merge driver, and
+//! `protocol.ext.allow` / `protocol.allow` (PDT-943), which let an `ext::` remote URL (or an `insteadOf` rewrite to
+//! one) run its command. Set in a
 //! repository folder from an archive (or by an agent working in it), they would run the moment PDT fetches or previews
 //! a merge in the background. PDT leaves those in the repository's own config (`.git/config`, a file it includes,
 //! `config.worktree`) out of its fetches, pushes and merges until the user approves them ([`allow_repo_commands`]); the
@@ -116,6 +118,8 @@ enum Kind {
     UploadPack,
     ReceivePack,
     MergeDriver,
+    /// `protocol.ext.allow`, or `protocol.allow` for every protocol: either lets an `ext::` URL run its command.
+    ExtProtocol,
 }
 
 fn kind(key: &str) -> Option<Kind> {
@@ -129,20 +133,24 @@ fn kind(key: &str) -> Option<Kind> {
         ("remote", "uploadpack", true) => Some(Kind::UploadPack),
         ("remote", "receivepack", true) => Some(Kind::ReceivePack),
         ("merge", "driver", true) => Some(Kind::MergeDriver),
+        ("protocol", "allow", false) => Some(Kind::ExtProtocol),
+        ("protocol", "allow", true) if rest == "ext.allow" => Some(Kind::ExtProtocol),
         _ => None,
     }
 }
 
 /// The entries of `git config --list --show-scope --includes -z` (`scope NUL key LF value NUL`) that name a command.
-/// An empty credential helper (it clears the list) and a `none` proxy are kept only from the user's own scopes, where
-/// they matter to what is run in place of the repository's.
+/// An empty credential helper (it clears the list), a `none` proxy and a protocol allowed `never` are kept only from the
+/// user's own scopes, where they matter to what is run in place of the repository's.
 fn entries(listing: &str) -> Vec<Entry> {
     let mut out = vec![];
     let mut tokens = listing.split('\0');
     while let (Some(scope), Some(entry)) = (tokens.next(), tokens.next()) {
         let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
         let Some(k) = kind(key) else { continue };
-        let runs = !value.trim().is_empty() && !(k == Kind::Proxy && value.trim_start().starts_with("none"));
+        let runs = !value.trim().is_empty()
+            && !(k == Kind::Proxy && value.trim_start().starts_with("none"))
+            && !(k == Kind::ExtProtocol && value.trim().eq_ignore_ascii_case("never"));
         if runs || !is_own(scope) {
             out.push((scope.to_string(), key.to_string(), value.to_string()));
         }
@@ -188,6 +196,13 @@ fn overrides(entries: &[Entry], allowed: &[RepoCommand], sub: &str, remote: Opti
         last_kept(&mut o, key, TEXT_MERGE);
     }
     o.no_proxy = of(Kind::Proxy).any(left_out);
+    // `protocol.ext.allow` outranks `protocol.allow`: set it to what the settings kept make of it (git's default for
+    // `ext` is `never`).
+    if of(Kind::ExtProtocol).any(left_out) {
+        let kept = |key: &str| entries.iter().rev().find(|e| e.1 == key && !left_out(e)).map(|(_, _, v)| v.clone());
+        let ext = kept("protocol.ext.allow").or_else(|| kept("protocol.allow")).unwrap_or_else(|| "never".into());
+        o.config.push(("protocol.ext.allow".into(), ext));
+    }
     let pack = match sub {
         "fetch" => Some(("uploadpack", "--upload-pack=git-upload-pack")),
         "push" => Some(("receivepack", "--receive-pack=git-receive-pack")),
@@ -301,6 +316,30 @@ mod tests {
         assert_eq!(remote_of(&["merge", "x"]), None);
     }
 
+    #[test]
+    fn the_repositorys_ext_protocol_is_turned_off_unless_the_user_allows_it() {
+        let l = listing(&[
+            "local\0protocol.ext.allow\nalways",
+            "local\0protocol.file.allow\nalways",
+            "local\0protocol.allow\nnever",
+        ]);
+        let own: Vec<String> = entries(&l).into_iter().map(|(_, k, v)| format!("{k}={v}")).collect();
+        assert_eq!(own, ["protocol.ext.allow=always"]);
+        let config = |e: &[Entry]| overrides(e, &[], "fetch", Some("origin")).config;
+        let never = vec![("protocol.ext.allow".to_string(), "never".to_string())];
+        assert_eq!(config(&entries(&l)), never);
+        assert_eq!(config(&entries(&listing(&["worktree\0protocol.allow\nalways"]))), never);
+        // The user's own settings decide in its place.
+        let e = entries(&listing(&["global\0protocol.allow\nuser", "local\0protocol.ext.allow\nalways"]));
+        assert_eq!(config(&e), [("protocol.ext.allow".to_string(), "user".to_string())]);
+        let e = entries(&listing(&["global\0protocol.ext.allow\nnever", "local\0protocol.allow\nalways"]));
+        assert_eq!(config(&e), never);
+        assert!(config(&entries(&listing(&["global\0protocol.ext.allow\nalways"]))).is_empty());
+        // Approved, it stands.
+        let e = entries(&listing(&["local\0protocol.ext.allow\nalways"]));
+        assert!(overrides(&e, &[cmd("protocol.ext.allow", "always")], "fetch", None).config.is_empty());
+    }
+
     fn git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
             .current_dir(dir)
@@ -367,5 +406,36 @@ mod tests {
         allow_repo_commands(&repo, repo_commands(&repo));
         crate::fetch(&repo, "origin", "main", crate::REMOTE_TIMEOUT).unwrap();
         assert!(marker.exists(), "the approved upload pack runs");
+    }
+
+    /// An `ext::` remote, or an `insteadOf` that rewrites one to it, runs its command on a fetch only once the
+    /// repository's own `protocol.ext.allow` is approved.
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_ext_remote_runs_only_once_approved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("ran");
+        // `sh -c <script> <$0>`: what a rewrite adds after the URL is `$0`.
+        let url = format!("ext::sh -c touch% {} $0", marker.to_string_lossy().replace(' ', "% "));
+        for rewrite in [false, true] {
+            let repo = tmp.path().join(format!("repo-{rewrite}"));
+            git(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+            git(&repo, &["config", "protocol.ext.allow", "always"]);
+            if rewrite {
+                git(&repo, &["remote", "add", "origin", "https://example.invalid/o/r.git"]);
+                git(&repo, &["config", &format!("url.{url}.insteadOf"), "https://example.invalid/"]);
+            } else {
+                git(&repo, &["remote", "add", "origin", &url]);
+            }
+            assert_eq!(repo_commands(&repo), [cmd("protocol.ext.allow", "always")]);
+
+            assert!(crate::fetch(&repo, "origin", "main", crate::REMOTE_TIMEOUT).is_err());
+            assert!(!marker.exists(), "the planted ext:: command didn't run");
+
+            allow_repo_commands(&repo, repo_commands(&repo));
+            assert!(crate::fetch(&repo, "origin", "main", crate::REMOTE_TIMEOUT).is_err());
+            assert!(marker.exists(), "the approved ext:: command runs");
+            std::fs::remove_file(&marker).unwrap();
+        }
     }
 }
