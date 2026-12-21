@@ -254,7 +254,9 @@ async fn a_rerun_that_cant_start_is_refused() {
     assert_eq!(state, pdt_core::pr::CiState::Cancelled);
 
     std::fs::write(&config, CI).unwrap();
-    std::fs::remove_dir_all(&env.worktree).unwrap();
+    // The worktree is gone (its record: on Windows the folder stays in use by the ticket's session).
+    let wt = ticket(&env).await["attempt"]["worktreeId"].as_str().unwrap().to_string();
+    assert!(env.state.store.delete_worktree(&wt).await.unwrap());
     let (s, r) = post_run(&env, first, "rerun").await;
     assert_eq!((s, r["code"].as_str()), (StatusCode::CONFLICT, Some("worktree_missing")), "{r}");
     assert!(r["message"].as_str().unwrap().contains("worktree"), "{r}");
