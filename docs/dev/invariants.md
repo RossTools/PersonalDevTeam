@@ -75,11 +75,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   overview, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
   Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
   its own fence), and an external ticket's title and description in Start's first prompt
-  (`start::outside_start_prompt`, cut inside its block); a PR's title and its
+  (`start::outside_start_prompt`, cut inside its block), as are a part's external parent's (and external other parts'
+  titles: `PartContext`, from `parts::context`); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
   its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
   keeps only runs whose head is the repository's own, never a fork's same-named branch; `Forge::change_request` likewise never answers a fork's PR, and Merge merges the PR only at the branch's own head, pinned with `Forge::merge_head`: `review::pr_at_branch_head`), a ticket comment a workflow
-  step wrote, and an agent step's outcome (summary and line
+  step wrote, or an agent wrote with `add_ticket_comment` (its data records the session's run, and `outsideInput`
+  when the session `triaging`: `untrusted::comment_origin`), and an agent step's outcome (summary and line
   comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`; such a
   comment in Start's first prompt too, both through `untrusted::OutsideRuns`), the
   messages of a session `untrusted::triaging` says reads outside input or that runs on a linked remote instance
