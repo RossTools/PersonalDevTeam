@@ -11,7 +11,8 @@ import { LoadError } from '../common/QueryStatus';
 import { useAction } from '../common/useAction';
 import { secretKeys, useSecrets } from '../secrets/queries';
 import { JoinRemoteProjectForm } from './JoinRemoteProjectForm';
-import { projectKeys, useRemoteProjects } from './queries';
+import type { Project } from '../api/gen/Project';
+import { invalidateProjects, projectKeys, useRemoteProjects } from './queries';
 import { AutoSaveText } from '../common/AutoSave';
 import { LINK_STATE, capOf } from './RemoteInstances';
 
@@ -178,6 +179,10 @@ function RemoteProjectRow({ r, onGone }: { r: RemoteProjectView; onGone: (row: E
     const { told, checkoutLeft } = await api.leaveRemoteProject(r.project.id, checked);
     if (!told) toast.info(`${owner} couldn't be told; remove this instance from ${r.project.name} there too.`);
     if (checkoutLeft) toast.error(`Left ${r.project.name}, but its checkout couldn't be deleted (PDT's log says why). Delete the folder by hand.`);
+    // Leaving deletes the local project: take it out of the list at once, so the sidebar drops it and nothing polls
+    // its sessions and runs while the list refetches (PDT-947).
+    qc.setQueryData<Project[]>(projectKeys.all, (all) => all?.filter((p) => p.id !== r.project.id));
+    void invalidateProjects(qc);
     await refresh();
   });
   return (
