@@ -15,6 +15,8 @@ pub struct PartRow {
     pub attempt: Option<(String, AttemptState)>,
     /// Open tickets blocking it.
     pub open_blockers: u32,
+    /// Where it came from (an external part's title is outside text).
+    pub source: TicketSource,
 }
 
 /// The facts `valid_parent` needs for making `child` (None: a new ticket) a part of `parent`.
@@ -291,7 +293,7 @@ impl Store {
         let mut conn = self.pool.acquire().await?;
         for chunk in parents.chunks(500) {
             let mut qb = QueryBuilder::<Sqlite>::new(format!(
-                "SELECT t.parent_id, t.id, COALESCE(p.key, '') AS pkey, t.number, t.title, t.stage, \
+                "SELECT t.parent_id, t.id, COALESCE(p.key, '') AS pkey, t.number, t.title, t.stage, t.source, \
                  {BLOCKED_BY} AS blocked_by, \
                  (SELECT a.id FROM attempts a WHERE a.ticket_id = t.id \
                   ORDER BY a.state = 'active' DESC, a.created_at DESC, a.id DESC LIMIT 1) AS attempt_id \
@@ -325,6 +327,10 @@ impl Store {
                     stage: stage_of(&r.try_get::<String, _>("stage")?)?,
                     attempt: attempt_id.and_then(|id| states.get(&id).map(|s| (id, *s))),
                     open_blockers: u32::try_from(r.try_get::<i64, _>("blocked_by")?).unwrap_or(0),
+                    source: {
+                        let s: String = r.try_get("source")?;
+                        TicketSource::parse(&s).ok_or_else(|| corrupt("ticket source", &s))?
+                    },
                 });
             }
         }
