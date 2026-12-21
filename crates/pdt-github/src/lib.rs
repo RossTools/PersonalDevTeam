@@ -417,6 +417,7 @@ pub fn parse_run(r: &Value) -> Option<CiRun> {
         branch: s(r, "head_branch"),
         created_at: s(r, "created_at"),
         failed_jobs: vec![],
+        stopped_by_user: false,
     })
 }
 

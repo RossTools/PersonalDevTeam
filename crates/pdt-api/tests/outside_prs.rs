@@ -175,6 +175,7 @@ fn ci(branch: &str, sha: &str, state: CiState) -> CiRun {
         branch: branch.into(),
         created_at: "2026-10-29T10:00:00Z".into(),
         failed_jobs: vec![],
+        stopped_by_user: false,
     }
 }
 
@@ -1248,6 +1249,7 @@ fn ci_run(env: &Env, branch: &str, sha: &str, id: &str, state: CiState, jobs: &[
         branch: branch.into(),
         created_at: at(minute),
         failed_jobs: jobs.iter().map(|j| j.to_string()).collect(),
+        stopped_by_user: false,
     }
 }
 
