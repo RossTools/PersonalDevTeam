@@ -317,7 +317,7 @@ async fn answer(env: &Env, run: &str, step: &str, choice: &str, text: Option<&st
         &env.app,
         "POST",
         &format!("/api/workflow-runs/{run}/steps/{step}/answer"),
-        Some(json!({"choice": choice, "text": text})),
+        Some(json!({"choice": choice, "text": text, "confirmed": true})),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{v}");
@@ -2313,6 +2313,16 @@ async fn hand_to_a_coder_makes_a_ticket_in_to_do() {
     assert!(why.contains("on this computer"), "{gate}");
     let q = gate["body"]["question"].as_str().unwrap();
     assert!(q.contains("build and test the pull request's code on this computer"), "{q}");
+    // PDT-962: not in one click from any client, the run's page or the Inbox's route.
+    let path = format!("/api/workflow-runs/{run_id}/steps/{step}/answer");
+    let (s, v) = call(&env.app, "POST", &path, Some(json!({"choice": "hand_to_coder"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert!(v["message"].as_str().unwrap().contains("confirmed"), "{v}");
+    let item = gate["id"].as_str().unwrap();
+    let (s, v) =
+        call(&env.app, "POST", &format!("/api/inbox/{item}/answer"), Some(json!({"choice": "hand_to_coder"}))).await;
+    assert_eq!(s, StatusCode::CONFLICT, "{v}");
+    assert_eq!(waiting(&env, &run_id).await.0, "decide", "still asking");
     answer(&env, &run_id, &step, "hand_to_coder", Some("Keep it small.")).await;
     // PDT-917: the run waits for the fix, linked to the pull request.
     assert_eq!(waiting(&env, &run_id).await.0, "wait_fix");

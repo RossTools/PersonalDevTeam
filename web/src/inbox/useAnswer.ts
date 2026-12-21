@@ -8,14 +8,15 @@ import { beginAnswer, endAnswer } from '../common/answerGuard';
 import { answerSource } from '../common/answerSource';
 import { actionError } from '../common/useAction';
 import { holdAnswer, undoToast } from './held';
-import { answerLabel, dismissable } from './model';
+import { answerLabel, dismissable, needsConfirm } from './model';
 import { useRefreshInbox } from './useInbox';
 
 /**
  * Answering and dismissing the item on screen. `onDone` runs once the item is answered (or dismissed): show the next
  * one. An answer is held for Undo (PDT-623) and goes out once its window passes; `onUndo` runs when it is undone (show
  * the item again). One that fails then, or that someone already answered (409), says so and the item comes back. A
- * second answer right after one (a double-click, a click on the item that slid into place) does nothing.
+ * second answer right after one (a double-click, a click on the item that slid into place) does nothing. A choice that
+ * asks twice says it was confirmed (PDT-962: pdtd refuses it otherwise); the item view only sends it on the second press.
  */
 export function useAnswer(item: InboxItem | null, onDone: (item: InboxItem) => void, opts: { phone?: boolean; onUndo?: (item: InboxItem) => void } = {}) {
   const refresh = useRefreshInbox();
@@ -32,7 +33,7 @@ export function useAnswer(item: InboxItem | null, onDone: (item: InboxItem) => v
         itemId: it.id, title: it.title, label,
         send: async () => {
           try {
-            await api.answerInbox(it.id, a, source);
+            await api.answerInbox(it.id, it.kind === 'gate' && a.choice && needsConfirm(it, a.choice) ? { ...a, confirmed: true } : a, source);
           } catch (err) {
             if (err instanceof ApiError && err.status === 409) toast.info(err.message);
             else toast.error(actionError(err));

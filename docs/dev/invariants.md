@@ -206,6 +206,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `body.recommendation` on the item; every other choice of that item asks twice. A gate's `confirm` marks choices
   that ask twice even when recommended, with why (`InboxChoice::confirm`): the outside-PR workflow's Hand to a Coder,
   whose Coder may run the pull request's code here, so it is never one Enter on what outside text steered.
+  pdtd holds to it too: both answer routes (`POST /api/inbox/{id}/answer` on a gate, and
+  `POST /api/workflow-runs/{id}/steps/{step}/answer`) refuse a choice that asks twice (`InboxChoice::asks_twice`:
+  outward or `confirm`) without `confirmed: true` (`inbox::check_confirmed`), and the web client sends it only after
+  the second press (`useAnswer`). A run's page in Workflows answers its gate through the Inbox item's own view
+  (`workflows/GateChoices.tsx`), never with buttons of its own.
 - **An asking tool asks somewhere the user sees** (pdt-api `mcp::tools::confirmable`): Claude's permission prompt
   only while the session isn't in Bypass (`Session::asks_nothing`); otherwise, as for Codex and Devin, unless it is a
   PM session and the project lets the PM act (`pm::acts_without_asking`, which `pm::request_opened` uses too), a conversation gets an approval card of PDT's own (`conversations::held`: a `Request` event

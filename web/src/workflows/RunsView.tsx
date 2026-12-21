@@ -1,6 +1,6 @@
 // The runs view: every run of the workflow with its trigger and status; a run shows its path on the
 // graph of the version it ran, its steps, and Retry, Resume (an agent step that timed out or stopped), Cancel and a
-// waiting gate's choices. Runs that ended with nothing to do (a frequent schedule's) stay out of the list until
+// waiting gate's choices (its Inbox item's, which ask twice and wait for Undo as in the Inbox). Runs that ended with nothing to do (a frequent schedule's) stay out of the list until
 // "Show Nothing to do runs" is on (PDT-582). With no runs it offers a dry run, and says to turn an off one on (PDT-680).
 // View-only (phones, PDT-120): the list is its own screen, and a run is its steps, each opening to its input and
 // output, with nothing to act on.
@@ -14,6 +14,7 @@ import { useOpenSession } from '../common/open';
 import type { WorkflowRun } from '../api/gen/WorkflowRun';
 import type { WorkflowRunDetail } from '../api/gen/WorkflowRunDetail';
 import type { WorkflowStep } from '../api/gen/WorkflowStep';
+import { GateChoices } from './GateChoices';
 import { GraphView } from './GraphView';
 import type { Catalog } from './model';
 import { RUN_STATUS, pathOf, runSteps } from './runs';
@@ -44,7 +45,7 @@ function noteOf(r: WorkflowRun): string | null {
   return r.status === 'waiting' && typeof note === 'string' && note ? note : null;
 }
 
-interface Answer { question: string; choices: string[] }
+interface Answer { question: string }
 
 function waitingGate(s: WorkflowStep): Answer | null {
   const w = s.wait as { answer?: Answer } | null;
@@ -74,7 +75,6 @@ function RunDetail({ id, workflowId, catalog, viewOnly }: { id: string; workflow
   const retry = useMutation({ meta: { errorShown: true }, mutationFn: () => api.retryWorkflowRun(id), onSuccess: done });
   const resume = useMutation({ meta: { errorShown: true }, mutationFn: () => api.resumeWorkflowRun(id), onSuccess: done });
   const cancel = useMutation({ meta: { errorShown: true }, mutationFn: () => api.cancelWorkflowRun(id), onSuccess: done });
-  const answer = useMutation({ meta: { errorShown: true }, mutationFn: (a: { step: string; choice: string }) => api.answerWorkflowStep(id, a.step, a.choice), onSuccess: done });
   const openSession = useOpenSession();
   const open = useMutation({ meta: { errorShown: true }, mutationFn: (id: string) => api.getSession(id), onSuccess: (s) => openSession(s) });
   const [selected, setSelected] = useState<string | null>(null);
@@ -83,7 +83,7 @@ function RunDetail({ id, workflowId, catalog, viewOnly }: { id: string; workflow
   const r = run.data;
   const status = RUN_STATUS[r.status];
   const d = doc.data?.doc;
-  const error = retry.error ?? resume.error ?? cancel.error ?? answer.error ?? open.error;
+  const error = retry.error ?? resume.error ?? cancel.error ?? open.error;
   const resumeNode = r.steps.find((s) => s.id === r.resumeFrom)?.nodeId;
   return (
     <section aria-label="Run" className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto p-3">
@@ -129,17 +129,8 @@ function RunDetail({ id, workflowId, catalog, viewOnly }: { id: string; workflow
             ...(gate && viewOnly ? {
               actions: <Callout tone="warning" aria-label="Waiting for an answer" title="Waiting for an answer">{gate.question}</Callout>,
             } : gate ? {
-              // Its fixed choices only: a gate takes no answer in the user's own words, so not a QuestionCard.
-              actions: (
-                <Callout tone="warning" aria-label="Waiting for an answer" title={gate.question}>
-                  <div className="mt-1 flex flex-wrap gap-2">
-                    {gate.choices.map((c) => (
-                      <Button key={c} size="sm" variant="secondary" pending={answer.isPending && answer.variables?.choice === c}
-                        onClick={() => answer.mutate({ step: s.id, choice: c })}>{c}</Button>
-                    ))}
-                  </div>
-                </Callout>
-              ),
+              // Its Inbox item's choices, with the Inbox's second press and Undo (PDT-962).
+              actions: <GateChoices stepId={s.id} question={gate.question} />,
             } : openButton ? { actions: openButton } : {}),
           };
         })} />
