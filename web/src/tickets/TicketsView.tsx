@@ -23,7 +23,7 @@ import { actionError, runAction } from '../common/useAction';
 import { readViewState, useViewKey, useViewState, writeViewState } from '../common/viewState';
 import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import {
-  canStart, isBeforeWork, startNextPart, ticketMenu, useOpenTicket, useStartTicket,
+  acceptGate, canStart, isBeforeWork, refineTicket, startNextPart, ticketActions, ticketMenu, useOpenTicket, useStartTicket,
 } from './actions';
 import { canMakeParts, MakePartsDialog, ParentChip, PartsSection } from './PartsSection';
 import { PartsStepper } from '../common/PartsStepper';
@@ -36,6 +36,9 @@ import { FiltersPopover } from './FilterFields';
 import { PhoneToolbar } from './PhoneTickets';
 import { NewFab } from '../common/NewFab';
 import { PhoneTicket } from './PhoneTicket';
+import { MergeConfirm } from '../inbox/PhoneInbox';
+import { useAnswer } from '../inbox/useAnswer';
+import { useInbox } from '../inbox/useInbox';
 import { useClearToStartToasts } from './clearToStart';
 import { ExternalKeys } from './ExternalKeys';
 import { TicketBadges } from './TicketBadges';
@@ -310,11 +313,31 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
   const t = q.data;
   const workspaceName = useTicketWorkspaceName(t);
   const [making, setMaking] = useState(false);
+  const inbox = useInbox();
+  const accept = t ? acceptGate(inbox.data?.items ?? [], t.id) : null;
+  const [accepting, setAccepting] = useState(false);
+  const { busy: answering, answer } = useAnswer(accept, () => setAccepting(false));
+  const acceptChoice = accept?.choices.find((c) => c.primary)?.id ?? null;
   useCheckMerge(t);
   useEffect(() => {
     if (t) onLoaded(t);
   }, [t, onLoaded]);
   const title = t ? `${t.key} · ${t.title}` : 'Ticket';
+  // The stage's actions, as on a phone (PDT-955): the last is the filled button; Open in workspace stays as a plain one.
+  const stageActions = t ? ticketActions(t, accept !== null) : [];
+  const primary = stageActions.at(-1);
+  const openWork = t && (
+    <Button
+      variant={primary === 'open' ? 'primary' : 'secondary'}
+      title={workspaceName ? `Shows the ticket's tab in ${workspaceName}` : "Shows the ticket's tab in its project's workspace"}
+      onClick={() => void onClose().then((ok) => { if (ok) open(t); })}
+    >
+      Open in workspace
+    </Button>
+  );
+  const refine = t && (
+    <Button variant={primary === 'refine' ? 'primary' : 'secondary'} onClick={() => void runAction(() => refineTicket(qc, t))}>Refine</Button>
+  );
   const actions = t && (
     <>
       <MenuButton
@@ -326,15 +349,12 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
           onDeleted,
         })}
       />
-      {canStart(t) && <Button onClick={() => start(t)}>Start</Button>}
+      {openWork}
+      {primary !== 'refine' && stageActions.includes('refine') && refine}
       {t.parts && !isClosed(t.stage) && <Button onClick={() => void runAction(() => startNextPart(start, t))}>Start next part</Button>}
-      <Button
-        variant="primary"
-        title={workspaceName ? `Shows the ticket's tab in ${workspaceName}` : "Shows the ticket's tab in its project's workspace"}
-        onClick={() => void onClose().then((ok) => { if (ok) open(t); })}
-      >
-        Open in workspace
-      </Button>
+      {primary === 'refine' && refine}
+      {primary === 'start' && <Button variant="primary" onClick={() => start(t)}>Start</Button>}
+      {primary === 'accept' && <Button variant="primary" aria-haspopup="dialog" onClick={() => setAccepting(true)}>Accept…</Button>}
     </>
   );
   const body = (
@@ -377,6 +397,10 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
   return (
     <>
     {makeParts}
+    {accepting && accept && acceptChoice && (
+      <MergeConfirm item={accept} choice={acceptChoice} busy={answering} onCancel={() => setAccepting(false)}
+        onConfirm={() => void answer({ choice: acceptChoice })} />
+    )}
     <Sheet
       side="right"
       title={title}

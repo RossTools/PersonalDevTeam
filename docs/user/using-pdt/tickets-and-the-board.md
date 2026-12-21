@@ -42,7 +42,9 @@ For a quick one, pick a project, type a title in the box at the top of the backl
 the top); **Shift+Enter** opens the full form instead.
 
 Click a ticket to open it beside the list, or **Open in workspace** to give it its own tab in its project's
-workspace. Its **Activity** holds your comments and everything that happened to it: moves, starts, merges, agents'
+workspace. The highlighted button at its foot is the stage's next step: **Start** for a Draft, Ready or To do
+ticket (with **Refine** beside it before To do), **Accept…** while an In progress ticket waits for you to accept it,
+otherwise **Open in workspace**. Its **Activity** holds your comments and everything that happened to it: moves, starts, merges, agents'
 outcomes.
 
 A ticket you didn't make carries a badge saying who did: **PM**, **Workflow**, **External**, or the persona of the

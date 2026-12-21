@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery, stubApi, type Call } from '../test-utils';
 import { OpenTicketContext } from './actions';
-import { event, page, params, project, summary, ticket } from './fixtures';
+import { event, page, params, project, STAGE_ACTIONS, stageTicket, summary, ticket } from './fixtures';
 import { TicketsList } from './TicketsList';
 import { TicketsView } from './TicketsView';
 import { useBacklog } from './useBacklog';
@@ -237,6 +237,48 @@ describe('backlog', () => {
     expect(await within(sheet).findByText('Created')).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole('button', { name: 'Open in workspace' }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', projectId: project.id }));
+  });
+
+  // The same stage → actions table as the phone's bottom bar: the last action is the filled button, and Open in
+  // workspace is always there.
+  const LABEL = { refine: 'Refine', start: 'Start', open: 'Open in workspace', accept: 'Accept…' } as const;
+  const footer = (sheet: HTMLElement) => within(sheet).getAllByRole('button')
+    .filter((b) => Object.values(LABEL).includes(b.textContent as never))
+    .map((b) => `${b.textContent}${b.getAttribute('data-variant') === 'default' ? ' (primary)' : ''}`);
+
+  it.each(STAGE_ACTIONS)('gives the peek of a %s ticket the stage’s actions %j', async (stage, want) => {
+    stub({ 'GET /api/tickets/t1': stageTicket(stage) });
+    renderWithQuery(<Harness />);
+    await userEvent.click(within(await screen.findByRole('grid', { name: 'Tickets' })).getByRole('row', { name: /ALP-1 / }));
+    const sheet = await screen.findByRole('dialog', { name: 'ALP-1 · Ticket 1' });
+    const primary = want.at(-1);
+    const rest = want.filter((a) => a !== 'open' && a !== primary);
+    expect(footer(sheet)).toEqual([
+      `Open in workspace${primary === 'open' ? ' (primary)' : ''}`,
+      ...rest.map((a) => LABEL[a]),
+      ...(primary && primary !== 'open' ? [`${LABEL[primary]} (primary)`] : []),
+    ]);
+  });
+
+  it('offers Accept… in the peek while the ticket’s Accept gate waits, asking first', async () => {
+    const calls = stub({
+      'GET /api/tickets/t1': stageTicket('in_progress'),
+      'GET /api/inbox': {
+        total: 1,
+        items: [{
+          id: 'g1', kind: 'gate', group: 'accept', status: 'open', projectId: project.id, ticketId: 't1', ticketKey: 'ALP-1', ticketTitle: 'Ticket 1',
+          attemptId: 'a1', sessionId: null, runId: 'r1', stepId: null, personaId: null, personaName: null, changeRequest: null, title: 'Accept ALP-1?', body: {},
+          choices: [{ id: 'reject', title: 'reject', primary: false }, { id: 'merge', title: 'merge', primary: true }], resolution: null, createdAt: 1, resolvedAt: null,
+        }],
+      },
+    });
+    renderWithQuery(<Harness />);
+    await userEvent.click(within(await screen.findByRole('grid', { name: 'Tickets' })).getByRole('row', { name: /ALP-1 / }));
+    const sheet = await screen.findByRole('dialog', { name: 'ALP-1 · Ticket 1' });
+    await waitFor(() => expect(footer(sheet)).toEqual(['Open in workspace', 'Accept… (primary)']));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Accept…' }));
+    expect(await screen.findByRole('dialog', { name: 'Merge ALP-1?' })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.path.startsWith('/api/inbox'))).toBe(false);
   });
 
   it('shows the ticket’s own attachments in the peek', async () => {

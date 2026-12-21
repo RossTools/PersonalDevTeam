@@ -6,7 +6,6 @@ import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, Pencil, Plus } from 'lucide-react';
 import { Alert, Button, Disclosure, EmptyState, IconButton, MenuList, Sheet, TabPanel, Textarea, useConfirm, type MenuEntry } from '@ui';
-import type { InboxItem } from '../api/gen/InboxItem';
 import type { Ticket } from '../api/gen/Ticket';
 import type { TicketStage } from '../api/gen/TicketStage';
 import { AgentDot } from '../common/AgentState';
@@ -23,11 +22,12 @@ import { MergeDialog } from '../review/MergeDialog';
 import { useDiffSize } from '../review/queries';
 import { useTopBarActions, useTopBarEdit } from '../shell/PhoneTopBar';
 import {
-  canRefine, canStart, moveTicket, patchTicket, refineTicket, ticketMenu, useOpenSession, useOpenTicket, useStartTicket,
+  acceptGate, moveTicket, patchTicket, refineTicket, ticketActions, ticketMenu, useOpenSession, useOpenTicket, useStartTicket,
+  type TicketAction,
 } from './actions';
 import { AttemptSection, HeldBanner, MergedBanner } from './Attempt';
 import { agentLine } from './Board';
-import { isClosed, STAGES } from './model';
+import { STAGES } from './model';
 import { canMakeParts, MakePartsDialog, ParentChip, PartsSection } from './PartsSection';
 import { prName } from './PullRequest';
 import { TicketBadges } from './TicketBadges';
@@ -37,29 +37,6 @@ import { TicketDocuments } from './TicketDocuments';
 import { useDocuments } from '../documents/queries';
 import { HubTabs, useSection } from './TicketView';
 import { plural } from '../common/text';
-
-/** The bottom bar's buttons: 48px, whatever the pointer. */
-
-/** What the bottom bar offers beside Comment…, by stage. */
-export type PhoneTicketAction = 'refine' | 'start' | 'open' | 'accept';
-
-/**
- * The stage's primary action(s): Draft/Ready → Refine · Start; To do → Start; In progress → Accept… while its Accept
- * gate waits in the Inbox, else Open in workspace (with an active attempt); Done and Won't do → none.
- */
-export function phoneTicketActions(t: Ticket, acceptOpen: boolean): PhoneTicketAction[] {
-  if (isClosed(t.stage)) return [];
-  if (t.stage === 'in_progress') {
-    if (acceptOpen) return ['accept'];
-    return t.attempt?.state === 'active' ? ['open'] : [];
-  }
-  return [...(canRefine(t) ? ['refine' as const] : []), ...(canStart(t) ? ['start' as const] : [])];
-}
-
-/** The ticket's Accept gate in the Inbox (under Ready to accept), if one waits. */
-function acceptItem(items: InboxItem[], ticketId: string): InboxItem | null {
-  return items.find((i) => i.ticketId === ticketId && i.group === 'accept' && i.choices.some((c) => c.primary)) ?? null;
-}
 
 /** The field being edited, with its draft: Cancel and Save are in the top bar meanwhile. */
 type Editing = { field: 'title' | 'description'; draft: string };
@@ -75,7 +52,7 @@ export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDelete
   const [tab, setTab] = useSection(t.id);
   const diff = useDiffSize(t.attempt?.state === 'active' ? t.attempt.worktreeId : null);
   const inbox = useInbox();
-  const accept = acceptItem(inbox.data?.items ?? [], t.id);
+  const accept = acceptGate(inbox.data?.items ?? [], t.id);
   const { busy: accepting, answer } = useAnswer(accept, () => setAccepting(false));
   const [acceptingOpen, setAccepting] = useState(false);
   const [commenting, setCommenting] = useState(false);
@@ -114,8 +91,8 @@ export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDelete
     if (session) openSession({ id: session, projectId: t.projectId });
     else openTicket(t);
   };
-  const actions = phoneTicketActions(t, accept !== null);
-  const action = (a: PhoneTicketAction) => {
+  const actions = ticketActions(t, accept !== null);
+  const action = (a: TicketAction) => {
     switch (a) {
       case 'refine':
         return <Button key={a} variant={actions.includes('start') ? 'secondary' : 'primary'} size="lg" className="min-w-0 flex-1" onClick={() => void runAction(() => refineTicket(qc, t))}>Refine</Button>;
