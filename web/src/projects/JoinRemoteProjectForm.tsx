@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import type { RemoteProjectView } from '../api/gen/RemoteProjectView';
 import { useFormAction } from '../common/useAction';
 import { useHostSettings } from '../host/queries';
-import { projectKeys } from './queries';
+import { invalidateProjects, projectKeys } from './queries';
 import { RemoteAccessOff } from './RemoteAccessOff';
 
 /**
@@ -46,6 +46,8 @@ export function useJoinRemoteProjectForm({ onJoined, onLeave, autoFocus = false 
     setOwner('');
     setCode('');
     void qc.invalidateQueries({ queryKey: projectKeys.remote });
+    // Joining adds a local project: the sidebar and project switcher list it (PDT-947).
+    void invalidateProjects(qc);
     onJoined?.(v);
     return v;
   });
