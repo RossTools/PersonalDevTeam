@@ -463,15 +463,14 @@ impl Forge for GitlabApi {
         self.rejected_at()
     }
     fn change_request(&self, repo: &str, branch: &str) -> Result<Option<ChangeRequest>, ForgeError> {
+        // Every page (PDT-961): forks' merge requests from a branch of the same name come back too, so one page could
+        // hold only theirs.
         let path = format!(
-            "{}/merge_requests?source_branch={}&state=all&order_by=created_at&sort=desc&per_page=10",
+            "{}/merge_requests?source_branch={}&state=all&order_by=created_at&sort=desc&per_page=100",
             project_path(repo),
             encode(branch)
         );
-        let items = match self.get(&path)? {
-            Value::Array(a) => a,
-            _ => return Err(GlError::BadAnswer("merge requests are not an array".into()).into()),
-        };
+        let items = self.get_pages(&path)?;
         let Some(mut cr) = pick_mr(&items).map(parse_mr) else { return Ok(None) };
         if cr.state == PrState::Open && self.project(repo).is_ok_and(|p| p.merge_trains) {
             self.fill_train(repo, &mut cr);
