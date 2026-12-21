@@ -267,11 +267,14 @@ fn edit_error(e: EditError) -> ProviderError {
 }
 
 /// A chart with its numbers: its data range's first column (under the header row) labels it, and each other column
-/// is a series named by its header.
+/// is a series named by its header. The range is cut to the used cells and to what a chart draws
+/// ([`Workbook::chart_range`]), so a chart over whole columns reads only the rows in use.
 fn chart_view(wb: &Workbook, sheet: String, chart: Chart) -> ChartView {
     let mut labels = Vec::new();
     let mut series = Vec::new();
-    if let Some(((r1, c1), (r2, c2))) = parse_range(&chart.spec.data) {
+    let mut truncated = false;
+    if let Ok(Some((((r1, c1), (r2, c2)), cut))) = wb.chart_range(&sheet, &chart.spec.data) {
+        truncated = cut;
         let range = |a: (usize, usize), b: (usize, usize)| format!("{}:{}", cell_name(a.0, a.1), cell_name(b.0, b.1));
         let header =
             wb.shown(&sheet, &range((r1, c1), (r1, c2))).ok().and_then(|r| r.into_iter().next()).unwrap_or_default();
@@ -290,7 +293,7 @@ fn chart_view(wb: &Workbook, sheet: String, chart: Chart) -> ChartView {
             }
         }
     }
-    ChartView { sheet, chart, labels, series }
+    ChartView { sheet, chart, labels, series, truncated }
 }
 
 impl Files {
@@ -709,7 +712,13 @@ impl Files {
     }
 
     /// Cell edits on the live model, in order: all or none (a failed list leaves the model as the file has it).
-    fn apply_cells(&self, reference: &str, edits: &[DocumentEdit]) -> ProviderResult<String> {
+    /// `chart_sheets` names the sheet of each chart already there (by id), to check an updated chart's range.
+    fn apply_cells(
+        &self,
+        reference: &str,
+        edits: &[DocumentEdit],
+        chart_sheets: &[(String, String)],
+    ) -> ProviderResult<String> {
         self.with_live(reference, |l| {
             let r = edits.iter().try_for_each(|e| match e {
                 DocumentEdit::SetCells { sheet, cell, values } => l.wb.set_cells(sheet, cell, values),
@@ -723,11 +732,14 @@ impl Files {
                 DocumentEdit::Sort { sheet, range, by, header } => l.wb.sort(sheet, range, by, *header),
                 DocumentEdit::Filter { sheet, range, column, when } => l.wb.filter(sheet, range, column, when),
                 DocumentEdit::ClearFilter { sheet } => l.wb.clear_filter(sheet),
-                DocumentEdit::AddChart { sheet, chart, .. } => l.wb.sheet_index(sheet).and_then(|_| {
-                    parse_range(&chart.data).map(|_| ()).ok_or_else(|| format!("{} is not a range", chart.data))
-                }),
-                DocumentEdit::UpdateChart { chart, .. } => {
-                    parse_range(&chart.data).map(|_| ()).ok_or_else(|| format!("{} is not a range", chart.data))
+                DocumentEdit::AddChart { sheet, chart, .. } => l.wb.check_chart(sheet, &chart.data),
+                DocumentEdit::UpdateChart { id, chart } => {
+                    parse_range(&chart.data).ok_or_else(|| format!("{} is not a range", chart.data))?;
+                    // A chart whose sheet was renamed earlier in the list is checked when it is drawn.
+                    match chart_sheets.iter().find(|(c, _)| c == id) {
+                        Some((_, sheet)) if l.wb.sheet_index(sheet).is_ok() => l.wb.check_chart(sheet, &chart.data),
+                        _ => Ok(()),
+                    }
                 }
                 DocumentEdit::DeleteChart { .. } => Ok(()),
                 DocumentEdit::SetBorders { sheet, range, style, color, inner } => {
@@ -1119,6 +1131,23 @@ impl DocumentProvider for LocalProvider {
         })
     }
 
+    fn cells<'a>(
+        &'a self,
+        reference: &'a str,
+        sheet: &'a str,
+        range: &'a str,
+        limit: usize,
+    ) -> BoxFut<'a, ProviderResult<Option<super::RangeCells>>> {
+        let (r, sheet, range) = (reference.to_string(), sheet.to_string(), range.to_string());
+        Box::pin(async move {
+            self.blocking(move |f| {
+                f.with_live(&r, |l| l.wb.cells(&sheet, &range, limit).map_err(ProviderError::Invalid))?
+            })
+            .await
+            .map(Some)
+        })
+    }
+
     fn search<'a>(&'a self, q: &'a str, kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<ProviderSearch>> {
         Box::pin(async move {
             let q = q.to_lowercase();
@@ -1149,16 +1178,18 @@ impl DocumentProvider for LocalProvider {
                 )
             });
             let doc = if charting { Some(self.document_id(reference).await?) } else { None };
+            let mut chart_sheets = Vec::new();
             // Charts are PDT's: check the list against them before anything changes.
             if let Some(doc) = &doc {
-                let mut ids: Vec<String> = self
+                chart_sheets = self
                     .store
                     .document_charts(doc)
                     .await
                     .map_err(ProviderError::local)?
                     .into_iter()
-                    .map(|(_, c)| c.id)
+                    .map(|(sheet, c)| (c.id, sheet))
                     .collect();
+                let mut ids: Vec<String> = chart_sheets.iter().map(|(id, _)| id.clone()).collect();
                 for e in &edits {
                     match e {
                         DocumentEdit::AddChart { id, .. } => {
@@ -1181,7 +1212,7 @@ impl DocumentProvider for LocalProvider {
             }
             let (v, edits) = self
                 .blocking(move |f| {
-                    let v = f.apply_cells(&r, &edits);
+                    let v = f.apply_cells(&r, &edits, &chart_sheets);
                     Ok((v, edits))
                 })
                 .await?;

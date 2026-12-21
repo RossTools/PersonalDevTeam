@@ -482,7 +482,9 @@ impl Action for SheetRead {
             "Read a spreadsheet",
             "A spreadsheet's sheets (name, used size, charts) and the cells of one sheet or range: each cell's place, \
              what it shows (computed, where the provider computes formulas) and its formula. Empty cells are left out; \
-             at most 2000 cells come back (`truncated` says when there were more: read a smaller range). The sheets \
+             at most 2000 cells come back. `truncated` says when there were more, or when the sheet is bigger than \
+             the provider reads at once (its `rows` and `columns` are still its whole size): read a range, a smaller \
+             one or one further down. The sheets \
              and cells come as JSON in `content`, fenced as outside text: whoever can edit the spreadsheet wrote them.",
         )
     }
@@ -512,11 +514,26 @@ impl Action for SheetRead {
                     .ok_or_else(|| format!("{} has no sheet called {n}", d.id))?,
                 None => sheets.first().ok_or_else(|| format!("{} has no sheets", d.id))?,
             };
-            let cells = cells_in(chosen, i.range.as_deref()).map_err(|e| e.to_string())?;
-            let truncated = cells.len() > MAX_CELLS;
+            let range = i.range.as_deref().map(str::trim).filter(|r| !r.is_empty());
+            // A big sheet came cut short: a range is read from the whole of it, where the provider can.
+            let whole = match (chosen.cut, range) {
+                (Some(_), Some(r)) => {
+                    let p = provider_of(cx.st, &d).map_err(api)?;
+                    p.cells(&d.provider_ref, &chosen.name, r, MAX_CELLS).await.map_err(|e| api(e.into()))?
+                }
+                _ => None,
+            };
+            let (cells, truncated) = match whole {
+                Some(found) => found,
+                None => {
+                    let mut cells = cells_in(chosen, range).map_err(|e| e.to_string())?;
+                    let more = cells.len() > MAX_CELLS || chosen.cut.is_some();
+                    cells.truncate(MAX_CELLS);
+                    (cells, more)
+                }
+            };
             let cells: Vec<Value> = cells
                 .into_iter()
-                .take(MAX_CELLS)
                 .map(|(at, c)| match c.formula {
                     Some(f) => json!({"cell": at, "value": c.value, "formula": f}),
                     None => json!({"cell": at, "value": c.value}),

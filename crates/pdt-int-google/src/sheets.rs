@@ -129,7 +129,7 @@ pub fn read(v: &Value) -> Vec<Sheet> {
             rows.pop();
         }
         let charts = s["charts"].as_array().into_iter().flatten().filter_map(|c| chart_of(c, &names)).collect();
-        out.push(Sheet { name, rows, charts });
+        out.push(Sheet { name, rows, charts, cut: None });
     }
     out
 }

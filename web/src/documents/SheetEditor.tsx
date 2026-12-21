@@ -188,6 +188,7 @@ function SheetChart({ view, onEdit }: { view: ChartView; onEdit: (e: DocumentEdi
   return (
     <figure aria-label={spec.title || 'Chart'} className="relative h-full w-full rounded-md border border-border bg-card p-2 shadow-card">
       <canvas ref={canvas} />
+      {view.truncated && <figcaption className="absolute bottom-1 left-2 text-xs text-muted-foreground">Showing the first 5,000 rows and 50 series</figcaption>}
       <MenuButton label="Chart actions" entries={entries} placement="bottom end" className="absolute top-1 right-1" />
     </figure>
   );
