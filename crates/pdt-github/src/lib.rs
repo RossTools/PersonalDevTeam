@@ -35,10 +35,17 @@ mergeStateStatus isInMergeQueue mergeQueueEntry{position} autoMergeRequest{enabl
 timelineItems(itemTypes:[ADDED_TO_MERGE_QUEUE_EVENT,REMOVED_FROM_MERGE_QUEUE_EVENT],last:1){nodes{__typename \
 ...on RemovedFromMergeQueueEvent{id reason actor{login}}}}";
 
+/// How many pull requests a page of [`pr_query`] holds, and the most pages read (PDT-961): forks' pull requests from
+/// a branch of the same name come back too, so one short page could hold only theirs.
+const PR_PAGE: u32 = 20;
+const PR_PAGES: usize = 10;
+
+/// A page of a branch's pull requests, newest first; `$after` is the last page's `endCursor`.
 fn pr_query() -> String {
     format!(
-        "query($owner:String!,$name:String!,$head:String!){{repository(owner:$owner,name:$name){{\
-         pullRequests(headRefName:$head,first:5,orderBy:{{field:CREATED_AT,direction:DESC}}){{nodes{{{PR_FIELDS}}}}}}}}}"
+        "query($owner:String!,$name:String!,$head:String!,$after:String){{repository(owner:$owner,name:$name){{\
+         pullRequests(headRefName:$head,first:{PR_PAGE},after:$after,orderBy:{{field:CREATED_AT,direction:DESC}}){{\
+         pageInfo{{hasNextPage endCursor}} nodes{{{PR_FIELDS}}}}}}}}}"
     )
 }
 
@@ -185,6 +192,28 @@ impl GithubApi {
     }
 
     /// A GraphQL query's `data`; its first error as [`GhError::Status`].
+    /// A branch's newest open pull request from the repository itself, else its newest one. Pages on past forks'
+    /// pull requests from a branch of the same name (PDT-961: enough of them would fill a page), until an open one of
+    /// its own turns up or there are no more (at most [`PR_PAGES`]).
+    fn branch_pr(&self, repo: &str, branch: &str) -> Result<Option<ChangeRequest>, GhError> {
+        let (owner, name) = owner_name(repo)?;
+        let mut own: Vec<Value> = vec![];
+        let mut after: Option<String> = None;
+        for _ in 0..PR_PAGES {
+            let d = self.graphql(&pr_query(), json!({"owner": owner, "name": name, "head": branch, "after": after}))?;
+            let (nodes, next) = pull_request_page(&d)?;
+            own.extend(nodes.iter().filter(|n| n["isCrossRepository"] != true).cloned());
+            if own.iter().any(|n| n["state"] == "OPEN") {
+                break;
+            }
+            match next {
+                Some(c) => after = Some(c),
+                None => break,
+            }
+        }
+        Ok(pick_pr(&own).map(parse_pr))
+    }
+
     fn graphql(&self, query: &str, variables: Value) -> Result<Value, GhError> {
         let a = self.signed_in()?;
         let v =
@@ -274,12 +303,13 @@ fn pick_pr(nodes: &[Value]) -> Option<&Value> {
     own.iter().find(|n| n["state"] == "OPEN").or_else(|| own.first()).copied()
 }
 
-/// The `pr_query` answer's `data`: the newest open PR, else the newest one, from the repository itself.
-pub fn parse_pull_requests(data: &Value) -> Result<Option<ChangeRequest>, GhError> {
-    let nodes = data["repository"]["pullRequests"]["nodes"]
-        .as_array()
-        .ok_or_else(|| GhError::BadAnswer("no pullRequests in the answer".into()))?;
-    Ok(pick_pr(nodes).map(parse_pr))
+/// The `pr_query` answer's `data`: its pull request nodes, and the next page's cursor when there is one.
+fn pull_request_page(data: &Value) -> Result<(&[Value], Option<String>), GhError> {
+    let prs = &data["repository"]["pullRequests"];
+    let nodes = prs["nodes"].as_array().ok_or_else(|| GhError::BadAnswer("no pullRequests in the answer".into()))?;
+    let next =
+        (prs["pageInfo"]["hasNextPage"] == true).then(|| s(&prs["pageInfo"], "endCursor")).filter(|c| !c.is_empty());
+    Ok((nodes, next))
 }
 
 /// One pull request node.

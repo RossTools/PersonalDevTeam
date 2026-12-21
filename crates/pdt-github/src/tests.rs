@@ -245,7 +245,7 @@ fn reads_the_branch_pr_preferring_an_open_one() {
     assert_eq!((pr.head_sha.as_str(), pr.base_branch.as_str()), ("b", "main"));
     assert_eq!((pr.queue_removal.clone(), pr.created_at), (None, None));
     let vars = &body_of(&t.sent()[0])["variables"];
-    assert_eq!(vars, &json!({"owner": "example-org", "name": "PersonalDevTeam", "head": "pdt/PDT-1-x"}));
+    assert_eq!(vars, &json!({"owner": "example-org", "name": "PersonalDevTeam", "head": "pdt/PDT-1-x", "after": null}));
     assert!(g.change_request("nope", "b").is_err(), "not owner/name");
 
     t.ok("POST", GQL, r#"{"data":{"repository":{"pullRequests":{"nodes":[]}}}}"#);
@@ -272,6 +272,40 @@ fn a_forks_pr_on_the_same_branch_name_is_not_the_branchs() {
     assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap().unwrap().number, 8, "its own closed one, not the fork's");
     t.ok("POST", GQL, &answer(json!([node(9, "OPEN", true)])));
     assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap(), None);
+}
+
+/// Enough forks' pull requests from a branch of the same name fill a page; the lookup pages on to the repository's
+/// own (PDT-961).
+#[test]
+fn forks_pull_requests_filling_a_page_do_not_hide_the_branchs() {
+    let (g, t) = forge();
+    let node = |n: u32, state: &str, cross: bool| {
+        json!({"number":n,"url":format!("u{n}"),"title":"t","state":state,"isDraft":false,"headRefOid":format!("h{n}"),
+            "baseRefName":"main","mergeable":"MERGEABLE","mergeStateStatus":"CLEAN","isInMergeQueue":false,
+            "mergeQueueEntry":null,"autoMergeRequest":null,"isCrossRepository":cross})
+    };
+    let page = |nodes: Vec<Value>, next: Option<&str>| {
+        json!({"data":{"repository":{"pullRequests":{
+            "pageInfo":{"hasNextPage":next.is_some(),"endCursor":next},"nodes":nodes}}}})
+        .to_string()
+    };
+    let forks = |from: u32| (from..from + 20).map(|n| node(n, "OPEN", true)).collect::<Vec<_>>();
+    t.ok("POST", GQL, &page(forks(100), Some("c1")));
+    t.ok("POST", GQL, &page([forks(200), vec![node(7, "OPEN", false)]].concat(), Some("c2")));
+    assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap().unwrap().number, 7);
+    let sent = t.sent();
+    assert_eq!(sent.len(), 2, "stops at an open one of its own");
+    assert_eq!(body_of(&sent[0])["variables"]["after"], Value::Null);
+    assert_eq!(body_of(&sent[1])["variables"]["after"], "c1");
+
+    // Its own closed one is the answer only once no page holds an open one of its own.
+    t.ok("POST", GQL, &page([vec![node(8, "CLOSED", false)], forks(100)].concat(), Some("c1")));
+    t.ok("POST", GQL, &page([forks(200), vec![node(6, "OPEN", false)]].concat(), None));
+    assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap().unwrap().number, 6);
+    t.ok("POST", GQL, &page([vec![node(8, "CLOSED", false)], forks(100)].concat(), Some("c1")));
+    t.ok("POST", GQL, &page(forks(200), None));
+    assert_eq!(g.change_request("o/r", "pdt-1-x").unwrap().unwrap().number, 8);
+    assert_eq!(t.sent().len(), 6);
 }
 
 #[test]

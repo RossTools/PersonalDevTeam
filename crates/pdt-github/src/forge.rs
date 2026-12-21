@@ -22,9 +22,7 @@ impl Forge for GithubApi {
         self.rejected_at()
     }
     fn change_request(&self, repo: &str, branch: &str) -> Result<Option<ChangeRequest>, ForgeError> {
-        let (owner, name) = owner_name(repo)?;
-        let d = self.graphql(&pr_query(), json!({"owner": owner, "name": name, "head": branch}))?;
-        Ok(parse_pull_requests(&d)?)
+        Ok(self.branch_pr(repo, branch)?)
     }
     fn change_request_number(&self, repo: &str, number: u32) -> Result<Option<ChangeRequest>, ForgeError> {
         let (owner, name) = owner_name(repo)?;
