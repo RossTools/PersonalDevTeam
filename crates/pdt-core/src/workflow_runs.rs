@@ -127,6 +127,7 @@ mod tests {
                 branch: "main".into(),
                 created_at: at.into(),
                 failed_jobs: vec![],
+                stopped_by_user: false,
             },
             path: ".github/workflows/release.yml".into(),
             event: "schedule".into(),

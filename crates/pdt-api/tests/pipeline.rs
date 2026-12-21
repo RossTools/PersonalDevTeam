@@ -1734,6 +1734,7 @@ async fn conflicting_pr(abandon: bool) {
             branch: branch.clone(),
             created_at: "2026-10-23T00:00:00Z".into(),
             failed_jobs: vec![],
+            stopped_by_user: false,
         }],
     );
     pdt_api::refresh_prs(&env.state).await;
@@ -1789,6 +1790,7 @@ fn ci_run(id: u64, branch: &str, state: CiState, head: &str) -> CiRun {
         branch: branch.into(),
         created_at: format!("2026-10-25T00:00:{id:02}Z"),
         failed_jobs: vec![],
+        stopped_by_user: false,
     }
 }
 

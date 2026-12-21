@@ -38,6 +38,8 @@ pub struct LocalCiRun {
     pub exit_code: Option<i64>,
     pub created_at: i64,
     pub ended_at: Option<i64>,
+    /// The user stopped it (PDT-960): it failed, with nothing to fix.
+    pub stopped_by_user: bool,
 }
 
 fn pr_state(s: &str) -> PrState {
@@ -68,7 +70,8 @@ fn ci_state(s: &str) -> CiState {
 
 const CHANGE: &str = "SELECT id, project_id, number, branch, base_branch, title, state, auto_merge, head_sha, \
                       created_at, merged_at FROM local_changes";
-const RUN: &str = "SELECT id, change_id, head_sha, command, state, exit_code, created_at, ended_at FROM local_ci_runs";
+const RUN: &str = "SELECT id, change_id, head_sha, command, state, exit_code, created_at, ended_at, stopped_by_user \
+                   FROM local_ci_runs";
 
 fn to_change(r: &SqliteRow) -> Result<LocalChange, StoreError> {
     Ok(LocalChange {
@@ -96,6 +99,7 @@ fn to_run(r: &SqliteRow) -> Result<LocalCiRun, StoreError> {
         exit_code: r.try_get("exit_code")?,
         created_at: r.try_get("created_at")?,
         ended_at: r.try_get("ended_at")?,
+        stopped_by_user: r.try_get::<i64, _>("stopped_by_user")? != 0,
     })
 }
 
@@ -247,7 +251,7 @@ impl Store {
     ) -> Result<LocalCiRun, StoreError> {
         let row = sqlx::query(
             "INSERT INTO local_ci_runs (change_id, head_sha, command, state, created_at) VALUES (?, ?, ?, ?, ?) \
-             RETURNING id, change_id, head_sha, command, state, exit_code, created_at, ended_at",
+             RETURNING id, change_id, head_sha, command, state, exit_code, created_at, ended_at, stopped_by_user",
         )
         .bind(change_id)
         .bind(head)
@@ -284,6 +288,31 @@ impl Store {
         )
         .bind(state.name())
         .bind(exit_code)
+        .bind(now)
+        .bind(id)
+        .execute(&self.pool)
+        .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Marks running CI run `id` as stopped by the user (PDT-960), before its process is stopped and it ends failed;
+    /// false when it isn't running or queued.
+    pub async fn set_local_ci_run_stopped_by_user(&self, id: i64) -> Result<bool, StoreError> {
+        let r =
+            sqlx::query("UPDATE local_ci_runs SET stopped_by_user = 1 WHERE id = ? AND state IN ('running', 'queued')")
+                .bind(id)
+                .execute(&self.pool)
+                .await?;
+        Ok(r.rows_affected() > 0)
+    }
+
+    /// Ends a running or queued CI run that nothing runs as stopped by the user (PDT-960): failed, with nothing to
+    /// fix. False when it had already ended.
+    pub async fn stop_local_ci_run(&self, id: i64, now: i64) -> Result<bool, StoreError> {
+        let r = sqlx::query(
+            "UPDATE local_ci_runs SET state = 'failed', stopped_by_user = 1, ended_at = ? WHERE id = ? AND state IN \
+             ('running', 'queued')",
+        )
         .bind(now)
         .bind(id)
         .execute(&self.pool)

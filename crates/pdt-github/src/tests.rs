@@ -143,6 +143,7 @@ fn a_401_from_a_redirect_to_another_host_does_not_mark_the_login() {
         branch: String::new(),
         created_at: String::new(),
         failed_jobs: vec![],
+        stopped_by_user: false,
     };
     assert!(run.job_log_tail("o/r", &some, &job, 10).is_err());
     assert_eq!(g.login_rejected_at(), None);
@@ -396,6 +397,7 @@ fn two_jobs_of_one_run_are_its_failed_jobs_together() {
         branch: "pdt/x".into(),
         created_at: "2026-10-19T02:00:10Z".into(),
         failed_jobs: vec![],
+        stopped_by_user: false,
     };
     let jobs = || {
         t.ok(
@@ -441,6 +443,7 @@ fn failed_logs_are_the_tails_of_the_failed_jobs() {
         branch: String::new(),
         created_at: String::new(),
         failed_jobs: vec![],
+        stopped_by_user: false,
     };
     let log: String = (1..=250).map(|i| format!("2026-10-19T02:00:10.1234567Z line {i}\n")).collect();
     t.ok(
