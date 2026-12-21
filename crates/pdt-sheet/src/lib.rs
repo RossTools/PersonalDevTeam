@@ -14,8 +14,8 @@ use ironcalc::base::types::{Color, Dxf, DxfFont};
 use ironcalc::export::save_xlsx_to_writer;
 use ironcalc::import::load_from_xlsx_bytes;
 use pdt_core::document::{
-    BorderStyle, Cell, CellCondition, CellFormat, HAlign, MAX_COLUMNS, MAX_ROWS, Sheet, SortKey, VAlign, cell_name,
-    column_name, parse_column, parse_range,
+    BorderStyle, Cell, CellCondition, CellFormat, HAlign, MAX_COLUMNS, MAX_ROWS, Sheet, SheetSize, SortKey, VAlign,
+    cell_name, column_name, parse_column, parse_range,
 };
 use std::io::Cursor;
 use std::path::Path;
@@ -68,8 +68,14 @@ const WHOLE_LINES: usize = 1_000;
 /// hiding many is slow.
 pub const FILTER_ROWS: usize = 50_000;
 
+/// The most series a chart draws (its data range's columns after the first).
+pub const CHART_SERIES: usize = 50;
+
+/// The most categories a chart draws (its data range's rows under the header).
+pub const CHART_POINTS: usize = 5_000;
+
 /// A range's zero-based corners.
-type Corners = ((usize, usize), (usize, usize));
+pub type Corners = ((usize, usize), (usize, usize));
 
 /// A zero-based row as IronCalc's one-based index; an error past the sheet's last row (never a wrapped `as` cast).
 fn row_at(r: usize) -> Result<i32> {
@@ -295,12 +301,16 @@ impl Workbook {
     }
 
     /// Every sheet's cells from A1 to the last used one (at most [`READ_LIMIT`]): what each shows, and its formula.
+    /// A sheet past the limit says its whole used size (`cut`).
     pub fn sheets(&self) -> Result<Vec<Sheet>> {
         let mut out = Vec::new();
         for (i, name) in self.sheet_names().into_iter().enumerate() {
             let i = i as u32;
-            let (rows, cols) = self.used(i)?;
-            let (rows, cols) = ((rows as usize).min(READ_LIMIT.0), (cols as usize).min(READ_LIMIT.1));
+            let (used_rows, used_cols) = self.used(i)?;
+            let (used_rows, used_cols) = (used_rows.max(0) as usize, used_cols.max(0) as usize);
+            let (rows, cols) = (used_rows.min(READ_LIMIT.0), used_cols.min(READ_LIMIT.1));
+            let cut =
+                (rows < used_rows || cols < used_cols).then_some(SheetSize { rows: used_rows, columns: used_cols });
             let mut grid = Vec::with_capacity(rows);
             for r in 1..=rows as i32 {
                 let mut line = Vec::with_capacity(cols);
@@ -314,9 +324,59 @@ impl Workbook {
                 }
                 grid.push(line);
             }
-            out.push(Sheet { name, rows: grid, charts: vec![] });
+            out.push(Sheet { name, rows: grid, charts: vec![], cut });
         }
         Ok(out)
+    }
+
+    /// The cells of a range of a sheet (`A1:F40`) that hold something, each with its place, row by row: the range is
+    /// cut to the used cells, and at most `limit` cells come back, with whether there were more.
+    pub fn cells(&self, sheet: &str, range: &str, limit: usize) -> Result<(Vec<(String, Cell)>, bool)> {
+        let i = self.sheet_index(sheet)?;
+        let corners = parse_range(range).ok_or_else(|| format!("{range} is not a range"))?;
+        let Some(((r1, c1), (r2, c2))) = self.in_use(i, corners)? else { return Ok((vec![], false)) };
+        let data = &self.model.get_model().workbook.worksheet(i)?.sheet_data;
+        let (top, bottom, left, right) = (row_at(r1)?, row_at(r2)?, col_at(c1)?, col_at(c2)?);
+        let mut out = Vec::new();
+        for row in data.rows().into_iter().filter(|r| (top..=bottom).contains(r)) {
+            let columns: Vec<i32> = data.cells_in_row_between(row, left, right).map(|(c, _)| c).collect();
+            for col in columns {
+                let input = self.model.get_cell_content(i, row, col)?;
+                let value = self.model.get_formatted_cell_value(i, row, col)?;
+                if value.is_empty() && !input.starts_with('=') {
+                    continue;
+                }
+                if out.len() == limit {
+                    return Ok((out, true));
+                }
+                let at = cell_name(row as usize - 1, col as usize - 1);
+                out.push((at, Cell { value, formula: input.starts_with('=').then_some(input) }));
+            }
+        }
+        Ok((out, false))
+    }
+
+    /// A chart's data range cut to the sheet's used cells, then to its header row and [`CHART_POINTS`] categories
+    /// under it, and its first column and [`CHART_SERIES`] series beside it; and whether those limits cut it. None
+    /// when it holds no used cells.
+    pub fn chart_range(&self, sheet: &str, data: &str) -> Result<Option<(Corners, bool)>> {
+        let i = self.sheet_index(sheet)?;
+        let corners = parse_range(data).ok_or_else(|| format!("{data} is not a range"))?;
+        let Some(((r1, c1), (r2, c2))) = self.in_use(i, corners)? else { return Ok(None) };
+        let (rows, cols) = ((r2 - r1).min(CHART_POINTS), (c2 - c1).min(CHART_SERIES));
+        let cut = rows < r2 - r1 || cols < c2 - c1;
+        Ok(Some((((r1, c1), (r1 + rows, c1 + cols)), cut)))
+    }
+
+    /// An error when a chart's data range, cut to the used cells, holds more than a chart draws.
+    pub fn check_chart(&self, sheet: &str, data: &str) -> Result<()> {
+        if let Some((_, true)) = self.chart_range(sheet, data)? {
+            return Err(format!(
+                "{data} holds more than a chart draws ({CHART_POINTS} rows of categories, {CHART_SERIES} series): \
+                 give a smaller range"
+            ));
+        }
+        Ok(())
     }
 
     /// The typed values of a range (`B2:B5`), row by row.

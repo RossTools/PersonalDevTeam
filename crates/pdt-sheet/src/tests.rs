@@ -566,3 +566,64 @@ fn a_filter_over_many_rows_finishes_or_is_refused() {
     assert!(!long.row_hidden("Sheet1", 3).unwrap());
     assert!(started.elapsed() < std::time::Duration::from_secs(30), "took {:?}", started.elapsed());
 }
+
+/// A sheet of `rows` rows (`n`, `n * 2`) under a header, and a column past [`READ_LIMIT`]'s columns on row 2.
+fn long_sheet(rows: usize) -> Workbook {
+    let mut wb = Workbook::new("Long").unwrap();
+    let mut values = vec![vec!["N".to_string(), "Double".to_string()]];
+    values.extend((1..=rows).map(|n| vec![n.to_string(), (n * 2).to_string()]));
+    wb.set_cells("Sheet1", "A1", &values).unwrap();
+    wb.set_cells("Sheet1", &cell_name(1, READ_LIMIT.1 + 4), &[vec!["far".to_string()]]).unwrap();
+    wb
+}
+
+#[test]
+fn a_sheet_past_the_read_limit_says_its_whole_size_and_reads_ranges_beyond_it() {
+    let wb = long_sheet(5000);
+    let sheet = &wb.sheets().unwrap()[0];
+    assert_eq!(sheet.rows.len(), READ_LIMIT.0);
+    assert_eq!(sheet.cut, Some(SheetSize { rows: 5001, columns: READ_LIMIT.1 + 5 }));
+    assert_eq!(long_sheet(3).sheets().unwrap()[0].cut, Some(SheetSize { rows: 4, columns: READ_LIMIT.1 + 5 }));
+
+    // A range past the cut reads from the whole sheet; empty cells left out.
+    let (cells, more) = wb.cells("Sheet1", "A3001:C3002", 100).unwrap();
+    assert!(!more);
+    let at: Vec<(&str, &str)> = cells.iter().map(|(a, c)| (a.as_str(), c.value.as_str())).collect();
+    assert_eq!(at, [("A3001", "3000"), ("B3001", "6000"), ("A3002", "3001"), ("B3002", "6002")]);
+    let (far, _) = wb.cells("Sheet1", "A2:XFD2", 100).unwrap();
+    assert_eq!(
+        far.last().map(|(a, c)| (a.as_str(), c.value.as_str())),
+        Some((cell_name(1, READ_LIMIT.1 + 4).as_str(), "far"))
+    );
+    // Whole columns are cut to the used rows, and to the limit, saying so.
+    let (cells, more) = wb.cells("Sheet1", "A1:B1048576", 10).unwrap();
+    assert_eq!((cells.len(), more), (10, true));
+    assert_eq!(wb.cells("Sheet1", "A9000:B9999", 10).unwrap(), (vec![], false));
+    assert!(wb.cells("Sheet1", "nope", 10).is_err());
+
+    // A formula comes back with what it shows.
+    let mut wb = wb;
+    wb.set_cells("Sheet1", "C4000", &[vec!["=A4000+1".to_string()]]).unwrap();
+    let (cells, _) = wb.cells("Sheet1", "C4000", 10).unwrap();
+    assert_eq!(cells, vec![("C4000".to_string(), Cell { value: "4000".into(), formula: Some("=A4000+1".into()) })]);
+}
+
+#[test]
+fn a_chart_range_is_cut_to_the_used_cells_and_what_a_chart_draws() {
+    let wb = long_sheet(20);
+    // Whole columns: the header and the 20 rows in use.
+    assert_eq!(wb.chart_range("Sheet1", "A1:B1048576").unwrap(), Some((((0, 0), (20, 1)), false)));
+    assert_eq!(wb.chart_range("Sheet1", "A1:XFD1048576").unwrap(), Some((((0, 0), (20, CHART_SERIES)), true)));
+    wb.check_chart("Sheet1", "A1:B1048576").unwrap();
+    assert_eq!(wb.chart_range("Sheet1", "D30:E40").unwrap(), None, "nothing used there");
+
+    // Past CHART_POINTS rows or CHART_SERIES series: cut, flagged, and refused as a new chart.
+    let wb = long_sheet(CHART_POINTS + 100);
+    assert_eq!(wb.chart_range("Sheet1", "A1:B1048576").unwrap(), Some((((0, 0), (CHART_POINTS, 1)), true)));
+    let e = wb.check_chart("Sheet1", "A1:B1048576").unwrap_err();
+    assert!(e.contains("give a smaller range"), "{e}");
+    let (((_, _), (_, c2)), cut) = wb.chart_range("Sheet1", "A1:XFD2").unwrap().unwrap();
+    assert_eq!((c2, cut), (CHART_SERIES, true));
+    assert!(wb.check_chart("Nope", "A1:B1048576").is_err());
+    assert!(wb.check_chart("Sheet1", "nope").is_err());
+}

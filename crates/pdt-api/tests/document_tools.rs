@@ -60,6 +60,41 @@ fn tab_titles(b: &Value) -> Vec<String> {
     b["tabs"].as_array().unwrap().iter().map(|t| t["document"]["title"].as_str().unwrap().to_string()).collect()
 }
 
+/// A local sheet past what PDT reads at once: `sheet_read` gives its whole size, says the cells were cut short, and
+/// reads a range beyond the cut from the whole sheet.
+#[tokio::test]
+async fn sheet_read_on_a_big_local_sheet_says_its_whole_size_and_reads_past_the_cut() {
+    let env = setup_with(|_| {}).await;
+    let (s, d) = call(&env.app, "POST", "/api/documents", Some(json!({"title": "Long", "kind": "sheet"}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{d}");
+    let doc = d["id"].as_str().unwrap().to_string();
+    let rows: Vec<[String; 2]> = (1..=5000).map(|n| [n.to_string(), (n * 2).to_string()]).collect();
+    let edits = json!({"edits": [{"op": "set_cells", "sheet": "Sheet1", "cell": "A1", "values": rows}]});
+    let (s, r) = call(&env.app, "POST", &format!("/api/documents/{doc}/edits"), Some(edits)).await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let id = start_pm(&env, "hi").await;
+    wait_said(&env, &id, 1).await;
+
+    let read = tool(&env, &id, "sheet_read", json!({"document": "Long"})).await;
+    let held: Value = serde_json::from_str(&inner(&read["content"])).unwrap_or_else(|_| panic!("{read}"));
+    assert_eq!((&held["sheets"][0]["rows"], &held["sheets"][0]["columns"]), (&json!(5000), &json!(2)), "{held}");
+    assert_eq!(read["truncated"], true);
+
+    let read = tool(&env, &id, "sheet_read", json!({"document": "Long", "range": "A3000:B3001"})).await;
+    let held: Value = serde_json::from_str(&inner(&read["content"])).unwrap_or_else(|_| panic!("{read}"));
+    assert_eq!(
+        held["cells"],
+        json!([{"cell": "A3000", "value": "3000"}, {"cell": "B3000", "value": "6000"},
+               {"cell": "A3001", "value": "3001"}, {"cell": "B3001", "value": "6002"}]),
+        "{held}"
+    );
+    assert_eq!(read["truncated"], false);
+    let read = tool(&env, &id, "sheet_read", json!({"document": "Long", "range": "A1:B1048576"})).await;
+    let held: Value = serde_json::from_str(&inner(&read["content"])).unwrap_or_else(|_| panic!("{read}"));
+    assert_eq!((held["cells"].as_array().unwrap().len(), &read["truncated"]), (2000, &json!(true)));
+    call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
+}
+
 #[tokio::test]
 async fn the_pm_makes_a_sheet_with_formulas_and_a_chart_and_opens_it_beside_the_chat() {
     let (env, _) = setup_docs().await;

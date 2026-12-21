@@ -744,6 +744,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   stay whole for a format), and anything still past `MAX_CELLS` is refused. A new range op goes through one of them.
   IronCalc looks up each row it hides or shows in a list of rows, so a filter goes through at most `FILTER_ROWS`, and
   rows are shown (`show_rows`, only those hidden) and hidden in runs, never one call per row over a whole range.
+  Reads are cut the same way: a range read (`Workbook::cells`) and a chart's data (`chart_range`, at most
+  `CHART_POINTS` categories and `CHART_SERIES` series, refused past them when a chart is added or changed) keep to the
+  used cells.
+- **A cut read says so**: `Workbook::sheets` reads at most `READ_LIMIT` rows and columns and sets `Sheet::cut` (the
+  whole used size) when it cut a sheet; `used_size` reports that size, `sheet_read` sets `truncated` and reads a range
+  from the provider (`DocumentProvider::cells`), and a cut `ChartView` has `truncated`.
 - **Guides served by pdtd link to each other by API path**, never by repository path (a test checks).
 - **The web doesn't test for an integration's id or name**: what a plugin adds to the UI comes from what it declares
   (its connection kinds, project settings schema, label, account sign-in, a document provider's picker, a forge's

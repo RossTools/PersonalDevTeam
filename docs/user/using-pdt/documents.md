@@ -40,6 +40,8 @@ rows and several sheets (the tabs at the bottom). Every change is saved as you m
 - **Chart the selection** charts the selected cells, headers included: the first column labels it, each other column
   is a series named by its header. Pick **Column**, **Bar**, **Line**, **Area**, **Pie** or **Scatter** and a title.
   The chart floats beside the cells and redraws when they change; its **⋯** menu changes its kind or removes it.
+  A chart draws the rows in use, at most 5,000 categories and 50 series; past that it shows the first of them and
+  says so, and a new chart over more is refused.
 
 An agent's change to an open sheet shows at once, its formulas recalculated. If you and an agent change it at the
 same moment, the last change wins and a notice says the sheet now shows both.
@@ -96,7 +98,8 @@ Agents and the PM read and change documents themselves, whichever provider keeps
 or an agent for a design and it writes a document linked to the ticket or project, never a file in your repository. In
 a doc they replace or add sections, change text and fill in tables; in a sheet they write values and formulas, add,
 rename and delete sheets, format cells, add conditional formats and charts, and sort and filter, as far as the provider
-can. They read a document's comments, reply to them and resolve them.
+can. They read a document's comments, reply to them and resolve them. Of a big local sheet they get the first 2,000 rows
+and 200 columns at once, told its whole size, and read the rest by range.
 
 Reading never asks. Changing a document, making one, linking one, and replying to or resolving a comment ask you
 first, as the PM's other changes do, unless the project lets the PM act without asking (**Settings › the project › Pipeline and policies**).

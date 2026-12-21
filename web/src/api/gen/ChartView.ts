@@ -14,4 +14,8 @@ sheet: string, chart: Chart,
 /**
  * The category labels, as the cells show them.
  */
-labels: Array<string>, series: Array<ChartSeriesView>, };
+labels: Array<string>, series: Array<ChartSeriesView>, 
+/**
+ * Its data range held more categories or series than a chart draws: these are the first of them.
+ */
+truncated: boolean, };
