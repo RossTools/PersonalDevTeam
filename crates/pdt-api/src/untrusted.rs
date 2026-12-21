@@ -290,17 +290,41 @@ impl OutsideRuns {
     }
 
     /// Whether ticket comment `e` is outside text: a workflow step wrote it in a run that outside input started
-    /// (PDT-647: its body is templated, and can quote the issue or webhook that started it), or whose run is gone.
+    /// (PDT-647: its body is templated, and can quote the issue or webhook that started it), or an agent did from a
+    /// session that read outside input or in such a run (PDT-963: a PR Reviewer quoting the pull request), or its
+    /// run is gone ([`comment_origin`]).
     pub(crate) async fn comment(&mut self, st: &AppState, e: &TicketEvent) -> Result<bool, pdt_store::StoreError> {
-        // Only what the workflow wrote: the user's answer to a gate carries its run too, and is the user's own word.
-        if e.actor != Actor::System {
-            return Ok(false);
+        let data = e.data.as_ref();
+        match e.actor {
+            // The user's answer to a gate carries its run too, and is the user's own word.
+            Actor::User => return Ok(false),
+            Actor::Agent if data.and_then(|d| d.get(OUTSIDE_INPUT_KEY)).and_then(Value::as_bool) == Some(true) => {
+                return Ok(true);
+            }
+            Actor::Agent | Actor::System => {}
         }
-        match e.data.as_ref().and_then(|d| d.get("runId")).and_then(Value::as_str) {
+        match data.and_then(|d| d.get("runId")).and_then(Value::as_str) {
             Some(run) => self.run(st, run).await,
             None => Ok(false),
         }
     }
+}
+
+/// The key of an agent's comment data that says its session read outside input when it wrote it.
+const OUTSIDE_INPUT_KEY: &str = "outsideInput";
+
+/// What an agent's ticket comment records of where it came from (PDT-963), for [`OutsideRuns::comment`]: its session's
+/// workflow run (`runId`), and `outsideInput` when the session reads outside input ([`triaging`]: a triage persona's
+/// session counts though it has no run).
+pub(crate) async fn comment_origin(st: &AppState, s: &Session) -> serde_json::Map<String, Value> {
+    let mut m = serde_json::Map::new();
+    if let Some(run) = crate::workflow::agent::session_run(st, &s.id).await {
+        m.insert("runId".into(), Value::String(run));
+    }
+    if triaging(st, s).await {
+        m.insert(OUTSIDE_INPUT_KEY.into(), Value::Bool(true));
+    }
+    m
 }
 
 /// Whether a step's input (or any value) holds a fenced block of outside text.

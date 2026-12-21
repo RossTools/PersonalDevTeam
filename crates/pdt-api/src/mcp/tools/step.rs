@@ -124,12 +124,14 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
             let by = agent_by(st, cx.session).await;
             let read = crate::ticket_attachments::read_files(st, cx.session, &a.files).await?;
             let attached = crate::ticket_attachments::attach_read(st, &id, read, &by).await?;
-            let mut data = None;
+            // Its run, and whether its session reads outside input: then it is outside text (PDT-963).
+            let mut data = crate::untrusted::comment_origin(st, cx.session).await;
             if !attached.is_empty() {
                 let refs: Vec<String> = attached.iter().map(|a| a.markdown()).collect();
                 body = format!("{body}\n\n{}", refs.join("\n"));
-                data = Some(json!({"attachments": attached.iter().map(|a| &a.id).collect::<Vec<_>>()}));
+                data.insert("attachments".into(), json!(attached.iter().map(|a| &a.id).collect::<Vec<_>>()));
             }
+            let data = (!data.is_empty()).then_some(Value::Object(data));
             let e = st
                 .store
                 .add_comment_by(&id, &body, by, data, now_ms())
@@ -252,8 +254,8 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     }
     if fenced_comments {
         fenced.push(
-            "Comments written by a workflow run that outside input started (an issue, a webhook) can quote it, so \
-             they are in such blocks.",
+            "Comments written by a workflow run that outside input started (an issue, a webhook), or by an agent that \
+             read such input, can quote it, so they are in such blocks.",
         );
     }
     if fenced_outcomes {
@@ -319,7 +321,8 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     Ok(v)
 }
 
-/// A ticket's comments for `get_ticket`, and whether any went in a block of `fence`: the outside ones
+/// A ticket's comments for `get_ticket`, and whether any went in a block of `fence`: the outside ones, a workflow's or
+/// an agent's
 /// ([`crate::untrusted::OutsideRuns::comment`]).
 async fn comments_of(
     st: &AppState,
