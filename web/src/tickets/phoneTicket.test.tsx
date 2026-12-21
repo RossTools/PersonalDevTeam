@@ -7,9 +7,9 @@ import type { InboxItem } from '../api/gen/InboxItem';
 import type { Ticket } from '../api/gen/Ticket';
 import { PhoneTopBar, TopBarActionsContext, TopBarEditContext, type TopBarActions, type TopBarEdit } from '../shell/PhoneTopBar';
 import { renderWithQuery, stubApi, type Call } from '../test-utils';
-import { OpenSessionContext, OpenTicketContext, StartTicketContext } from './actions';
-import { event, project, ticket } from './fixtures';
-import { phoneTicketActions, PhoneTicket } from './PhoneTicket';
+import { OpenSessionContext, OpenTicketContext, StartTicketContext, ticketActions } from './actions';
+import { event, project, STAGE_ACTIONS, stageTicket, ticket } from './fixtures';
+import { PhoneTicket } from './PhoneTicket';
 
 beforeEach(() => localStorage.clear());
 afterEach(() => vi.unstubAllGlobals());
@@ -71,24 +71,16 @@ const topBar = () => screen.getByRole('banner', { name: 'Top bar' });
 const barButtons = () => within(bar()).getAllByRole('button').map((b) => b.textContent);
 
 describe('phone ticket: the primary action by stage', () => {
-  it.each([
-    ['draft', ['refine', 'start']],
-    ['ready', ['refine', 'start']],
-    ['todo', ['start']],
-    ['in_progress', ['open']],
-    ['done', []],
-    ['wont_do', []],
-  ] as const)('%s → %j', (stage, want) => {
-    const t = stage === 'in_progress' ? inProgress : ticket(1, { stage });
-    expect(phoneTicketActions(t, false)).toEqual(want);
+  it.each(STAGE_ACTIONS)('%s → %j', (stage, want) => {
+    expect(ticketActions(stageTicket(stage), false)).toEqual(want);
   });
 
   it('offers Accept… for an In progress ticket whose Accept gate waits, and nothing to start on a parent', () => {
-    expect(phoneTicketActions(inProgress, true)).toEqual(['accept']);
-    expect(phoneTicketActions(ticket(1, { stage: 'in_progress' }), false)).toEqual([]);
+    expect(ticketActions(inProgress, true)).toEqual(['accept']);
+    expect(ticketActions(ticket(1, { stage: 'in_progress' }), false)).toEqual([]);
     const parent = ticket(1, { stage: 'ready', parts: { total: 2, done: 0, merged: 0, review: 0, progress: 0, todo: 2, backlog: 0, segments: [] } });
-    expect(phoneTicketActions(parent, false)).toEqual(['refine']);
-    expect(phoneTicketActions(ticket(1, { stage: 'draft', pipelineStage: 'refine' }), false)).toEqual(['start']);
+    expect(ticketActions(parent, false)).toEqual(['refine']);
+    expect(ticketActions(ticket(1, { stage: 'draft', pipelineStage: 'refine' }), false)).toEqual(['start']);
   });
 
   it('shows Comment… with Refine · Start for a Draft ticket; Start opens the Start dialog, Refine asks the pipeline', async () => {

@@ -5,6 +5,7 @@ import { api, ApiError } from '../api/client';
 import type { AttemptSummary } from '../api/gen/AttemptSummary';
 import type { Ticket } from '../api/gen/Ticket';
 import type { Priority } from '../api/gen/Priority';
+import type { InboxItem } from '../api/gen/InboxItem';
 import type { FinishRequest } from '../api/gen/FinishRequest';
 import type { PullResult } from '../api/gen/PullResult';
 import type { TicketPatch } from '../api/gen/TicketPatch';
@@ -269,8 +270,29 @@ export function ticketMenu(opts: {
 }
 
 /** Whether Refine applies: a Draft or Ready ticket not being refined already. */
-export function canRefine(t: Pick<TicketRef, 'stage' | 'pipelineStage'>): boolean {
+function canRefine(t: Pick<TicketRef, 'stage' | 'pipelineStage'>): boolean {
   return (t.stage === 'draft' || t.stage === 'ready') && t.pipelineStage !== 'refine';
+}
+
+/** A ticket's stage actions, the same on a phone's bottom bar and the desktop peek's footer. */
+export type TicketAction = 'refine' | 'start' | 'open' | 'accept';
+
+/**
+ * The stage's actions, the last one primary: Draft/Ready → Refine · Start; To do → Start; In progress → Accept… while
+ * its Accept gate waits in the Inbox, else Open in workspace (with an active attempt); Done and Won't do → none.
+ */
+export function ticketActions(t: Ticket, acceptOpen: boolean): TicketAction[] {
+  if (isClosed(t.stage)) return [];
+  if (t.stage === 'in_progress') {
+    if (acceptOpen) return ['accept'];
+    return t.attempt?.state === 'active' ? ['open'] : [];
+  }
+  return [...(canRefine(t) ? ['refine' as const] : []), ...(canStart(t) ? ['start' as const] : [])];
+}
+
+/** The ticket's Accept gate in the Inbox (under Ready to accept), if one waits. */
+export function acceptGate(items: InboxItem[], ticketId: string): InboxItem | null {
+  return items.find((i) => i.ticketId === ticketId && i.group === 'accept' && i.choices.some((c) => c.primary)) ?? null;
 }
 
 /** Asks the project's pipeline to refine the ticket (its Refiner, or the user when that stage is manual). */
