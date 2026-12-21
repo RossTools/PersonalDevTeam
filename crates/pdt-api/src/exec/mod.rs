@@ -369,6 +369,9 @@ pub(crate) struct RemoveWorktreeReq {
     pub branch: String,
     pub force: bool,
     pub delete_branch: bool,
+    /// Missing from an older owner: it asked before the check existed.
+    #[serde(default)]
+    pub force_branch: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

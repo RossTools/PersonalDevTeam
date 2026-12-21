@@ -160,7 +160,7 @@ pub(crate) async fn remove_worktree_route(
         return Err(ApiError::conflict(codes::WORKTREE_BUSY, "stop this branch's sessions first"));
     }
     let branch_error = crate::routes::blocking(move || {
-        crate::worktrees::remove_on_disk(&repo, &path, &req.branch, req.force, req.delete_branch)
+        crate::worktrees::remove_on_disk(&repo, &path, &req.branch, req.force, req.delete_branch, req.force_branch)
     })
     .await??;
     Ok(Json(Removed { branch_error }))

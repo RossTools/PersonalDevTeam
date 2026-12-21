@@ -362,6 +362,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `worktree remove` only while it is, and `ensure_excluded` rewrites `info/exclude` one at a time. PDT's own removals
   still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
   check runs at once.
+- **Removing a worktree checks what it would lose then, on the instance that holds it** (`remove_on_disk`), never
+  from the measured size the dialog shows (up to 30 minutes old, or none yet): `worktree_dirty` unless `force`, and,
+  with `deleteBranch`, `branch_unpushed` while the branch has commits no other branch, remote-tracking branch or tag
+  holds (`pdt_git::commits_only_on`) unless `forceBranch`, both before anything is removed. PDT's own removals
+  (finishing, Stop, a refused Start) decided for themselves and pass `force_branch`.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data, and never into a node that sends text to an agent or keeps it (`state.set`, `ticket.*`: `vault::keeps_text`);
   the workflow's state is redacted as it is stored. Stored step inputs, outputs and errors are redacted. Errors from

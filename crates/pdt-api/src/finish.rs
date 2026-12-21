@@ -376,7 +376,7 @@ pub(crate) struct Cleanup {
 }
 
 /// Stops and removes what `p` found running in the attempt's worktree and workspace, removes the worktree (with
-/// `discard`, uncommitted changes too; with `delete_branch`, the branch) and deletes the workspace Start made. Problems
+/// `discard`, uncommitted changes too; with `delete_branch`, the branch, whatever it holds: the caller decided) and deletes the workspace Start made. Problems
 /// are logged, not failed. Finishing and stopping a ticket with its worktree (PDT-159) share it.
 pub(crate) async fn clean_up(
     st: &AppState,
@@ -409,7 +409,7 @@ pub(crate) async fn clean_up(
         // A stopped process takes a moment to let go of the worktree.
         let mut tries = 0;
         loop {
-            match crate::worktrees::remove_worktree(st, id, discard, delete_branch).await {
+            match crate::worktrees::remove_worktree(st, id, discard, delete_branch, true).await {
                 Err(e) if e.code() == codes::WORKTREE_BUSY && tries < 20 => {
                     tries += 1;
                     tokio::time::sleep(std::time::Duration::from_millis(250)).await;

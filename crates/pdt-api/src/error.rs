@@ -37,6 +37,7 @@ pub mod codes {
     pub const BAD_SIGNATURE: &str = "bad_signature";
     pub const BRANCH_EXISTS: &str = "branch_exists";
     pub const BRANCH_NOT_DELETED: &str = "branch_not_deleted";
+    pub const BRANCH_UNPUSHED: &str = "branch_unpushed";
     pub const BUG_REPORTS_OFF: &str = "bug_reports_off";
     pub const BUILTIN_PERSONA: &str = "builtin_persona";
     pub const BUILTIN_TEMPLATE: &str = "builtin_template";

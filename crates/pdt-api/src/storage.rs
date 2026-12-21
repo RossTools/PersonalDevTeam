@@ -725,7 +725,7 @@ async fn clean_into(st: &AppState, id: &str, r: &mut CleanAllResult) -> Result<(
 
 async fn remove(st: &AppState, id: &str, r: &mut CleanAllResult) -> Result<(), ApiError> {
     let size = st.storage.size(id);
-    crate::worktrees::remove_worktree(st, id, false, false).await?;
+    crate::worktrees::remove_worktree(st, id, false, false, false).await?;
     st.storage.forget(id);
     r.removed += 1;
     r.freed += size.map_or(0, |s| s.total);
