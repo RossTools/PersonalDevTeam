@@ -44,6 +44,8 @@ use tokio::sync::broadcast;
 pub const SETTINGS_KEY: &str = "notifications.show";
 /// The host value that keeps what quiet hours held back, until their summary.
 const HELD_KEY: &str = "notifications.quiet_held";
+/// Where a [`HELD_KEY`] value that doesn't parse is kept.
+const HELD_ASIDE_KEY: &str = "notifications.quiet_held.unreadable";
 /// How often [`run_notifier`] syncs without a kick.
 const SYNC_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
 /// How often old rows are pruned.
@@ -228,15 +230,34 @@ pub(crate) async fn notify_at(st: &AppState, n: NewNotification, show: Option<Sh
     }
 }
 
-async fn held(st: &AppState) -> Vec<Held> {
-    let v = st.store.get_host_value(HELD_KEY).await.ok().flatten();
-    v.and_then(|v| serde_json::from_value(v).ok()).unwrap_or_default()
+/// What quiet hours hold back. None when it can't be read (logged), so nothing overwrites it (PDT-944). A stored value
+/// that doesn't parse (a newer version's) is kept aside under [`HELD_ASIDE_KEY`] and counts as nothing held.
+async fn held(st: &AppState) -> Option<Vec<Held>> {
+    let v = match st.store.get_host_value(HELD_KEY).await {
+        Ok(v) => v,
+        Err(e) => {
+            tracing::warn!(error = %e, "could not read what quiet hours held back");
+            return None;
+        }
+    };
+    let Some(v) = v else { return Some(Vec::new()) };
+    match serde_json::from_value(v.clone()) {
+        Ok(all) => Some(all),
+        Err(e) => {
+            tracing::warn!(error = %e, "what quiet hours held back doesn't parse; kept aside");
+            if let Err(e) = st.store.put_host_value(HELD_ASIDE_KEY, &v).await {
+                tracing::warn!(error = %e, "could not keep aside what quiet hours held back");
+                return None;
+            }
+            Some(Vec::new())
+        }
+    }
 }
 
 /// Remembers a notification quiet hours held back (once per cause).
 async fn hold(st: &AppState, h: Held) {
     let _lock = st.notifier.held.lock().await;
-    let mut all = held(st).await;
+    let Some(mut all) = held(st).await else { return };
     if all.iter().any(|x| x.key == h.key) {
         return;
     }
@@ -254,7 +275,7 @@ async fn end_quiet(st: &AppState) {
     }
     let all = {
         let _lock = st.notifier.held.lock().await;
-        let all = held(st).await;
+        let Some(all) = held(st).await else { return };
         if all.is_empty() {
             return;
         }

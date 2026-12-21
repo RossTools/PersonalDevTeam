@@ -1165,6 +1165,29 @@ async fn the_user_files_a_ticket_as_a_github_issue_and_the_ticket_links_it() {
     assert_eq!((s, v["message"].as_str()), (StatusCode::BAD_GATEWAY, Some("GitHub is not connected")), "{v}");
 }
 
+/// PDT-944: an issue filed whose link can't be written says so as a failed write, naming the issue it filed.
+#[tokio::test]
+async fn a_filed_issue_whose_link_cant_be_written_is_a_failed_write() {
+    let gh = Arc::new(FakeForge::default());
+    let env = setup(Some(gh.clone()), None).await;
+    let (_, t) =
+        call_as_ui(&env.app, "POST", &format!("/api/projects/{}/tickets", env.project), Some(json!({"title": "Slow"})))
+            .await;
+    let (key, ticket) = (t["key"].as_str().unwrap().to_string(), t["id"].as_str().unwrap().to_string());
+    common::disk_full(&env._tmp.path().join("pdt.db"), "ticket_links_external", Some("1")).await;
+    let issues = format!("/api/projects/{}/issues", env.project);
+    let (s, v) = call_as_ui(&env.app, "POST", &issues, Some(json!({"title": "Slow", "ticketId": ticket}))).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("write_failed")), "{v}");
+    assert_eq!(
+        v["message"],
+        format!(
+            "filed o/r#500 (https://github.com/o/r/issues/500), but could not link it to {key}: PDT can't save \
+             changes: the database or disk is full"
+        )
+    );
+    assert_eq!(gh.created_issues.lock().unwrap().len(), 1, "the issue is filed");
+}
+
 #[tokio::test]
 async fn a_forge_without_issues_files_none() {
     let gh = Arc::new(FakeForge::with(pdt_forge::Capabilities::NONE));

@@ -12,9 +12,11 @@ use pdt_forge::{Capabilities, CiProvider, Forge, ForgeError, ForgePlugin};
 use std::sync::Arc;
 
 /// A forge call that failed, as a route says it: a forge PDT can't reach is 503, one that can't do it 400, and one that
-/// failed or refused it 502 with `upstream`'s code, its message after `prefix`.
+/// failed or refused it 502 with `upstream`'s code, its message after `prefix`. A failure to write PDT's own database
+/// (the local forge's, PDT-944) is 503 `write_failed`, so the Inbox says PDT can't save changes.
 pub(crate) fn api_error(e: ForgeError, upstream: &'static str, prefix: &str) -> ApiError {
     match e {
+        ForgeError::Failed(m) if pdt_store::is_write_failure(&m) => ApiError::write_failed(m),
         ForgeError::Unavailable(m) => ApiError::unavailable(codes::FORGE_UNAVAILABLE, m),
         ForgeError::Unsupported(m) => ApiError::bad_request(codes::UNSUPPORTED, m),
         ForgeError::Failed(m) | ForgeError::Refused(m) | ForgeError::NotReady(m) => {

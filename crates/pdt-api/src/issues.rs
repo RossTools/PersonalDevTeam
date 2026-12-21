@@ -160,11 +160,19 @@ pub(crate) async fn file(st: &AppState, project_id: &str, new: NewForgeIssue, by
         // The issue is filed whatever happens to the link: say so rather than lose it.
         match st.store.link_external(&link, by, now_ms()).await {
             Ok(Ok(_)) => ticket_key = Some(t.summary.key),
-            Ok(Err(_)) | Err(_) => {
+            // Logged, and a database error answered as one (a full disk is `write_failed`, PDT-944).
+            Ok(Err(why)) => {
+                tracing::warn!(issue = %key, ticket = %t.summary.key, error = %why, "could not link a filed issue");
                 return Err(ApiError::conflict(
                     codes::LINK_FAILED,
-                    format!("filed {} ({}), but could not link it to {}", key, issue.url, t.summary.key),
+                    format!("filed {} ({}), but could not link it to {}: {why}", key, issue.url, t.summary.key),
                 ));
+            }
+            Err(e) => {
+                tracing::warn!(issue = %key, ticket = %t.summary.key, error = %e, "could not link a filed issue");
+                let e = ApiError::from(e);
+                let said = format!("filed {} ({}), but could not link it to {}: {}", key, issue.url, t.summary.key, e);
+                return Err(ApiError::new(e.status(), e.code(), said));
             }
         }
     }

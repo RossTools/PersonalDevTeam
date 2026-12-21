@@ -522,3 +522,30 @@ async fn a_push_remote_that_is_not_one_of_the_repositorys_remotes_pushes_nothing
     let refs = std::process::Command::new("git").current_dir(&elsewhere).args(["for-each-ref"]).output().unwrap();
     assert!(refs.stdout.is_empty(), "nothing was pushed there: {}", String::from_utf8_lossy(&refs.stdout));
 }
+
+/// PDT-944: a database write the local forge can't make answers as a route's does (503 `write_failed`, the Inbox
+/// saying PDT can't save changes), not as a forge's 502 with the database's own text.
+#[tokio::test]
+async fn a_write_the_local_forge_cannot_make_is_a_failed_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path(), CI).await;
+    commit(&env.worktree, "work.txt", "work");
+    pdt_api::refresh_prs(&env.state).await;
+    wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+    let db = tmp.path().join("pdt.db");
+    let opts = sqlx::sqlite::SqliteConnectOptions::new().filename(&db);
+    let mut c = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&opts).await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER test_full_local_changes BEFORE UPDATE ON local_changes \
+         BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END",
+    )
+    .execute(&mut c)
+    .await
+    .unwrap();
+    let (s, r) =
+        call(&env.app, "POST", &format!("/api/attempts/{}/merge", env.attempt), Some(json!({"by": "user"}))).await;
+    assert_eq!((s, r["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("write_failed")), "{r}");
+    assert_eq!(r["message"], "PDT can't save changes: the database or disk is full");
+    let (_, inbox) = call(&env.app, "GET", "/api/inbox", None).await;
+    assert!(inbox["items"].as_array().unwrap().iter().any(|i| i["kind"] == "storage"), "{inbox:#}");
+}
