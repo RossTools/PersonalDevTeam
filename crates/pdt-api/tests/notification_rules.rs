@@ -214,3 +214,20 @@ async fn quiet_hours_hold_toasts_back_until_one_summary() {
     pdt_api::sync_notifications(&env.state).await;
     assert_eq!(row(&env, "inbox:q3").await.unwrap()["show"], "toast", "no longer quiet");
 }
+
+/// PDT-944: what quiet hours held back that can't be read is kept (aside), not replaced by the next one held back.
+#[tokio::test]
+async fn held_notifications_that_cant_be_read_are_kept() {
+    let env = setup(vec![]).await;
+    let (s, v) = put(&env, json!({"values": {"quietHours": true, "quietFrom": clock(-1), "quietTo": clock(3)}})).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let unread = json!([{"key": "inbox:old", "kind": "some.newer_kind", "title": "Old", "show": "toast"}]);
+    env.state.store.put_host_value("notifications.quiet_held", &unread).await.unwrap();
+    env.state.store.open_inbox_item(&gate("q1")).await.unwrap();
+    pdt_api::sync_notifications(&env.state).await;
+    assert_eq!(row(&env, "inbox:q1").await.unwrap()["show"], "inbox", "held in the Inbox");
+    let aside = env.state.store.get_host_value("notifications.quiet_held.unreadable").await.unwrap();
+    assert_eq!(aside, Some(unread), "kept aside");
+    let held = env.state.store.get_host_value("notifications.quiet_held").await.unwrap().unwrap();
+    assert_eq!(held[0]["key"], "inbox:q1", "{held}");
+}

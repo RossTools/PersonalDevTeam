@@ -192,6 +192,18 @@ fn failed(e: impl std::fmt::Display) -> ForgeError {
     ForgeError::Failed(e.to_string())
 }
 
+/// A database error, said and logged as a route says it ([`ApiError`]'s `From<StoreError>`, PDT-944): a failed write
+/// keeps "PDT can't save changes", which [`crate::forge::api_error`] answers as `write_failed`; the database's own
+/// text goes to the log.
+fn store_failed(e: pdt_store::StoreError) -> ForgeError {
+    ForgeError::Failed(ApiError::from(e).message().to_string())
+}
+
+/// A git error, said and logged as a route says it (`From<GitError>`, PDT-944): git's stderr shortened, its paths cut.
+fn git_failed(e: pdt_git::GitError) -> ForgeError {
+    ForgeError::Failed(ApiError::from(e).message().to_string())
+}
+
 /// Where a change request's CI runs.
 enum CiAt {
     /// The attempt's worktree here.
@@ -248,7 +260,7 @@ impl LocalForge {
             _ => None,
         };
         let one = self.ci.step.lock().await;
-        let change = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)?;
+        let change = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(store_failed)?;
         let attempt = self.attempt(branch).await?;
         let remote = match &attempt {
             Some(a) if a.instance_id.is_some() => {
@@ -281,16 +293,16 @@ impl LocalForge {
         let preview = tokio::task::spawn_blocking(move || pdt_git::merge_preview(&repo, &b, &base_c))
             .await
             .map_err(failed)?
-            .map_err(failed)?;
+            .map_err(git_failed)?;
         let mut change = match change {
             Some(c) if c.state == PrState::Open => {
                 if preview.commits == 0 {
                     // Its commits reached the base some other way (merged by hand): merged.
-                    self.store.end_local_change(c.id, PrState::Merged, &head, now_ms()).await.map_err(failed)?;
+                    self.store.end_local_change(c.id, PrState::Merged, &head, now_ms()).await.map_err(store_failed)?;
                     return self.reread(branch, Mergeable::Mergeable).await;
                 }
                 if c.head_sha != head {
-                    self.store.set_local_change_head(c.id, &head).await.map_err(failed)?;
+                    self.store.set_local_change_head(c.id, &head).await.map_err(store_failed)?;
                     self.push_branch(branch);
                 }
                 LocalChange { head_sha: head.clone(), ..c }
@@ -303,7 +315,7 @@ impl LocalForge {
                 });
             }
             _ => {
-                let title = match self.store.get_ticket_summary(&attempt.ticket_id).await.map_err(failed)? {
+                let title = match self.store.get_ticket_summary(&attempt.ticket_id).await.map_err(store_failed)? {
                     Some(t) => format!("{}: {}", attempt.ticket_key, t.title),
                     None => attempt.ticket_key.clone(),
                 };
@@ -311,7 +323,7 @@ impl LocalForge {
                     .store
                     .open_local_change(&self.project_id, branch, &base, &title, &head, now_ms())
                     .await
-                    .map_err(failed)?;
+                    .map_err(store_failed)?;
                 tracing::info!(ticket = %attempt.ticket_key, number = c.number, "opened a local change request");
                 self.push_branch(branch);
                 c
@@ -358,7 +370,10 @@ impl LocalForge {
                 .map_err(failed)?;
             match merged {
                 Ok(pdt_git::MergeOutcome::Merged { commit }) => {
-                    self.store.end_local_change(change.id, PrState::Merged, &head, now_ms()).await.map_err(failed)?;
+                    self.store
+                        .end_local_change(change.id, PrState::Merged, &head, now_ms())
+                        .await
+                        .map_err(store_failed)?;
                     tracing::info!(ticket = %attempt.ticket_key, number = change.number, commit = %commit,
                         "merged a local change request");
                     return self.reread(branch, mergeable).await;
@@ -376,7 +391,7 @@ impl LocalForge {
 
     /// The project's active attempt on `branch`.
     async fn attempt(&self, branch: &str) -> Result<Option<AttemptInfo>, ForgeError> {
-        let attempts = self.store.list_active_attempts().await.map_err(failed)?;
+        let attempts = self.store.list_active_attempts().await.map_err(store_failed)?;
         Ok(attempts.into_iter().find(|a| a.project_id == self.project_id && a.attempt.branch == branch))
     }
 
@@ -398,7 +413,7 @@ impl LocalForge {
     }
 
     async fn reread(&self, branch: &str, mergeable: Mergeable) -> Result<Option<Stepped>, ForgeError> {
-        match self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)? {
+        match self.store.local_change_for_branch(&self.project_id, branch).await.map_err(store_failed)? {
             Some(c) => Ok(Some(self.stepped(c, mergeable).await)),
             None => Ok(None),
         }
@@ -482,7 +497,10 @@ impl LocalForge {
             self.give_up(attempt, change, "advance-failed", title, text, &cause).await;
             return Ok(());
         }
-        self.store.end_local_change(change.id, PrState::Merged, &change.head_sha, now_ms()).await.map_err(failed)?;
+        self.store
+            .end_local_change(change.id, PrState::Merged, &change.head_sha, now_ms())
+            .await
+            .map_err(store_failed)?;
         self.ci.recoveries().remove(&change.id);
         tracing::info!(ticket = %attempt.ticket_key, number = change.number, commit = %commit, remote = %push.remote,
             "merged a local change request and pushed it");
@@ -646,9 +664,9 @@ impl LocalForge {
 
     /// Cancels the change request's queued CI runs.
     async fn cancel_queued(&self, change: &LocalChange) -> Result<(), ForgeError> {
-        let runs = self.store.local_ci_runs(change.id).await.map_err(failed)?;
+        let runs = self.store.local_ci_runs(change.id).await.map_err(store_failed)?;
         for r in runs.iter().filter(|r| r.state == CiState::Queued) {
-            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(failed)?;
+            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(store_failed)?;
         }
         Ok(())
     }
@@ -657,10 +675,10 @@ impl LocalForge {
     /// this pdtd isn't running any more was cut short by a restart: it is cancelled and run again; a queued one, a
     /// re-run, starts). Its state.
     async fn run_ci(&self, change: &LocalChange, command: &str, at: CiAt) -> Result<Option<CiState>, ForgeError> {
-        let runs = self.store.local_ci_runs(change.id).await.map_err(failed)?;
+        let runs = self.store.local_ci_runs(change.id).await.map_err(store_failed)?;
         let head = &change.head_sha;
         for r in runs.iter().filter(|r| r.state == CiState::Queued && &r.head_sha != head) {
-            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(failed)?;
+            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(store_failed)?;
         }
         for r in runs.iter().filter(|r| r.state == CiState::Running) {
             let stop = self.ci.live().get(&r.id).cloned();
@@ -668,7 +686,10 @@ impl LocalForge {
                 Some(stop) if &r.head_sha != head => stop.newer_commit(),
                 Some(_) => {}
                 None => {
-                    self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(failed)?;
+                    self.store
+                        .finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms())
+                        .await
+                        .map_err(store_failed)?;
                     // One a remote instance may still be running.
                     if let CiAt::Remote(i) = &at {
                         let (st, i, id) = (self.st.clone(), i.clone(), r.id);
@@ -686,8 +707,8 @@ impl LocalForge {
             _ => None,
         };
         let id = match queued {
-            Some(id) if self.store.start_local_ci_run(id, command).await.map_err(failed)? => id,
-            _ => self.store.add_local_ci_run(change.id, head, command, now_ms()).await.map_err(failed)?.id,
+            Some(id) if self.store.start_local_ci_run(id, command).await.map_err(store_failed)? => id,
+            _ => self.store.add_local_ci_run(change.id, head, command, now_ms()).await.map_err(store_failed)?.id,
         };
         let stop = Arc::new(Stop::default());
         self.ci.live().insert(id, stop.clone());
@@ -1090,10 +1111,10 @@ impl Forge for LocalForge {
     /// Sets the change request to merge once CI passes; one whose CI passed merges now.
     fn merge(&self, _repo: &str, number: u32, _strategy: Option<MergeStrategy>) -> Result<(), ForgeError> {
         self.block(async {
-            let c = self.store.local_change(&self.project_id, number).await.map_err(failed)?;
+            let c = self.store.local_change(&self.project_id, number).await.map_err(store_failed)?;
             let c = c.filter(|c| c.state == PrState::Open);
             let c = c.ok_or_else(|| ForgeError::Failed(format!("change request #{number} is not open")))?;
-            self.store.set_local_change_auto_merge(c.id, true).await.map_err(failed)?;
+            self.store.set_local_change_auto_merge(c.id, true).await.map_err(store_failed)?;
             self.step(&c.branch).await.map(|_| ())
         })
     }
@@ -1147,10 +1168,11 @@ impl CiProvider for LocalCi {
 
     fn runs(&self, _repo: &str, branch: &str, _sha: Option<&str>) -> Result<Vec<CiRun>, ForgeError> {
         self.block(async {
-            let Some(c) = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)? else {
+            let Some(c) = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(store_failed)?
+            else {
                 return Ok(vec![]);
             };
-            let runs = self.store.local_ci_runs(c.id).await.map_err(failed)?;
+            let runs = self.store.local_ci_runs(c.id).await.map_err(store_failed)?;
             Ok(runs
                 .into_iter()
                 .map(|r| CiRun {
@@ -1178,7 +1200,7 @@ impl CiProvider for LocalCi {
 
     fn jobs(&self, _repo: &str, run: &CiRun) -> Result<Vec<CiJob>, ForgeError> {
         let Ok(id) = run.id.parse::<i64>() else { return Ok(vec![]) };
-        let found = self.block(async { self.store.local_ci_run(id).await.map_err(failed) })?;
+        let found = self.block(async { self.store.local_ci_run(id).await.map_err(store_failed) })?;
         Ok(found
             .map(|r| {
                 vec![CiJob {
