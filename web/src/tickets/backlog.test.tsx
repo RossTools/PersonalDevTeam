@@ -69,6 +69,23 @@ describe('backlog', () => {
     expect(await screen.findByLabelText('7 open')).toBeInTheDocument();
   });
 
+  it('keeps a row title readable when a side panel narrows the list: chips hide by the list width and clip first', async () => {
+    const parent = { id: 't9', key: 'ALP-9', title: 'Parent' };
+    stub({}, () => page([summary(1, { title: 'Password reset by email', parent, blockedBy: 1, overlap: 'overlap', overlapWith: ['ALP-2'], labels: ['auth', 'ui'] })], null, 1));
+    renderWithQuery(<Harness />);
+    const row = await within(await screen.findByRole('grid', { name: 'Tickets' })).findByRole('row', { name: /ALP-1/ });
+    const title = within(row).getByText('Password reset by email');
+    // A floor the chips can't take, measured against the list (a container), not the window.
+    expect(title.className).toContain('min-w-[min(12rem,40cqi)]');
+    expect(title.parentElement!.className).toContain('@container');
+    // The chips shrink and clip before the title gives way; labels drop first, then the parent chip.
+    expect(title.nextElementSibling!.className).toMatch(/min-w-0.*overflow-hidden/);
+    expect(within(row).getByText('Blocked').closest('span.flex')!.className).toContain('*:shrink');
+    expect(within(row).getByText('auth').closest('span.hidden')!.className).toContain('@min-[44rem]:flex');
+    expect(within(row).getByText('ALP-9 ›').closest('span.hidden')!.className).toContain('@min-[40rem]:flex');
+    expect(row.className).not.toMatch(/\blg:flex/);
+  });
+
   it('scopes to a project, and filters by stage, Show closed and search', async () => {
     const calls = stub();
     renderWithQuery(<Harness />);

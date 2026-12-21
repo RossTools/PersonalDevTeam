@@ -207,11 +207,12 @@ async function rankMove(qc: QueryClient, key: QueryKey, ids: string[], target: s
 // Rows
 
 function TicketRowContent({ t, phone }: { t: TicketSummary; phone: boolean }) {
+  const parent = t.parent && <ParentChip parent={t.parent} projectId={t.projectId} static />;
   const badges = (
     <>
-      {t.parent && <ParentChip parent={t.parent} projectId={t.projectId} static />}
       {t.parts && <PartsStepper parts={t.parts} showCount className="w-20 shrink-0" />}
-      <TicketBadges ticket={t} />
+      {/* Badges are shrink-0 on their own: here they truncate (each keeps its title) so the row's title doesn't give way. */}
+      <TicketBadges ticket={t} className="*:min-w-12 *:shrink" />
       <TicketWatchMark ticketId={t.id} />
     </>
   );
@@ -228,6 +229,7 @@ function TicketRowContent({ t, phone }: { t: TicketSummary; phone: boolean }) {
             return <><AgentDot state={line.dot} /><span className="max-w-32 shrink-0 truncate">{line.text}</span><span aria-hidden>·</span></>;
           })()}
           <span className="shrink-0">{t.pipelineStage && t.stage === 'in_progress' ? PIPELINE_LABEL[t.pipelineStage] : STAGE_LABEL[t.stage]}</span>
+          {parent}
           {badges}
           <LabelChips labels={t.labels} className="min-w-0 overflow-hidden" />
           <span className="flex-1" />
@@ -236,16 +238,21 @@ function TicketRowContent({ t, phone }: { t: TicketSummary; phone: boolean }) {
       </div>
     );
   }
+  // The list's width decides what fits, not the window's (the Todos panel or the peek narrows it): labels go first,
+  // then the parent chip. The title keeps a floor (12rem, less on a very narrow list); the chips that stay truncate before it gives way (each has a title).
   return (
-    <>
+    <span className="@container flex min-w-0 flex-1 items-center gap-2">
       <span className="flex w-20 shrink-0"><TicketKey ticketKey={t.key} /></span>
-      <span className={cn('min-w-0 flex-1 truncate', isClosed(t.stage) && 'text-muted-foreground line-through')}>{t.title}</span>
-      <ExternalKeys links={t.external} />
-      {badges}
-      <LabelChips labels={t.labels} className="hidden max-w-60 overflow-hidden lg:flex" />
-      <Badge className="w-20 justify-center">{STAGE_LABEL[t.stage]}</Badge>
-      <PriorityIcon priority={t.priority} className="w-4" />
-    </>
+      <span className={cn('min-w-[min(12rem,40cqi)] flex-1 truncate', isClosed(t.stage) && 'text-muted-foreground line-through')}>{t.title}</span>
+      <span className="flex min-w-0 items-center gap-2 overflow-hidden empty:hidden">
+        <ExternalKeys links={t.external} />
+        {parent && <span className="hidden shrink-0 @min-[40rem]:flex">{parent}</span>}
+        {badges}
+        <LabelChips labels={t.labels} className="hidden max-w-60 overflow-hidden @min-[44rem]:flex" />
+      </span>
+      <Badge className="w-20 shrink-0 justify-center">{STAGE_LABEL[t.stage]}</Badge>
+      <PriorityIcon priority={t.priority} className="w-4 shrink-0" />
+    </span>
   );
 }
 
