@@ -305,7 +305,25 @@ async fn a_part_of_an_external_ticket_gets_its_parents_text_fenced() {
     assert_eq!(s, StatusCode::CREATED, "{v}");
     assert_eq!(v["items"][0]["source"], "user", "{v}");
     let part = v["items"][0]["id"].as_str().unwrap();
-    started(&env, part, json!({"agent": "codex", "sessionMode": "terminal", "branch": "part"})).await;
+    // Held back with its parent (PDT-937): an agent's curl doesn't start it; the user does.
+    let body = json!({"agent": "codex", "sessionMode": "terminal", "branch": "part"});
+    let (s, v) = start(&env, part, body.clone()).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::FORBIDDEN, Some("untrusted_ticket")), "{v}");
+    assert!(v["message"].as_str().unwrap().contains("PDT-1"), "{v}");
+    let (s, v) = call_as_ui(&env.app, "POST", &format!("/api/tickets/{part}/start"), Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    // The user's Start of a part lets its parent in, as Start of the ticket itself would.
+    let ext = get_ticket(&env, "ext").await;
+    assert_eq!((ext["admitted"].as_bool(), ext["stage"].as_str()), (Some(true), Some("in_progress")), "{ext}");
+    // The parent's text reaching the session is recorded on the part, as an external ticket's own is.
+    let (_, ev) = call(&env.app, "GET", &format!("/api/tickets/{part}/events"), None).await;
+    let outside: Vec<&Value> =
+        ev["items"].as_array().unwrap().iter().filter(|e| e["kind"] == "outside_input").collect();
+    assert_eq!(outside.len(), 1, "{ev}");
+    assert_eq!(
+        (outside[0]["data"]["via"].as_str(), outside[0]["data"]["source"].as_str()),
+        (Some("parent"), Some("PDT-1 (made from outside input)"))
+    );
     let launch = recorded_launches(&env.bin, "fakecodex", 1).await.remove(0);
     if !cfg!(windows) {
         let prompt = last_arg(&launch);

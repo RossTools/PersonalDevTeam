@@ -201,6 +201,10 @@ pub async fn watch_pickup(st: &AppState) {
             if !(pdt_core::policy::startable(t) && settles_at(&policy, t) <= now) {
                 continue;
             }
+            // A part of an external ticket not let in yet waits with it (PDT-937): told once the ticket is let in.
+            if !matches!(crate::untrusted::held_back_by(st, t).await, Ok(None)) {
+                continue;
+            }
             startable.insert(t.id.clone(), t.updated_at);
             if seen.get(&t.id) == Some(&t.updated_at) {
                 continue;

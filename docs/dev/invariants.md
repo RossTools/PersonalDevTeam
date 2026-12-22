@@ -154,6 +154,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   unless it is made as the user's: only with `admit`, when the newest answer of the gates it names in that run has
   `answeredBy: user` (set only by `engine::commands::answer`, never by a choice made ahead). "Hand to a Coder" in the
   outside-PR template is the one use.
+- **A part of a held-back external ticket is held back with it** (`untrusted::held_back_by`): its first prompt carries
+  the parent's text, though the part itself is the user's. Pickup leaves it out (the watch's `ticket.startable` and
+  the candidates step), so it is told and started once the parent is let in rather than failing auto-start, which
+  would pass it over until the part itself changed. Only the user's Start starts it, which lets the parent in
+  (`Store::part_started`, as `start_attempt` lets in its own ticket); `refuse_secrets` refuses the sessions of a part
+  of one not let in (a ticket made a part of it later, a workflow step). Start records the parent's text reaching the
+  session (`session.outside_input`, `via: parent`) as it does an external ticket's own.
 - **A PM call that may let an external ticket in is held for the user's yes before its request can be seen**
   (`pm::request_opening`, called as the `Request` event comes in, before it is stored): the user's Allow only counts
   for a held request (`Grants::answered`), so holding it later (in `pm::request_opened`, a spawned task) loses a yes

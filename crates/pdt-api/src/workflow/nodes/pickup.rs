@@ -163,6 +163,15 @@ impl NodeKind for Candidates {
                 for t in page.items.iter_mut() {
                     idx.apply_summary(t);
                 }
+                // Start refuses an external ticket not let in yet, and a part of one (PDT-937): they wait for the user
+                // rather than fail, and are candidates again once the ticket is let in.
+                let mut kept = Vec::with_capacity(page.items.len());
+                for t in std::mem::take(&mut page.items) {
+                    if crate::untrusted::held_back_by(cx.st, &t).await.map_err(|e| e.message().to_string())?.is_none() {
+                        kept.push(t);
+                    }
+                }
+                page.items = kept;
                 let mut tickets: Vec<PickupTicket> =
                     filter.apply(&page.items).into_iter().map(PickupTicket::from).collect();
                 // Where each would run (PDT-636): the owner, or a remote instance's pool of its own.

@@ -388,6 +388,7 @@ const OUTSIDE_VIA: Record<string, string> = {
   prompt: 'in a workflow step\'s prompt',
   message: 'in a workflow\'s message',
   ticket: 'this ticket\'s description',
+  parent: 'the description of the ticket it is part of',
   triage: 'triaged into this ticket',
 };
 

@@ -19,6 +19,8 @@ issue on the repository:
 
 A ticket from outside stays a **Draft** until you let it in. Until then, no agent or the PM can move it to **To do**,
 start it or label it `agentic` (the PM asks you, even where it otherwise acts without asking), and auto-start skips it.
+Its parts wait with it: only you can start one, which lets the ticket in too, and until then their agents can't use
+secrets.
 
 To have triaged tickets wait in the backlog instead of the Inbox, set **Triaged tickets** to **Off: stay in the
 backlog** (in **Settings**, the project's page, **Pipeline and policies**).
