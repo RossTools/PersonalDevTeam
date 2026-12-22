@@ -199,4 +199,12 @@ With the Pipeline and these rules, PDT asks you, in the [Inbox](../using-pdt/the
   than the PM change only the issues linked to their ticket;
 - before the PM changes tickets or messages agents, unless you let it act without asking (see
   [The PM](the-pm.md#when-it-asks-first));
+- before an agent creates, edits or links a document, unless the project's **Agents change documents without asking**
+  lets it, or for the PM, unless you let the PM act without asking (see
+  [Documents](../using-pdt/documents.md#let-agents-change-documents-without-asking)). Replying to or resolving a
+  document's comments asks too;
 - before a ticket from outside PDT goes on the board.
+
+**Always allow in this session**, and **Allow** on a tool that changes something outside PDT as you (a pull request
+comment, an issue, a Jira comment, a chat message), ask for a second press, so a stray click or key doesn't let it
+through (see [the Inbox](../using-pdt/the-inbox.md#undo-and-answers-that-ask-twice)).

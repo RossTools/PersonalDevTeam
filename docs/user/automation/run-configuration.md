@@ -26,11 +26,22 @@ An override with the same `name` as an entry in the file changes only the fields
 a new name adds an entry. Overrides can also be the whole configuration on their own. **Repository configuration** on
 the same page shows what the file says.
 
-A file with a mistake (an unknown field in an entry, two entries with the same name, an entry with no command, an
-environment variable name that isn't letters, digits and `_`, `web` or `detach` on a test, an `os` other than
-`windows`, `macos` or `linux`, or an area with no `paths` or a pattern PDT can't read) doesn't run at all, and the
-project's **Settings** say what's wrong. A whole section PDT doesn't know (one added by a newer PDT) is skipped and noted in **Settings**, so the
-rest still runs.
+A file with a mistake doesn't run at all, and the project's **Settings** say what's wrong. Mistakes are:
+
+- a field PDT doesn't know in an entry or in any section below (`[ci]`, `[push]`, `[storage]`, `[merge]`,
+  `[[merge.regenerate]]`, `[branch]`, `[[placement]]`), such as a misspelt name;
+- a run or test with no name, a name that can't be a folder name (`.`, `..`, or one with `/ \ : < > | " ? *`), two
+  entries with the same name, or an entry with no command;
+- an environment variable name that isn't letters, digits and `_`, `web` or `detach` on a test, or an `os` other than
+  `windows`, `macos` or `linux`;
+- an area with no `paths` or a pattern PDT can't read;
+- a `[ci] providers` id that isn't letters, digits, `_` and `-`, or a `[push] remote` that isn't a plain remote
+  name (a URL or a path);
+- a `[storage]` path outside the checkout, a `[[placement]]` with no `when.labels` or nothing in `needs`, or
+  a `[[merge.regenerate]]` with no paths, no `run` or a pattern PDT can't read.
+
+A whole section PDT doesn't know (one added by a newer PDT) is skipped and noted in **Settings**, so the rest still
+runs.
 
 ## Approving commands
 
@@ -125,7 +136,7 @@ name    = "unit"
 command = "pnpm test"
 ```
 
-A test passes when its command exits with 0. Tests take `setup`, `env` and `os` like runs, but not `web` or `detach`.
+A test passes when its command exits with 0. Tests take `setup`, `env`, `os` and `data` like runs, but not `web` or `detach`.
 Start one from **+** in the tab bar, or **Run…** on a ticket's Inbox item.
 
 ### On another instance
@@ -248,8 +259,8 @@ build_output = ["target", "**/node_modules", "web/dist"]
 
 Each entry is a path inside the checkout, or `**/<name>` for a folder of that name at any depth. Without the
 section PDT detects the usual ones from the files at the checkout's root: `target` for Cargo and Maven,
-`node_modules`, `dist`, `.next` and `.turbo` for npm, `.venv` and `__pycache__` for Python, `build` for Gradle and
-CMake. Cleaning only removes what git ignores and holds no tracked files, so it never touches your code or your
+`node_modules`, `dist`, `.next` and `.turbo` for npm, `.venv` and `__pycache__` for Python (`pyproject.toml` or
+`requirements.txt`), `build` and `.gradle` for Gradle, `build` for CMake, and `bin` for Go. Cleaning only removes what git ignores and holds no tracked files, so it never touches your code or your
 uncommitted work. The host overrides' list replaces the file's.
 
 ## Generated files at merge time

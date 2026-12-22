@@ -191,7 +191,8 @@ Keys and tokens that agents and workflows use without seeing them. See [Secrets]
 
 ## Remote projects
 
-The projects other instances own that this one joined, with **Pause** and **Open on <owner>**. See
+The projects other instances own that this one joined, with **Pause** and **Open on <owner>**, and **Join a remote
+project** to join another with the owner's address and a pairing code. See
 [Remote projects](remote-projects.md).
 
 ## MCP servers
