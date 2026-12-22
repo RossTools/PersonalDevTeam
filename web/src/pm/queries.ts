@@ -12,4 +12,6 @@ export const pmKeys = {
   notes: ['pm-notes'] as const,
   notesList: (whose: Whose, q: string, limit: number) => ['pm-notes', 'list', whose, q, limit] as const,
   note: (id: string | null) => ['pm-notes', 'one', id] as const,
+  /** The built-in PM checkpoint's settings (Settings → PM). */
+  checkpoint: ['pm-checkpoint'] as const,
 };

@@ -151,7 +151,7 @@ describe('ProjectPage', () => {
     expect(within(list).queryByText('Clean build output after')).toBeNull();
     const row = (await within(list).findByText('PDT-7')).closest('li')!;
     expect(row).toHaveTextContent('2.0 KB');
-    expect(within(row).getByRole('button', { name: 'Review changes' })).toBeInTheDocument();
+    expect(within(row).getByRole('button', { name: 'Review changes on feature/x' })).toBeInTheDocument();
     expect(within(row).queryByRole('button', { name: /Clean|Remove/ })).toBeNull();
     await userEvent.click(within(row).getByRole('button', { name: 'More actions for feature/x' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Clean build output' }));

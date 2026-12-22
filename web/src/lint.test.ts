@@ -264,6 +264,11 @@ describe('design system rules', () => {
     ]);
   });
 
+  it('names a <span> or <p> with aria-label only when it has a role: screen readers skip the label on a bare one', () => {
+    // An icon-only marker is role="img"; a count or a caption says the rest in sr-only text.
+    expect(tagOffenders(/^<(span|p)\b(?![^>]*\brole=)[^>]*\saria-label=/)).toEqual([]);
+  });
+
   it('draws state and unread dots with StatusDot and UnseenDot, not a hand-made rounded-full dot', () => {
     // The stepper's current-stage mark sits inside its ring: a shape, not a dot of its own.
     expect(offenders(/<span\b[^>]*className="[^"]*\brounded-full\b/, (p) => outsideUi(p) && p !== 'src/common/StageStepper.tsx')
@@ -302,14 +307,8 @@ describe('query rules', () => {
     // still keep their own and wait to move theirs into their area's queries.ts.
     const built = /\b(const|let) \w*([kK]ey|KEY)\w*\s*=\s*(\[\s*(['"]|\.\.\.\w*([kK]ey|KEY))|\([^)]*\)\s*=>\s*\[)/;
     expectOnly(offenders(built, (p) => p.startsWith('src/') && !p.endsWith('/queries.ts')), [
-      'src/host/InstallUpdates.tsx',
       'src/host/StartAtLogin.tsx',
-      'src/host/StorageSettings.tsx',
-      'src/host/StuckAgents.tsx',
       'src/plugins/AccountSignIn.tsx',
-      'src/pm/PmCheckpointSettings.tsx',
-      'src/tickets/BoardViewMenu.tsx',
-      'src/todos/useTodos.ts',
     ]);
   });
 });

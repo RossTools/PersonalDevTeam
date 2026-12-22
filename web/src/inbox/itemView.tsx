@@ -541,7 +541,7 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
           content: (
             <>
               {said && <AgentMessage aria-label="Note" name={item.personaName ?? 'Agent'} label={`${item.personaName ?? 'The agent'}'s note`}><p className="whitespace-pre-wrap">{said}</p></AgentMessage>}
-              {summary && <p aria-label="What changed" className="text-sm text-muted-foreground">{summary}</p>}
+              {summary && <p className="text-sm text-muted-foreground"><span className="sr-only">What changed: </span>{summary}</p>}
             </>
           ),
           actions: choiceActions(item, plain, busy),

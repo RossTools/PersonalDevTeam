@@ -19,20 +19,19 @@ import { CleanButton, DiskBadge, RemoveButton, sizeText, useCleanFinished, useSt
 import { formatBytes, plural } from '../common/text';
 import { invalidateStorage } from '../projects/queries';
 import { ticketKeys } from '../tickets/queries';
+import { hostKeys } from './queries';
 
 function gb(text: string): number {
   if (!/^\d+$/.test(text)) throw new Error('a whole number of GB (0 turns it off)');
   return Number(text);
 }
 
-const STORAGE_CLEANUP_KEY = ['storage-cleanup'];
-
 /** Settings › Storage › Cleanup: the built-in Clean up storage's inputs. */
 function Cleanup() {
   return (
     <BuiltinSettingsSection
       calls={api.storageCleanup}
-      queryKey={STORAGE_CLEANUP_KEY}
+      queryKey={hostKeys.storageCleanup}
       label="Cleanup"
       description="Every hour, finished tickets' worktrees are cleaned as each project's Worktrees settings say. When a disk with PDT's data or a project is almost full, PDT does what is set here."
       follows="Cleanup follows"
@@ -93,7 +92,7 @@ function WorktreeLine({ wt }: { wt: WorktreeStorage }) {
       badges={wt.ticket && <><TicketKey ticketKey={wt.ticket.key} /><StageBadge stage={wt.ticket.stage} /></>}
       actions={<>
         <span className="text-xs text-muted-foreground">{sizeText(wt.size, wt.missing)}</span>
-        {!wt.missing && <CleanButton id={wt.id} label="Clean" />}
+        {!wt.missing && <CleanButton id={wt.id} label="Clean" name={`Clean ${wt.branch}`} />}
         {!wt.missing && (!wt.ticket || wt.ticket.finished) && <RemoveButton wt={wt} size={wt.size} />}
       </>}
       meta={wt.ticket && <span className="min-w-0 truncate" title={wt.ticket.title}>{wt.ticket.title}</span>}

@@ -286,7 +286,7 @@ export function MergeConfirm({ item, choice, busy, onCancel, onConfirm }: {
     >
       <div className="flex flex-col gap-3 text-sm" aria-label="What merges">
         {ticket.isLoading ? <Skeleton lines={2} /> : attempt?.pr ? (
-          <PrDetails pr={attempt.pr} {...(queueName ? { queueName } : {})} />
+          <PrDetails pr={attempt.pr} ticketId={item.ticketId} {...(queueName ? { queueName } : {})} />
         ) : (
           <p className="text-muted-foreground">
             No pull request{attempt ? `: ${attempt.branch} merges into ${attempt.baseBranch}` : ''}.
@@ -296,7 +296,7 @@ export function MergeConfirm({ item, choice, busy, onCancel, onConfirm }: {
         {attempt?.pr && !attempt.pr.ci && <p className="text-muted-foreground">No CI on this pull request yet.</p>}
         {worktreeId && (
           <div className="flex flex-wrap items-center gap-2">
-            <span aria-label="Diff size">
+            <span role="group" aria-label="Diff size">
               {size.loading ? 'Counting the changes…' : <>{plural(size.files, 'file')}, <DiffStat added={size.added} removed={size.removed} /></>}
             </span>
             <Button variant="ghost" size="sm" onClick={() => { onCancel(); openChanges({ id: worktreeId, projectId: item.projectId ?? '' }, { ticketId: item.ticketId ?? undefined }); }}>

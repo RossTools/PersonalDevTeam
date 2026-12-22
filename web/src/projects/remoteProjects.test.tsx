@@ -216,7 +216,7 @@ describe('Remote projects (the remote instance)', () => {
     expect(row).not.toHaveTextContent('Nothing runs here');
     await userEvent.click(within(row).getByRole('button', { name: 'Open on studio' }));
     expect(open).toHaveBeenCalledWith('https://studio.example.ts.net/tickets?view=board', '_blank', 'noopener,noreferrer');
-    await userEvent.click(within(row).getByRole('button', { name: 'Pause' }));
+    await userEvent.click(within(row).getByRole('button', { name: 'Pause Valley' }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'PATCH', path: '/api/remote-projects/rp', body: { paused: true } }));
   });
 
@@ -346,7 +346,7 @@ describe('Remote projects (the remote instance)', () => {
     await waitFor(() => expect(calls).toContainEqual({
       method: 'POST', path: '/api/secrets', body: { name: 'SIGN_KEY', description: 'For Valley', projects: ['rp'], value: 'sign-key-value' },
     }));
-    await userEvent.click(within(list).getByRole('button', { name: 'Remove…' }));
+    await userEvent.click(within(list).getByRole('button', { name: 'Remove CERT…' }));
     await userEvent.click(await screen.findByRole('button', { name: 'Remove' }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'DELETE', path: '/api/secrets/s1', body: undefined }));
 
