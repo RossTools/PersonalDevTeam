@@ -379,6 +379,36 @@ async fn more_ways_outside_text_becomes_code_are_refused() {
         let got = problem(json!({"program": program, "args": args})).await;
         assert!(got.contains("args can't use {{trigger.title}}") && got.contains("env"), "{program} {args}: {got}");
     }
+    // PDT-967: a flag whose value is a command, settings or a script.
+    for (program, args) in [
+        ("git", json!(["-c", "{{trigger.title}}", "status"])),
+        ("git", json!(["--config-env={{trigger.title}}", "status"])),
+        ("git", json!(["fetch", "--upload-pack={{trigger.title}}", "origin"])),
+        ("git", json!(["rebase", "-x", "{{trigger.title}}", "main"])),
+        ("git", json!(["clone", "-u", "{{trigger.title}}", "url"])),
+        ("git", json!(["clone", "--config={{trigger.title}}", "url"])),
+        ("git", json!(["clone", "--config", "{{trigger.title}}", "url"])),
+        ("rsync", json!(["-e", "{{trigger.title}}", "a", "host:b"])),
+        ("rsync", json!(["-avze", "{{trigger.title}}", "a", "host:b"])),
+        ("rsync", json!(["--rsh={{trigger.title}}", "a", "host:b"])),
+        ("tar", json!(["--to-command={{trigger.title}}", "-xf", "a.tar"])),
+        ("tar", json!(["-I", "{{trigger.title}}", "-xf", "a.tar"])),
+        ("tar", json!(["--use-compress-program", "{{trigger.title}}", "-xf", "a.tar"])),
+        ("scp", json!(["-o", "{{trigger.title}}", "a", "host:b"])),
+        ("sftp", json!(["-oProxyCommand={{trigger.title}}", "host"])),
+        ("curl", json!(["-K", "{{trigger.title}}"])),
+        ("curl", json!(["--config={{trigger.title}}"])),
+        ("sed", json!(["-n", "-e", "{{trigger.title}}", "file"])),
+        ("sed", json!(["{{trigger.title}}", "file"])),
+        ("rg", json!(["--pre", "{{trigger.title}}", "x"])),
+        ("timeout", json!(["10", "git", "-c", "{{trigger.title}}", "status"])),
+    ] {
+        let got = problem(json!({"program": program, "args": args})).await;
+        assert!(
+            got.contains("args can't use {{trigger.title}}") && got.contains("could run code"),
+            "{program} {args}: {got}"
+        );
+    }
     for fine in [
         json!({"program": "sh", "args": ["notify.sh"], "input": "{{trigger.title}}"}),
         json!({"program": "xargs", "args": ["-0", "echo"], "input": "{{trigger.title}}"}),
@@ -388,6 +418,13 @@ async fn more_ways_outside_text_becomes_code_are_refused() {
         json!({"program": "timeout", "args": ["10", "notify", "--", "{{trigger.title}}"]}),
         json!({"program": "env", "args": ["FOO=1", "notify", "{{trigger.title}}"]}),
         json!({"program": "find", "args": [".", "-name", "x", "-exec", "notify", "{{trigger.title}}", ";"]}),
+        json!({"program": "git", "args": ["commit", "-m", "{{trigger.title}}"]}),
+        json!({"program": "git", "args": ["-c", "user.name=PDT", "checkout", "{{trigger.branch}}"]}),
+        json!({"program": "rsync", "args": ["-avz", "--exclude", "{{trigger.title}}", "a", "b"]}),
+        json!({"program": "tar", "args": ["-czf", "{{trigger.name}}.tgz", "dir"]}),
+        json!({"program": "curl", "args": ["-sSfL", "-H", "{{trigger.header}}", "{{trigger.url}}"]}),
+        json!({"program": "sed", "args": ["-e", "s/a/b/", "{{trigger.file}}"]}),
+        json!({"program": "sed", "args": ["-f", "fix.sed", "{{trigger.file}}"]}),
     ] {
         let got = problem(fine.clone()).await;
         assert!(!got.contains("can't use"), "{fine}: {got}");
