@@ -336,7 +336,9 @@ over the `project_settings.branch_names` setting over the default `pdt-{key}-{sl
 responses is that name (`overlap::decorate`). Start adds `-2`, `-3`, … when another branch, here or on origin, or
 another ticket's worktree has the name, and records `attempts.branch_named` (PDT named it, or was given it). Start
 (pdt-api `start.rs`) makes the branch and worktree, the attempt and the first agent session, whose
-prompt is pdt-core `start::start_prompt`; before the branch it refuses a local agent that is switched off, whose
+prompt is pdt-core `start::start_prompt`. The branch begins at `origin/<base>` when a quick fetch finds it ahead
+(`newest_base`); a failed fetch keeps the local refs and comes back as `StartResult.fetchFailed` (git's error, shortened,
+and whether a repository git setting waits on approval), also kept on the `started` event's data; before the branch it refuses a local agent that is switched off, whose
 program isn't found or whose login item is open and its login check, run then, doesn't close it (`agent_installed.rs`, which every new local session checks too, in
 `sessions::create_session`; a local session started again, by Restart, a conversation's reopen or the startup
 auto-resume, is checked for its program and login only, in `sessions::restart_locked` and `conversations::reopen`.
@@ -840,7 +842,11 @@ only copy of what was overwritten), even when a sheet's charts fail (the request
 older copies trimmed (`prune_document_backups`). It sets the change's version and the restored change's
 `restored_at`, and adds a `document` event by the user to the restored change's ticket. Nothing is written
 unless that backup is recorded: a failed read or record fails the request, and a document too large to back up
-answers 409 `restore_not_kept` unless `?force=true` (the UI asks again, saying it can't be undone). Other providers keep no copy: their own history has the versions. A document's title, content and comments
+answers 409 `restore_not_kept` unless `?force=true` (the UI asks again, saying it can't be undone). Other providers keep no copy: their own history has the versions. `DELETE /api/documents/{id}?file=true` of a local
+document moves its file and `.assets` folder to the trash (`LocalProvider::set_trash`: pdtd sets the OS trash,
+`os_trash`; a test state moves them to `deleted documents` in its data folder), under the doc's lock or the live
+sheet's (whose slot it empties), so an edit, image or restore landing at the same moment finds the file gone rather
+than writing it back; the record, its comments and its kept copies then go with the row (`ON DELETE CASCADE`). A document's title, content and comments
 come fenced as outside input (pdt-core `fence::Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
 in one block). The documents open beside a conversation are `documents_beside` rows (session, document, position, who opened
 it, when it was focused: the newest focused is the tab shown), served at `/api/sessions/{id}/documents`; the web's

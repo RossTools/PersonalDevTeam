@@ -242,7 +242,7 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
   - `change_request_threads`: its review threads with their resolved state and comments (outsiders' left out, bots'
     fenced, as in `change_request_view`); `resolve` and `unresolve` (thread ids) change them first. Resolve the
     threads you answered with `change_request_comment`'s `replyTo`. At most 2,000 threads, and 2,000 comments in
-    each, are read.
+    each, are read. A thread that can't be changed doesn't stop the others: the error names each one's result.
   - `change_request_update_branch`: the forge brings the base branch in. GitHub merges it: `git pull` before you
     push again. GitLab rebases, rewriting the branch: `git fetch && git reset --hard origin/<branch>` (or
     `git pull --rebase`), never a plain `git pull`. On a conflict it refuses with the forge's reason: merge the base
@@ -258,7 +258,8 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
   `removeLabels`, `addAssignees`, `removeAssignees`; labels to add must be the repository's), `close` (`completed` or `not_planned`; GitLab keeps no reason, so only `completed`) or `reopen`, with an
   optional `comment` posted after the change. A session on a ticket edits only the issues linked to it; the PM edits any (naming
   its `project`), each call with the person's yes.
-- A forge that can't do one of these answers `not_supported: …`.
+- A forge that can't do one of these answers `not_supported: …`. When a call that makes several changes fails part-way,
+  its error ends with `(already done: …)`: don't ask for those again.
 
 ## Worktrees
 

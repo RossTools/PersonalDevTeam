@@ -31,13 +31,16 @@ The main things in it:
 - `logs/`: PDT's logs (below);
 - `sessions/`, `pm/` and `runs/`: what PDT keeps for agent sessions, the PM and runs (a run's own data folder, its
   log);
+- `tickets/`: the files attached to tickets (screenshots, logs), in a folder per ticket;
+- `checkouts/`: on an instance that joined a [remote project](remote-projects.md), that project's checkout and its
+  worktrees, unless you picked another folder for it;
 - `local-ci/`: the logs of the CI command of projects on the local forge;
 - `network.json`: the port and allowed hosts from **Settings › This host › Network**;
 - `update/`: downloads and the database copy taken before an update;
 - on Linux without a system keyring, `secrets.json` (see [Secrets](secrets.md#where-values-are-kept)).
 
-Your secrets, the GitHub login and the update token are in your system's keychain, not in the folder. Your
-repositories and their worktrees stay where they are, in your projects folder.
+Your secrets, the GitHub login and the update token are in your system's keychain, not in the folder. Your own
+projects' repositories and their worktrees stay where they are, in your projects folder.
 
 ## Disk space
 

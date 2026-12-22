@@ -25,8 +25,12 @@ export const projectsApi = {
   pullBranch: (id: string, p: PullBranch = {}) =>
     request<PullResult>(`/api/projects/${enc(id)}/pull`, { method: 'POST', body: JSON.stringify(p) }),
   deleteProject: (id: string) => request<void>(`/api/projects/${enc(id)}`, { method: 'DELETE' }),
-  removeWorktree: (id: string, opts: { force?: boolean; deleteBranch?: boolean } = {}) =>
-    request<void>(`/api/worktrees/${enc(id)}?force=${opts.force ? 'true' : 'false'}&deleteBranch=${opts.deleteBranch ? 'true' : 'false'}`, { method: 'DELETE' }),
+  /** `forceBranch`: delete the branch even when it holds commits nothing else has (the user confirmed `branch_unpushed`). */
+  removeWorktree: (id: string, opts: { force?: boolean; deleteBranch?: boolean; forceBranch?: boolean } = {}) =>
+    request<void>(
+      `/api/worktrees/${enc(id)}?force=${opts.force ? 'true' : 'false'}&deleteBranch=${opts.deleteBranch ? 'true' : 'false'}${opts.forceBranch ? '&forceBranch=true' : ''}`,
+      { method: 'DELETE' },
+    ),
   listWorktrees: (projectId: string) => request<Worktree[]>(`/api/projects/${enc(projectId)}/worktrees`),
   createWorktree: (projectId: string, w: NewWorktree) =>
     request<Worktree>(`/api/projects/${enc(projectId)}/worktrees`, { method: 'POST', body: JSON.stringify(w) }),

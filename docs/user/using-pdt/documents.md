@@ -178,7 +178,9 @@ Under the title, after who added it, **Watched by** lists who watches it: you, a
 
 **Rename** (click the title, or the **⋯** menu) renames it, at the provider too when it can (a local
 document keeps its file name). In the **⋯** menu, **Remove from PDT…** forgets the document and its links but leaves
-the file; **Delete document…** deletes the file too, where the provider allows it (a local doc's pictures go with it).
+the file; **Delete document…** deletes the file too, where the provider allows it. A local document's file (and a
+doc's pictures) moves to your computer's trash, where you can put it back; its links, comments and the changes you
+could restore are gone for good either way.
 
 ## Where new documents go
 

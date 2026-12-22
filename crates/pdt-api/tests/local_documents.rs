@@ -196,7 +196,7 @@ async fn a_local_doc(dog: &Watchdog) {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
     dog.step("search and import");
-    // The local provider finds its files to import, and deleting removes the file and its images.
+    // The local provider finds its files to import, and deleting moves the file and its images to the trash.
     let (_, found) = call(&env.app, "GET", "/api/documents/providers/local/files?q=launch", None).await;
     assert_eq!(found["cutShort"], false, "{found}");
     let files = &found["files"];
@@ -227,6 +227,10 @@ async fn a_local_doc(dog: &Watchdog) {
     let (s, _) = call(&env.app, "DELETE", &format!("/api/documents/{id}?file=true"), None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     assert!(!path.exists() && !path.with_file_name("Launch plan.assets").exists());
+    // A test state's trash is a folder in its data folder, never the machine's (pdtd's is the OS trash).
+    let trash = env.tmp.path().join("data").join("deleted documents");
+    assert!(trash.join("Launch plan.md").is_file());
+    assert!(trash.join("Launch plan.assets").join("shot.png").is_file());
     dog.step("dropping the app and its folder");
     drop(env);
 }

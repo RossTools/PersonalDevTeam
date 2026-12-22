@@ -22,8 +22,9 @@ ticket, marked **on win-box**.
 1. **On the owner**, open the project's settings, then **Remote instances**, and click **Add instance**. PDT shows a
    pairing code and this instance's address, each with **Copy**. The code works once, for 10 minutes; a pairing it
    refuses (an instance pairing with itself, say) doesn't use it up.
-2. **On the other instance**, click **Add project**, choose **Join a remote**, and enter the owner's address and the
-   code. Click **Join project**.
+2. **On the other instance**, click **Add project** and choose **Join a remote**, or go to **Settings › Remote
+   projects** and use **Join a remote project** at the bottom. Enter the owner's address and the code, and click
+   **Join project**.
 
 While remote access is off, neither instance offers pairing: they show **Turn on remote access**, which opens its
 setting.
@@ -206,6 +207,8 @@ last heard from.
   project on the owner too.
 - **Removed by its owner** means the owner removed this instance, or the project, while the two couldn't reach each
   other. Nothing more comes from the owner; **Leave…** to finish.
+- **Join a remote project**, below the list, joins another project with the owner's address and a pairing code, as
+  **Add project › Join a remote** does.
 - **Checkout** is the folder the project's checkout and worktrees go in. Change it before the first ticket runs here:
   once the checkout is made its folder can't change. To move it, leave the project (deleting the checkout) and join it
   again.

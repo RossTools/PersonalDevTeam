@@ -15,7 +15,8 @@ in any order; each ticks itself off when it's done, wherever you do it (here, in
    my projects aren't on GitHub**: PDT then merges branches locally.
 4. **Add a project**: a folder with a git repository, or one to clone. See [Add a first project](first-project.md).
 5. **Pick a default agent**: the agent that works on tickets unless you choose another. Click **Use <agent>**. You can
-   change it later in **Settings › This host › Agents**, and per persona.
+   change it later in **Settings › This host › Agents**, and per persona. Only an installed agent can be picked: with
+   none installed, the step points you back to **Agents on this machine**.
 6. **Choose tickets' permissions**: what an agent working on a ticket may do without asking you. Tickets start in
    **Ask** until you pick another mode:
    - **Ask**: the agent asks before it edits a file or runs a command. An agent working on its own (auto-start, a

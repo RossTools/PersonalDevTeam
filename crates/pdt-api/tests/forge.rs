@@ -378,6 +378,12 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     );
     let now = gh.prs.lock().unwrap()[&branch].clone();
     assert_eq!((now.title.as_str(), now.draft), ("Fix CI for good", true));
+    // The draft change failing after the edit says the edit is made (PDT-969).
+    gh.call_errors.lock().unwrap().insert("draft o/r 12 false".into(), "502 Bad Gateway".into());
+    let said = say_allowed(&env, &s, r#"mcp: change_request_edit {"title": "Fix CI", "draft": false}"#).await;
+    assert!(said.contains("502 Bad Gateway (already done: title changed)"), "{said}");
+    assert_eq!(gh.prs.lock().unwrap()[&branch].title, "Fix CI");
+    gh.call_errors.lock().unwrap().clear();
 
     let said =
         say_allowed(&env, &s, r#"mcp: change_request_labels {"add": ["ready", "ready"], "remove": ["wip"]}"#).await;
@@ -421,6 +427,19 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     assert!(said.contains("#12 has no review thread RT_9"), "{said}");
     let resolved = |n: u32| gh.threads.lock().unwrap()[&n][0].resolved;
     assert!(!resolved(99) && resolved(12), "nothing changed");
+    // A thread that fails doesn't stop the others, and the answer says which did what (PDT-969).
+    let mut two = gh.threads.lock().unwrap()[&12][0].clone();
+    two.id = "RT_2".into();
+    two.resolved = false;
+    let mut three = two.clone();
+    three.id = "RT_3".into();
+    gh.threads.lock().unwrap().get_mut(&12).unwrap().extend([two, three]);
+    gh.call_errors.lock().unwrap().insert("resolve o/r 12 RT_2 true".into(), "502 Bad Gateway".into());
+    let said = say_allowed(&env, &s, r#"mcp: change_request_threads {"resolve": ["RT_2", "RT_3"]}"#).await;
+    assert!(said.contains("#12: RT_2 not resolved: 502 Bad Gateway; RT_3 resolved"), "{said}");
+    let now: Vec<_> = gh.threads.lock().unwrap()[&12].iter().map(|t| t.resolved).collect();
+    assert_eq!(now, [true, false, true]);
+    gh.call_errors.lock().unwrap().clear();
 
     let said = say_allowed(&env, &s, "mcp: change_request_update_branch {}").await;
     assert!(said.contains("`git pull` before you push again"), "{said}");

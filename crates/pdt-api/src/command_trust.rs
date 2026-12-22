@@ -145,6 +145,14 @@ pub(crate) async fn sync_git_settings(st: &AppState, project: &pdt_core::project
     Ok(())
 }
 
+/// Whether any of the repository's own git settings wait on the user's approval: PDT's fetches leave them out until
+/// then, which may be why one failed (PDT-972).
+pub(crate) async fn git_settings_waiting(st: &AppState, project: &pdt_core::project::Project) -> bool {
+    let Ok(settings) = git_settings(&project.repo_path).await else { return false };
+    let Ok(trusted) = trusted(st, &project.id, &project.repo_path).await else { return false };
+    settings.iter().any(|(_, c)| !trusted.contains(&c.fingerprint))
+}
+
 /// [`sync_git_settings`] for every project.
 pub(crate) async fn sync_all_git_settings(st: &AppState) {
     let Ok(projects) = st.store.list_projects().await else { return };

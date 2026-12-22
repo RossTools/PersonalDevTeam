@@ -154,6 +154,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   unless it is made as the user's: only with `admit`, when the newest answer of the gates it names in that run has
   `answeredBy: user` (set only by `engine::commands::answer`, never by a choice made ahead). "Hand to a Coder" in the
   outside-PR template is the one use.
+- **A part of a held-back external ticket is held back with it** (`untrusted::held_back_by`): its first prompt carries
+  the parent's text, though the part itself is the user's. Pickup leaves it out (the watch's `ticket.startable` and
+  the candidates step), so it is told and started once the parent is let in rather than failing auto-start, which
+  would pass it over until the part itself changed. Only the user's Start starts it, which lets the parent in
+  (`Store::part_started`, as `start_attempt` lets in its own ticket); `refuse_secrets` refuses the sessions of a part
+  of one not let in (a ticket made a part of it later, a workflow step). Start records the parent's text reaching the
+  session (`session.outside_input`, `via: parent`) as it does an external ticket's own.
 - **A PM call that may let an external ticket in is held for the user's yes before its request can be seen**
   (`pm::request_opening`, called as the `Request` event comes in, before it is stored): the user's Allow only counts
   for a held request (`Grants::answered`), so holding it later (in `pm::request_opened`, a spawned task) loses a yes
@@ -208,6 +215,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `body.recommendation` on the item; every other choice of that item asks twice. A gate's `confirm` marks choices
   that ask twice even when recommended, with why (`InboxChoice::confirm`): the outside-PR workflow's Hand to a Coder,
   whose Coder may run the pull request's code here, so it is never one Enter on what outside text steered.
+  pdtd holds to it too: both answer routes (`POST /api/inbox/{id}/answer` on a gate, and
+  `POST /api/workflow-runs/{id}/steps/{step}/answer`) refuse a choice that asks twice (`InboxChoice::asks_twice`:
+  outward or `confirm`) without `confirmed: true` (`inbox::check_confirmed`), and the web client sends it only after
+  the second press (`useAnswer`). A run's page in Workflows answers its gate through the Inbox item's own view
+  (`workflows/GateChoices.tsx`), never with buttons of its own.
 - **An asking tool asks somewhere the user sees** (pdt-api `mcp::tools::confirmable`): Claude's permission prompt
   only while the session isn't in Bypass (`Session::asks_nothing`); otherwise, as for Codex and Devin, unless it is a
   PM session and the project lets the PM act (`pm::acts_without_asking`, which `pm::request_opened` uses too), a conversation gets an approval card of PDT's own (`conversations::held`: a `Request` event
@@ -365,6 +377,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `worktree remove` only while it is, and `ensure_excluded` rewrites `info/exclude` one at a time. PDT's own removals
   still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
   check runs at once.
+- **Removing a worktree checks what it would lose then, on the instance that holds it** (`remove_on_disk`), never
+  from the measured size the dialog shows (up to 30 minutes old, or none yet): `worktree_dirty` unless `force`, and,
+  with `deleteBranch`, `branch_unpushed` while the branch has commits no other branch, remote-tracking branch or tag
+  holds (`pdt_git::commits_only_on`) unless `forceBranch`, both before anything is removed. PDT's own removals
+  (finishing, Stop, a refused Start) decided for themselves and pass `force_branch`.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data, and never into a node that sends text to an agent or keeps it (`state.set`, `ticket.*`: `vault::keeps_text`);
   the workflow's state is redacted as it is stored. Stored step inputs, outputs and errors are redacted. Errors from

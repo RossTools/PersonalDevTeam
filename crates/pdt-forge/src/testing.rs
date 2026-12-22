@@ -97,6 +97,9 @@ pub struct FakeForge {
     /// [`FakeForge::closed`]).
     pub issue_edits: Mutex<Vec<(String, u64, IssueEdit)>>,
     pub calls: Mutex<Vec<String>>,
+    /// A call, as [`FakeForge::calls`] records it, fails with this; the others go on (a forge failing part-way).
+    /// Draft changes and thread resolves only.
+    pub call_errors: Mutex<HashMap<String, String>>,
 }
 
 impl Default for FakeForge {
@@ -147,6 +150,7 @@ impl Default for FakeForge {
             threads: Default::default(),
             issue_edits: Default::default(),
             calls: Default::default(),
+            call_errors: Default::default(),
         }
     }
 }
@@ -231,6 +235,12 @@ impl FakeForge {
     }
     fn call(&self, what: String) {
         self.calls.lock().unwrap().push(what);
+    }
+    /// Records `what`, failing when [`FakeForge::call_errors`] has it.
+    fn call_or_fail(&self, what: String) -> Result<(), ForgeError> {
+        let e = self.call_errors.lock().unwrap().get(&what).cloned();
+        self.call(what);
+        e.map_or(Ok(()), |e| Err(ForgeError::Failed(e)))
     }
     fn failing(&self) -> Result<(), ForgeError> {
         match self.error.lock().unwrap().clone() {
@@ -484,7 +494,7 @@ impl Forge for FakeForge {
         Ok(())
     }
     fn set_change_request_draft(&self, repo: &str, number: u32, draft: bool) -> Result<(), ForgeError> {
-        self.call(format!("draft {repo} {number} {draft}"));
+        self.call_or_fail(format!("draft {repo} {number} {draft}"))?;
         self.failing()?;
         for p in self.prs.lock().unwrap().values_mut().filter(|p| p.number == number) {
             p.draft = draft;
@@ -551,7 +561,7 @@ impl Forge for FakeForge {
         Ok(self.threads.lock().unwrap().get(&number).cloned().unwrap_or_default())
     }
     fn resolve_review_thread(&self, repo: &str, number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
-        self.call(format!("resolve {repo} {number} {thread} {resolved}"));
+        self.call_or_fail(format!("resolve {repo} {number} {thread} {resolved}"))?;
         self.can(|c| c.reviews, "review threads")?;
         self.failing()?;
         let mut all = self.threads.lock().unwrap();

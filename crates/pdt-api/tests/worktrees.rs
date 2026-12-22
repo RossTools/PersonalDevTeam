@@ -128,3 +128,63 @@ async fn a_committed_worktrees_symlink_is_refused() {
     let (_, list) = call(&app, "GET", &format!("/api/projects/{pid}/worktrees"), None).await;
     assert_eq!(list.as_array().map(Vec::len), Some(0), "{list}");
 }
+
+/// Makes the worktree `branch` and commits once in it: (worktree id, folder).
+async fn committed(app: &axum::Router, pid: &str, branch: &str) -> (String, std::path::PathBuf) {
+    let (s, wt) = call(app, "POST", &format!("/api/projects/{pid}/worktrees"), Some(json!({"branch": branch}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{wt}");
+    let path = std::path::PathBuf::from(wt["path"].as_str().unwrap());
+    git(&path, &["commit", "--allow-empty", "-m", "work", "-q"]);
+    (wt["id"].as_str().unwrap().to_string(), path)
+}
+
+fn has_branch(repo: &Path, branch: &str) -> bool {
+    pdt_git::branch_exists(repo, branch)
+}
+
+/// Also delete the branch, in a project with no remote: commits only the branch holds stop the removal before
+/// anything goes, until the user confirms with `forceBranch`; a branch with nothing of its own just goes.
+#[tokio::test]
+async fn deleting_a_branch_with_commits_nowhere_else_needs_force_branch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, pid, repo) = setup(tmp.path()).await;
+    let (id, path) = committed(&app, &pid, "local").await;
+
+    let (s, v) = call(&app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("branch_unpushed")), "{v}");
+    assert!(path.is_dir() && has_branch(&repo, "local"), "nothing removed");
+    let (_, list) = call(&app, "GET", &format!("/api/projects/{pid}/worktrees"), None).await;
+    assert_eq!(list.as_array().map(Vec::len), Some(1), "{list}");
+
+    let (s, v) = call(&app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true&forceBranch=true"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    assert!(!path.exists() && !has_branch(&repo, "local"));
+
+    // Merged into main: nothing would be lost.
+    let (id, _) = committed(&app, &pid, "merged").await;
+    git(&repo, &["merge", "-q", "--ff-only", "merged"]);
+    let (s, v) = call(&app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    assert!(!has_branch(&repo, "merged"));
+}
+
+/// A branch that was never pushed to the project's remote is refused; once pushed it deletes without asking.
+#[tokio::test]
+async fn deleting_a_never_pushed_branch_needs_force_branch() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, pid, repo) = setup(tmp.path()).await;
+    let remote = tmp.path().join("remote.git");
+    git(tmp.path(), &["init", "-q", "--bare", &remote.to_string_lossy()]);
+    git(&repo, &["remote", "add", "origin", &remote.to_string_lossy()]);
+    git(&repo, &["push", "-q", "origin", "main"]);
+    let (id, path) = committed(&app, &pid, "feat").await;
+
+    let (s, v) = call(&app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await;
+    assert_eq!((s, v["code"].as_str()), (StatusCode::CONFLICT, Some("branch_unpushed")), "{v}");
+    assert!(path.is_dir() && has_branch(&repo, "feat"), "nothing removed");
+
+    git(&path, &["push", "-q", "origin", "feat"]);
+    let (s, v) = call(&app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{v}");
+    assert!(!path.exists() && !has_branch(&repo, "feat"));
+}

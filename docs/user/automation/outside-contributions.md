@@ -19,6 +19,8 @@ issue on the repository:
 
 A ticket from outside stays a **Draft** until you let it in. Until then, no agent or the PM can move it to **To do**,
 start it or label it `agentic` (the PM asks you, even where it otherwise acts without asking), and auto-start skips it.
+Its parts wait with it: only you can start one, which lets the ticket in too, and until then their agents can't use
+secrets.
 
 To have triaged tickets wait in the backlog instead of the Inbox, set **Triaged tickets** to **Off: stay in the
 backlog** (in **Settings**, the project's page, **Pipeline and policies**).
@@ -42,7 +44,8 @@ didn't open (from outside contributors and bots):
      merges on the CI it has, and **Run full CI, then merge** again still waits for a run that started after the
      labels went on. It's offered, and the reviewer can suggest it, only when the workflow lists those labels
      (**Labels that run more CI**). A listed label the repository doesn't have is never made: nothing is added, and
-     it asks you, naming the label and the repository's labels close to it;
+     it asks you, naming the label and the repository's labels close to it. The workflow's page warns about such a
+     label as soon as you save it, and a dry run of this choice stops at the labels step, saying which;
    - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
      changed API, a lockfile to tidy), with the review and your note, linked to the pull request. It says to build on
      the pull request's branch when the fix needs its changes, and on its own otherwise. Once that ticket is Done or
