@@ -1,13 +1,12 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, PanelLeftClose, PanelLeftOpen } from 'lucide-react';
-import { Badge, Button, EmptyState, IconButton, MenuButton, SegmentedControl, Skeleton, SplitPane, toast, useStoredState } from '@ui';
+import { Badge, Button, EmptyState, IconButton, MenuButton, SegmentedControl, Skeleton, SplitPane, toast, useStoredState, PHONE_QUERY, useMediaQuery, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { ChangedFile } from '../api/gen/ChangedFile';
 import type { CommentSide } from '../api/gen/CommentSide';
 import type { Ticket } from '../api/gen/Ticket';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
-import { actionError, runAction, useAction } from '../common/useAction';
+import { runAction, useAction } from '../common/useAction';
 import { readViewState, useViewKey, useViewState, writeViewState } from '../common/viewState';
 import { useLocation } from '../shell/router';
 import { PrBadge } from '../tickets/PullRequest';
@@ -264,7 +263,7 @@ export function ChangesView({ worktreeId, ticket }: { worktreeId: string; ticket
   if (!changes.data) {
     return (
       <EmptyState action={<Button size="sm" onClick={() => void changes.refetch()}>Retry</Button>}>
-        {changes.error ? actionError(changes.error) : 'Could not read the changes.'}
+        {changes.error ? errorMessage(changes.error) : 'Could not read the changes.'}
       </EmptyState>
     );
   }

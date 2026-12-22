@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { toast } from '@ui';
+import { toast, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { PmNote } from '../api/gen/PmNote';
-import { actionError } from '../common/useAction';
 import { useRefreshPm } from '../pm/usePm';
 import { titleFor, type Whose } from './model';
 import { useNote } from './useNotes';
@@ -124,7 +123,7 @@ export function useNoteDraft(initialId: string | null, newNote: NewNoteOptions) 
       void refresh();
     } catch (e) {
       if (mounted.current) setState('error');
-      toast.error(`The note could not be saved: ${actionError(e)}`);
+      toast.error(`The note could not be saved: ${errorMessage(e)}`);
     } finally {
       inFlight.current = false;
       if (again.current) {

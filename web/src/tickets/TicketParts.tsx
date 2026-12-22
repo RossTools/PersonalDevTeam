@@ -5,6 +5,7 @@ import { ArrowRight, CircleCheck, Clock, GitPullRequest, Link2, ListTree, Messag
 import { cn } from '@ui/lib/utils';
 import {
   Alert, Badge, Button, Dialog, Disclosure, EmptyState, IconButton, Link, MenuButton, SectionLabel, SegmentedControl, Select, Skeleton, Textarea, Timeline, toast, useConfirm, type TimelineItem,
+  errorMessage,
 } from '@ui';
 import { api } from '../api/client';
 import type { AgentBy } from '../api/gen/AgentBy';
@@ -24,7 +25,7 @@ import { PRIORITIES, PRIORITY_LABEL } from '../common/PriorityIcon';
 import { STAGE_LABEL } from '../common/StageStepper';
 import { TicketKey } from '../common/TicketKey';
 import { useWatches, Watchers } from '../common/Watch';
-import { actionError, runAction, useAction, useFormAction } from '../common/useAction';
+import { runAction, useAction, useFormAction } from '../common/useAction';
 import { moveTicket, patchTicket, useOpenSession, useOpenTicket } from './actions';
 import { ParentField } from './PartsSection';
 import { eventTitle, fetchFailedNote, LINK_ROLE_LABEL, linkCall, linkRole, STAGES, type LinkRole, type TrackerLabel } from './model';
@@ -76,7 +77,7 @@ export function TicketTitle({ ticket, className }: { ticket: Pick<Ticket, 'id' |
     try {
       await patchTicket(qc, ticket.id, { title });
     } catch (e) {
-      toast.error(actionError(e));
+      toast.error(errorMessage(e));
       setDraft(title);
     } finally {
       setSaving(null);

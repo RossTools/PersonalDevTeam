@@ -1,7 +1,7 @@
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
-import { LoadError, QueryStatus } from './QueryStatus';
+import { QueryStatus } from './QueryStatus';
 
 const q = <T,>(over: { data?: T; error?: Error | null; isPending?: boolean }) => ({
   data: undefined, error: null, isPending: false, refetch: vi.fn(), ...over,
@@ -27,12 +27,5 @@ describe('QueryStatus', () => {
     render(<QueryStatus query={q({ data: ['a'], error: new Error('Gone') })} what="Runs">{(d) => d.join()}</QueryStatus>);
     expect(screen.getByText('a')).toBeInTheDocument();
     expect(screen.queryByRole('alert')).toBeNull();
-  });
-});
-
-describe('LoadError', () => {
-  it('renders nothing without an error', () => {
-    const { container } = render(<LoadError what="Notes" error={null} />);
-    expect(container).toBeEmptyDOMElement();
   });
 });

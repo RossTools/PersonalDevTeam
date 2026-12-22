@@ -1,11 +1,10 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Link, Section, Select, SettingsRow, Skeleton, Switch } from '@ui';
+import { Link, Section, Select, SettingsRow, Skeleton, Switch, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { BuiltinSettingsView } from '../api/gen/BuiltinSettingsView';
 import { AutoSaveRow, AutoSaveText } from '../common/AutoSave';
 import { CustomizedNotice, type PutInputs } from '../common/BuiltinSettings';
 import { openWorkflow } from '../common/open';
-import { LoadError } from '../common/QueryStatus';
 import { invalidateWorkflow, workflowKeys } from '../workflows/queries';
 import { hostKeys } from './queries';
 

@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { MessageSquarePlus } from 'lucide-react';
-import { Button, CommentComposer, CommentThread, EmptyState, Link, RelativeTime, SectionLabel, Select, Skeleton } from '@ui';
+import { Button, CommentComposer, CommentThread, EmptyState, Link, RelativeTime, SectionLabel, Select, Skeleton, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { CommentAnchor } from '../api/gen/CommentAnchor';
 import { Markdown } from '../common/Markdown';
 import { documentKeys, useDocumentComments } from './queries';
-import { LoadError } from '../common/QueryStatus';
 
 /** A doc's headings (`#` lines outside code fences), for comments on them. */
 export function headingsOf(markdown: string): string[] {

@@ -5,7 +5,7 @@
 // checks); its connections, project settings and workflows are kept for when it is on again.
 import { useState } from 'react';
 import { LayoutGrid, List as ListIcon } from 'lucide-react';
-import { Alert, EmptyState, List, ListRow, Page, SearchInput, SectionLabel, SegmentedControl, Skeleton, useStoredState } from '@ui';
+import { Alert, EmptyState, List, ListRow, Page, SearchInput, SectionLabel, SegmentedControl, Skeleton, useStoredState, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import {
   CATEGORY_LABEL, NO_FILTER, filterPlugins, groupPlugins, LAYOUT_KEY, needsAttention,
@@ -13,7 +13,6 @@ import {
 } from './model';
 import { PluginIcon, PluginStatusBadge, PluginSwitch, usePluginSwitch } from './parts';
 import { usePlugins } from './queries';
-import { LoadError } from '../common/QueryStatus';
 
 /** A plugin as a card (the grid) or a row (the list). The row opens its page; the switch only switches. */
 function item(p: Plugin, card: boolean, pending: boolean, onToggle: (on: boolean) => void) {

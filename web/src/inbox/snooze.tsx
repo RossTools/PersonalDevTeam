@@ -2,14 +2,13 @@
 // It comes back by itself; Snoozed lists the ones away, with Unsnooze. A snoozed item opens read-only (PDT-686).
 import { useMutation } from '@tanstack/react-query';
 import { AlarmClock, AlarmClockOff } from 'lucide-react';
-import { Button, ListRow, MenuButton, clockTime, toast } from '@ui';
+import { Button, ListRow, MenuButton, clockTime, toast, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { InboxSnooze } from '../api/gen/InboxSnooze';
 import type { SnoozeRequest } from '../api/gen/SnoozeRequest';
 import { listRows, rowInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { TicketKey } from '../common/TicketKey';
-import { actionError } from '../common/useAction';
 import { KindIcon } from './kinds';
 import { CollapsibleListSection } from './ListSection';
 import { RowTitle } from './rows';
@@ -49,7 +48,7 @@ export function SnoozeMenu({ item }: { item: InboxItem }) {
       s.ticket ? `Snoozed until ${s.ticket} is done` : s.until != null ? `Snoozed until ${clockTime(s.until, { weekday: true })}` : 'Snoozed',
       { description: item.title },
     ),
-    onError: (err) => toast.error(actionError(err)),
+    onError: (err) => toast.error(errorMessage(err)),
     onSettled: () => void refresh(),
   });
   return (

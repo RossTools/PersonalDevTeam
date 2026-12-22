@@ -1,9 +1,7 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import { Alert, Button, Field, Input, Section, SettingsRow, Skeleton } from '@ui';
-import { SaveStatus } from '../common/AutoSave';
+import { Alert, Button, Field, Input, Section, SettingsRow, Skeleton, LoadError, SaveStatus } from '@ui';
 import { useDebounced } from '../common/useDebounced';
-import { LoadError } from '../common/QueryStatus';
 import { api } from '../api/client';
 import { projectKeys } from '../projects/queries';
 import type { BranchPreview } from '../api/gen/BranchPreview';

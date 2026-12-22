@@ -12,19 +12,15 @@ import { runAction } from '../common/useAction';
 import { DROP_KINDS, droppedOf } from './dnd';
 import { agentMenu, workspaceMenu } from './menus';
 import { findTab, isTicketWorkspace, itemOf, positionInAll } from './model';
-import { TicketKey } from '../common/TicketKey';
 import { PrBadge } from '../tickets/PullRequest';
-import { useOpenTicket } from '../common/open';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 import { SessionTicketChip } from './SessionTicketChip';
 import { startedByStep } from '../sessions/status';
 import { applyDrop } from './WorkspaceBar';
-import { RowField } from '../common/RowField';
+import { RowStop } from '../common/RowStop';
 import { worktreesQuery } from '../common/worktrees';
 import { useSameList } from '../common/useSameList';
 import { InstanceChip } from '../common/InstanceChip';
-
-const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
 
 /** A workspace's rolled-up state: its most urgent item ("Done" when an idle agent is unseen). */
 export function workspaceState(ws: WorkspacesApi, w: Workspace) {
@@ -87,7 +83,6 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
   const drag = (group: Workspace[]) => (touch ? {} : { dragKind: 'workspace', acceptKinds: ['workspace', ...DROP_KINDS], onDrop: onDropIn(group) });
   const [renamingId, setRenamingId] = useState<string | null>(null);
 
-  const openTicket = useOpenTicket();
   const general = ws.workspaces.filter((w) => !isTicketWorkspace(w));
   const tickets = ws.workspaces.filter(isTicketWorkspace);
   /** Drops on one section's list: workspaces reorder within it; a tab or agent goes to the end of the row's workspace. */
@@ -109,7 +104,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
 
   /** A row's name, or the rename field while it is being renamed. */
   const nameOrRename = (w: Workspace): ReactNode => renamingId === w.id ? (
-    <RowField>
+    <RowStop>
       <InlineRename
         label="Workspace name"
         initial={w.name}
@@ -117,7 +112,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
         onCancel={() => setRenamingId(null)}
         returnFocus={() => listRows(document.getElementById('workspace-list')).find((r) => r.dataset.key === w.id)}
       />
-    </RowField>
+    </RowStop>
   ) : w.name;
 
   return (
@@ -201,9 +196,7 @@ export const Sidebar = memo(function Sidebar({ ws, onRenameTab, onProjectSetting
                     trailing={state && state.label !== 'Idle' ? <AgentLabel state={state} /> : undefined}
                     secondary={
                       <span className="flex min-w-0 items-center gap-1">
-                        <span className="flex" onPointerDown={stop} onPointerUp={stop} onMouseDown={stop} onKeyDown={stop} onClick={stop} onDoubleClick={stop}>
-                          <TicketKey ticketKey={t.key} title={`Open ${t.key}`} onClick={() => openTicket({ id: t.id, projectId: t.projectId })} />
-                        </span>
+                        <SessionTicketChip session={{ projectId: t.projectId, ticket: t }} className="flex" />
                         {t.pr ? <PrBadge pr={t.pr} attemptMerged={t.attemptState === 'merged'} /> : t.attemptState === 'merged' ? <Badge tone="accent" className="shrink-0">Merged</Badge> : null}
                       </span>
                     }

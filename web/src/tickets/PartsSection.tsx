@@ -4,7 +4,7 @@ import { useState, type DragEvent, type KeyboardEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { GripVertical, Play, Plus, X } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Alert, Badge, Button, Checkbox, Dialog, DialogActions, dragData, IconButton, Input, parseDragData, toast } from '@ui';
+import { Alert, Badge, Button, Checkbox, Dialog, DialogActions, dragData, IconButton, Input, parseDragData, toast, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { Ticket } from '../api/gen/Ticket';
 import type { TicketParent } from '../api/gen/TicketParent';
@@ -12,7 +12,7 @@ import type { TicketSummary } from '../api/gen/TicketSummary';
 import { PartsStepper } from '../common/PartsStepper';
 import { STAGE_LABEL } from '../common/StageStepper';
 import { TicketKey } from '../common/TicketKey';
-import { actionError, runAction } from '../common/useAction';
+import { runAction } from '../common/useAction';
 import { patchTicket, startNextPart, useOpenTicket, useStartTicket } from './actions';
 import { isClosed, nextPart, scopeParts } from './model';
 import { invalidateTickets } from './queries';
@@ -199,7 +199,7 @@ export function MakePartsDialog({ ticket, onClose }: { ticket: Pick<Ticket, 'id'
       toast.success(`${ticket.key} has ${plural(titles.length, 'new part')}.`);
       onClose();
     } catch (e) {
-      setError(actionError(e));
+      setError(errorMessage(e));
     } finally {
       setPending(false);
     }
@@ -262,8 +262,8 @@ export function ParentField({ ticket }: { ticket: Ticket }) {
       if (parent) invalidateTickets(qc, [parent]);
       setPicking(false);
     } catch (e) {
-      setError(actionError(e));
-      if (!picking) toast.error(actionError(e));
+      setError(errorMessage(e));
+      if (!picking) toast.error(errorMessage(e));
     }
   };
   return (

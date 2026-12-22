@@ -1,12 +1,11 @@
 import { useState } from 'react';
-import { toast } from '@ui';
+import { toast, errorMessage } from '@ui';
 import { api, ApiError } from '../api/client';
 import { primeUiToken } from '../api/core';
 import type { InboxAnswer } from '../api/gen/InboxAnswer';
 import type { InboxItem } from '../api/gen/InboxItem';
 import { beginAnswer, endAnswer } from '../common/answerGuard';
 import { answerSource } from '../common/answerSource';
-import { actionError } from '../common/useAction';
 import { holdAnswer, undoToast } from './held';
 import { answerLabel, dismissable, needsConfirm } from './model';
 import { useRefreshInbox } from './useInbox';
@@ -36,7 +35,7 @@ export function useAnswer(item: InboxItem | null, onDone: (item: InboxItem) => v
             await api.answerInbox(it.id, it.kind === 'gate' && a.choice && needsConfirm(it, a.choice) ? { ...a, confirmed: true } : a, source);
           } catch (err) {
             if (err instanceof ApiError && err.status === 409) toast.info(err.message);
-            else toast.error(actionError(err));
+            else toast.error(errorMessage(err));
           }
           await refresh();
         },
@@ -55,7 +54,7 @@ export function useAnswer(item: InboxItem | null, onDone: (item: InboxItem) => v
       onDone(item);
       await refresh();
     } catch (err) {
-      toast.error(actionError(err));
+      toast.error(errorMessage(err));
     } finally {
       setBusy(false);
     }

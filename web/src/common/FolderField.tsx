@@ -1,10 +1,9 @@
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { FolderOpen } from 'lucide-react';
 import { useCallback, useRef, useState } from 'react';
-import { Button, Dialog, DialogActions, FolderPicker, Input, type FolderPickerSelection } from '@ui';
+import { Button, Dialog, DialogActions, FolderPicker, Input, type FolderPickerSelection, PHONE_QUERY, useMediaQuery } from '@ui';
 import { api } from '../api/client';
 import type { FolderListing } from '../api/gen/FolderListing';
-import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 import { hostKeys } from '../host/queries';
 
 export interface FolderFieldProps {

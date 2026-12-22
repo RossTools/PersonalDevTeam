@@ -5,6 +5,7 @@ import {
   Alert, Badge, Button, CommandList, Dialog, DialogActions, DropZone, EmptyState, Field, IconTile, Input, KeyHints, Link, MenuButton,
   RelativeTime, SectionLabel, SegmentedControl, Select, SourceCard, Spinner, toast, useFileDrop, type CommandItem,
   type FileDrag,
+  errorMessage,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
@@ -16,7 +17,7 @@ import type { ProviderPicker } from '../api/gen/ProviderPicker';
 import type { SignInAccount } from '../api/gen/SignInAccount';
 import { TicketPill } from '../common/TicketPill';
 import { useDebounced } from '../common/useDebounced';
-import { actionError, useFormAction } from '../common/useAction';
+import { useFormAction } from '../common/useAction';
 import { ConnectionDialog } from '../connections/ConnectionDialog';
 import { useConnections } from '../connections/queries';
 import { useSignInAccounts } from '../plugins/AccountSignIn';
@@ -287,7 +288,7 @@ export function ImportDocumentDialog({ projectId = null, ticket, onClose, onImpo
     ? <>Into <TicketPill ticketKey={ticket.key} />{projectName && ` · ${projectName}`}</>
     : projectName && `Into ${projectName}`;
   const empty = files.isFetching ? 'Searching…' : files.isError ? (
-    <EmptyState size="inline" tone="error" className="justify-center py-2 text-center">{actionError(files.error)}</EmptyState>
+    <EmptyState size="inline" tone="error" className="justify-center py-2 text-center">{errorMessage(files.error)}</EmptyState>
   ) : (
     <EmptyState size="inline" className="justify-center py-2 text-center" action={browse('secondary', 'sm', `${picker?.label ?? ''} for it`)}>
       <span className="w-full font-medium text-foreground">{q ? `No files named “${q}” that PDT can open` : 'No files PDT can open yet'}</span>
@@ -422,7 +423,7 @@ export function LinkDocumentDialog({ title, exclude, onPick, onClose }: {
           emptyText={docs.isFetching ? 'Searching…' : 'No documents found'}
           onAction={(id) => {
             const d = list.find((x) => x.id === id);
-            if (d) onPick(d).catch((e: unknown) => setError(actionError(e)));
+            if (d) onPick(d).catch((e: unknown) => setError(errorMessage(e)));
           }}
           className="max-h-[50dvh]"
         />

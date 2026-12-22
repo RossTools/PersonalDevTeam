@@ -108,7 +108,7 @@
   `Chip` does it itself. In features (web/src/common): a button's action is `useAction` (pending, toasts
   its failure), a form's or dialog's is `useFormAction` (pending, `error` for its `Alert`, ignores a double submit). A
   query's loading and failure are `QueryStatus` (Skeleton, then "X could not be loaded: …", `retry` for a Retry
-  button), or `LoadError` alone beside data shown another way.
+  button), or `LoadError` (from `@ui`) alone beside data shown another way; a failure's message is `errorMessage`.
 - **Dialogs.** One mounted only while it shows passes `onClose` (no `open`/`onOpenChange`). Its footer is
   `DialogActions`: a `secondary` Cancel, then the action named for what it does (`danger` when it destroys, `form`
   to submit a form by id). Picking some of a list (projects, personas) is `CheckboxPicks`; removing an item from a
@@ -123,8 +123,8 @@
   fails on a feature's own `toLocaleDateString`/`toLocaleTimeString`, `Intl.DateTimeFormat` or hand-capitalized
   string; a raw `<a>` (outside Markdown) is a `Link`, and a download goes through `download` (`lib/download.ts`).
 - **Touch.** Whether the pointer is coarse (a finger: no hover, no HTML drag) is `useCoarsePointer()` in render (it
-  follows a change) or `isCoarsePointer()` in a handler (`lib/pointer.ts`, from `@ui`), never a feature's own
-  `matchMedia`. Styling alone uses the `pointer-coarse:` variant.
+  follows a change) or `isCoarsePointer()` in a handler (`lib/pointer.ts`, from `@ui`); any other media query (the
+  phone layout, `PHONE_QUERY`) is `useMediaQuery` (`lib/mediaQuery.ts`), never a feature's own `matchMedia`. Styling alone uses the `pointer-coarse:` variant.
 - **Two-press confirm.** An action that acts outside PDT or can't be taken back arms on its first press and acts on a
   second: `useTwoPress` (`lib/twoPress.ts`, from `@ui`) keeps which one is armed, ignores a second press inside a
   double-click, disarms after a few seconds and reports `lapsed` (say "Not confirmed" in a live region). Tests set
@@ -136,7 +136,8 @@
   parse, fallback, serialize?)`, or `readStored`/`writeStored` outside React (`lib/storage.ts`): blocked storage and an
   unreadable value read as the fallback. A button that picks files renders `useFilePicker({ accept, multiple, onFiles })`'s
   hidden `input` and calls its `open` (`lib/filePicker.tsx`). A callback prop called from an effect or a listener goes
-  through `useLatest(onX)` (`lib/latest.ts`), never a ref assigned in render. All from `@ui`; `src/lint.test.ts` fails on
+  through `useLatest(onX)` (`lib/latest.ts`), never a ref assigned in render. Something in a row that takes its own keys and clicks (an in-row
+  field, a ticket chip) sits in `RowStop` (web/src/common), so the row's typeahead, selection and drag never see them. All from `@ui`; `src/lint.test.ts` fails on
   `localStorage` or `type="file"` elsewhere. Markdown shown as a one-line preview goes through
   `web/src/common/markdownText.ts` (`plainLines`, `firstPlainLine`, `lastPlainLine`).
 - **Small buttons.** A list's row actions (Undo, Unsnooze, Mark all read) are `Button size="xs"`: 24px with small text,
@@ -175,7 +176,7 @@ so a page reads the same everywhere and nothing destructive sits next to somethi
   row (Active, Stored, Expired, Found, `env`), not in prose.
 - **Saving: as you change (PDT-231).** Nothing has a Save button: a switch or select saves at once, text on blur or
   Enter (`AutoSaveText`; Ctrl/⌘+Enter in a text area), and each shows "Saved ✓" beside it for a moment, or its error
-  (`AutoSaveRow`, `SaveStatus`, `useSaveState` in web/src/common/AutoSave.tsx). A failed save keeps the typed text;
+  (`AutoSaveRow`, `useSaveState` in web/src/common/AutoSave.tsx; `SaveStatus` from `@ui`). A failed save keeps the typed text;
   Escape puts the stored value back. Only secrets and tokens, raw TOML (a project's host overrides) and the Danger
   zone keep an explicit button. A setting the environment overrides shows an `env` badge and is read-only.
 - **Phones.** Below `md` a page's own path lists its sections; each is a screen of its own. Text fields and selects

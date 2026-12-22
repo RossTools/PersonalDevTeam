@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { toast } from '@ui';
+import { toast, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { Todo } from '../api/gen/Todo';
-import { actionError } from '../common/useAction';
 import { AUTOSAVE_MS, type SaveState } from '../notes/useNoteDraft';
 import { todoKeys } from './queries';
 
@@ -78,7 +77,7 @@ export function useTodoDraft(todo: Todo | undefined) {
       if (mounted.current) setState(dirty() ? 'pending' : 'saved');
     } catch (e) {
       if (mounted.current) setState('error');
-      toast.error(`The todo could not be saved: ${actionError(e)}`);
+      toast.error(`The todo could not be saved: ${errorMessage(e)}`);
     } finally {
       inFlight.current = false;
       if (again.current) {

@@ -1,11 +1,11 @@
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Dialog, Link, SegmentedControl, Skeleton, readStored, toast, useConfirm, writeStored } from '@ui';
+import { Alert, Button, Checkbox, Dialog, Link, SegmentedControl, Skeleton, readStored, toast, useConfirm, writeStored, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { MergePreview } from '../api/gen/MergePreview';
 import type { MergeStyle } from '../api/gen/MergeStyle';
 import type { Ticket } from '../api/gen/Ticket';
-import { actionError, runAction, useAction, useFormAction } from '../common/useAction';
+import { runAction, useAction, useFormAction } from '../common/useAction';
 import { finishMerged, patchTicket } from '../tickets/actions';
 import { invalidateTickets } from '../tickets/queries';
 import { invalidateWorktrees } from '../common/worktrees';
@@ -171,7 +171,7 @@ export function MergeDialog({ ticket, attemptId, onClose }: { ticket: Ticket; at
       {preview.isPending ? (
         <Skeleton lines={3} label="Checking the merge" />
       ) : !p ? (
-        <Alert tone="error">{preview.error ? actionError(preview.error) : 'Could not check the merge.'}</Alert>
+        <Alert tone="error">{preview.error ? errorMessage(preview.error) : 'Could not check the merge.'}</Alert>
       ) : (
         <div className="flex flex-col gap-3 text-sm">
           {viaForge && p.pr?.local ? (

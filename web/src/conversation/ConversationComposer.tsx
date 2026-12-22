@@ -1,13 +1,11 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { Paperclip } from 'lucide-react';
-import { Alert, IconButton, ImageThumb, KeyHints, PromptBox, Select, StatusDot, SuggestionList, suggestionId, useFilePicker, type SelectOption, type Suggestion } from '@ui';
+import { Alert, IconButton, ImageThumb, KeyHints, PromptBox, Select, StatusDot, SuggestionList, suggestionId, useFilePicker, type SelectOption, type Suggestion, PHONE_QUERY, useMediaQuery, errorMessage } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { AgentCommandInfo } from '../api/gen/AgentCommandInfo';
 import type { AgentModel } from '../api/gen/AgentModel';
 import type { Delivery } from '../api/gen/Delivery';
 import type { PermissionMode } from '../api/gen/PermissionMode';
-import { actionError } from '../common/useAction';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { softKeyboardOpen } from '../common/viewport';
 import { isMac } from '../keymap/platform';
 import { loadDraft, loadImageDrafts, saveDraft, saveImageDrafts, type ImageDraft } from './drafts';
@@ -265,7 +263,7 @@ export function ConversationComposer({
       setDrafts((d) => [...d, draft]);
       onUpload(f).then(
         (a) => setDrafts((d) => d.map((x) => (x.key === key ? { ...x, id: a.id } : x))),
-        (err) => setDrafts((d) => d.map((x) => (x.key === key ? { ...x, error: actionError(err) } : x))),
+        (err) => setDrafts((d) => d.map((x) => (x.key === key ? { ...x, error: errorMessage(err) } : x))),
       );
     }
   };
@@ -295,7 +293,7 @@ export function ConversationComposer({
       drafts.forEach((d) => URL.revokeObjectURL(d.url));
       setDrafts([]);
     } catch (err) {
-      setError(actionError(err));
+      setError(errorMessage(err));
     } finally {
       sending.current = false;
       setPending(false);

@@ -1,8 +1,8 @@
 import { useId } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eraser, Trash2 } from 'lucide-react';
-import { Badge, Button, EmptyState, Link, MenuButton, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, useConfirm, type MenuEntry } from '@ui';
-import { AutoSaveText, SaveStatus, useSaveState } from '../common/AutoSave';
+import { Badge, Button, EmptyState, Link, MenuButton, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, useConfirm, type MenuEntry, LoadError, SaveStatus } from '@ui';
+import { AutoSaveText, useSaveState } from '../common/AutoSave';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
 import type { Worktree } from '../api/gen/Worktree';
@@ -24,7 +24,6 @@ import { PathText } from '../common/PathText';
 import { ProjectDocuments } from '../documents/DocumentSettings';
 import { formatBytes } from '../common/text';
 import { invalidateProjects, invalidateStorage, projectKeys } from './queries';
-import { LoadError } from '../common/QueryStatus';
 import { RemoteInstances } from './RemoteInstances';
 
 /**

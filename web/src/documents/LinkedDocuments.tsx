@@ -1,13 +1,12 @@
 import { useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, FilePlus2, Link2, PanelRight, Unlink } from 'lucide-react';
-import { Button, EmptyState, IconButton, Link, MenuButton, toast } from '@ui';
+import { Button, EmptyState, IconButton, Link, MenuButton, toast, LoadError } from '@ui';
 import { routePath } from '../shell/route';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
 import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
 import { runAction, useAction } from '../common/useAction';
-import { LoadError } from '../common/QueryStatus';
 import { besideEntries, useBesideTargets } from './BesidePanel';
 import { KindIcon } from './KindIcon';
 import { ImportDocumentDialog, LinkDocumentDialog, NewDocumentDialog } from './LazyDocumentDialogs';

@@ -3,7 +3,7 @@
 // happens when a disk is almost full.
 import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { Alert, Banner, Button, EmptyState, Meter, Popover, Section, SectionItem, SectionList, SettingsRow, Skeleton, Switch } from '@ui';
+import { Alert, Banner, Button, EmptyState, Meter, Popover, Section, SectionItem, SectionList, SettingsRow, Skeleton, Switch, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { BuiltinSettingsView } from '../api/gen/BuiltinSettingsView';
 import type { DiskView } from '../api/gen/DiskView';
@@ -17,7 +17,6 @@ import { StageBadge } from '../common/StageBadge';
 import { TicketKey } from '../common/TicketKey';
 import { CleanButton, DiskBadge, RemoveButton, sizeText, useCleanFinished, useStorage } from '../projects/worktreeStorage';
 import { formatBytes, plural } from '../common/text';
-import { LoadError } from '../common/QueryStatus';
 import { invalidateStorage } from '../projects/queries';
 import { ticketKeys } from '../tickets/queries';
 import { hostKeys } from './queries';

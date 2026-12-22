@@ -44,9 +44,10 @@ export function PluginSwitch({ p, pending, onChange, reasonId }: { p: Plugin; pe
   if (p.core && !p.canTurnOff) return <span className="shrink-0 text-xs text-muted-foreground">Built in</span>;
   const stuck = stuckOn(p);
   return (
-    // A card opens its page on click: the switch is not part of that.
+    // A card opens its page on click: the switch is not part of that. Its 28px track takes taps 8px past it on touch
+    // screens (touch-hit: 44px wide), so a near miss toggles it rather than opening the page.
     <span className="flex shrink-0" title={stuck ?? undefined} onClick={(e) => e.stopPropagation()}>
-      <Switch aria-label={`Use ${p.label}`} aria-describedby={stuck ? (reasonId ?? ownId) : undefined} checked={p.enabled} disabled={!p.built || pending || stuck !== null} onChange={onChange} />
+      <Switch className="touch-hit" aria-label={`Use ${p.label}`} aria-describedby={stuck ? (reasonId ?? ownId) : undefined} checked={p.enabled} disabled={!p.built || pending || stuck !== null} onChange={onChange} />
       {stuck && !reasonId && <span id={ownId} className="sr-only">{stuck}</span>}
     </span>
   );

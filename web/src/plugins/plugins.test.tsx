@@ -88,6 +88,13 @@ describe('plugins: Settings → Plugins', () => {
     expect(document.body).toHaveTextContent('Later: an Available section for plugins installed from outside PDT.');
   });
 
+  it('a list row’s switch takes a tap just beside it on a phone, rather than the row opening the plugin', async () => {
+    stubApi({ 'GET /api/integrations': mixed() });
+    renderWithQuery(<PluginsPage onOpen={() => {}} phone />);
+    const sw = within(await screen.findByRole('row', { name: 'Discord' })).getByRole('switch', { name: 'Use Discord' });
+    expect(sw.closest('label')!.className).toContain('touch-hit');
+  });
+
   it('says why a forge’s switch is stuck on to screen readers, not only in its tooltip', async () => {
     stubApi({ 'GET /api/integrations': catalog({ github: { forgeProjects: [{ id: 'p1', key: 'PDT', name: 'Personal Dev Team' }] } }) });
     renderWithQuery(<PluginsPage onOpen={() => {}} />);

@@ -1,13 +1,11 @@
 import { Brain, Pin } from 'lucide-react';
-import { Button, EmptyState, List, ListHeading, SearchInput, SegmentedControl, Select, Skeleton } from '@ui';
+import { Button, EmptyState, List, ListHeading, SearchInput, SegmentedControl, Select, Skeleton, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
 import { ALL, HOST_WIDE, inScope, sectionsOf, type Whose } from './model';
 import { NoteItem } from './NoteItem';
 import { useProjects } from '../projects/queries';
 import { useNotesList, type NotesFilters } from './useNotes';
 import { usePageLimit } from '../common/usePageLimit';
-import { LoadError } from '../common/QueryStatus';
 import { ListColumnHeader } from '../common/ListColumnHeader';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 
 const WHOSE_OPTIONS = [
   { value: 'user' as const, label: 'Mine' },

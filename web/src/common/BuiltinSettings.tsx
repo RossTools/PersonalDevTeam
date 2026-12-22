@@ -1,13 +1,12 @@
 import type { ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Link, Section, Select, Skeleton } from '@ui';
+import { Alert, Button, Link, Section, Select, Skeleton, LoadError } from '@ui';
 import type { BuiltinSettingsApi } from '../api/builtinSettings';
 import type { BuiltinSettingsView } from '../api/gen/BuiltinSettingsView';
 import type { NotificationChannel } from '../api/gen/NotificationChannel';
 import { useConnections } from '../connections/queries';
 import { AutoSaveRow } from './AutoSave';
 import { openWorkflow } from './open';
-import { LoadError } from './QueryStatus';
 import { invalidateWorkflow } from '../workflows/queries';
 
 // Settings is the home of a behaviour PDT runs as a built-in workflow (PDT-384): plain controls that read and write
