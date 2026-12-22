@@ -49,7 +49,7 @@ pub fn fast_forward(repo: &Path, branch: &str, timeout: Duration) -> Result<Fast
     }
     let checkout = list_worktrees(repo)?.into_iter().find(|w| w.branch.as_deref() == Some(branch)).map(|w| w.path);
     let result = match &checkout {
-        // The checkout's post-merge hook runs: stopped when it hangs.
+        // The checkout's post-merge hook runs (once approved, `repo_commands`): stopped when it hangs.
         Some(dir) => crate::bounded::git_bounded(
             dir,
             &["merge", "--ff-only", "--quiet", &remote],

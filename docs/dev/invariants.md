@@ -287,16 +287,21 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `git status` would otherwise refresh the index under `index.lock`, failing a git command the agent runs in the same
   worktree at that moment (the background size measuring reads worktrees agents work in).
 - **PDT's git never runs the repository's own programs or reads a value as an option.** Every git pdt-git runs has
-  `core.fsmonitor=false` (a repository's `core.fsmonitor` is a command `git status` runs). Its reads of a working
+  `core.fsmonitor=false` (a repository's `core.fsmonitor` is a command `git status` runs) and `log.showSignature=false`
+  (it runs the signing program on a `git log` of a signed commit). Its reads of a working
   tree (`git status`, `git diff`) turn off the clean filters the repository's own config sets up, Git LFS's aside
   (pdt-git `repo_config`), but never a write's, which would store or check out the wrong content. Every `git diff`
   has `--no-ext-diff --no-textconv`, clone, fetch and push set `GIT_SSH_COMMAND` (which outranks `core.sshCommand`)
   to the user's own command, never the repository's `core.sshCommand` (`ssh::core_ssh_command` reads only the global
   and system scopes, with their includes), and `git worktree add` runs the hooks and filters on purpose (a Start).
-  Fetch, push, `merge` and `merge-tree` leave out the commands the repository's own config names (credential helpers,
-  `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, merge drivers, and `protocol.ext.allow` /
-  `protocol.allow`, which let an `ext::` remote URL or `insteadOf` rewrite run its command) until the user approves them
-  (pdt-git `repo_commands`): pdt-api's `command_trust::sync_git_settings` hands pdt-git the approved ones (as
+  Fetch, push, `merge`, `merge-tree` and the writes that run hooks or sign (`commit`, `commit-tree`, `update-ref`,
+  `branch`, `add`, `rm`, `checkout`, `reset`; pdt-git `repo_commands::GUARDED`) leave out the commands the repository's
+  own config names (credential helpers, `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, merge
+  drivers, `protocol.ext.allow` / `protocol.allow`, which let an `ext::` remote URL or `insteadOf` rewrite run its
+  command, `core.alternateRefsCommand`, the signing programs `gpg.program`, `gpg.<format>.program` and
+  `gpg.ssh.defaultKeyCommand`) and its own hooks (`.git/hooks`, or a `core.hooksPath` its own config sets; listed as
+  `hook:<name>`, all turned off while any waits) until the user approves them (pdt-git `repo_commands`); a new git
+  command PDT runs that can run one goes in `GUARDED`: pdt-api's `command_trust::sync_git_settings` hands pdt-git the approved ones (as
   run-configuration commands are approved) when a project is added, on an approval and every five minutes, so a
   setting changed since is left out until then. PDT's own commits
   (`PDT_COMMIT_CONFIG`) run no hooks, and a branch, base or commit from a request or a forge goes after

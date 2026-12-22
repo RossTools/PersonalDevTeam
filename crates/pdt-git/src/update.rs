@@ -48,7 +48,7 @@ fn merge_base_in_within(worktree: &Path, base: &str, timeout: std::time::Duratio
         "--end-of-options",
         base,
     ];
-    // Merge drivers, the post-merge hook and signing run: stopped when they hang, with the merge taken back.
+    // Merge drivers, the post-merge hook and signing run (once approved, `repo_commands`): stopped when they hang, with the merge taken back.
     let failed = match crate::bounded::git_bounded(worktree, &args, timeout, HANGING_MERGE, &|| true) {
         Ok(Ok(_)) => return Ok(BaseMerge::Merged { commit: run(worktree, &["rev-parse", "HEAD"])? }),
         Ok(Err(f)) => f,
