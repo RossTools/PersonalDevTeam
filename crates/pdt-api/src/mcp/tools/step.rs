@@ -442,7 +442,20 @@ pub(crate) async fn add_review_comment(
     let wt = st.store.get_worktree(&wt_id).await.map_err(store)?.ok_or("the attempt's worktree is gone")?;
     let end = c.end_line.unwrap_or(c.line).max(c.line);
     let file = crate::files::clean_path(&c.file).map_err(api)?;
-    let text = commented_text(std::path::PathBuf::from(&wt.path), file.clone()).await?;
+    // A remote worktree's lines are read there, through its Files route: its path names no folder here (PDT-941).
+    let text = match crate::exec::worktree_instance(st, &wt).await.map_err(api)? {
+        Some(i) => {
+            let op = crate::exec::FilesOp::Content { path: file.clone() };
+            match crate::exec::files::<crate::files::FileContent>(st, &i, Some(wt.branch.clone()), op).await {
+                Ok(f) => f.text.unwrap_or_default(),
+                Err(e) => {
+                    tracing::debug!(worktree = %wt.id, error = %e, "could not read the commented lines there");
+                    String::new()
+                }
+            }
+        }
+        None => commented_text(std::path::PathBuf::from(&wt.path), file.clone()).await?,
+    };
     let line_text: String = text
         .lines()
         .skip(usize::try_from(c.line.saturating_sub(1)).unwrap_or(0))
