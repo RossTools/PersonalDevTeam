@@ -102,6 +102,36 @@ describe('ProjectPage', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/api/worktrees/w1?force=true&deleteBranch=true')).toBe(true));
   });
 
+  it('asks again before deleting a branch whose commits are nowhere else, and can keep the branch', async () => {
+    const calls = stubApi({
+      ...base,
+      'DELETE /api/worktrees/w1?force=false&deleteBranch=true': new Reply(409, { code: 'branch_unpushed', message: 'unpushed' }),
+      'DELETE /api/worktrees/w1?force=false&deleteBranch=true&forceBranch=true': undefined,
+      'DELETE /api/worktrees/w1?force=false&deleteBranch=false': undefined,
+    });
+    renderWithQuery(<ProjectPage project={project} onRemoved={() => {}} section="worktrees" />);
+    const row = (await screen.findByText('feature/x')).closest('li')!;
+    const removeDeletingBranch = async () => {
+      await removeFrom(row, 'feature/x');
+      const ask = await screen.findByRole('alertdialog', { name: 'Remove worktree feature/x?' });
+      await userEvent.click(within(ask).getByRole('checkbox', { name: 'Also delete the branch' }));
+      await userEvent.click(within(ask).getByRole('button', { name: 'Remove worktree' }));
+      const again = await screen.findByRole('alertdialog', { name: 'feature/x has commits nowhere else' });
+      expect(again).toHaveTextContent(/Deleting it loses them/);
+      expect(within(again).getByRole('checkbox', { name: 'Also delete the branch' })).toBeChecked();
+      return again;
+    };
+    // Confirmed: the branch goes too.
+    await userEvent.click(within(await removeDeletingBranch()).getByRole('button', { name: 'Remove worktree' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/worktrees/w1?force=false&deleteBranch=true&forceBranch=true')).toBe(true));
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    // Unticked: only the worktree goes.
+    const again = await removeDeletingBranch();
+    await userEvent.click(within(again).getByRole('checkbox', { name: 'Also delete the branch' }));
+    await userEvent.click(within(again).getByRole('button', { name: 'Remove worktree' }));
+    await waitFor(() => expect(calls.some((c) => c.path === '/api/worktrees/w1?force=false&deleteBranch=false')).toBe(true));
+  });
+
   it('lists a worktree on one row with its menu, and its cleanup settings in a card of their own', async () => {
     const storage = {
       disks: [], lowDiskGb: 20, criticalDiskGb: 5, autoStartPaused: false, pickupPause: null, measuring: false,

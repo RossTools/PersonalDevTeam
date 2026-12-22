@@ -124,6 +124,14 @@ pub fn prune_worktrees(repo: &Path) -> Result<(), GitError> {
     run(repo, &["worktree", "prune"]).map(|_| ())
 }
 
+/// How many of `branch`'s commits no other branch, remote-tracking branch or tag holds: what deleting it would lose.
+pub fn commits_only_on(repo: &Path, branch: &str) -> Result<u32, GitError> {
+    let head = format!("refs/heads/{branch}");
+    let others = format!("--exclude={branch}");
+    let out = run(repo, &["rev-list", "--count", &head, "--not", &others, "--branches", "--remotes", "--tags"])?;
+    Ok(out.trim().parse().unwrap_or(0))
+}
+
 /// `git branch -D <branch>`.
 pub fn delete_branch(repo: &Path, branch: &str) -> Result<(), GitError> {
     run(repo, &["branch", "-D", "--", branch]).map(|_| ())
@@ -347,6 +355,24 @@ mod tests {
         delete_branch(&r, "feat").unwrap();
         assert!(!crate::branch_exists(&r, "feat"));
         prune_worktrees(&r).unwrap();
+    }
+
+    #[test]
+    fn commits_only_on_counts_what_no_other_ref_holds() {
+        let tmp = tempfile::tempdir().unwrap();
+        let r = tmp.path().join("r");
+        repo(&r);
+        git(&r, &["branch", "feat"]);
+        assert_eq!(commits_only_on(&r, "feat").unwrap(), 0, "a branch at main's commit");
+        git(&r, &["checkout", "-q", "feat"]);
+        git(&r, &["commit", "-q", "--allow-empty", "-m", "a"]);
+        git(&r, &["commit", "-q", "--allow-empty", "-m", "b"]);
+        git(&r, &["checkout", "-q", "main"]);
+        assert_eq!(commits_only_on(&r, "feat").unwrap(), 2, "never pushed, no remote");
+        git(&r, &["update-ref", "refs/remotes/origin/feat", "feat~1"]);
+        assert_eq!(commits_only_on(&r, "feat").unwrap(), 1, "one commit its remote doesn't have");
+        git(&r, &["merge", "-q", "--ff-only", "feat"]);
+        assert_eq!(commits_only_on(&r, "feat").unwrap(), 0, "merged into main");
     }
 
     #[test]
