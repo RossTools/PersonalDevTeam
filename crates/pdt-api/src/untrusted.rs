@@ -146,6 +146,23 @@ pub(crate) fn held_back(t: &TicketSummary) -> bool {
     t.source == TicketSource::External && !t.admitted
 }
 
+/// The parent of part `t` when it is external (PDT-937): its title and description go into the part's first prompt, so
+/// they are outside input there too. None for a ticket that is not a part, or whose parent is PDT's own.
+pub(crate) async fn outside_parent(st: &AppState, t: &TicketSummary) -> Result<Option<TicketSummary>, ApiError> {
+    let Some(parent) = &t.parent else { return Ok(None) };
+    let p = st.store.get_ticket_summary(&parent.id).await?;
+    Ok(p.filter(|p| p.source == TicketSource::External))
+}
+
+/// The ticket that keeps `t` held back: `t` itself, or the external parent of part `t` the user hasn't let in yet
+/// (PDT-937: a part made under an imported issue is the user's, but its first prompt carries the issue's text).
+pub(crate) async fn held_back_by(st: &AppState, t: &TicketSummary) -> Result<Option<TicketSummary>, ApiError> {
+    if held_back(t) {
+        return Ok(Some(t.clone()));
+    }
+    Ok(outside_parent(st, t).await?.filter(held_back))
+}
+
 /// Whether an edit would let an external ticket in (PDT-201's Todo gate).
 pub(crate) fn lets_in(t: &TicketSummary, p: &pdt_core::ticket::ValidPatch) -> bool {
     held_back(t) && pdt_core::ticket::boards(Some(t.stage), p.stage, &t.labels, p.labels.as_deref())
@@ -337,19 +354,32 @@ pub(crate) fn fenced_input(v: &Value) -> bool {
     }
 }
 
-/// The secret tools a session is refused (PDT-201): one that triages, or whose ticket is external and not let in yet.
+/// The secret tools a session is refused (PDT-201): one that triages, or whose ticket is external and not let in yet, or
+/// is a part of such a ticket (PDT-937).
 pub(crate) async fn refuse_secrets(st: &AppState, s: &Session) -> Result<(), String> {
     if triaging(st, s).await {
         return Err("this session reads input from outside PDT, so it gets no secrets".into());
     }
     if let Some(id) = crate::mcp::tools::session_ticket(st, s).await
         && let Ok(Some(t)) = st.store.get_ticket_summary(&id).await
-        && held_back(&t)
     {
-        return Err(format!(
-            "{} came from outside PDT and the user hasn't moved it to To do yet, so its sessions get no secrets",
-            t.key
-        ));
+        match held_back_by(st, &t).await {
+            Ok(None) => {}
+            Ok(Some(h)) if h.id == t.id => {
+                return Err(format!(
+                    "{} came from outside PDT and the user hasn't moved it to To do yet, so its sessions get no secrets",
+                    t.key
+                ));
+            }
+            Ok(Some(h)) => {
+                return Err(format!(
+                    "{} is part of {}, which came from outside PDT and the user hasn't moved to To do yet, so its \
+                     sessions get no secrets",
+                    t.key, h.key
+                ));
+            }
+            Err(_) => return Err(format!("could not tell whether {} came from outside PDT", t.key)),
+        }
     }
     Ok(())
 }

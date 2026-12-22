@@ -382,14 +382,22 @@ struct Gate {
 async fn gate(st: &AppState, ticket: &Ticket, v: &ValidStart, by: Starter) -> Result<Gate, ApiError> {
     let key = &ticket.summary.key;
     // Only the user starts an external ticket they haven't let in (PDT-201); starting it lets it in.
-    if by == Starter::Auto && crate::untrusted::held_back(&ticket.summary) {
-        return Err(ApiError::forbidden(
-            codes::UNTRUSTED_TICKET,
-            format!("{key} came from outside PDT: only you can start it, or move it to To do"),
-        ));
-    }
-    if by == Starter::Api && crate::untrusted::held_back(&ticket.summary) {
-        return Err(crate::untrusted::refused(key));
+    // So is a part of one (PDT-937): its first prompt carries the parent's text. Starting the part lets the parent in.
+    if by != Starter::User
+        && let Some(h) = crate::untrusted::held_back_by(st, &ticket.summary).await?
+    {
+        if by == Starter::Api {
+            return Err(crate::untrusted::refused(&h.key));
+        }
+        let why = if h.id == ticket.summary.id {
+            format!("{key} came from outside PDT: only you can start it, or move it to To do")
+        } else {
+            format!(
+                "{key} is part of {}, which came from outside PDT: only you can start it, or move {} to To do",
+                h.key, h.key
+            )
+        };
+        return Err(ApiError::forbidden(codes::UNTRUSTED_TICKET, why));
     }
     // A ticket proposal waits for the user's decision in the Inbox (PDT-366): neither auto-start nor an agent's curl
     // starts it.
@@ -1079,16 +1087,26 @@ pub async fn check_merges(st: &AppState) {
     }
 }
 
-/// An external ticket's description is outside input (PDT-202): its new session reading it is recorded.
+/// An external ticket's description is outside input (PDT-202), and so is an external parent's in a part's first prompt
+/// (PDT-937): its new session reading it is recorded on the ticket.
 async fn outside_ticket(st: &AppState, t: &pdt_core::ticket::TicketSummary, session_id: &str) {
-    if let Some((source, url)) = crate::untrusted::ticket_source(t) {
+    let parent = match crate::untrusted::outside_parent(st, t).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!(ticket = %t.id, error = ?e, "could not read the part's parent for outside input");
+            None
+        }
+    };
+    let own = crate::untrusted::ticket_source(t).map(|s| (s, "ticket"));
+    let parent = parent.as_ref().and_then(crate::untrusted::ticket_source).map(|s| (s, "parent"));
+    for ((source, url), via) in own.into_iter().chain(parent) {
         let e = pdt_core::workflow::events::OutsideInput {
             project_id: Some(t.project_id.clone()),
             ticket_id: Some(t.id.clone()),
             session_id: session_id.to_string(),
             source,
             url,
-            via: "ticket".into(),
+            via: via.into(),
             run_id: None,
             workflow_name: None,
         };

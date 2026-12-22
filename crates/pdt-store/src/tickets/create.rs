@@ -337,12 +337,15 @@ impl Store {
         Ok(out)
     }
 
-    /// A part started: its parent moves to In progress if it was Draft, Ready or To do (a system `moved` event).
-    /// Returns whether it moved.
+    /// A part started: its parent moves to In progress if it was Draft, Ready or To do (a system `moved` event), and
+    /// an external parent is let in (PDT-937: only the user starts a part of one not let in yet, the API's gate, as
+    /// `start_attempt` lets in the ticket it starts). Returns whether it moved.
     pub async fn part_started(&self, parent: &str, now: i64) -> Result<bool, StoreError> {
         let mut tx = self.write_tx().await?;
         let Some((_, _, stage)) = ticket_head(&mut tx, parent).await? else { return Ok(false) };
+        super::update::admit(&mut tx, parent, now).await?;
         if !matches!(stage, TicketStage::Draft | TicketStage::Ready | TicketStage::Todo) {
+            tx.commit().await?;
             return Ok(false);
         }
         sqlx::query("UPDATE tickets SET stage = 'in_progress', updated_at = ? WHERE id = ?")
