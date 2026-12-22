@@ -104,7 +104,7 @@ impl NodeKind for TicketProposal {
                 // Not the step's: the item outlives the run.
                 .step(None)
                 .choices(vec![
-                    InboxChoice::new(inbox::ACCEPT_TODO, "Accept to Todo", true),
+                    InboxChoice::new(inbox::ACCEPT_TODO, "Accept to To do", true),
                     InboxChoice::new(inbox::ACCEPT_BACKLOG, "Accept to backlog", false),
                     InboxChoice::new(inbox::DUPLICATE, "Duplicate of…", false),
                     InboxChoice::new(inbox::REJECT, "Reject", false),
@@ -167,7 +167,7 @@ pub(crate) async fn decide(st: &AppState, item: &InboxItem, a: &InboxAnswer, by:
             Decision::Duplicate { of: key }
         }
         Some(inbox::REJECT) => Decision::Rejected,
-        _ => return Err("choose Accept to Todo, Accept to backlog, Duplicate of… or Reject".into()),
+        _ => return Err("choose Accept to To do, Accept to backlog, Duplicate of… or Reject".into()),
     };
     // The edits are checked before the item is answered.
     let accept = match &decision {

@@ -1,6 +1,6 @@
 // One layout for every Inbox item (PDT-361): the header (kind, ticket, persona, time, title and links), the line on
 // why it waits, its content, and the action bar fixed at the bottom.
-import { Fragment, useEffect, useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { Info } from 'lucide-react';
 import { ActionBar, Avatar, Button, Kbd, RelativeTime, Textarea } from '@ui';
 import { cn } from '@ui/lib/utils';
@@ -9,7 +9,7 @@ import { TicketPill } from '../common/TicketPill';
 import { ItemLinks } from './ItemLinks';
 import type { ItemAction, ItemSpec } from './itemView';
 import { KindChip } from './kinds';
-import { longTitle } from './model';
+import { longTitle, otherTicketTitle } from './model';
 import { SnoozeMenu, snoozedLine, UnsnoozeButton } from './snooze';
 
 /**
@@ -32,11 +32,12 @@ export function ItemHeader({ item, spec, className }: { item: InboxItem; spec: I
   useEffect(() => {
     if (focusLost()) title.current?.focus({ preventScroll: true });
   }, [snoozed]);
+  const ticketTitle = otherTicketTitle(item);
   const parts: ReactNode[] = [
     item.ticketKey ? (
       <span key="t" className="flex min-w-0 items-center gap-1.5">
         <TicketPill ticketKey={item.ticketKey} />
-        {item.ticketTitle && <span className="truncate">{item.ticketTitle}</span>}
+        {ticketTitle && <span className="truncate">{ticketTitle}</span>}
       </span>
     ) : null,
     item.personaName ? (
@@ -48,11 +49,12 @@ export function ItemHeader({ item, spec, className }: { item: InboxItem; spec: I
     <header className={cn('flex flex-col gap-1.5 border-b border-border', className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <KindChip item={item} />
-        {parts.map((p, n) => (
-          <Fragment key={n}>
-            {n > 0 && <span aria-hidden>·</span>}
+        {/* Each separator goes with the part after it, so a wrapped line never starts with one. */}
+        {parts.map((p, n) => n === 0 ? p : (
+          <span key={n} className="flex min-w-0 items-center gap-2 whitespace-nowrap">
+            <span aria-hidden>·</span>
             {p}
-          </Fragment>
+          </span>
         ))}
         <span className="ml-auto">{item.snooze ? <UnsnoozeButton item={item} /> : <SnoozeMenu item={item} />}</span>
       </div>

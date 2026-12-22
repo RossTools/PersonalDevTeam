@@ -477,7 +477,7 @@ describe('inbox', () => {
       title: 'Flaky test',
       body: { description: 'It **fails** on CI.', priority: 'medium', labels: ['bug'], reason: 'It failed twice today.', persona: 'Coder', fromTicket: 'PDT-3', fromTicketId: 't3' },
       choices: [
-        { id: 'accept_todo', title: 'Accept to Todo', primary: true }, { id: 'accept_backlog', title: 'Accept to backlog', primary: false },
+        { id: 'accept_todo', title: 'Accept to To do', primary: true }, { id: 'accept_backlog', title: 'Accept to backlog', primary: false },
         { id: 'duplicate', title: 'Duplicate of…', primary: false }, { id: 'reject', title: 'Reject', primary: false },
       ],
     });
@@ -531,7 +531,7 @@ describe('inbox', () => {
     const proposal = item('tp', {
       kind: 'ticket_proposal', group: 'ticket_proposal', ticketId: 't9', ticketKey: 'PDT-9', ticketTitle: 'Flaky test', sessionId: 'sess', stepId: null,
       personaName: null, title: 'Flaky test', body: { reason: 'It failed twice today.' },
-      choices: [{ id: 'accept_todo', title: 'Accept to Todo', primary: true }, { id: 'reject', title: 'Reject', primary: false }],
+      choices: [{ id: 'accept_todo', title: 'Accept to To do', primary: true }, { id: 'reject', title: 'Reject', primary: false }],
     });
     stubApi({ 'GET /api/inbox': { items: [], total: 0 } });
     renderWithQuery(<InboxView items={[proposal]} selectedId="tp" onSelect={() => {}} />);
@@ -590,7 +590,7 @@ describe('inbox', () => {
     renderWithQuery(<InboxView items={[call]} selectedId="b" onSelect={() => {}} />);
     const table = screen.getByRole('table', { name: 'Decisions' });
     expect(table).toHaveTextContent('PDT-1 Proposal 1');
-    expect(table).toHaveTextContent('Accept to Todoagentic · High priority');
+    expect(table).toHaveTextContent('Accept to To doagentic · High priority');
     expect(table).toHaveTextContent('Duplicateof PDT-1');
     // Each key, and the ticket a duplicate repeats, is a pill to its ticket (PDT-545).
     expect([...table.querySelectorAll('[data-slot=ticket-pill]')].map((p) => p.getAttribute('href')))
@@ -1049,6 +1049,27 @@ describe('inbox rows (PDT-686)', () => {
     expect(await screen.findByText('Claude · Fix login sessions · SA')).toBeInTheDocument();
     // Nothing to name: the kind, as before.
     expect(screen.getByText('Question')).toBeInTheDocument();
+  });
+
+  it("leaves a ticket proposal's title out of its row's line and its header's meta, which say it already (PDT-956)", async () => {
+    stubApi({ 'GET /api/projects': [{ id: 'p', key: 'SA', name: 'Sample App' }] });
+    const proposal = item('tp', {
+      kind: 'ticket_proposal', group: 'ticket_proposal', ticketKey: 'SA-14', ticketTitle: 'Keep the token ', personaName: 'Coder',
+      runId: null, stepId: null, title: 'Keep the token',
+    });
+    const other = item('g2', { personaName: 'Reviewer', ticketTitle: 'Pipeline', title: 'Ship it?' });
+    const { unmount } = renderWithQuery(<InboxList items={[proposal, other]} selectedId={null} onSelect={() => {}} />);
+    expect(await screen.findByText('Coder')).toBeInTheDocument();
+    expect(screen.getByText('Reviewer · Pipeline')).toBeInTheDocument();
+    unmount();
+
+    renderWithQuery(<InboxView items={[proposal]} selectedId="tp" onSelect={() => {}} />);
+    const header = screen.getByRole('heading', { level: 2, name: 'Keep the token' }).closest('header')!;
+    expect(within(header).getAllByText('Keep the token')).toHaveLength(1);
+    // Each separator goes with the part after it, so a wrapped line never starts with one.
+    const sep = within(header).getAllByText('·')[0];
+    expect(sep.nextSibling).not.toBeNull();
+    expect(sep.parentElement).toHaveTextContent(/^·.*Coder$/);
   });
 
   it('opens a snoozed item read-only, with Unsnooze where Snooze sits', async () => {
