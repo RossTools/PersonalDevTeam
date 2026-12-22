@@ -194,6 +194,19 @@ describe('notes: a note', () => {
     expect(screen.getByRole('status').parentElement).toHaveTextContent(/Saved · edited/);
   });
 
+  it('a save refreshes only the notes lists: the note it wrote is not read again, nor the PM', async () => {
+    const calls = stubApi({ 'GET /api/pm/notes/a': note('a', { title: 'Plan', body: 'Hello' }), 'PATCH /api/pm/notes/a': note('a', { title: 'Plan', body: 'Hello world' }), 'GET /api/projects': [] });
+    const { qc } = renderWithQuery(<NoteScreen {...screenProps()} />);
+    qc.setQueryData(['pm-notes', 'list', 'user', '', 100], []);
+    qc.setQueryData(['pm', 'list', 0], {});
+    await userEvent.click(await screen.findByRole('radio', { name: 'Edit' }));
+    setEditorText(await screen.findByRole('textbox', { name: 'Note' }), 'Hello world');
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Saved$/));
+    expect(qc.getQueryState(['pm-notes', 'list', 'user', '', 100])?.isInvalidated).toBe(true);
+    expect(qc.getQueryState(['pm', 'list', 0])?.isInvalidated).toBe(false);
+    expect(calls.filter((c) => c.method === 'GET' && c.path === '/api/pm/notes/a')).toHaveLength(1);
+  });
+
   it('never lets a poll overwrite an unsaved edit, but takes changes made elsewhere when nothing is unsaved', async () => {
     let theirs = note('a', { title: 'Plan', body: 'Hello' });
     stubApi({ 'GET /api/pm/notes/a': () => theirs, 'PATCH /api/pm/notes/a': (c: Call) => ({ ...theirs, ...(c.body as object) }), 'GET /api/projects': [] });

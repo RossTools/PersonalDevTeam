@@ -189,13 +189,17 @@ export function DocumentBody({ id, providerLabel, className, onSheet }: {
   const providers = useDocumentProviders();
   const provider = providers.data?.providers.find((p) => p.id === doc.data?.provider);
   const editsHere = !!provider?.capabilities.live;
+  // PDT's own editors follow the document's events (and load what they show themselves), so a new `updatedAt` from
+  // their typing reads nothing again: the sheet's JSON would go unused, and a doc's save is in the cache already.
+  const kind = content.data?.content.kind;
+  const editorFollows = editsHere && (kind === 'sheet' || (kind === 'doc' && !!provider?.capabilities.edit));
   const updatedAt = doc.data?.updatedAt;
   const read = useRef<number | undefined>(undefined);
   useEffect(() => {
     if (updatedAt === undefined) return;
-    if (read.current !== undefined && read.current !== updatedAt) void qc.invalidateQueries({ queryKey: documentKeys.content(id) });
+    if (read.current !== undefined && read.current !== updatedAt && !editorFollows) void qc.invalidateQueries({ queryKey: documentKeys.content(id) });
     read.current = updatedAt;
-  }, [qc, id, updatedAt]);
+  }, [qc, id, updatedAt, editorFollows]);
   const changed = useChangedCells(content.data?.content);
   const embed = content.data?.embedUrl ?? null;
   const [view, pickView] = useStoredState<View>(VIEW_KEY, (v) => (v === 'pdt' ? v : undefined), 'live');

@@ -21,7 +21,8 @@ export function useTodos(poll: number = POLL.live) {
   const held = useHeldTodoIds();
   const q = useQuery({ queryKey: TODOS_KEY, queryFn: () => api.todos.list({ recentDone: RECENT_DONE }), refetchInterval: poll, staleTime: POLL.live });
   const data = useMemo(() => (held.size && q.data ? q.data.filter((t) => !held.has(t.id)) : q.data), [q.data, held]);
-  return { ...q, data };
+  // Named fields, not `...q`: spreading reads them all, and each poll's `isFetching` would re-render every caller.
+  return { data, isSuccess: q.isSuccess, isPending: q.isPending, error: q.error };
 }
 
 /**
