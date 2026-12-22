@@ -2,6 +2,8 @@
 // opens it; Back closes it.
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { FileDiff, Ticket } from 'lucide-react';
+import { useRef } from 'react';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import { cn } from '@ui/lib/utils';
 import { ChoiceCard, ContextMenu, DiffStat, EmptyState } from '@ui';
 import { api } from '../api/client';
@@ -18,6 +20,7 @@ import { runLabel } from '../runs/runState';
 import { useBackCloses } from '../shell/router';
 import { tabMenu, ticketOf } from './menus';
 import { itemOf } from './model';
+import { workspaceTabId } from './WorkspaceBar';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 import { sessionKeys } from '../sessions/queries';
 import { POLL } from '../common/poll';
@@ -108,7 +111,14 @@ export function TabOverview({ ws, onClose, onRename }: {
   /** Renames a tab in the tab strip (the overview closes first). */
   onRename: (tabId: string) => void;
 }) {
-  useBackCloses(true, onClose);
+  // Closing unmounts the overview, so focus would fall to the page's top: it goes to the tab shown now in the strip.
+  const keep = useKeepFocus();
+  const section = useRef<HTMLElement>(null);
+  const close = (tabId = ws.tab?.id) => {
+    keep(section.current, () => (tabId ? document.getElementById(workspaceTabId(tabId)) : null));
+    onClose();
+  };
+  useBackCloses(true, () => close());
   const inbox = useInbox().data?.items ?? [];
   const w = ws.workspace;
   const infos = (w?.tabs ?? []).map((t) => ws.info(itemOf(t)));
@@ -122,7 +132,7 @@ export function TabOverview({ ws, onClose, onRename }: {
     placeholderData: keepPreviousData,
   });
   return (
-    <section aria-label="Tab overview" className="flex-1 overflow-auto p-2">
+    <section ref={section} aria-label="Tab overview" className="flex-1 overflow-auto p-2">
       {w && w.tabs.length > 0 ? (
         <div className="grid grid-cols-2 gap-2">
           {w.tabs.map((t, n) => (
@@ -134,7 +144,7 @@ export function TabOverview({ ws, onClose, onRename }: {
               events={events.data}
               current={t.id === ws.tab?.id}
               inbox={inbox}
-              onOpen={() => { ws.selectTab(t); onClose(); }}
+              onOpen={() => { ws.selectTab(t); close(t.id); }}
               onRename={() => { ws.selectTab(t); onClose(); onRename(t.id); }}
             />
           ))}

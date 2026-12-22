@@ -82,7 +82,7 @@ describe('RightPanel', () => {
     expect(await within(panel()).findByText('Todo a')).toBeInTheDocument();
     expect(within(panel()).queryByRole('tab')).toBeNull();
     expect(within(panel()).queryByText('Notes')).toBeNull();
-    expect(within(panel()).getByLabelText('2 open')).toHaveTextContent('2');
+    expect(within(panel()).getByText('open').parentElement).toHaveTextContent(/^2 open$/);
     await userEvent.click(within(panel()).getByRole('button', { name: 'Scope: All projects' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'PX' }));
     expect(within(panel()).queryByText('Todo a')).toBeNull();

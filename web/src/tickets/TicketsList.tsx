@@ -75,7 +75,7 @@ export function TicketsList({ backlog, projects, onChoose }: { backlog: BacklogS
               textValue={p.name}
               current={backlog.projectId === p.id}
               leading={<ProjectKey projectKey={p.key} />}
-              trailing={n !== undefined && <span className="text-meta text-muted-foreground tabular-nums" aria-label={`${n} open`}>{n}</span>}
+              trailing={n !== undefined && <span className="text-meta text-muted-foreground tabular-nums">{n}<span className="sr-only"> open</span></span>}
             />
           );
         })}

@@ -264,6 +264,11 @@ describe('design system rules', () => {
     ]);
   });
 
+  it('names a <span> or <p> with aria-label only when it has a role: screen readers skip the label on a bare one', () => {
+    // An icon-only marker is role="img"; a count or a caption says the rest in sr-only text.
+    expect(tagOffenders(/^<(span|p)\b(?![^>]*\brole=)[^>]*\saria-label=/)).toEqual([]);
+  });
+
   it('draws state and unread dots with StatusDot and UnseenDot, not a hand-made rounded-full dot', () => {
     // The stepper's current-stage mark sits inside its ring: a shape, not a dot of its own.
     expect(offenders(/<span\b[^>]*className="[^"]*\brounded-full\b/, (p) => outsideUi(p) && p !== 'src/common/StageStepper.tsx')
