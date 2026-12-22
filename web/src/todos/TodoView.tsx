@@ -4,12 +4,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CalendarDays, ChevronLeft, Clock, FolderGit2, Link2, Repeat } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Button, Checkbox, EmptyState, Input, MenuButton, type MenuEntry } from '@ui';
+import { Button, Checkbox, Input, MenuButton, type MenuEntry } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Todo } from '../api/gen/Todo';
 import type { TodoPatch } from '../api/gen/TodoPatch';
 import { EndOfText } from '../common/EndOfText';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../common/LazyMarkdownEditor';
+import { EmptyPane } from '../common/EmptyPane';
 import { DraftSaveStatus } from '../notes/DraftSaveStatus';
 import { DuePicker } from './LazyDuePicker';
 import { dueState, formatDay, projectEntries, repeatText } from './model';
@@ -54,9 +55,9 @@ export function TodoView({ todo: t, now, projects, onBack, onPatch, onDelete, on
 
   if (!t) {
     return (
-      <EmptyState className="mt-16 border-0" action={<Button size="sm" onClick={onBack}>Back to todos</Button>}>
+      <EmptyPane action={<Button size="sm" onClick={onBack}>Back to todos</Button>}>
         This todo is gone.
-      </EmptyState>
+      </EmptyPane>
     );
   }
 

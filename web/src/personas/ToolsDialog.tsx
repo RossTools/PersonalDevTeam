@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Checkbox, Dialog, EmptyState, Input, SectionLabel } from '@ui';
+import { Button, Checkbox, Dialog, EmptyState, SearchInput, SectionLabel } from '@ui';
 import type { PersonaTool } from '../api/gen/PersonaTool';
 import { TOOL_GROUPS, toolGroup } from './model';
 
@@ -33,7 +33,7 @@ export function ToolsDialog({ known, checked, onToggle, onClose }: {
       size="lg"
       title="Choose tools"
       headerActions={
-        <Input type="search" size="sm" aria-label="Search tools" placeholder="Search tools" value={q} onChange={(e) => setQ(e.target.value)} className="flex-1" />
+        <SearchInput size="sm" label="Search tools" value={q} onChange={setQ} className="flex-1" />
       }
       footer={<Button variant="primary" onClick={onClose}>Done</Button>}
     >

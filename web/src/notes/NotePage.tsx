@@ -20,6 +20,7 @@ import { useProjects } from '../projects/queries';
 import { useNoteDraft } from './useNoteDraft';
 import { DraftSaveStatus } from './DraftSaveStatus';
 import { plural } from '../common/text';
+import { EmptyPane } from '../common/EmptyPane';
 import { pmKeys } from '../pm/queries';
 
 type Mode = 'edit' | 'preview';
@@ -200,9 +201,9 @@ function NotePage({ id, whose, scope, phone, onCreated, onGone, onKind }: NoteSc
   if (draft.loadError) return <LoadError what="The note" error={draft.loadError} className="m-4" />;
   if (server === null) {
     return (
-      <EmptyState className="mt-16 border-0" action={<Button size="sm" onClick={onGone}>Back to notes</Button>}>
+      <EmptyPane action={<Button size="sm" onClick={onGone}>Back to notes</Button>}>
         This note is gone.
-      </EmptyState>
+      </EmptyPane>
     );
   }
   if (!draft.ready || mode === null) return <Skeleton lines={8} label="Loading the note" className="p-4" />;

@@ -1,7 +1,7 @@
 import { useCallback, useMemo, type ReactNode } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { MessagesSquare } from 'lucide-react';
-import { Button, EmptyState, Skeleton, type ApprovalAnswer } from '@ui';
+import { Button, Skeleton, type ApprovalAnswer } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api, type SessionPatch } from '../api/client';
 import { answerRequest } from '../common/answerRequest';
@@ -23,6 +23,7 @@ import { useConversation, type ConversationData } from './useConversation';
 import { useProjects } from '../projects/queries';
 import { worktreesQuery } from '../common/worktrees';
 import { PathText } from '../common/PathText';
+import { EmptyPane } from '../common/EmptyPane';
 import { invalidateSessions, sessionKeys } from '../sessions/queries';
 import { useHostSettings, useAgentCapabilities } from '../host/queries';
 
@@ -163,14 +164,14 @@ export function ConversationPane({ session, conv, banner, readOnly, empty, place
         empty={
           // Never a blank pane while the stored messages come in (PDT-619).
           !conv.ready ? <Skeleton lines={6} label="Loading the conversation" /> : empty ?? (
-            <EmptyState icon={<MessagesSquare />} className="mt-16 border-0">
+            <EmptyPane icon={<MessagesSquare />}>
               <span title={session.cwd}>
                 {/* Where, in the words people know it by: the branch and project, not the folder's path (PDT-910). */}
                 Ask {agentName} something. {project && (!session.worktreeId || branch) ? (
                   branch ? <>It works on <b className="font-mono break-all">{branch}</b> in {project.name}.</> : <>It works in {project.name}.</>
                 ) : <>It works in <PathText path={session.cwd} className="inline-flex max-w-full align-bottom" />.</>}
               </span>
-            </EmptyState>
+            </EmptyPane>
           )
         }
       />
