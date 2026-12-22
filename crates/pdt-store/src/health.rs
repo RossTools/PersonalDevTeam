@@ -206,9 +206,7 @@ impl Store {
     }
 }
 
-fn now_ms() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
-}
+use pdt_core::now_ms;
 
 #[cfg(test)]
 mod tests {

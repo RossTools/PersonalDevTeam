@@ -9,9 +9,7 @@ use base64::Engine;
 use serde_json::json;
 use std::path::PathBuf;
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 #[tokio::test(flavor = "multi_thread")]
 async fn two_first_tickets_share_one_clone_whose_folder_stays_until_leave_deletes_it() {

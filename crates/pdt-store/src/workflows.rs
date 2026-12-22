@@ -1,5 +1,6 @@
 //! Workflows, their versions, runs and steps, per-workflow state, the session outbox and connections.
 
+use crate::error::{corrupt, json, unreadable};
 use crate::{Store, StoreError};
 use pdt_core::secret::Redactor;
 use pdt_core::workflow::api::{
@@ -31,14 +32,6 @@ const STEP_COLUMNS: &str = "id, run_id, seq, node_id, kind, status, input, outpu
 const MSG_COLUMNS: &str = "id, attempt_id, session_id, ticket_id, dedupe, text, timeline, run_id, step_id, status, \
                            told_session, created_at, resolved_at, by_user, pending_id, reopens";
 const CONN_COLUMNS: &str = "id, name, kind, url, config, has_secret, created_at, updated_at, last_error, last_error_at";
-
-fn corrupt(what: &str, e: impl std::fmt::Display) -> StoreError {
-    StoreError::Corrupt(format!("{what}: {e}"))
-}
-
-fn json_of(s: Option<String>) -> Value {
-    s.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
-}
 
 fn opt_json(v: &Value) -> Option<String> {
     (!v.is_null()).then(|| v.to_string())
@@ -73,8 +66,8 @@ fn to_template(r: &SqliteRow) -> Result<Template, StoreError> {
         description: r.try_get("description")?,
         builtin: false,
         category: Default::default(),
-        params: serde_json::from_str(&params).map_err(|e| corrupt("template params", e))?,
-        doc: serde_json::from_str(&doc).map_err(|e| corrupt("template doc", e))?,
+        params: serde_json::from_str(&params).map_err(|e| unreadable("template params", e))?,
+        doc: serde_json::from_str(&doc).map_err(|e| unreadable("template doc", e))?,
         created_at: r.try_get("created_at")?,
         updated_at: r.try_get("updated_at")?,
     })
@@ -91,14 +84,14 @@ fn to_run(r: &SqliteRow) -> Result<Run, StoreError> {
         run_key: r.try_get("run_key")?,
         trigger_event_id: r.try_get("trigger_event_id")?,
         trigger_node: r.try_get("trigger_node")?,
-        trigger: json_of(r.try_get("trigger")?),
+        trigger: json(r.try_get("trigger")?),
         project_id: r.try_get("project_id")?,
         ticket_id: r.try_get("ticket_id")?,
         attempt_id: r.try_get("attempt_id")?,
         parent_run_id: r.try_get("parent_run_id")?,
         parent_step_id: r.try_get("parent_step_id")?,
         error: r.try_get("error")?,
-        output: json_of(r.try_get("output")?),
+        output: json(r.try_get("output")?),
         wake_at: r.try_get("wake_at")?,
         started_at: r.try_get("started_at")?,
         resumed_at: r.try_get("resumed_at")?,
@@ -115,13 +108,13 @@ fn to_step(r: &SqliteRow) -> Result<Step, StoreError> {
         node_id: r.try_get("node_id")?,
         kind: r.try_get("kind")?,
         status: StepStatus::parse(&status).ok_or_else(|| corrupt("step status", &status))?,
-        input: json_of(r.try_get("input")?),
-        output: json_of(r.try_get("output")?),
+        input: json(r.try_get("input")?),
+        output: json(r.try_get("output")?),
         port: r.try_get("port")?,
         attempts: u32::try_from(r.try_get::<i64, _>("attempts")?).unwrap_or(0),
         error: r.try_get("error")?,
         wake_at: r.try_get("wake_at")?,
-        wait: json_of(r.try_get("wait")?),
+        wait: json(r.try_get("wait")?),
         started_at: r.try_get("started_at")?,
         ended_at: r.try_get("ended_at")?,
     })
@@ -164,7 +157,7 @@ fn to_message(r: &SqliteRow) -> Result<SessionMessage, StoreError> {
         ticket_id: r.try_get("ticket_id")?,
         dedupe: r.try_get("dedupe")?,
         text: r.try_get("text")?,
-        timeline: json_of(r.try_get("timeline")?),
+        timeline: json(r.try_get("timeline")?),
         run_id: r.try_get("run_id")?,
         step_id: r.try_get("step_id")?,
         status: r.try_get("status")?,
@@ -183,7 +176,7 @@ fn to_connection(r: &SqliteRow) -> Result<Connection, StoreError> {
         name: r.try_get("name")?,
         kind: r.try_get("kind")?,
         url: r.try_get("url")?,
-        config: json_of(r.try_get("config")?),
+        config: json(r.try_get("config")?),
         has_secret: r.try_get::<i64, _>("has_secret")? != 0,
         created_at: r.try_get("created_at")?,
         updated_at: r.try_get("updated_at")?,
@@ -229,7 +222,7 @@ impl Store {
         author: Author,
         note: &str,
     ) -> Result<(), StoreError> {
-        let body = serde_json::to_string(doc).map_err(|e| corrupt("workflow doc", e))?;
+        let body = serde_json::to_string(doc).map_err(|e| unreadable("workflow doc", e))?;
         let mut tx = self.write_tx().await?;
         sqlx::query(
             "INSERT INTO workflows (id, name, description, scope, project_id, enabled, builtin, source, repo_file, \
@@ -272,7 +265,7 @@ impl Store {
         note: &str,
         now: i64,
     ) -> Result<Option<u32>, StoreError> {
-        let body = serde_json::to_string(doc).map_err(|e| corrupt("workflow doc", e))?;
+        let body = serde_json::to_string(doc).map_err(|e| unreadable("workflow doc", e))?;
         let mut tx = self.write_tx().await?;
         let Some(next) = next_version(&mut tx, id).await? else {
             return Ok(None);
@@ -311,7 +304,7 @@ impl Store {
         by: Option<&str>,
         now: i64,
     ) -> Result<Option<u32>, StoreError> {
-        let body = serde_json::to_string(doc).map_err(|e| corrupt("workflow doc", e))?;
+        let body = serde_json::to_string(doc).map_err(|e| unreadable("workflow doc", e))?;
         let mut tx = self.write_tx().await?;
         let Some(next) = next_version(&mut tx, id).await? else {
             return Ok(None);
@@ -363,7 +356,7 @@ impl Store {
         let Some((body,)) = row else {
             return Ok(false);
         };
-        let doc: WorkflowDoc = serde_json::from_str(&body).map_err(|e| corrupt("workflow doc", e))?;
+        let doc: WorkflowDoc = serde_json::from_str(&body).map_err(|e| unreadable("workflow doc", e))?;
         sqlx::query("UPDATE workflow_versions SET status = 'saved' WHERE workflow_id = ? AND version = ?")
             .bind(id)
             .bind(i64::from(version))
@@ -474,7 +467,7 @@ impl Store {
                 .bind(i64::from(version))
                 .fetch_optional(&self.pool)
                 .await?;
-        row.map(|(d,)| serde_json::from_str(&d).map_err(|e| corrupt("workflow doc", e))).transpose()
+        row.map(|(d,)| serde_json::from_str(&d).map_err(|e| unreadable("workflow doc", e))).transpose()
     }
 
     /// The newest version's document, whatever its status (saved, proposed or discarded); None for an unknown
@@ -485,7 +478,7 @@ impl Store {
                 .bind(id)
                 .fetch_optional(&self.pool)
                 .await?;
-        row.map(|(d,)| serde_json::from_str(&d).map_err(|e| corrupt("workflow doc", e))).transpose()
+        row.map(|(d,)| serde_json::from_str(&d).map_err(|e| unreadable("workflow doc", e))).transpose()
     }
 
     /// Every version, newest first, without documents.
@@ -995,6 +988,8 @@ impl Store {
         row.as_ref().map(to_message).transpose()
     }
 
+    /// A session message by id. Only tests read one by id (pdt-api's integration tests too, so it can't be
+    /// `cfg(test)`).
     pub async fn get_session_message(&self, id: &str) -> Result<Option<SessionMessage>, StoreError> {
         let sql = format!("SELECT {MSG_COLUMNS} FROM session_messages WHERE id = ?");
         let row = sqlx::query(sqlx::AssertSqlSafe(sql)).bind(id).fetch_optional(&self.pool).await?;
@@ -1081,8 +1076,8 @@ impl Store {
     // ---- templates ----
 
     pub async fn insert_template(&self, t: &Template) -> Result<(), StoreError> {
-        let params = serde_json::to_string(&t.params).map_err(|e| corrupt("template params", e))?;
-        let doc = serde_json::to_string(&t.doc).map_err(|e| corrupt("template doc", e))?;
+        let params = serde_json::to_string(&t.params).map_err(|e| unreadable("template params", e))?;
+        let doc = serde_json::to_string(&t.doc).map_err(|e| unreadable("template doc", e))?;
         sqlx::query(
             "INSERT INTO workflow_templates (id, name, description, params, doc, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -1100,8 +1095,8 @@ impl Store {
     }
 
     pub async fn update_template(&self, t: &Template) -> Result<bool, StoreError> {
-        let params = serde_json::to_string(&t.params).map_err(|e| corrupt("template params", e))?;
-        let doc = serde_json::to_string(&t.doc).map_err(|e| corrupt("template doc", e))?;
+        let params = serde_json::to_string(&t.params).map_err(|e| unreadable("template params", e))?;
+        let doc = serde_json::to_string(&t.doc).map_err(|e| unreadable("template doc", e))?;
         let r = sqlx::query(
             "UPDATE workflow_templates SET name = ?, description = ?, params = ?, doc = ?, updated_at = ? WHERE id = ?",
         )

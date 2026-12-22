@@ -1,6 +1,7 @@
 //! Tickets: numbering, ranks, the backlog query (filters, full-text search, keyset paging),
 //! edits with their timeline events, bulk actions, links and comments.
 
+use crate::error::corrupt;
 use crate::{Store, StoreError};
 use pdt_core::conversation::SessionMode;
 use pdt_core::issue_link::{IssueState, LinkOrigin, WebLink};
@@ -129,10 +130,6 @@ fn summary_select() -> String {
          t.waiting, t.created_at, t.updated_at, t.closed_at, {BLOCKED_BY} AS blocked_by, {PRIORITY_WEIGHT} AS pw, \
          t.parent_id, par.number AS parent_number, par.title AS parent_title, t.pipeline_stage, t.source, t.admitted_at, t.created_by, {PROPOSED} AS proposed{FROM}"
     )
-}
-
-fn corrupt(what: &str, v: &str) -> StoreError {
-    StoreError::Corrupt(format!("{what} {v:?}"))
 }
 
 fn stage_of(s: &str) -> Result<TicketStage, StoreError> {

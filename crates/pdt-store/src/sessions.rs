@@ -1,3 +1,4 @@
+use crate::error::corrupt;
 use crate::{Store, StoreError};
 use pdt_core::activity::Activity;
 use pdt_core::conversation::{BackgroundTask, PermissionMode, SessionMode};
@@ -26,7 +27,6 @@ fn to_session(r: &SqliteRow) -> Result<Session, StoreError> {
     let activity: Option<String> = r.try_get("activity")?;
     let attention_at: Option<i64> = r.try_get("attention_at")?;
     let last_viewed_at: Option<i64> = r.try_get("last_viewed_at")?;
-    let corrupt = |what: &str, v: &str| StoreError::Corrupt(format!("unknown session {what} {v:?}"));
     let mode: String = r.try_get("mode")?;
     let permission_mode: Option<String> = r.try_get("permission_mode")?;
     let ticket_id: Option<String> = r.try_get("ticket_id")?;
@@ -53,22 +53,22 @@ fn to_session(r: &SqliteRow) -> Result<Session, StoreError> {
         id: r.try_get("id")?,
         project_id: r.try_get("project_id")?,
         worktree_id: r.try_get("worktree_id")?,
-        kind: SessionKind::parse(&kind).ok_or_else(|| corrupt("kind", &kind))?,
+        kind: SessionKind::parse(&kind).ok_or_else(|| corrupt("session kind", &kind))?,
         agent: match agent {
-            Some(a) => Some(AgentKind::parse_stored(&a).ok_or_else(|| corrupt("agent", &a))?),
+            Some(a) => Some(AgentKind::parse_stored(&a).ok_or_else(|| corrupt("session agent", &a))?),
             None => None,
         },
         bypass_permissions: r.try_get("bypass_permissions")?,
         title: r.try_get("title")?,
         cwd: r.try_get("cwd")?,
-        status: SessionStatus::parse(&status).ok_or_else(|| corrupt("status", &status))?,
+        status: SessionStatus::parse(&status).ok_or_else(|| corrupt("session status", &status))?,
         exit_code: r.try_get("exit_code")?,
         created_at: r.try_get("created_at")?,
         ended_at: r.try_get("ended_at")?,
         external_session_id: r.try_get("external_session_id")?,
         fresh_started_at: r.try_get("fresh_started_at")?,
         activity: match activity {
-            Some(a) => Some(Activity::parse(&a).ok_or_else(|| corrupt("activity", &a))?),
+            Some(a) => Some(Activity::parse(&a).ok_or_else(|| corrupt("session activity", &a))?),
             None => None,
         },
         attention_at,
@@ -76,10 +76,10 @@ fn to_session(r: &SqliteRow) -> Result<Session, StoreError> {
         unseen: pdt_core::activity::is_unseen(attention_at, last_viewed_at),
         attempt_id: r.try_get("attempt_id")?,
         ticket,
-        mode: SessionMode::parse(&mode).ok_or_else(|| corrupt("mode", &mode))?,
+        mode: SessionMode::parse(&mode).ok_or_else(|| corrupt("session mode", &mode))?,
         model: r.try_get("model")?,
         permission_mode: match permission_mode {
-            Some(m) => Some(PermissionMode::parse(&m).ok_or_else(|| corrupt("permission mode", &m))?),
+            Some(m) => Some(PermissionMode::parse(&m).ok_or_else(|| corrupt("session permission mode", &m))?),
             None => None,
         },
         // Only a running session's: an interrupted one keeps them for the notice its agent gets (PDT-311).
@@ -199,8 +199,7 @@ impl Store {
             qb.push(")");
             for r in qb.build().fetch_all(&self.pool).await? {
                 let status: String = r.try_get("status")?;
-                let status = SessionStatus::parse(&status)
-                    .ok_or_else(|| StoreError::Corrupt(format!("session status {status:?}")))?;
+                let status = SessionStatus::parse(&status).ok_or_else(|| corrupt("session status", &status))?;
                 out.insert(r.try_get("id")?, status);
             }
         }

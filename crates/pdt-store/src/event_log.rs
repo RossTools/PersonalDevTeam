@@ -1,5 +1,6 @@
 //! The event log: typed, keyed events, deduplicated by key, read by the workflow engine.
 
+use crate::error::unreadable;
 use crate::{Store, StoreError};
 use pdt_core::workflow::api::{LogEvent, NewLogEvent};
 use sqlx::sqlite::SqliteRow;
@@ -23,7 +24,7 @@ fn to_event(r: &SqliteRow) -> Result<LogEvent, StoreError> {
         attempt_id: r.try_get("attempt_id")?,
         session_id: r.try_get("session_id")?,
         source: r.try_get("source")?,
-        payload: serde_json::from_str(&payload).map_err(|e| StoreError::Corrupt(format!("event payload: {e}")))?,
+        payload: serde_json::from_str(&payload).map_err(|e| unreadable("event payload", e))?,
         created_at: r.try_get("created_at")?,
         processed_at: r.try_get("processed_at")?,
     })

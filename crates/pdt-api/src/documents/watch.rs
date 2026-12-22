@@ -19,7 +19,7 @@
 use super::nodes::DocumentTriggerConfig;
 use super::{DocumentProvider, provider};
 use crate::routes::{AppState, now_ms};
-use crate::workflow::catalog::parse;
+use crate::workflow::engine::{EnabledNode, enabled_nodes};
 use pdt_core::document::{Document, DocumentContent, DocumentFilter};
 use pdt_core::document_watch::{comment_ids, new_comments};
 use pdt_core::workflow::api::{NewLogEvent, Scope};
@@ -136,44 +136,37 @@ pub(crate) async fn mark_ours(st: &AppState, document: &str, id: &str) {
 async fn watched(st: &AppState) -> Result<BTreeMap<String, Watch>, pdt_store::StoreError> {
     let mut out: BTreeMap<String, Watch> = BTreeMap::new();
     let mut all: Option<Vec<Document>> = None;
-    let reg = st.registry();
-    for wf in st.store.enabled_workflows().await? {
-        let Some(doc) = st.store.workflow_doc(&wf.id, wf.version).await? else { continue };
-        for node in doc.nodes.iter().filter(|n| n.kind == DOCUMENT_CHANGED || n.kind == DOCUMENT_COMMENT_ADDED) {
-            let Ok(c) = reg.catalog().current_config(node).and_then(|c| parse::<DocumentTriggerConfig>(&c)) else {
-                continue;
-            };
-            let ids: Vec<String> = match c.document.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
-                Some(d) => match super::tools::find(st, d).await {
-                    Ok(found) => vec![found.id],
-                    Err(_) => continue,
-                },
-                None => {
-                    if all.is_none() {
-                        all = Some(st.store.list_documents(&DocumentFilter::default()).await?);
-                    }
-                    let linked = |d: &&Document, p: &str| d.projects.iter().any(|x| x.id == p);
-                    all.iter()
-                        .flatten()
-                        .filter(|d| match wf.scope {
-                            Scope::Project => wf.project_id.as_deref().is_some_and(|p| linked(d, p)),
-                            Scope::Host => {
-                                !d.projects.is_empty()
-                                    && (c.projects.is_empty() || c.projects.iter().any(|p| linked(d, p)))
-                            }
-                            Scope::Personal => d.projects.is_empty(),
-                        })
-                        .map(|d| d.id.clone())
-                        .collect()
+    let nodes = enabled_nodes::<DocumentTriggerConfig>(st, &[DOCUMENT_CHANGED, DOCUMENT_COMMENT_ADDED]).await?;
+    for EnabledNode { workflow: wf, kind, config: c } in nodes {
+        let ids: Vec<String> = match c.document.as_deref().map(str::trim).filter(|d| !d.is_empty()) {
+            Some(d) => match super::tools::find(st, d).await {
+                Ok(found) => vec![found.id],
+                Err(_) => continue,
+            },
+            None => {
+                if all.is_none() {
+                    all = Some(st.store.list_documents(&DocumentFilter::default()).await?);
                 }
-            };
-            for id in ids {
-                let w = out.entry(id).or_default();
-                if node.kind == DOCUMENT_CHANGED {
-                    w.changes = true;
-                } else {
-                    w.comments = true;
-                }
+                let linked = |d: &&Document, p: &str| d.projects.iter().any(|x| x.id == p);
+                all.iter()
+                    .flatten()
+                    .filter(|d| match wf.scope {
+                        Scope::Project => wf.project_id.as_deref().is_some_and(|p| linked(d, p)),
+                        Scope::Host => {
+                            !d.projects.is_empty() && (c.projects.is_empty() || c.projects.iter().any(|p| linked(d, p)))
+                        }
+                        Scope::Personal => d.projects.is_empty(),
+                    })
+                    .map(|d| d.id.clone())
+                    .collect()
+            }
+        };
+        for id in ids {
+            let w = out.entry(id).or_default();
+            if kind == DOCUMENT_CHANGED {
+                w.changes = true;
+            } else {
+                w.comments = true;
             }
         }
     }

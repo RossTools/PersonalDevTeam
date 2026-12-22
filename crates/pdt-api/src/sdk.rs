@@ -17,6 +17,7 @@ pub use crate::workflow::builtins::Builtin;
 pub use crate::workflow::catalog::{
     BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, parse, ports, schema_of, spec,
 };
+pub use crate::workflow::engine::workflows_listen;
 pub use crate::workflow::err;
 
 /// Workflow templates an integration ships.
@@ -35,7 +36,7 @@ pub mod http {
 /// Connections, their secrets and their health.
 pub mod connections {
     pub use crate::connection_health::{Uses, forget, report};
-    pub use crate::workflow::routes::{
+    pub use crate::connections::{
         ConnectionInput, ConnectionSecret, connection_of_kind, connection_with_secret, create_connection, put_secret,
     };
 }

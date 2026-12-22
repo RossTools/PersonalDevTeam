@@ -237,13 +237,15 @@ impl Store {
         self.get_ticket(id).await?.ok_or(TicketError::NotFound("ticket"))
     }
 
-    /// Makes several parts of `parent`, in order after its existing parts, in one transaction (PDT-38). With
-    /// `blocked_by_previous`, each is blocked by the part before it.
+    /// [`Store::create_parts_by`] as the user (tests).
+    #[cfg(test)]
     pub async fn create_parts(&self, parent: &str, v: &ValidParts, now: i64) -> TResult<Vec<TicketSummary>> {
         self.create_parts_by(parent, v, TicketSource::User, Actor::User, now).await
     }
 
-    /// [`Store::create_parts`] from `source` on behalf of `by`, who their `created` events name (with `viaParts`).
+    /// Makes several parts of `parent`, in order after its existing parts, in one transaction (PDT-38), from `source`
+    /// on behalf of `by`, who their `created` events name (with `viaParts`). With `blocked_by_previous`, each is
+    /// blocked by the part before it.
     pub async fn create_parts_by(
         &self,
         parent: &str,

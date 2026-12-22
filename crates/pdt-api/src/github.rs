@@ -179,18 +179,6 @@ pub(crate) fn failure_cleared(st: &AppState, what: &str) -> bool {
     watch(st).errors.remove(what).is_some()
 }
 
-/// Whether an enabled workflow has a trigger of one of `kinds` (so a sensor has someone to tell).
-pub(crate) async fn workflows_listen(st: &AppState, kinds: &[&str]) -> bool {
-    for wf in st.store.enabled_workflows().await.unwrap_or_default() {
-        if let Ok(Some(doc)) = st.store.workflow_doc(&wf.id, wf.version).await
-            && doc.nodes.iter().any(|n| kinds.contains(&n.kind.as_str()))
-        {
-            return true;
-        }
-    }
-    false
-}
-
 /// The `pr.commented` / `pr.reviewed` events of the feedback newer than `seen`, and how far it was read. Without
 /// `seen` (the first look) nothing is news: it only records the baseline.
 pub(crate) fn feedback_events(
@@ -508,7 +496,7 @@ struct Tick {
 
 impl Tick {
     async fn new(st: &AppState) -> Tick {
-        let feedback = workflows_listen(st, &[ev::PR_COMMENTED, ev::PR_REVIEWED]).await;
+        let feedback = crate::workflow::engine::workflows_listen(st, &[ev::PR_COMMENTED, ev::PR_REVIEWED]).await;
         let jobs = Arc::new(watch(st).jobs.clone());
         Tick { queue_runs: HashMap::new(), jobs, feedback }
     }

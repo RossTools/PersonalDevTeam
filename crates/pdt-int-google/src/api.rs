@@ -83,9 +83,7 @@ pub struct Session<'a> {
     pub now: fn() -> i64,
 }
 
-fn now_ms() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
-}
+use pdt_core::now_ms;
 
 impl<'a> Session<'a> {
     pub fn new(transport: &'a dyn Transport, account: &'a Account, tokens: &'a Tokens) -> Self {

@@ -1,6 +1,7 @@
 //! Documents (PDT-314): PDT's records of the documents providers keep, their links to projects and tickets, and each
 //! project's documents settings.
 
+use crate::error::unreadable;
 use crate::{Store, StoreError};
 use pdt_core::document::{
     BesideTab, Chart, CommentAnchor, CommentReply, Document, DocumentBackup, DocumentChange, DocumentComment,
@@ -37,7 +38,7 @@ fn to_change(r: &SqliteRow) -> Result<DocumentChange, StoreError> {
         version: r.try_get("version")?,
         diff: r.try_get("diff")?,
         agent: serde_json::from_str(&agent)
-            .map_err(|e| StoreError::Corrupt(format!("a document change's agent {agent:?}: {e}")))?,
+            .map_err(|e| unreadable(&format!("a document change's agent {agent:?}"), e))?,
         restorable: r.try_get("restorable")?,
         restored_at: r.try_get("restored_at")?,
     })
@@ -644,8 +645,7 @@ impl Store {
         .await?;
         let Some((bytes, charts)) = row else { return Ok(None) };
         let charts = match charts {
-            Some(j) => serde_json::from_str(&j)
-                .map_err(|e| StoreError::Corrupt(format!("a document change's backed-up charts: {e}")))?,
+            Some(j) => serde_json::from_str(&j).map_err(|e| unreadable("a document change's backed-up charts", e))?,
             None => vec![],
         };
         Ok(Some(DocumentBackup { bytes, charts }))

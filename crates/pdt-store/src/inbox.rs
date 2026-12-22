@@ -1,5 +1,6 @@
 //! The Inbox's stored items and agent steps' session bindings.
 
+use crate::error::{corrupt, json, unreadable};
 use crate::{Store, StoreError};
 use pdt_core::inbox::{InboxChoice, InboxGroup, InboxItem, InboxKind, InboxSnooze, InboxStatus};
 use pdt_core::workflow::agent::{AgentStep, AgentStepState, Escalation};
@@ -14,20 +15,12 @@ const STEP_COLUMNS: &str = "step_id, run_id, node_id, session_id, persona_id, pe
                             outcome, summary, comments, by_user, created_at, updated_at, background_since, \
                             background, background_wait_ms, data, restarts";
 
-fn corrupt(what: &str, v: &str) -> StoreError {
-    StoreError::Corrupt(format!("{what} {v:?}"))
-}
-
-fn json(s: Option<String>) -> Value {
-    s.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(Value::Null)
-}
-
 fn to_item(r: &SqliteRow) -> Result<InboxItem, StoreError> {
     let kind: String = r.try_get("kind")?;
     let group: String = r.try_get("grp")?;
     let status: String = r.try_get("status")?;
     let choices: Vec<InboxChoice> =
-        serde_json::from_value(json(r.try_get("choices")?)).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+        serde_json::from_value(json(r.try_get("choices")?)).map_err(|e| unreadable("inbox choices", e))?;
     Ok(InboxItem {
         id: r.try_get("id")?,
         kind: InboxKind::parse(&kind).ok_or_else(|| corrupt("inbox kind", &kind))?,

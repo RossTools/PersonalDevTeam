@@ -138,7 +138,7 @@ pub(crate) async fn receive(
     }
     let hook = st.store.connection_by_name(&name).await?.filter(|c| c.kind == WEBHOOK_CONNECTION);
     let secret = match &hook {
-        Some(hook) => crate::workflow::routes::connection_with_secret(&st, &hook.name)
+        Some(hook) => crate::connections::connection_with_secret(&st, &hook.name)
             .await
             .map_err(ApiError::keychain)?
             .1

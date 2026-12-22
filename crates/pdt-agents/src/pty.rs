@@ -560,7 +560,8 @@ impl PtyManager {
         h.kill().map_err(|e| PtyError::Io(e.to_string()))
     }
 
-    /// Whether input written now can reach the process: it runs and its side of the terminal is still open.
+    /// Whether input written now can reach the process: it runs and its side of the terminal is still open. Only the
+    /// integration tests ask (so it can't be `cfg(test)`).
     pub fn accepts_input(&self, id: &str) -> bool {
         self.get(id).is_ok_and(|h| {
             !h.exited() && h.proc.as_ref().is_some_and(|p| !p.closed.load(std::sync::atomic::Ordering::SeqCst))

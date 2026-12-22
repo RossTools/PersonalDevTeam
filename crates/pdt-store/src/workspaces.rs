@@ -1,6 +1,7 @@
 //! Workspaces and their tabs. Positions are kept as 0..n within each list and rewritten in
 //! one transaction whenever the order changes.
 
+use crate::error::corrupt;
 use crate::{Store, StoreError};
 use pdt_core::ticket::{AttemptState, TicketStage};
 use pdt_core::workspace::{Tab, TabItem, Workspace, WorkspaceTicket, place_at};
@@ -159,11 +160,9 @@ impl Store {
                 project_id: r.try_get("project_id")?,
                 key: format!("{pkey}-{number}"),
                 title: r.try_get("title")?,
-                stage: TicketStage::parse(&stage)
-                    .ok_or_else(|| StoreError::Corrupt(format!("ticket stage {stage}")))?,
+                stage: TicketStage::parse(&stage).ok_or_else(|| corrupt("ticket stage", &stage))?,
                 attempt_id: r.try_get("attempt_id")?,
-                attempt_state: AttemptState::parse(&state)
-                    .ok_or_else(|| StoreError::Corrupt(format!("attempt state {state}")))?,
+                attempt_state: AttemptState::parse(&state).ok_or_else(|| corrupt("attempt state", &state))?,
                 pr: None,
             };
             out.insert(r.try_get::<String, _>("workspace_id")?, t);

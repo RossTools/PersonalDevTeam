@@ -7,7 +7,7 @@
 
 use crate::actions::Client;
 use crate::core::SCRYER;
-use pdt_api::sdk::{AppState, now_ms};
+use pdt_api::sdk::{AppState, now_ms, workflows_listen};
 use pdt_core::workflow::api::NewLogEvent;
 use pdt_core::workflow::events::{EventType, schema_of};
 use schemars::JsonSchema;
@@ -81,22 +81,10 @@ pub fn finished(connection: &str, v: &Value) -> Option<ScryerDownloadFinished> {
     })
 }
 
-/// Whether an enabled workflow has the trigger.
-async fn watched(st: &AppState) -> bool {
-    for wf in st.store.enabled_workflows().await.unwrap_or_default() {
-        if let Ok(Some(doc)) = st.store.workflow_doc(&wf.id, wf.version).await
-            && doc.nodes.iter().any(|n| n.kind == SCRYER_DOWNLOAD_FINISHED)
-        {
-            return true;
-        }
-    }
-    false
-}
-
 /// One look at every Scryer connection's finished downloads. Never fails: a connection that fails is reported on it,
 /// other problems are logged.
 pub async fn refresh_scryer(st: &AppState) {
-    if !watched(st).await {
+    if !workflows_listen(st, &[SCRYER_DOWNLOAD_FINISHED]).await {
         return;
     }
     let conns = match st.store.list_connections().await {

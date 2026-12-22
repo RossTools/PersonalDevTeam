@@ -1,5 +1,6 @@
 //! Conversation event log.
 
+use crate::error::unreadable;
 use crate::{Store, StoreError};
 use pdt_core::conversation::{AgentEvent, ConversationEvent, MAX_RAW, cap_text};
 use sqlx::Row;
@@ -12,8 +13,7 @@ pub const RAW_RETENTION_MS: i64 = 7 * 24 * 60 * 60 * 1000;
 
 fn to_event(r: &SqliteRow) -> Result<ConversationEvent, StoreError> {
     let body: String = r.try_get("body")?;
-    let event: AgentEvent =
-        serde_json::from_str(&body).map_err(|e| StoreError::Corrupt(format!("conversation event: {e}")))?;
+    let event: AgentEvent = serde_json::from_str(&body).map_err(|e| unreadable("conversation event", e))?;
     Ok(ConversationEvent {
         seq: r.try_get("seq")?,
         pos: r.try_get("pos")?,
@@ -129,7 +129,7 @@ impl Store {
 
     /// An event as stored: redacted (the event, its body), and its raw frames capped and redacted.
     fn redacted(&self, e: &NewEvent<'_>) -> Result<(AgentEvent, String, Option<String>), StoreError> {
-        let body = serde_json::to_string(e.event).map_err(|err| StoreError::Corrupt(err.to_string()))?;
+        let body = serde_json::to_string(e.event).map_err(|e| unreadable("conversation event", e))?;
         let redacted = self.redactor.text(&body);
         let event = match &redacted {
             std::borrow::Cow::Borrowed(_) => e.event.clone(),
@@ -276,7 +276,8 @@ impl Store {
         rows.iter().map(to_event).collect()
     }
 
-    /// The stored protocol frames of an event (debugging).
+    /// The stored protocol frames of an event. Only tests read them (other crates' integration tests too, so it can't
+    /// be `cfg(test)`).
     pub async fn session_event_raw(&self, session_id: &str, seq: i64) -> Result<Option<String>, StoreError> {
         let raw: Option<Option<String>> =
             sqlx::query_scalar("SELECT raw FROM session_events WHERE session_id = ? AND seq = ?")

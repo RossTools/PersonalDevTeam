@@ -261,7 +261,7 @@ async fn create_ticket(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Strin
     let mut out = json!({"created": true, "key": t.summary.key, "id": t.summary.id, "stage": t.summary.stage,
                          "attachments": crate::ticket_attachments::attached_json(st, &attached)});
     if !external.is_empty() {
-        let t = st.store.get_ticket(&id).await.map_err(store)?.ok_or("that ticket no longer exists")?;
+        let t = load_ticket(st, &id).await?;
         out["issues"] = json!(t.summary.external.iter().map(|l| &l.key).collect::<Vec<_>>());
         out["links"] = json!(t.web_links.iter().map(|l| &l.url).collect::<Vec<_>>());
         if !not_linked.is_empty() {
@@ -281,7 +281,7 @@ async fn edit_ticket(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, String>
     let raw = a.clone();
     let a: EditTicket = args(a)?;
     let id = resolve_ticket(st, &a.ticket, Some(&cx.session.project_id)).await?;
-    let current = st.store.get_ticket(&id).await.map_err(store)?.ok_or("that ticket no longer exists")?;
+    let current = load_ticket(st, &id).await?;
     let pm = crate::pm::is_pm_session(st, cx.session).await;
     if !pm {
         let rewrites = a.title.as_deref().is_some_and(|t| t.trim() != current.summary.title)
@@ -334,12 +334,7 @@ async fn edit_ticket(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, String>
     if pm && crate::untrusted::lets_in(&current.summary, &valid) {
         by.confirmed = cx.confirmed || st.grants.take(&cx.session.id, name, &raw);
     }
-    let t = st
-        .store
-        .patch_ticket_by(&id, &valid, &by, since)
-        .await
-        .map_err(|e| api(e.into()))?
-        .ok_or("that ticket no longer exists")?;
+    let t = st.store.patch_ticket_by(&id, &valid, &by, since).await.map_err(|e| api(e.into()))?.ok_or(TICKET_GONE)?;
     match valid.stage {
         Some(stage) if stage.is_closed() => {
             crate::start::close_attempt(st, &id, stage, since, &by, None).await.map_err(api)?;
@@ -381,8 +376,8 @@ async fn link_tickets(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, String
         pdt_store::TicketError::NotFound("link") => "there is no such link between them".to_string(),
         e => api(e.into()),
     })?
-    .ok_or("that ticket no longer exists")?;
-    let t = st.store.get_ticket(&id).await.map_err(store)?.ok_or("that ticket no longer exists")?;
+    .ok_or(TICKET_GONE)?;
+    let t = load_ticket(st, &id).await?;
     let links: Vec<Value> = t
         .links
         .iter()
@@ -406,7 +401,7 @@ async fn stop_ticket(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, String>
     let pm = crate::pm::is_pm_session(st, cx.session).await;
     // Anyone but the PM stops its own ticket, or another only by its exact key, as `edit_ticket` (PDT-540).
     if !pm {
-        let current = st.store.get_ticket_summary(&id).await.map_err(store)?.ok_or("that ticket no longer exists")?;
+        let current = load_ticket_summary(st, &id).await?;
         pdt_core::ticket::agent_may_edit(&pdt_core::ticket::AgentEdit {
             given: &a.ticket,
             key: &current.key,

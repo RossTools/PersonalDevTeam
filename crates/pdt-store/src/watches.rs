@@ -1,5 +1,6 @@
 //! Watches (PDT-319): who hears about a ticket, a workflow run or a document, and how far each has looked.
 
+use crate::error::{corrupt, unreadable};
 use crate::{Store, StoreError};
 use pdt_core::document::DocumentContent;
 use pdt_core::watch::{Watch, WatchEvent, WatchNote, WatchTarget};
@@ -16,11 +17,10 @@ fn to_watch(r: &SqliteRow) -> Result<Watch, StoreError> {
     let pending: String = r.try_get("pending")?;
     Ok(Watch {
         id: r.try_get("id")?,
-        target: WatchTarget::parse(&target).ok_or_else(|| StoreError::Corrupt(format!("watch target {target:?}")))?,
+        target: WatchTarget::parse(&target).ok_or_else(|| corrupt("watch target", &target))?,
         target_id: r.try_get("target_id")?,
         session_id: r.try_get("session_id")?,
-        events: serde_json::from_str::<Vec<WatchEvent>>(&events)
-            .map_err(|e| StoreError::Corrupt(format!("watch events: {e}")))?,
+        events: serde_json::from_str::<Vec<WatchEvent>>(&events).map_err(|e| unreadable("watch events", e))?,
         once: r.try_get::<i64, _>("once")? != 0,
         cursor: r.try_get("cursor")?,
         inbox_since: r.try_get("inbox_since")?,

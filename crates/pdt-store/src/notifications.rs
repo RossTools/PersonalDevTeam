@@ -1,5 +1,6 @@
 //! Notifications (PDT-108): one live row per cause (`dedupe_key`), `seq` bumped on every change for the stream.
 
+use crate::error::{corrupt, unreadable};
 use crate::{Store, StoreError};
 use pdt_core::notification::{Change, NewNotification, Notification, NotificationKind, Section, Severity, Show};
 use sqlx::sqlite::SqliteRow;
@@ -7,10 +8,6 @@ use sqlx::{QueryBuilder, Row, Sqlite, SqliteConnection};
 
 const COLUMNS: &str = "id, seq, kind, needs_you, severity, show, project_id, ticket_id, session_id, run_id, \
                        inbox_item_id, title, body, target, dedupe_key, created_at, read_at, cleared_at, dismissed_at";
-
-fn corrupt(what: &str, v: &str) -> StoreError {
-    StoreError::Corrupt(format!("{what} {v:?}"))
-}
 
 fn to_row(r: &SqliteRow) -> Result<Notification, StoreError> {
     let kind: String = r.try_get("kind")?;
@@ -31,7 +28,7 @@ fn to_row(r: &SqliteRow) -> Result<Notification, StoreError> {
         inbox_item_id: r.try_get("inbox_item_id")?,
         title: r.try_get("title")?,
         body: r.try_get("body")?,
-        target: serde_json::from_str(&target).map_err(|e| StoreError::Corrupt(format!("target: {e}")))?,
+        target: serde_json::from_str(&target).map_err(|e| unreadable("notification target", e))?,
         dedupe_key: r.try_get("dedupe_key")?,
         created_at: r.try_get("created_at")?,
         read_at: r.try_get("read_at")?,

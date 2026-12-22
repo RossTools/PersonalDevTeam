@@ -440,9 +440,7 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + '
     tokio::task::spawn_blocking(f).await.map_err(ApiError::internal)
 }
 
-pub fn now_ms() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
-}
+pub use pdt_core::now_ms;
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -488,6 +486,7 @@ pub fn router(state: AppState, web_dir: Option<PathBuf>) -> Router {
         .merge(crate::bug_reports::router())
         .merge(crate::checks::router())
         .merge(crate::command_trust::router())
+        .merge(crate::connections::router())
         .merge(crate::conversations::router())
         .merge(crate::documents::routes::router())
         .merge(crate::files::router())

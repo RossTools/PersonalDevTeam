@@ -31,9 +31,7 @@ async fn setup(tmp: &std::path::Path) -> (axum::Router, pdt_api::AppState, Strin
     (app, state, project)
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 /// The ids listed, those snoozed, and the count.
 async fn inbox(app: &axum::Router) -> (Vec<String>, Vec<Value>, u64) {
