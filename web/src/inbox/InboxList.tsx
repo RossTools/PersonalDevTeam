@@ -1,7 +1,5 @@
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
-import { Badge, Button, EmptyState, IconButton, List, ListRow, RelativeTime } from '@ui';
-import { cn } from '@ui/lib/utils';
+import { Badge, Button, EmptyState, IconButton, List, ListHeading, ListRow, RelativeTime } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import { ListColumnHeader } from '../common/ListColumnHeader';
@@ -124,14 +122,6 @@ export function UpdatesList({ updates, selectedId, onSelect, onClear, loading, f
 }
 
 /**
- * The column's two groups' headings, Needs you and Updates (PDT-956): sentence case and bolder than their sections'
- * small uppercase headings ("To act on 5"), so the group and its sections don't read as two headings in a row.
- */
-function GroupHeading({ children, className }: { children: ReactNode; className?: string }) {
-  return <h2 className={cn('px-3 pt-3 pb-1 text-xs font-semibold', className)}>{children}</h2>;
-}
-
-/**
  * The Inbox's list column (PDT-108): **Needs you** (empty, just its heading: the detail pane says nothing waits), **Snoozed** (PDT-641), **Recently answered** (PDT-623), then **Updates**, with Mark all read, Clear all
  * (and Clear on each Update) and a way to the notification settings.
  */
@@ -152,13 +142,13 @@ export function InboxList({ items, updates = [], selectedId, onSelect, onReadAll
   return (
     <nav aria-label="Inbox items" className="flex flex-col gap-0.5 pb-1">
       <ListColumnHeader title="Inbox" />
-      <GroupHeading>Needs you</GroupHeading>
+      <ListHeading group>Needs you</ListHeading>
       <NeedsYouGroups items={items} selectedId={selectedId} onSelect={onSelect} loading={loading} failed={failed} sayEmpty={false} />
       <Snoozed selectedId={selectedId} onSelect={onSelect} />
       <RecentlyAnswered />
       <section aria-label="Updates">
         <div className="flex items-center gap-1 pt-1 pr-2">
-          <GroupHeading className="flex-1">Updates</GroupHeading>
+          <ListHeading group className="flex-1">Updates</ListHeading>
           {onReadAll && unread && <Button size="xs" variant="ghost" onClick={onReadAll}>Mark all read</Button>}
           {onClearAll && updates.length > 0 && <Button size="xs" variant="ghost" onClick={onClearAll}>Clear all</Button>}
           {onSettings && <Button size="xs" variant="ghost" onClick={onSettings}>Settings</Button>}
