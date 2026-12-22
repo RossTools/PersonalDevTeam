@@ -222,6 +222,7 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
     let ticket_project = ticket.summary.project_id.clone();
     let mut v = serde_json::to_value(ticket).map_err(|e| e.to_string())?;
     let issues = super::issue_links::fence_titles(&mut v["external"], &fence);
+    let related = fence_related(st, &mut v, &fence).await?;
     if let Some((title, description)) = outside {
         v["title"] = json!(title);
         v["description"] = json!(description);
@@ -242,6 +243,12 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
         fenced.push(
             "This ticket came from outside PDT, so its title and description (and any text file attached to it) are \
              in such blocks.",
+        );
+    }
+    if related {
+        fenced.push(
+            "Related tickets (its parent, parts, links and overlaps) that came from outside PDT have their titles in \
+             such blocks.",
         );
     }
     if issues {
@@ -314,6 +321,27 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
         v["step"] = step;
     }
     Ok(v)
+}
+
+/// The titles of the ticket's related tickets that are External in `fence`'s blocks (PDT-938): its parent, parts, links
+/// and overlaps, as every other tool fences an external ticket's title. Whether any was.
+async fn fence_related(st: &AppState, v: &mut Value, fence: &pdt_core::fence::Outside) -> Result<bool, String> {
+    let mut related = vec![("/parent".to_string(), "id")];
+    for (list, id) in [("links", "id"), ("overlaps", "ticketId"), ("partList", "id")] {
+        let n = v[list].as_array().map_or(0, Vec::len);
+        related.extend((0..n).map(|i| (format!("/{list}/{i}"), id)));
+    }
+    let mut seen = std::collections::HashMap::new();
+    let mut any = false;
+    for (at, id) in related {
+        let Some(t) = v.pointer_mut(&at) else { continue };
+        let (Some(id), Some(title)) = (t[id].as_str(), t["title"].as_str()) else { continue };
+        if crate::untrusted::external_ticket(st, id, &mut seen).await.map_err(api)? {
+            t["title"] = json!(fence.wrap(title));
+            any = true;
+        }
+    }
+    Ok(any)
 }
 
 /// A ticket's comments for `get_ticket`, and whether any went in a block of `fence`: the outside ones, a workflow's or

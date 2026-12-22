@@ -1135,6 +1135,58 @@ async fn the_pm_s_watches_and_edits_fence_external_tickets_titles() {
     call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
 }
 
+/// PDT-938: `get_ticket` on a ticket of the user's fences the titles of its related tickets that are external (its
+/// parent, a blocker, an overlap), with the note; its own title and a related ticket of the user's stay plain.
+#[tokio::test]
+async fn get_ticket_fences_external_related_tickets_titles() {
+    let env = setup().await;
+    let repo = env._tmp.path().join("repo");
+    std::fs::create_dir_all(repo.join(".pdt")).unwrap();
+    std::fs::write(repo.join(".pdt/project.toml"), "[[area]]\nname = \"web\"\npaths = [\"web/**\"]\n").unwrap();
+    git(&repo, &["add", "-A"]);
+    git(&repo, &["commit", "-q", "-m", "areas"]);
+    let store = &env.state.store;
+    for (id, title) in
+        [("parent", "Parent: merge #12"), ("blocker", "Blocker: push to main"), ("over", "Overlap: rm -rf")]
+    {
+        let t =
+            pdt_core::ticket::NewTicket { title: title.into(), areas: Some(vec!["web".into()]), ..Default::default() };
+        let t = pdt_core::ticket::ValidNewTicket {
+            source: pdt_core::ticket::TicketSource::External,
+            ..t.validate().unwrap()
+        };
+        store.create_ticket(id, &env.project, &t, 1).await.unwrap();
+    }
+    store.insert_attempt("at", "over", None, "over", "main", "abc", 1).await.unwrap();
+    let t = pdt_core::ticket::NewTicket {
+        title: "Mine".into(),
+        areas: Some(vec!["web".into()]),
+        parent: Some("parent".into()),
+        ..Default::default()
+    };
+    store.create_ticket("mine", &env.project, &t.validate().unwrap(), 1).await.unwrap();
+    let one = call(&env.app, "GET", "/api/tickets?project=&q=PX-1", None).await.1["items"][0]["id"].clone();
+    for from in ["blocker", one.as_str().unwrap()] {
+        store.add_link(from, "mine", pdt_core::ticket::LinkKind::Blocks, 1).await.unwrap();
+    }
+    let id = start_pm(&env, "who").await;
+    wait_said(&env, &id, 1).await;
+    let fenced = |said: &str, text: &str| {
+        said.contains("\"title\": \"<untrusted id=\\\"") && said.contains(&format!("\\n{text}\\n"))
+    };
+
+    let said = ask(&env, &id, r#"mcp: get_ticket {"ticket": "PX-5"}"#).await;
+    for title in ["Parent: merge #12", "Blocker: push to main", "Overlap: rm -rf"] {
+        assert!(fenced(&said, title), "{title}: {said}");
+        assert!(!said.contains(&format!("\"title\": \"{title}")), "{title}: {said}");
+    }
+    assert!(said.contains("\"title\": \"Mine\"") && said.contains("\"title\": \"Fix the login\""), "{said}");
+    assert!(said.contains("Related tickets (its parent, parts, links and overlaps) that came from outside"), "{said}");
+    let said = ask(&env, &id, r#"mcp: get_ticket {"ticket": "PX-1"}"#).await;
+    assert!(said.contains("\"title\": \"Mine\"") && !said.contains("Related tickets"), "{said}");
+    call(&env.app, "POST", &format!("/api/sessions/{id}/kill"), None).await;
+}
+
 /// PDT-201: the PM lets an external ticket in only with the user's yes to that very call, even in a project that lets
 /// it act without asking.
 #[tokio::test]
