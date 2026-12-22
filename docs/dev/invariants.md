@@ -633,7 +633,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   token as if it kept a local process out, and don't weaken the real boundaries.
 - **The Host guard and owner-only checks cover every route** (pdt-api `host_guard.rs`, `identity_guard.rs`): only
   loopback hosts and the allowed hosts; remote requests carry the owner's Tailscale identity. Hooks
-  (`/api/hooks/*`) authenticate with their own secret instead. Don't add a route outside the guards.
+  (`/api/hooks/*`) authenticate with their own secret instead; their failure limit (`hooks.rs` `HookFailures`) is
+  keyed by caller (the last `X-Forwarded-For`), never by hook name, so one tailnet device can't lock out the genuine
+  sender, and a full map drops its least-refused caller rather than everyone's counts. Don't add a route outside the
+  guards.
 - **A tailnet connection closes when its caller loses access.** The owner check runs once per request, so a
   WebSocket or event stream would outlive a change of owner or remote access turned off. The identity guard ends a
   tailnet caller's `text/event-stream` body itself; a WebSocket handler takes `identity_guard::Revoke` and runs its
@@ -688,8 +691,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **The owner never names a path on a remote instance's disk.** Files and Changes requests name a branch (or none, for
   the remote project's checkout) and paths inside it; the remote instance finds the folder itself
   (`exec::files::place`, through `exec::remote::worktree_of`) and cleans and
-  checks every path again with the Files view's own checks. A remote worktree's `path` on the owner is for display:
-  never read it here, ask `exec::worktree_instance` first.
+  checks every path again with the Files view's own checks. A remote worktree's `path` on the owner is what that
+  instance reported, for display: it may name any folder here. Never check, read, clean or run in it here: take a
+  folder from `Worktree::local_path` or `AttemptInfo::local_worktree` (None for a remote one), or ask
+  `exec::worktree_instance` first and go through the link (a review comment's quoted lines come from its Files route;
+  `submitted`'s pushed check is skipped; a command step's `attempt` folder is refused).
 - **A remote project's checkout stays where it was made.** Every worktree, session row and run of the link is inside
   `exec::checkout_dir`, which is worked out again on each call: `remote_projects` refuses a new folder once
   `has_checkout`, and pairing again carries the replaced link's checkout over (the default folder is keyed by the

@@ -13,6 +13,7 @@ use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::{
     BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, in_scope, parse, parses, ports, schema_of,
 };
+use crate::workflow::engine::{EnabledNode, enabled_nodes};
 use pdt_core::forge::ForgeKind;
 use pdt_core::outside_pr::{AuthorKind, dependabot_grouped, dependabot_semver_update, dependabot_update};
 use pdt_core::pr::PrState;
@@ -161,24 +162,19 @@ async fn watched_repos(st: &AppState) -> BTreeMap<String, Watched> {
     // Host-wide triggers that name their repositories (lower case).
     let mut wanted_repos: BTreeSet<String> = BTreeSet::new();
     let mut every_project = false;
-    for wf in st.store.enabled_workflows().await.unwrap_or_default() {
-        let Ok(Some(doc)) = st.store.workflow_doc(&wf.id, wf.version).await else { continue };
-        for node in doc.nodes.iter().filter(|n| GITHUB_PR_EVENTS.contains(&n.kind.as_str())) {
-            let Ok(c) = st.registry().catalog().current_config(node).and_then(|c| parse::<PullTriggerConfig>(&c))
-            else {
-                continue;
-            };
-            match (wf.scope, &wf.project_id) {
-                (Scope::Project, Some(p)) => {
-                    wanted.insert(p.clone());
-                }
-                (Scope::Host, _) if c.projects.is_empty() && !c.repos.is_empty() => {
-                    wanted_repos.extend(c.repos.iter().map(|r| r.trim().to_ascii_lowercase()));
-                }
-                (Scope::Host, _) if c.projects.is_empty() => every_project = true,
-                (Scope::Host, _) => wanted.extend(c.projects.iter().cloned()),
-                _ => {}
+    for EnabledNode { workflow: wf, config: c, .. } in
+        enabled_nodes::<PullTriggerConfig>(st, GITHUB_PR_EVENTS).await.unwrap_or_default()
+    {
+        match (wf.scope, &wf.project_id) {
+            (Scope::Project, Some(p)) => {
+                wanted.insert(p.clone());
             }
+            (Scope::Host, _) if c.projects.is_empty() && !c.repos.is_empty() => {
+                wanted_repos.extend(c.repos.iter().map(|r| r.trim().to_ascii_lowercase()));
+            }
+            (Scope::Host, _) if c.projects.is_empty() => every_project = true,
+            (Scope::Host, _) => wanted.extend(c.projects.iter().cloned()),
+            _ => {}
         }
     }
     let mut out = BTreeMap::new();

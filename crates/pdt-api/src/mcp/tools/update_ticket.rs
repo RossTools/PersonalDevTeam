@@ -49,7 +49,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                 .patch_ticket_by(&id, &valid, agent_by(st, cx.session).await, now_ms())
                 .await
                 .map_err(|e| api(e.into()))?
-                .ok_or("that ticket no longer exists")?;
+                .ok_or(TICKET_GONE)?;
             let outside = crate::untrusted::Outside::new();
             let title = outside.title(&t.summary.title, t.summary.source);
             Ok(outside.noted(json!({"updated": true, "key": t.summary.key, "title": title, "areas": t.summary.areas})))

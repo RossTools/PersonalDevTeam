@@ -342,7 +342,7 @@ impl McpPool {
         // client instead of replacing it while it is in use.
         let gate = self.starting.lock().unwrap_or_else(|e| e.into_inner()).entry(first.id.clone()).or_default().clone();
         let _started = gate.lock().await;
-        let (conn, secret) = crate::workflow::routes::connection_with_secret(st, name.trim()).await?;
+        let (conn, secret) = crate::connections::connection_with_secret(st, name.trim()).await?;
         if conn.kind != MCP {
             return Err(format!("{} is a {} connection, not {MCP}", conn.name, conn.kind));
         }

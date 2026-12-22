@@ -121,9 +121,7 @@ pub(crate) async fn wait_state(app: &axum::Router, id: &str, want: &[&str]) -> V
     .await
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 async fn http_get(port: u16) -> String {
     http_get_with(port, "x", "").await

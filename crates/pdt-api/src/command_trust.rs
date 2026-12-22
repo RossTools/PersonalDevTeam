@@ -283,10 +283,10 @@ async fn waiting_in_worktrees(
         st.store.list_active_attempts().await?.into_iter().filter(|a| a.project_id == project_id).collect();
     let mut out = Vec::new();
     for wt in st.store.list_worktrees(project_id).await? {
-        let dir = std::path::PathBuf::from(&wt.path);
-        if !dir.is_dir() {
+        // A remote worktree's path is that instance's, not a folder here (PDT-941).
+        let Some(dir) = wt.local_path().filter(|d| d.is_dir()) else {
             continue;
-        }
+        };
         let Ok(config) = crate::runconfig::load_effective(st, project_id, &dir).await else { continue };
         let commands: Vec<ConfigCommand> = command_trust::untrusted(command_trust::of_config(&config), trusted)
             .into_iter()

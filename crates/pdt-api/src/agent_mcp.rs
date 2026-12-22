@@ -176,7 +176,7 @@ pub(crate) async fn names_for(st: &AppState, s: &Session) -> Vec<String> {
 pub(crate) async fn servers_for(st: &AppState, s: &Session) -> Vec<ExtraServer> {
     let mut out: Vec<ExtraServer> = vec![];
     for c in targeted(st, s).await {
-        let own = match crate::workflow::routes::connection_with_secret(st, &c.name).await {
+        let own = match crate::connections::connection_with_secret(st, &c.name).await {
             Ok((_, secret)) => secret,
             Err(e) => {
                 tracing::warn!(session = %s.id, server = %c.name, error = %e, "could not read an MCP server's secret");

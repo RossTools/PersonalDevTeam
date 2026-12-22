@@ -543,9 +543,7 @@ async fn resume_interrupted_skips_a_session_that_cannot_start() {
     state.ptys.shutdown().await;
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 /// Writes a Codex rollout file for a conversation that began `offset_ms` after `base`, as Codex does after a turn.
 fn rollout(codex_home: &Path, id: &str, cwd: &Path, base: i64, offset_ms: i64) {

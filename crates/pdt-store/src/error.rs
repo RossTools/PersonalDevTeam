@@ -28,3 +28,18 @@ impl From<sqlx::Error> for StoreError {
         StoreError::Db(e)
     }
 }
+
+/// A stored value that doesn't read as what it should be: `what` and the value (`ticket stage "nope"`).
+pub(crate) fn corrupt(what: &str, v: impl std::fmt::Debug) -> StoreError {
+    StoreError::Corrupt(format!("{what} {v:?}"))
+}
+
+/// A stored value that doesn't read (or a value that doesn't write), and why (`workflow doc: expected …`).
+pub(crate) fn unreadable(what: &str, e: impl std::fmt::Display) -> StoreError {
+    StoreError::Corrupt(format!("{what}: {e}"))
+}
+
+/// A JSON column read leniently: null when it is empty or not JSON.
+pub(crate) fn json(s: Option<String>) -> serde_json::Value {
+    s.and_then(|s| serde_json::from_str(&s).ok()).unwrap_or(serde_json::Value::Null)
+}

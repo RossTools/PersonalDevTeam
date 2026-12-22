@@ -132,12 +132,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                 data.insert("attachments".into(), json!(attached.iter().map(|a| &a.id).collect::<Vec<_>>()));
             }
             let data = (!data.is_empty()).then_some(Value::Object(data));
-            let e = st
-                .store
-                .add_comment_by(&id, &body, by, data, now_ms())
-                .await
-                .map_err(store)?
-                .ok_or("that ticket no longer exists")?;
+            let e = st.store.add_comment_by(&id, &body, by, data, now_ms()).await.map_err(store)?.ok_or(TICKET_GONE)?;
             let ids: Vec<String> = attached.iter().map(|a| a.id.clone()).collect();
             st.store.set_attachments_event(&ids, &e.id).await.map_err(store)?;
             let key = st.store.get_ticket(&id).await.map_err(store)?.map(|t| t.summary.key);
@@ -442,7 +437,20 @@ pub(crate) async fn add_review_comment(
     let wt = st.store.get_worktree(&wt_id).await.map_err(store)?.ok_or("the attempt's worktree is gone")?;
     let end = c.end_line.unwrap_or(c.line).max(c.line);
     let file = crate::files::clean_path(&c.file).map_err(api)?;
-    let text = commented_text(std::path::PathBuf::from(&wt.path), file.clone()).await?;
+    // A remote worktree's lines are read there, through its Files route: its path names no folder here (PDT-941).
+    let text = match crate::exec::worktree_instance(st, &wt).await.map_err(api)? {
+        Some(i) => {
+            let op = crate::exec::FilesOp::Content { path: file.clone() };
+            match crate::exec::files::<crate::files::FileContent>(st, &i, Some(wt.branch.clone()), op).await {
+                Ok(f) => f.text.unwrap_or_default(),
+                Err(e) => {
+                    tracing::debug!(worktree = %wt.id, error = %e, "could not read the commented lines there");
+                    String::new()
+                }
+            }
+        }
+        None => commented_text(std::path::PathBuf::from(&wt.path), file.clone()).await?,
+    };
     let line_text: String = text
         .lines()
         .skip(usize::try_from(c.line.saturating_sub(1)).unwrap_or(0))

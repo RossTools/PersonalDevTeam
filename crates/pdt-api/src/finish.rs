@@ -17,7 +17,6 @@ use pdt_core::workflow::api::{Run, RunStatus, StepStatus};
 use pdt_store::AttemptInfo;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
 use ts_rs::TS;
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize, TS)]
@@ -203,7 +202,7 @@ pub(crate) async fn plan(st: &AppState, info: &AttemptInfo) -> Result<Plan, ApiE
     }
     let active_runs = runs.iter().filter(|r| r.state.is_active()).count();
     let runs = runs.into_iter().map(|r| r.id).collect();
-    let dirty = match info.worktree_path.clone().map(PathBuf::from) {
+    let dirty = match info.local_worktree() {
         Some(path) => tokio::task::spawn_blocking(move || path.is_dir() && pdt_git::is_dirty(&path).unwrap_or(true))
             .await
             .unwrap_or(true),

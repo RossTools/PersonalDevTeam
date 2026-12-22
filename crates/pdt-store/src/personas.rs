@@ -1,6 +1,7 @@
 //! Personas and their versions. Every save is a new version; a persona row points at its current
 //! one.
 
+use crate::error::{corrupt, unreadable};
 use crate::{Store, StoreError};
 use pdt_core::conversation::PermissionMode;
 use pdt_core::persona::{Persona, PersonaAuthor, PersonaSetup, PersonaVersion};
@@ -15,23 +16,19 @@ const SELECT: &str = "SELECT p.id, p.name, p.role, p.description, p.builtin, p.a
 const VERSION_COLUMNS: &str =
     "persona_id, version, agent, model, instructions, permission_mode, tools, author, note, created_at";
 
-fn corrupt(what: &str, v: &str) -> StoreError {
-    StoreError::Corrupt(format!("unknown persona {what} {v:?}"))
-}
-
 fn to_setup(r: &SqliteRow) -> Result<PersonaSetup, StoreError> {
     let agent: String = r.try_get("agent")?;
     let mode: Option<String> = r.try_get("permission_mode")?;
     let tools: String = r.try_get("tools")?;
     Ok(PersonaSetup {
-        agent: AgentKind::parse_stored(&agent).ok_or_else(|| corrupt("agent", &agent))?,
+        agent: AgentKind::parse_stored(&agent).ok_or_else(|| corrupt("persona agent", &agent))?,
         model: r.try_get("model")?,
         instructions: r.try_get("instructions")?,
         permission_mode: match mode {
-            Some(m) => Some(PermissionMode::parse(&m).ok_or_else(|| corrupt("permission mode", &m))?),
+            Some(m) => Some(PermissionMode::parse(&m).ok_or_else(|| corrupt("persona permission mode", &m))?),
             None => None,
         },
-        tools: serde_json::from_str(&tools).map_err(|e| StoreError::Corrupt(format!("persona tools: {e}")))?,
+        tools: serde_json::from_str(&tools).map_err(|e| unreadable("persona tools", e))?,
     })
 }
 
@@ -56,7 +53,7 @@ fn to_version(r: &SqliteRow) -> Result<PersonaVersion, StoreError> {
         persona_id: r.try_get("persona_id")?,
         version: u32::try_from(r.try_get::<i64, _>("version")?).unwrap_or(0),
         setup: to_setup(r)?,
-        author: PersonaAuthor::parse(&author).ok_or_else(|| corrupt("author", &author))?,
+        author: PersonaAuthor::parse(&author).ok_or_else(|| corrupt("persona author", &author))?,
         note: r.try_get("note")?,
         created_at: r.try_get("created_at")?,
     })
@@ -208,9 +205,7 @@ impl Store {
             .fetch_optional(&self.pool)
             .await?;
         match t.and_then(|(t,)| t) {
-            Some(t) => {
-                serde_json::from_str(&t).map(Some).map_err(|e| StoreError::Corrupt(format!("persona template: {e}")))
-            }
+            Some(t) => serde_json::from_str(&t).map(Some).map_err(|e| unreadable("persona template", e)),
             None => Ok(None),
         }
     }

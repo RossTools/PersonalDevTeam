@@ -48,7 +48,7 @@ async fn find(st: &AppState, open: &[InboxItem], d: &ItemDecision) -> Result<(De
         }
     };
     let ticket_id = item.ticket_id.clone().ok_or("the item has no ticket")?;
-    let t = st.store.get_ticket_summary(&ticket_id).await.map_err(store)?.ok_or("the ticket is gone")?;
+    let t = load_ticket_summary(st, &ticket_id).await?;
     Ok((DecideRow::new(d, &item.id, &ticket_id, &t.key, &t.title), item))
 }
 

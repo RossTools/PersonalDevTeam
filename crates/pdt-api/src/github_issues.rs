@@ -10,6 +10,7 @@ use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::{
     BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, in_scope, parse, ports, schema_of,
 };
+use crate::workflow::engine::{EnabledNode, enabled_nodes};
 use pdt_core::forge::ForgeKind;
 use pdt_core::workflow::api::{LogEvent, NewLogEvent, Scope, Workflow};
 use pdt_core::workflow::cond::Condition;
@@ -117,42 +118,36 @@ async fn watched_repos(st: &AppState) -> BTreeMap<String, Watched> {
     }
     let account = st.forge_account(&ForgeKind::GITHUB).ok();
     let mut out: BTreeMap<String, Watched> = BTreeMap::new();
-    for wf in st.store.enabled_workflows().await.unwrap_or_default() {
-        let Ok(Some(doc)) = st.store.workflow_doc(&wf.id, wf.version).await else { continue };
-        for node in doc.nodes.iter().filter(|n| n.kind == GITHUB_ISSUE_OPENED) {
-            let Ok(c) = st.registry().catalog().current_config(node).and_then(|c| parse::<IssueTriggerConfig>(&c))
-            else {
+    let nodes = enabled_nodes::<IssueTriggerConfig>(st, &[GITHUB_ISSUE_OPENED]).await.unwrap_or_default();
+    for EnabledNode { workflow: wf, config: c, .. } in nodes {
+        let repos: Vec<String> = if !c.repos.is_empty() {
+            c.repos.clone()
+        } else {
+            project_repos
+                .iter()
+                .filter(|(p, _, _)| match wf.scope {
+                    Scope::Project => wf.project_id.as_deref() == Some(p.as_str()),
+                    Scope::Host => true,
+                    Scope::Personal => false,
+                })
+                .filter(|(p, _, _)| c.projects.is_empty() || c.projects.contains(p))
+                .map(|(_, r, _)| r.clone())
+                .collect()
+        };
+        for r in repos {
+            let key = r.to_ascii_lowercase();
+            if out.contains_key(&key) {
                 continue;
-            };
-            let repos: Vec<String> = if !c.repos.is_empty() {
-                c.repos.clone()
-            } else {
-                project_repos
-                    .iter()
-                    .filter(|(p, _, _)| match wf.scope {
-                        Scope::Project => wf.project_id.as_deref() == Some(p.as_str()),
-                        Scope::Host => true,
-                        Scope::Personal => false,
-                    })
-                    .filter(|(p, _, _)| c.projects.is_empty() || c.projects.contains(p))
-                    .map(|(_, r, _)| r.clone())
-                    .collect()
-            };
-            for r in repos {
-                let key = r.to_ascii_lowercase();
-                if out.contains_key(&key) {
-                    continue;
-                }
-                let owner = project_repos.iter().find(|(_, pr, _)| same_repo(pr, &r));
-                let (project, forge) = match owner {
-                    Some((p, _, f)) => (Some(p.clone()), f.clone()),
-                    None => match &account {
-                        Some(a) => (None, a.clone()),
-                        None => continue,
-                    },
-                };
-                out.insert(key, Watched { repo: r, project, forge });
             }
+            let owner = project_repos.iter().find(|(_, pr, _)| same_repo(pr, &r));
+            let (project, forge) = match owner {
+                Some((p, _, f)) => (Some(p.clone()), f.clone()),
+                None => match &account {
+                    Some(a) => (None, a.clone()),
+                    None => continue,
+                },
+            };
+            out.insert(key, Watched { repo: r, project, forge });
         }
     }
     out

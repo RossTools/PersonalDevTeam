@@ -127,8 +127,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
         "link_issue" => {
             let a: LinkIssue = args(a)?;
             let id = resolve_ticket(st, &a.ticket, Some(&cx.session.project_id)).await?;
-            let project =
-                st.store.get_ticket_summary(&id).await.map_err(store)?.ok_or("that ticket no longer exists")?;
+            let project = load_ticket_summary(st, &id).await?;
             confirmable(cx, name, &AskTarget::Ticket(id.clone())).await?;
             let found = recognize_one(st, &project.project_id, &a.issue, a.label.as_deref()).await?;
             let by = agent_by(st, cx.session).await;
@@ -145,7 +144,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
         "unlink_issue" => {
             let a: UnlinkIssue = args(a)?;
             let id = resolve_ticket(st, &a.ticket, Some(&cx.session.project_id)).await?;
-            let t = st.store.get_ticket(&id).await.map_err(store)?.ok_or("that ticket no longer exists")?;
+            let t = load_ticket(st, &id).await?;
             let given = a.issue.trim();
             let issue = t.summary.external.iter().find(|l| l.key.eq_ignore_ascii_case(given) || l.url == given);
             let web = t.web_links.iter().find(|l| l.url == given);

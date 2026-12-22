@@ -72,9 +72,7 @@ fn wait_run_since(port: u16, id: &str, want: &str, since: i64) -> serde_json::Va
     })
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 /// A block of 40 run ports in 20000–29999, below every OS's ephemeral range (Linux starts at 32768), so a
 /// port another test's connection was just handed by the OS never lands in it. No two tests share a block.

@@ -892,7 +892,13 @@ async fn working_dir(cx: &StepCx<'_>, cwd: &str) -> Result<PathBuf, String> {
         "attempt" => {
             let id = cx.run.attempt_id.as_deref().ok_or("the run has no attempt")?;
             let a = st.store.get_attempt(id).await.map_err(crate::workflow::err)?.ok_or("the run's attempt is gone")?;
-            a.worktree_path.map(PathBuf::from).ok_or_else(|| "the attempt has no worktree".into())
+            // A remote attempt's worktree is on that instance; its path names no folder here (PDT-941).
+            if a.instance_id.is_some() {
+                return Err("the attempt's worktree is on a remote instance and a command step runs here: run it in \
+                            scratch or project"
+                    .into());
+            }
+            a.local_worktree().ok_or_else(|| "the attempt has no worktree".into())
         }
         path => Ok(PathBuf::from(path)),
     }

@@ -1,3 +1,4 @@
+use crate::error::{corrupt, unreadable};
 use crate::{Store, StoreError};
 use pdt_core::host::{CredentialPolicy, HostSettings};
 use pdt_core::integration::IntegrationSettings;
@@ -70,15 +71,15 @@ impl Store {
             .fetch_optional(&self.pool)
             .await?;
         let Some((v,)) = row else { return Ok((*self.host_defaults).clone()) };
-        let corrupt = |e: serde_json::Error| StoreError::Corrupt(format!("host settings: {e}"));
+        let bad = |e: serde_json::Error| unreadable("host settings", e);
         // What is stored goes over the profile's defaults: a field it lacks (stored by an older version, or a
         // migration's row of one field) reads as the profile's.
         let mut merged = serde_json::to_value(&*self.host_defaults).expect("host settings serialize");
-        match (serde_json::from_str::<serde_json::Value>(&v).map_err(corrupt)?, &mut merged) {
+        match (serde_json::from_str::<serde_json::Value>(&v).map_err(bad)?, &mut merged) {
             (serde_json::Value::Object(stored), serde_json::Value::Object(m)) => m.extend(stored),
             (other, _) => merged = other,
         }
-        serde_json::from_value(merged).map_err(corrupt)
+        serde_json::from_value(merged).map_err(bad)
     }
 
     pub async fn put_host_settings(&self, s: &HostSettings) -> Result<(), StoreError> {
@@ -220,14 +221,12 @@ impl Store {
         .fetch_one(&self.pool)
         .await?;
         let agent_credentials = match creds {
-            Some(c) => Some(
-                CredentialPolicy::parse(&c).ok_or_else(|| StoreError::Corrupt(format!("credential policy {c:?}")))?,
-            ),
+            Some(c) => Some(CredentialPolicy::parse(&c).ok_or_else(|| corrupt("credential policy", &c))?),
             None => None,
         };
         let agent_permission_mode = mode.as_deref().and_then(pdt_core::conversation::PermissionMode::parse);
         let integrations = serde_json::from_str(&integrations)
-            .map_err(|e| StoreError::Corrupt(format!("integration settings {integrations:?}: {e}")))?;
+            .map_err(|e| unreadable(&format!("integration settings {integrations:?}"), e))?;
         Ok(ProjectSettings {
             run_overrides,
             agent_credentials,
@@ -235,26 +234,22 @@ impl Store {
             merge_via_pr,
             agent_permission_mode,
             policy: ProjectPolicy {
-                merge_by: MergeBy::parse(&merge_by)
-                    .ok_or_else(|| StoreError::Corrupt(format!("merge by {merge_by:?}")))?,
+                merge_by: MergeBy::parse(&merge_by).ok_or_else(|| corrupt("merge by", &merge_by))?,
                 require_approval,
                 max_running_attempts: cap.and_then(|n| u32::try_from(n).ok()),
-                auto_start: AutoStart::parse(&auto)
-                    .ok_or_else(|| StoreError::Corrupt(format!("auto-start {auto:?}")))?,
-                auto_start_order: AutoStartOrder::parse(&order)
-                    .ok_or_else(|| StoreError::Corrupt(format!("auto-start order {order:?}")))?,
+                auto_start: AutoStart::parse(&auto).ok_or_else(|| corrupt("auto-start", &auto))?,
+                auto_start_order: AutoStartOrder::parse(&order).ok_or_else(|| corrupt("auto-start order", &order))?,
                 approval_exempt_labels: serde_json::from_str(&exempt)
-                    .map_err(|_| StoreError::Corrupt(format!("approval-exempt labels {exempt:?}")))?,
+                    .map_err(|_| corrupt("approval-exempt labels", &exempt))?,
                 pm_acts,
                 agent_documents: AgentDocuments::parse(&documents)
-                    .ok_or_else(|| StoreError::Corrupt(format!("agent documents {documents:?}")))?,
+                    .ok_or_else(|| corrupt("agent documents", &documents))?,
                 start_delay_seconds: u32::try_from(start_delay).unwrap_or(0),
                 require_green_ci,
-                triage_approval: TriageApproval::parse(&triage)
-                    .ok_or_else(|| StoreError::Corrupt(format!("triage approval {triage:?}")))?,
+                triage_approval: TriageApproval::parse(&triage).ok_or_else(|| corrupt("triage approval", &triage))?,
                 resolve_conflicts: ResolveConflicts::parse(&resolve)
-                    .ok_or_else(|| StoreError::Corrupt(format!("resolve conflicts {resolve:?}")))?,
-                hot_areas: serde_json::from_str(&hot).map_err(|_| StoreError::Corrupt(format!("hot areas {hot:?}")))?,
+                    .ok_or_else(|| corrupt("resolve conflicts", &resolve))?,
+                hot_areas: serde_json::from_str(&hot).map_err(|_| corrupt("hot areas", &hot))?,
                 untagged_alongside_hot: untagged,
             },
             integrations,
@@ -319,7 +314,7 @@ impl Store {
             .await?;
         match row {
             None => Ok(Default::default()),
-            Some((v,)) => serde_json::from_str(&v).map_err(|e| StoreError::Corrupt(format!("storage settings: {e}"))),
+            Some((v,)) => serde_json::from_str(&v).map_err(|e| unreadable("storage settings", e)),
         }
     }
 
@@ -347,7 +342,7 @@ impl Store {
             .await?;
         match row {
             None => Ok(Default::default()),
-            Some((v,)) => serde_json::from_str(&v).map_err(|e| StoreError::Corrupt(format!("board settings: {e}"))),
+            Some((v,)) => serde_json::from_str(&v).map_err(|e| unreadable("board settings", e)),
         }
     }
 
@@ -380,7 +375,7 @@ impl Store {
             .await?;
         match row {
             None => Ok(Default::default()),
-            Some((v,)) => serde_json::from_str(&v).map_err(|e| StoreError::Corrupt(format!("branch names: {e}"))),
+            Some((v,)) => serde_json::from_str(&v).map_err(|e| unreadable("branch names", e)),
         }
     }
 

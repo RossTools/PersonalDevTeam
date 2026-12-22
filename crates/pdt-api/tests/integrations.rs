@@ -867,13 +867,23 @@ async fn a_webhook_needs_its_secret_and_starts_its_workflows() {
     assert!(t["headers"].get("authorization").is_none());
     assert!(runs(&env, &other).await.is_empty(), "another hook's workflow");
 
-    // Guessing the secret: after ten refusals (three above) a name refuses even the right secret for the rest of the
-    // minute.
+    // Guessing the secret: after ten refusals (three above, from this machine) a caller is refused even the right
+    // secret for the rest of the minute.
     for _ in 0..7 {
         assert_eq!(post_hook(&env, "deploys", &[("authorization", "Bearer guess")], "{}").await.0, refused.0);
     }
     let (s, e) = post_hook(&env, "deploys", &[("authorization", "Bearer s3cret")], "{}").await;
     assert_eq!((s, e["code"].as_str()), (StatusCode::TOO_MANY_REQUESTS, Some("too_many_failures")));
+    // Another device hammering the name, and guessing names, locks out only itself (PDT-940).
+    for i in 0..12 {
+        let name = if i % 2 == 0 { "deploys".to_string() } else { format!("guess{i}") };
+        post_hook(&env, &name, &[("authorization", "Bearer guess"), ("x-forwarded-for", "100.64.0.66")], "{}").await;
+    }
+    let bad = [("authorization", "Bearer s3cret"), ("x-forwarded-for", "100.64.0.66")];
+    assert_eq!(post_hook(&env, "deploys", &bad, "{}").await.0, StatusCode::TOO_MANY_REQUESTS);
+    let signed = [("authorization", "Bearer s3cret"), ("x-forwarded-for", "100.64.0.9"), ("x-github-delivery", "d2")];
+    let (s, e) = post_hook(&env, "deploys", &signed, "{}").await;
+    assert_eq!(s, StatusCode::ACCEPTED, "the genuine sender still gets through: {e}");
 }
 
 // ---- GitHub issues ----

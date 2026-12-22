@@ -17,7 +17,7 @@ pub async fn forget_retired_connections(st: &AppState) {
     let retired: Vec<_> = all.into_iter().filter(|c| RETIRED_CONNECTION_KINDS.contains(&c.kind.as_str())).collect();
     let mut names = Vec::new();
     for c in &retired {
-        let (secrets, account) = (st.secrets.clone(), crate::workflow::routes::secret_account(&c.id));
+        let (secrets, account) = (st.secrets.clone(), crate::connections::secret_account(&c.id));
         match tokio::task::spawn_blocking(move || secrets.delete(&account)).await {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {

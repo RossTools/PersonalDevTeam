@@ -86,22 +86,15 @@ pub(crate) async fn admit_waiting(st: &AppState) {
 /// Whether an enabled workflow for the project has a trigger on `event_type` (e.g. `attempt.started`: the pipeline's
 /// Coder step starts its own agent when a ticket starts).
 pub(crate) async fn workflow_listens(st: &AppState, project_id: &str, event_type: &str) -> bool {
-    for wf in st.store.enabled_workflows().await.unwrap_or_default() {
+    let enabled = crate::workflow::engine::enabled_with_docs(st).await.unwrap_or_default();
+    enabled.iter().any(|(wf, doc)| {
         let applies = match wf.scope {
             Scope::Project => wf.project_id.as_deref() == Some(project_id),
             Scope::Host => true,
             Scope::Personal => false,
         };
-        if !applies {
-            continue;
-        }
-        if let Ok(Some(doc)) = st.store.workflow_doc(&wf.id, wf.version).await
-            && doc.nodes.iter().any(|n| n.kind == event_type)
-        {
-            return true;
-        }
-    }
-    false
+        applies && doc.nodes.iter().any(|n| n.kind == event_type)
+    })
 }
 
 /// What the pickup watch saw on its last pass.

@@ -5,7 +5,7 @@
 //! could not be logged is left out of the record, so the next look tries it again.
 
 use crate::routes::{AppState, now_ms};
-use crate::workflow::catalog::parse;
+use crate::workflow::engine::{EnabledNode, enabled_nodes};
 use crate::workflow::nodes::trigger::TriggerConfig;
 use pdt_core::release::notes_summary;
 use pdt_core::workflow::api::{NewLogEvent, Scope};
@@ -20,19 +20,15 @@ fn baseline_key(project_id: &str) -> String {
 /// The projects enabled `release.published` triggers cover.
 async fn watched_projects(st: &AppState, all: &[String]) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
-    for wf in st.store.enabled_workflows().await.unwrap_or_default() {
-        let Ok(Some(doc)) = st.store.workflow_doc(&wf.id, wf.version).await else { continue };
-        for node in doc.nodes.iter().filter(|n| n.kind == RELEASE_PUBLISHED) {
-            let Ok(c) = st.registry().catalog().current_config(node).and_then(|c| parse::<TriggerConfig>(&c)) else {
-                continue;
-            };
-            let covered = all.iter().filter(|p| match wf.scope {
-                Scope::Project => wf.project_id.as_deref() == Some(p.as_str()),
-                Scope::Host => true,
-                Scope::Personal => false,
-            });
-            out.extend(covered.filter(|p| c.projects.is_empty() || c.projects.contains(p)).cloned());
-        }
+    for EnabledNode { workflow: wf, config: c, .. } in
+        enabled_nodes::<TriggerConfig>(st, &[RELEASE_PUBLISHED]).await.unwrap_or_default()
+    {
+        let covered = all.iter().filter(|p| match wf.scope {
+            Scope::Project => wf.project_id.as_deref() == Some(p.as_str()),
+            Scope::Host => true,
+            Scope::Personal => false,
+        });
+        out.extend(covered.filter(|p| c.projects.is_empty() || c.projects.contains(p)).cloned());
     }
     out
 }

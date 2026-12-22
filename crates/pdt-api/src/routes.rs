@@ -35,7 +35,7 @@ pub struct AppState {
     /// Minimum gap between two fresh Codex launches in one folder. Codex's conversations are matched to sessions by
     /// start time, so launches this close together would be ambiguous.
     pub codex_spawn_spacing: std::time::Duration,
-    /// Refused webhook requests per hook name, to slow guessing a secret.
+    /// Refused webhook requests per caller, to slow guessing a secret.
     pub(crate) hook_failures: std::sync::Arc<crate::hooks::HookFailures>,
     /// Set when pdtd starts shutting down, so a background auto-resume stops launching sessions.
     pub shutting_down: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -420,9 +420,7 @@ pub(crate) async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + '
     tokio::task::spawn_blocking(f).await.map_err(ApiError::internal)
 }
 
-pub fn now_ms() -> i64 {
-    jiff::Timestamp::now().as_millisecond()
-}
+pub use pdt_core::now_ms;
 
 #[derive(Debug, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -468,6 +466,7 @@ pub fn router(state: AppState, web_dir: Option<PathBuf>) -> Router {
         .merge(crate::bug_reports::router())
         .merge(crate::checks::router())
         .merge(crate::command_trust::router())
+        .merge(crate::connections::router())
         .merge(crate::conversations::router())
         .merge(crate::documents::routes::router())
         .merge(crate::files::router())
