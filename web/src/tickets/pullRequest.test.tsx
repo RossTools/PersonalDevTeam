@@ -7,6 +7,8 @@ import { fullText, renderWithQuery, stubApi } from '../test-utils';
 import { BoardCard } from './Board';
 import { event, project, summary, ticket } from './fixtures';
 import { eventTitle } from './model';
+import { inboxKeys } from '../inbox/queries';
+import { ticketKeys } from './queries';
 import { PrDetails, prSummary } from './PullRequest';
 import { TicketView } from './TicketView';
 
@@ -122,7 +124,7 @@ describe('pull request status', () => {
   it('shows a local change request (PDT-178) with its CI log on this origin', () => {
     const log = 'http://127.0.0.1:7420/api/local-ci/runs/7/log';
     const ci: CiStatus = { state: 'failed', url: log, runs: [{ provider: 'local', id: '7', attempt: 1, name: 'ci', state: 'failed', url: log, failedJobs: ['cargo test'] }] };
-    render(<PrDetails pr={pr({ local: true, number: 3, url: log, ci })} />);
+    renderWithQuery(<PrDetails pr={pr({ local: true, number: 3, url: log, ci })} />);
     expect(screen.getByRole('link', { name: /Change #3/ })).toHaveAttribute('href', '/api/local-ci/runs/7/log');
     expect(screen.getByText(/Merges when CI passes/)).toBeInTheDocument();
     expect(screen.getByText(/Failed: cargo test/)).toBeInTheDocument();
@@ -133,11 +135,16 @@ describe('pull request status', () => {
     const calls = stubApi({ 'POST /api/local-ci/runs/7/rerun': null, 'POST /api/local-ci/runs/8/stop': null });
     const log = (id: string) => `http://127.0.0.1:7420/api/local-ci/runs/${id}/log`;
     const ci = (id: string, state: CiStatus['state']): CiStatus => ({ state, url: log(id), runs: [{ provider: 'local', id, attempt: 1, name: 'ci', state, url: log(id), failedJobs: [] }] });
-    const { rerender } = render(<PrDetails pr={pr({ local: true, ci: ci('7', 'failed') })} />);
+    const { rerender, qc } = renderWithQuery(<PrDetails pr={pr({ local: true, ci: ci('7', 'failed') })} ticketId="t1" />);
+    qc.setQueryData(ticketKeys.one('t1'), {});
+    qc.setQueryData(inboxKeys.ci('i1'), {});
     expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Re-run' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/local-ci/runs/7/rerun')).toBe(true));
-    rerender(<PrDetails pr={pr({ local: true, ci: ci('8', 'running') })} />);
+    // The ticket and the Inbox's CI lines read it again at once (PDT-949).
+    await waitFor(() => expect(qc.getQueryState(ticketKeys.one('t1'))?.isInvalidated).toBe(true));
+    expect(qc.getQueryState(inboxKeys.ci('i1'))?.isInvalidated).toBe(true);
+    rerender(<PrDetails pr={pr({ local: true, ci: ci('8', 'running') })} ticketId="t1" />);
     expect(screen.queryByRole('button', { name: 'Re-run' })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/local-ci/runs/8/stop')).toBe(true));

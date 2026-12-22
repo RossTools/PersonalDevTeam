@@ -2,7 +2,8 @@ import { act, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Todo } from '../api/gen/Todo';
 import { renderWithQuery, stubApi } from '../test-utils';
-import { TODOS_KEY, useTodoActions, useTodos } from './useTodos';
+import { todoKeys } from './queries';
+import { useTodoActions, useTodos } from './useTodos';
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -30,7 +31,7 @@ it('a poll already on its way when a todo is ticked does not untick it', async (
   const { qc } = renderWithQuery(<List onActions={(a) => { actions = a; }} />);
   await screen.findByText('Todo a:open');
 
-  void qc.refetchQueries({ queryKey: TODOS_KEY });
+  void qc.refetchQueries({ queryKey: todoKeys.all });
   await waitFor(() => expect(gets).toBe(2));
   await act(async () => { void actions.patch('a', { done: true }); });
   await screen.findByText('Todo a:done');

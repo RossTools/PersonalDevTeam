@@ -3,6 +3,7 @@ import { keepPreviousData, useQuery, type QueryClient } from '@tanstack/react-qu
 import { api, ApiError } from '../api/client';
 import type { DocumentFilter } from '../api/gen/DocumentFilter';
 import type { DocumentKind } from '../api/gen/DocumentKind';
+import type { FoundFiles } from '../api/gen/FoundFiles';
 import type { ProviderInfo } from '../api/gen/ProviderInfo';
 import { routePath } from '../shell/route';
 import { navigate } from '../shell/router';
@@ -20,6 +21,8 @@ export const documentKeys = {
   charts: (id: string) => ['documents', 'charts', id] as const,
   version: (id: string) => ['documents', 'version', id] as const,
   providers: (project: string | null) => ['documents', 'providers', project] as const,
+  /** Every provider's searches, and one provider's. */
+  providerSearches: (provider?: string) => ['documents', 'provider-files', ...(provider === undefined ? [] : [provider])] as const,
   /** A provider's files a search finds (read from the provider). */
   providerFiles: (provider: string | null, q: string) => ['documents', 'provider-files', provider, q] as const,
   /** Every session's documents beside it. */
@@ -80,13 +83,30 @@ export const providerLabel = (providers: ProviderInfo[] | undefined, id: string)
 
 /**
  * After a write to documents (made, imported, renamed, deleted, linked or unlinked): the lists, the panels beside
- * sessions and the documents it touched. Never their content, versions or a provider's search: those read the provider,
- * and none of these writes changes what a document says.
+ * sessions and the documents it touched. Never their content or versions: those read the provider, and none of these
+ * writes changes what a document says. A provider's searches are only marked stale (their "In PDT" and "On this ticket"
+ * may have changed, PDT-949): the Import dialog searches again when it next opens, not now.
  */
 export function invalidateDocuments(qc: QueryClient, ids: string[] = []) {
   void qc.invalidateQueries({ queryKey: documentKeys.lists });
   void qc.invalidateQueries({ queryKey: documentKeys.besides });
+  void qc.invalidateQueries({ queryKey: documentKeys.providerSearches(), refetchType: 'none' });
   for (const id of ids) void qc.invalidateQueries({ queryKey: documentKeys.one(id) });
+}
+
+/**
+ * After importing a provider's file (`reference`) as `documentId`, onto `ticketId` when there is one: every search of
+ * that provider that found it shows it in PDT, and on the ticket, at once (PDT-949).
+ */
+export function markImported(qc: QueryClient, provider: string, reference: string, documentId: string, ticketId: string | null) {
+  qc.setQueriesData<FoundFiles>({ queryKey: documentKeys.providerSearches(provider) }, (found) => found && {
+    ...found,
+    files: found.files.map((f) => f.reference !== reference ? f : {
+      ...f,
+      documentId,
+      ticketIds: ticketId && !f.ticketIds.includes(ticketId) ? [...f.ticketIds, ticketId] : f.ticketIds,
+    }),
+  });
 }
 
 /** Shows a document in the Documents view. */

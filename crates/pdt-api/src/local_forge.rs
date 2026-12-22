@@ -1368,13 +1368,23 @@ async fn rerun_run(st: &AppState, id: i64) -> Result<LocalCiRun, ApiError> {
 /// `POST /api/local-ci/runs/{id}/stop`: stops a running or queued CI run ([`stop_run`]).
 pub(crate) async fn stop(State(st): State<AppState>, ApiPath(id): ApiPath<i64>) -> Result<StatusCode, ApiError> {
     stop_run(&st.store, &st.local_ci, &st.data_dir.join("local-ci"), id).await?;
+    forget_inbox_ci(&st.store, id).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// `POST /api/local-ci/runs/{id}/rerun`: runs CI again on the head ([`rerun_run`]).
 pub(crate) async fn rerun(State(st): State<AppState>, ApiPath(id): ApiPath<i64>) -> Result<StatusCode, ApiError> {
     rerun_run(&st, id).await?;
+    forget_inbox_ci(&st.store, id).await;
     Ok(StatusCode::NO_CONTENT)
+}
+
+/// After a Stop or Re-run of run `id`: the Inbox reads its branch's CI again rather than a kept read (PDT-949).
+async fn forget_inbox_ci(store: &Store, id: i64) {
+    let Ok(Some(run)) = store.local_ci_run(id).await else { return };
+    if let Ok(Some(c)) = store.local_change_by_id(run.change_id).await {
+        crate::inbox_ci::forget(&c.branch);
+    }
 }
 
 /// How many CI logs each change request keeps (its newest runs').

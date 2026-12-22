@@ -6,14 +6,13 @@ import { Button, MenuButton, type MenuEntry } from '@ui';
 import { api } from '../api/client';
 import type { BoardSettings } from '../api/gen/BoardSettings';
 import { runAction } from '../common/useAction';
+import { ticketKeys } from './queries';
 
 export const DAY_MS = 24 * 60 * 60 * 1000;
 /** The Done windows the board offers, in days (pdt-core `board::DONE_WINDOW_DAYS`). */
 const DONE_WINDOWS = [1, 3, 7, 14, 30];
 /** A project's Done window until it picks one, and the window of the board across all projects. */
 export const DEFAULT_DONE_DAYS = 14;
-
-const boardKey = (projectId: string | null) => ['board-settings', projectId] as const;
 
 export function doneWindowLabel(days: number): string {
   return days === 1 ? 'Last day' : `Last ${days} days`;
@@ -22,7 +21,7 @@ export function doneWindowLabel(days: number): string {
 /** The project's Done window in days (the default until it has loaded, and for all projects). */
 export function useDoneWindow(projectId: string | null): number {
   const q = useQuery({
-    queryKey: boardKey(projectId),
+    queryKey: ticketKeys.boardSettings(projectId),
     queryFn: () => api.boardSettings(projectId!),
     enabled: !!projectId,
     staleTime: Infinity,
@@ -36,7 +35,7 @@ export function BoardViewMenu({ projectId, compact }: { projectId: string; compa
   const days = useDoneWindow(projectId);
   const save = (d: number) => void runAction(async () => {
     const s = await api.saveBoardSettings(projectId, { doneWindowDays: d });
-    qc.setQueryData<BoardSettings>(boardKey(projectId), s);
+    qc.setQueryData<BoardSettings>(ticketKeys.boardSettings(projectId), s);
   });
   const entries = (): MenuEntry[] => [
     { heading: 'Done shows' },

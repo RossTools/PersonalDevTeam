@@ -18,6 +18,10 @@ export const hostKeys = {
   folders: ['host-folders'] as const,
   folder: (path: string, nearest: boolean, hidden: boolean) => ['host-folders', path, nearest, hidden] as const,
   agentCapabilities: (agent: AgentKind) => ['agent-capabilities', agent] as const,
+  /** The built-in workflows' settings: Agents' stuck agents, Updates' installing, Storage's cleanup. */
+  stuckAgents: ['stuck-agents'] as const,
+  installUpdates: ['install-updates'] as const,
+  storageCleanup: ['storage-cleanup'] as const,
 };
 
 /**

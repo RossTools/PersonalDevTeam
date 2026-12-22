@@ -3,6 +3,9 @@ import { useQuery, type QueryClient } from '@tanstack/react-query';
 import { api } from '../api/client';
 import { POLL } from '../common/poll';
 import type { WorkflowDetail } from '../api/gen/WorkflowDetail';
+import { hostKeys } from '../host/queries';
+import { NOTIFICATION_RULES } from '../notifications/queries';
+import { pmKeys } from '../pm/queries';
 
 export const workflowKeys = {
   all: ['workflows'] as const,
@@ -42,14 +45,15 @@ export function useWorkflowRun(runId: string | null, { followFinished = true }: 
 
 /**
  * The Settings sections that show a built-in workflow: whether it is on and whether it is customized (Settings →
- * Agents, Notifications, Updates, Storage, PM).
+ * Agents, Notifications, Updates, Storage, PM). Each key is its area's; read when called, since notifications/queries
+ * imports this module.
  */
-const BUILTIN_VIEWS = [['stuck-agents'], ['notifications', 'rules'], ['install-updates'], ['storage-cleanup'], ['pm-checkpoint']];
+const builtinViews = () => [hostKeys.stuckAgents, NOTIFICATION_RULES, hostKeys.installUpdates, hostKeys.storageCleanup, pmKeys.checkpoint];
 
 /** After a workflow is made, saved, copied or deleted: the list and the Settings sections that show a built-in. */
 export function invalidateWorkflows(qc: QueryClient) {
   void qc.invalidateQueries({ queryKey: workflowKeys.all });
-  for (const queryKey of BUILTIN_VIEWS) void qc.invalidateQueries({ queryKey });
+  for (const queryKey of builtinViews()) void qc.invalidateQueries({ queryKey });
 }
 
 /**

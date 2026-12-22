@@ -10,6 +10,10 @@ export const pmKeys = {
   one: (id: string | null) => ['pm', 'one', id] as const,
   /** Every query of notes: a write to one refreshes the lists and the note alike. */
   notes: ['pm-notes'] as const,
+  /** Every list of notes (a saved note is put in its own query directly). */
+  notesLists: ['pm-notes', 'list'] as const,
   notesList: (whose: Whose, q: string, limit: number) => ['pm-notes', 'list', whose, q, limit] as const,
   note: (id: string | null) => ['pm-notes', 'one', id] as const,
+  /** The built-in PM checkpoint's settings (Settings → PM). */
+  checkpoint: ['pm-checkpoint'] as const,
 };

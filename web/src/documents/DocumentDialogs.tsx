@@ -24,7 +24,7 @@ import { useSignInAccounts } from '../plugins/AccountSignIn';
 import { pickFiles } from './picker';
 import { useProjects } from '../projects/queries';
 import { KindIcon } from './KindIcon';
-import { KIND_LABEL, documentKeys, invalidateDocuments, useDocumentProviders, useDocuments } from './queries';
+import { KIND_LABEL, documentKeys, invalidateDocuments, markImported, useDocumentProviders, useDocuments } from './queries';
 
 const KINDS: { value: DocumentKind; label: string }[] = [
   { value: 'doc', label: 'Doc' },
@@ -254,6 +254,7 @@ export function ImportDocumentDialog({ projectId = null, ticket, onClose, onImpo
     setImporting(reference);
     try {
       const d = await importOne(chosen, reference);
+      markImported(qc, chosen, reference, d.id, ticket?.id ?? null);
       invalidateDocuments(qc);
       onImported(d);
     } finally {
@@ -267,7 +268,10 @@ export function ImportDocumentDialog({ projectId = null, ticket, onClose, onImpo
     try {
       const picked = await pickFiles(picker.module, connectionId);
       let last: Document | null = null;
-      for (const reference of picked) last = await importOne(chosen, reference);
+      for (const reference of picked) {
+        last = await importOne(chosen, reference);
+        markImported(qc, chosen, reference, last.id, ticket?.id ?? null);
+      }
       invalidateDocuments(qc);
       if (last) onImported(last);
     } finally {

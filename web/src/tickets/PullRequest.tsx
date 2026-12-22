@@ -1,5 +1,6 @@
 // An attempt's pull request on its forge (PDT-25), or its change request on the local forge (PDT-178): the board card's
 // one-badge summary and the ticket's PR details.
+import { useQueryClient } from '@tanstack/react-query';
 import { GitPullRequest, TriangleAlert } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import { Badge, Button, Link, RelativeTime, relativeTime, useNow, type BadgeTone } from '@ui';
@@ -10,6 +11,8 @@ import type { CiState } from '../api/gen/CiState';
 import type { CiStatus } from '../api/gen/CiStatus';
 import type { MergeUpdateStatus } from '../api/gen/MergeUpdateStatus';
 import type { PullRequestStatus } from '../api/gen/PullRequestStatus';
+import { inboxKeys } from '../inbox/queries';
+import { invalidateTickets } from './queries';
 
 export const CI_LABEL: Record<CiState, string> = {
   passed: 'CI passed', failed: 'CI failed', running: 'CI running', queued: 'CI queued', cancelled: 'CI cancelled',
@@ -106,10 +109,12 @@ export function PrBadge({ pr, attemptMerged = false, mergeUpdate = null }: {
 
 /**
  * The ticket's PR: a link to it, then its state (CI, conflict, auto-merge, merge queue, an update with its base) and what
- * failed. `queueName` is what the project's forge calls its merge queue; `mergeUpdate` the attempt's.
+ * failed. `queueName` is what the project's forge calls its merge queue; `mergeUpdate` the attempt's; `ticketId` the
+ * ticket it is of, refreshed after a local CI Stop or Re-run.
  */
-export function PrDetails({ pr, attemptMerged = false, queueName = 'merge queue', mergeUpdate = null, className }: {
-  pr: PullRequestStatus; attemptMerged?: boolean; queueName?: string; mergeUpdate?: MergeUpdateStatus | null; className?: string;
+export function PrDetails({ pr, attemptMerged = false, queueName = 'merge queue', mergeUpdate = null, ticketId = null, className }: {
+  pr: PullRequestStatus; attemptMerged?: boolean; queueName?: string; mergeUpdate?: MergeUpdateStatus | null;
+  ticketId?: string | null; className?: string;
 }) {
   const Queue = capitalize(queueName);
   const jobs = failedJobs(pr.ci);
@@ -147,7 +152,7 @@ export function PrDetails({ pr, attemptMerged = false, queueName = 'merge queue'
         <p className="text-meta text-muted-foreground">
           {jobs.length > 0 && <>Failed: {jobs.join(', ')} · </>}
           <Link href={prHref(pr, pr.ci.url)} external>{pr.local ? 'Log' : 'Run'}</Link>
-          {pr.local && <LocalCiActions ci={pr.ci} />}
+          {pr.local && <LocalCiActions ci={pr.ci} ticketId={ticketId} />}
         </p>
       )}
       {open && pr.queueCi && (pr.inMergeQueue || queueFailed(pr)) && (
@@ -161,11 +166,19 @@ export function PrDetails({ pr, attemptMerged = false, queueName = 'merge queue'
   );
 }
 
-/** Stop a running local CI run, or run CI on the head again (the local forge's CI, PDT-921). */
-function LocalCiActions({ ci }: { ci: CiStatus }) {
+/**
+ * Stop a running local CI run, or run CI on the head again (the local forge's CI, PDT-921). Either refreshes the ticket
+ * and the Inbox's CI lines (PDT-949).
+ */
+function LocalCiActions({ ci, ticketId }: { ci: CiStatus; ticketId: string | null }) {
+  const qc = useQueryClient();
   const run = ci.runs.find((r) => r.provider === 'local');
-  const [stop, stopping] = useAction((id: string) => api.stopLocalCi(id), { success: 'CI stopped' });
-  const [rerun, rerunning] = useAction((id: string) => api.rerunLocalCi(id), { success: 'CI runs again' });
+  const refresh = () => {
+    invalidateTickets(qc, ticketId ? [ticketId] : []);
+    void qc.invalidateQueries({ queryKey: inboxKeys.all });
+  };
+  const [stop, stopping] = useAction((id: string) => api.stopLocalCi(id).then(refresh), { success: 'CI stopped' });
+  const [rerun, rerunning] = useAction((id: string) => api.rerunLocalCi(id).then(refresh), { success: 'CI runs again' });
   if (!run) return null;
   const running = run.state === 'running' || run.state === 'queued';
   return running ? (

@@ -51,9 +51,18 @@ struct GateCi {
     project_id: Option<String>,
 }
 
-fn kept() -> &'static Mutex<HashMap<String, (Instant, InboxCi)>> {
-    static KEPT: std::sync::OnceLock<Mutex<HashMap<String, (Instant, InboxCi)>>> = std::sync::OnceLock::new();
+/// A kept read: when, the branch it is of, and what it said.
+type Kept = (Instant, String, InboxCi);
+
+fn kept() -> &'static Mutex<HashMap<String, Kept>> {
+    static KEPT: std::sync::OnceLock<Mutex<HashMap<String, Kept>>> = std::sync::OnceLock::new();
     KEPT.get_or_init(Default::default)
+}
+
+/// Drops the kept reads of `branch`'s CI (PDT-949): after the user stops or re-runs it, the Inbox reads it again at
+/// once rather than showing the old state for up to [`KEEP`].
+pub(crate) fn forget(branch: &str) {
+    kept().lock().unwrap_or_else(|e| e.into_inner()).retain(|_, (_, b, _)| b != branch);
 }
 
 async fn read(st: &AppState, g: &GateCi) -> InboxCi {
@@ -86,18 +95,35 @@ async fn ci(State(st): State<AppState>, ApiPath(id): ApiPath<String>) -> Result<
         .get("ci")
         .and_then(|c| serde_json::from_value(c.clone()).ok())
         .ok_or_else(|| ApiError::invalid("this item shows no pull request's CI"))?;
-    let fresh = |(at, _): &(Instant, InboxCi)| at.elapsed() < KEEP;
-    if let Some((_, c)) = kept().lock().unwrap_or_else(|e| e.into_inner()).get(&id).filter(|k| fresh(k)) {
+    let fresh = |(at, ..): &Kept| at.elapsed() < KEEP;
+    if let Some((_, _, c)) = kept().lock().unwrap_or_else(|e| e.into_inner()).get(&id).filter(|k| fresh(k)) {
         return Ok(Json(c.clone()));
     }
     let c = read(&st, &g).await;
     let mut k = kept().lock().unwrap_or_else(|e| e.into_inner());
     k.retain(|_, v| fresh(v));
-    k.insert(id, (Instant::now(), c.clone()));
+    k.insert(id, (Instant::now(), g.branch, c.clone()));
     Ok(Json(c))
 }
 
 /// This module's API routes; `routes::router` merges them under `/api`.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
     axum::Router::new().route("/inbox/{id}/ci", axum::routing::get(ci))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn forgetting_a_branch_drops_only_its_reads() {
+        let mut k = kept().lock().unwrap();
+        k.insert("pdt-949-a".into(), (Instant::now(), "pdt-949/one".into(), InboxCi::default()));
+        k.insert("pdt-949-b".into(), (Instant::now(), "pdt-949/two".into(), InboxCi::default()));
+        drop(k);
+        forget("pdt-949/one");
+        let k = kept().lock().unwrap();
+        assert!(!k.contains_key("pdt-949-a"));
+        assert!(k.contains_key("pdt-949-b"));
+    }
 }
