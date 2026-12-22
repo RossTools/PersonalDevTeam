@@ -86,6 +86,7 @@ Each worktree has its own `target/`, so its size multiplies by the number of wor
 | Port 7420, or a bare random port | Ports PDT picks for runs come from a block claimed with `test-support/port_blocks.rs` (one range per test crate, listed in that file) |
 | The real data folders (`pdt`, `pdt-dev`) | A temp folder, as `PDT_DATA_DIR` |
 | The OS keychain | `PDT_SECRET_STORE=memory` |
+| The OS trash | A test state's deleted local documents go to `deleted documents` in its data folder; only pdtd sets the OS trash (`LocalProvider::set_trash`) |
 | Tailscale | `PDT_TAILSCALE_BIN` pointing at `fake-tailscale` (`crates/pdt-tailscale/src/bin`) or a missing file |
 | GitHub, GitLab | `PDT_GITHUB_OFFLINE=1` (takes every forge offline), `GithubApi::offline()`, recorded answers (`pdt_forge::transport::testing::Recorded`), or `FakeForge` (`crates/pdt-forge`) |
 | Real agents | `fake-agent` (`crates/pdt-api/src/bin/fake-agent`: Claude, Codex app-server and ACP); `PDT_CLAUDE_PROGRAM`, `PDT_CODEX_PROGRAM`, `PDT_DEVIN_PROGRAM` name the program; `PDT_ACP_PROGRAM` every ACP agent's (a missing path turns them off) |

@@ -120,6 +120,41 @@ struct Files {
     known: Mutex<HashMap<String, Seen>>,
     /// Per doc: held while its file is read and remembered or written, so those don't interleave.
     doc_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Where a deleted document's files go ([`LocalProvider::set_trash`]); none (a bare `Files`) refuses deletes.
+    trash: Mutex<Option<Trash>>,
+}
+
+/// Moves a deleted document's files (its file, and a doc's images folder) somewhere they can be got back from, never
+/// deleting them for good (PDT-971): pdtd's is the OS trash ([`os_trash`]); a test state's a folder in its data
+/// folder ([`folder_trash`]), so tests never fill the machine's trash.
+pub type Trash = Arc<dyn Fn(&[PathBuf]) -> std::io::Result<()> + Send + Sync>;
+
+/// The OS trash (the Trash, the Recycle Bin, the freedesktop trash), where the user can put a deleted file back.
+pub fn os_trash(paths: &[PathBuf]) -> std::io::Result<()> {
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    // Finder's way asks for permission to script Finder and plays its sound; the file manager's does neither.
+    #[cfg(target_os = "macos")]
+    trash::macos::TrashContextExtMacos::set_delete_method(&mut ctx, trash::macos::DeleteMethod::NsFileManager);
+    ctx.delete_all(paths).map_err(std::io::Error::other)
+}
+
+/// Moves deleted files into `folder` (made when needed), each under a name not taken there yet.
+pub fn folder_trash(folder: PathBuf) -> Trash {
+    Arc::new(move |paths: &[PathBuf]| {
+        std::fs::create_dir_all(&folder)?;
+        for p in paths {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut to = folder.join(&name);
+            let mut n = 2;
+            while to.exists() {
+                to = folder.join(format!("{n} {name}"));
+                n += 1;
+            }
+            std::fs::rename(p, &to)?;
+        }
+        Ok(())
+    })
 }
 
 /// A file's version as PDT last saw it, and its modified time and length then.
@@ -440,6 +475,10 @@ impl Files {
             DocumentKind::Doc => {
                 let doc = self.doc_lock(reference);
                 let _held = lock(&doc);
+                // Deleted meanwhile: it isn't written back.
+                if !path.is_file() {
+                    return Err(ProviderError::NotFound);
+                }
                 still(&path)?;
                 write_atomic(&path, bytes).map_err(saving)?;
                 let v = self.wrote(reference, bytes);
@@ -631,6 +670,12 @@ impl Files {
         }
         let stem = file_stem(&given.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
             .replace(' ', "-");
+        // Under the doc's lock, so an image never lands beside a doc deleted at the same moment.
+        let doc = self.doc_lock(reference);
+        let _held = lock(&doc);
+        if !path.is_file() {
+            return Err(ProviderError::NotFound);
+        }
         let dir = assets_dir(&path);
         std::fs::create_dir_all(&dir).map_err(saving)?;
         let mut n = 1;
@@ -798,14 +843,33 @@ impl Files {
         })
     }
 
+    /// Moves the file (and a doc's images folder) to the trash, under the doc's lock or the live sheet's, so an edit
+    /// landing at the same moment either saves first or finds the file gone; it never writes it back (PDT-971).
     fn delete(&self, reference: &str) -> ProviderResult<()> {
-        let (path, _) = path_of(reference)?;
-        lock(&self.live).remove(reference);
-        std::fs::remove_file(&path).map_err(deleting)?;
+        let (path, kind) = path_of(reference)?;
+        let trash = lock(&self.trash).clone().ok_or_else(|| internal("no trash to move deleted documents to"))?;
+        let mut paths = vec![path.clone()];
         let assets = assets_dir(&path);
         if assets.is_dir() {
-            std::fs::remove_dir_all(&assets).map_err(deleting)?;
+            paths.push(assets);
         }
+        let doc = self.doc_lock(reference);
+        let _doc = lock(&doc);
+        // A sheet's slot is taken even when it isn't loaded, so one loading now waits and then finds no file.
+        let slot = match kind {
+            DocumentKind::Doc => None,
+            DocumentKind::Sheet => Some(lock(&self.live).entry(reference.to_string()).or_default().clone()),
+        };
+        let mut live = slot.as_deref().map(lock);
+        if !path.is_file() {
+            return Err(ProviderError::NotFound);
+        }
+        trash(&paths).map_err(deleting)?;
+        if let Some(live) = live.as_deref_mut() {
+            // Whoever waits on the slot finds it empty, and the file gone.
+            *live = None;
+        }
+        lock(&self.live).remove(reference);
         lock(&self.known).remove(reference);
         Ok(())
     }
@@ -887,7 +951,15 @@ fn ms_of(t: SystemTime) -> Option<i64> {
 
 impl LocalProvider {
     pub fn new(store: Store, data_dir: PathBuf, home: crate::routes::HomeDir) -> Self {
-        Self { store, data_dir, home, files: Default::default() }
+        let files = Files::default();
+        *lock(&files.trash) = Some(folder_trash(data_dir.join("deleted documents")));
+        Self { store, data_dir, home, files: Arc::new(files) }
+    }
+
+    /// Where deleted documents' files go from now on: pdtd sets [`os_trash`]; a test state keeps
+    /// [`folder_trash`] in its data folder.
+    pub fn set_trash(&self, trash: Trash) {
+        *lock(&self.files.trash) = Some(trash);
     }
 
     /// Runs file work (reads, xlsx parsing and writing) on a blocking thread, not the runtime's.
@@ -1504,6 +1576,63 @@ mod tests {
         let (_, over) = files.backup(&sheet).unwrap().unwrap();
         files.restore(&sheet, &old, Some(&over)).unwrap();
         assert_eq!(a1(), Value::Empty);
+    }
+
+    /// PDT-971: a delete moves the file and its images to the trash, under the doc's (or live sheet's) lock, so an
+    /// edit landing at the same moment waits and then finds it gone, never writing it back.
+    #[test]
+    fn a_delete_trashes_the_file_and_an_edit_meanwhile_never_writes_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let trash = dir.path().join("trash");
+        let files = Arc::new(Files::default());
+        let (in_trash_tx, in_trash_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let go_rx = Mutex::new(go_rx);
+        let to_folder = folder_trash(trash.clone());
+        *lock(&files.trash) = Some(Arc::new(move |paths: &[PathBuf]| {
+            in_trash_tx.send(()).unwrap();
+            go_rx.lock().unwrap().recv().unwrap();
+            to_folder(paths)
+        }));
+        let doc = dir.path().join("Notes.md");
+        std::fs::write(&doc, "Kept.\n").unwrap();
+        std::fs::create_dir(dir.path().join("Notes.assets")).unwrap();
+        std::fs::write(dir.path().join("Notes.assets").join("a.png"), "png").unwrap();
+        let doc = doc.to_string_lossy().into_owned();
+        let sheet = sheet_file(dir.path(), "Costs.xlsx");
+        files.with_live(&sheet, |_| ()).unwrap();
+
+        type Edit<'a> = Box<dyn Fn(&Files) -> ProviderResult<()> + Send + Sync + 'a>;
+        let edits: [(&str, Edit); 2] = [
+            (
+                &doc,
+                Box::new(|f: &Files| {
+                    f.apply_text(&doc, &[DocumentEdit::AppendText { markdown: "More.".into() }]).map(drop)
+                }),
+            ),
+            (&sheet, Box::new(|f: &Files| f.with_live(&sheet, |l| f.save(&sheet, l).map(drop))?)),
+        ];
+        for (reference, edit) in edits {
+            let deleting = {
+                let (files, r) = (files.clone(), reference.to_string());
+                std::thread::spawn(move || files.delete(&r))
+            };
+            in_trash_rx.recv().unwrap();
+            let (done_tx, done_rx) = std::sync::mpsc::channel();
+            std::thread::scope(|s| {
+                s.spawn(|| done_tx.send(edit(&files)).unwrap());
+                assert!(done_rx.recv_timeout(Duration::from_millis(200)).is_err(), "the edit waits for the delete");
+                go_tx.send(()).unwrap();
+                deleting.join().unwrap().unwrap();
+                let e = done_rx.recv().unwrap().unwrap_err();
+                assert!(matches!(e, ProviderError::NotFound), "{e:?}");
+            });
+            assert!(!Path::new(reference).exists(), "not written back");
+        }
+        assert_eq!(std::fs::read_to_string(trash.join("Notes.md")).unwrap(), "Kept.\n");
+        assert!(trash.join("Notes.assets").join("a.png").is_file());
+        assert!(trash.join("Costs.xlsx").is_file());
+        assert!(!lock(&files.live).contains_key(&sheet));
     }
 
     #[test]

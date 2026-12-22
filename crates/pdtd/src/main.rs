@@ -186,6 +186,8 @@ async fn run() -> anyhow::Result<()> {
     state.toolchains = std::sync::Arc::new(pdt_api::toolchains::Http::new());
     // The machine's real free space: `AppState::new` reads none, so tests never see this disk (PDT-324).
     state.disk_space = std::sync::Arc::new(pdt_api::storage::os_disk_space);
+    // Deleted local documents go to the OS trash only here; a test state's go to a folder in its data folder.
+    state.local.set_trash(std::sync::Arc::new(pdt_api::documents::local::os_trash));
     state.update = std::sync::Arc::new(
         pdt_api::UpdateService::with_disabled_reason(
             pdt_update::GITHUB_API,
