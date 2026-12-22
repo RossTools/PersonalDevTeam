@@ -192,6 +192,37 @@ pub(crate) async fn enabled_with_docs(st: &AppState) -> Result<Vec<(Workflow, Ar
     Ok(out)
 }
 
+/// A node of an enabled workflow ([`enabled_nodes`]), with its config at the kind's current version.
+pub(crate) struct EnabledNode<C> {
+    pub(crate) workflow: Workflow,
+    pub(crate) kind: String,
+    pub(crate) config: C,
+}
+
+/// The nodes of `kinds` in the enabled workflows ([`enabled_with_docs`]), each with its config read as a `C`: what a
+/// sensor watches for its triggers. A node whose config doesn't read as a `C` is left out.
+pub(crate) async fn enabled_nodes<C: serde::de::DeserializeOwned>(
+    st: &AppState,
+    kinds: &[&str],
+) -> Result<Vec<EnabledNode<C>>, StoreError> {
+    let reg = st.registry();
+    let mut out = vec![];
+    for (wf, doc) in enabled_with_docs(st).await? {
+        for node in doc.nodes.iter().filter(|n| kinds.contains(&n.kind.as_str())) {
+            let Ok(config) = reg.catalog().current_config(node).and_then(|c| parse::<C>(&c)) else { continue };
+            out.push(EnabledNode { workflow: wf.clone(), kind: node.kind.clone(), config });
+        }
+    }
+    Ok(out)
+}
+
+/// Whether an enabled workflow ([`enabled_with_docs`]) has a node of one of `kinds` (so a sensor has someone to
+/// tell). False when the store can't be read.
+pub async fn workflows_listen(st: &AppState, kinds: &[&str]) -> bool {
+    let enabled = enabled_with_docs(st).await.unwrap_or_default();
+    enabled.iter().any(|(_, doc)| doc.nodes.iter().any(|n| kinds.contains(&n.kind.as_str())))
+}
+
 type R<T> = Result<T, String>;
 
 use super::err;

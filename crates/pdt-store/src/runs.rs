@@ -1,5 +1,6 @@
 //! Run instances.
 
+use crate::error::corrupt;
 use crate::{Store, StoreError};
 use pdt_core::run::{Run, RunKind, RunState};
 use sqlx::Row;
@@ -26,8 +27,8 @@ fn to_run(r: &SqliteRow) -> Result<Run, StoreError> {
         worktree_id: r.try_get("worktree_id")?,
         branch: r.try_get("branch")?,
         name: r.try_get("name")?,
-        kind: RunKind::parse(&kind).ok_or_else(|| StoreError::Corrupt(format!("run kind {kind:?}")))?,
-        state: RunState::parse(&state).ok_or_else(|| StoreError::Corrupt(format!("run state {state:?}")))?,
+        kind: RunKind::parse(&kind).ok_or_else(|| corrupt("run kind", &kind))?,
+        state: RunState::parse(&state).ok_or_else(|| corrupt("run state", &state))?,
         port: port.and_then(|p| u16::try_from(p).ok()),
         url: r.try_get("url")?,
         data_dir: r.try_get("data_dir")?,

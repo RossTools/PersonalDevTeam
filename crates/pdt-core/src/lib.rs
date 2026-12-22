@@ -83,3 +83,8 @@ pub const BUILD_VERSION: &str = match option_env!("PDT_BUILD_VERSION") {
     Some(v) => v,
     None => concat!(env!("CARGO_PKG_VERSION"), "-local"),
 };
+
+/// The time now in Unix milliseconds, as PDT stores times.
+pub fn now_ms() -> i64 {
+    jiff::Timestamp::now().as_millisecond()
+}

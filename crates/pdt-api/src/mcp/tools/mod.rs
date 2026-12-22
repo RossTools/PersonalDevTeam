@@ -204,6 +204,19 @@ async fn ask_the_user(cx: &Cx<'_>, tool: &str, target: &AskTarget, in_inbox: boo
     ask_for_call(cx, tool, ask).await.map(|_| ())
 }
 
+/// What a tool answers when its ticket was deleted while it worked.
+pub(crate) const TICKET_GONE: &str = "that ticket no longer exists";
+
+/// The ticket `id` ([`resolve_ticket`] gives it), or why not.
+pub(crate) async fn load_ticket(st: &AppState, id: &str) -> Result<pdt_core::ticket::Ticket, String> {
+    st.store.get_ticket(id).await.map_err(store)?.ok_or_else(|| TICKET_GONE.to_string())
+}
+
+/// [`load_ticket`] without its comments, attempts and links.
+pub(crate) async fn load_ticket_summary(st: &AppState, id: &str) -> Result<pdt_core::ticket::TicketSummary, String> {
+    st.store.get_ticket_summary(id).await.map_err(store)?.ok_or_else(|| TICKET_GONE.to_string())
+}
+
 /// A ticket's id from its id or key (`ABC-12`; a bare number is in `project`).
 pub(crate) async fn resolve_ticket(st: &AppState, given: &str, project: Option<&str>) -> Result<String, String> {
     let g = given.trim();

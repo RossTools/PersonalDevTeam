@@ -223,7 +223,7 @@ pub async fn service(st: &crate::routes::AppState, name: &str, kind: &str) -> Re
     if name.trim().is_empty() {
         return Err(format!("connection is empty: name a {kind} connection"));
     }
-    let (conn, secret) = crate::workflow::routes::connection_with_secret(st, name.trim()).await?;
+    let (conn, secret) = crate::connections::connection_with_secret(st, name.trim()).await?;
     if conn.kind != kind {
         return Err(format!("{} is a {} connection, not {kind}", conn.name, conn.kind));
     }
@@ -411,7 +411,7 @@ impl NodeKind for Http {
             let c: HttpConfig = parse(&input)?;
             let conn = match &c.connection {
                 Some(name) if !name.trim().is_empty() => {
-                    Some(crate::workflow::routes::connection_with_secret(cx.st, name).await?)
+                    Some(crate::connections::connection_with_secret(cx.st, name).await?)
                 }
                 _ => None,
             };

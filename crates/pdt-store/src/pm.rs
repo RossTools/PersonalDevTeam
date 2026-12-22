@@ -1,6 +1,7 @@
 //! The PM (PDT-81): the host project its sessions live in, its notes and journal (FTS5), and its sessions' rotation
 //! and daily updates.
 
+use crate::error::corrupt;
 use crate::{PROJECT_COLUMNS, ProjectRow, Store, StoreError, to_project};
 use pdt_core::pm::{NoteKind, PmNote, RotateReason, Rotation};
 use pdt_core::project::{HOST_PROJECT_KEY, Project, ProjectKind};
@@ -18,7 +19,7 @@ fn to_note(r: &SqliteRow) -> Result<PmNote, StoreError> {
     Ok(PmNote {
         id: r.try_get("id")?,
         project_id: r.try_get("project_id")?,
-        kind: NoteKind::parse(&kind).ok_or_else(|| StoreError::Corrupt(format!("note kind {kind:?}")))?,
+        kind: NoteKind::parse(&kind).ok_or_else(|| corrupt("note kind", &kind))?,
         title: r.try_get("title")?,
         body: r.try_get("body")?,
         pinned: r.try_get::<i64, _>("pinned")? != 0,
@@ -64,7 +65,7 @@ fn to_pm_session(r: &SqliteRow) -> Result<PmSessionRow, StoreError> {
     let reason: Option<String> = r.try_get("reason")?;
     Ok(PmSessionRow {
         session_id: r.try_get("session_id")?,
-        rotation: Rotation::parse(&rotation).ok_or_else(|| StoreError::Corrupt(format!("rotation {rotation:?}")))?,
+        rotation: Rotation::parse(&rotation).ok_or_else(|| corrupt("rotation", &rotation))?,
         reason: reason.as_deref().and_then(RotateReason::parse),
         created_at: r.try_get("created_at")?,
         ended_at: r.try_get("ended_at")?,

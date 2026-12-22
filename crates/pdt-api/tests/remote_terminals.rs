@@ -270,9 +270,7 @@ async fn a_remote_shell_opens_only_in_the_remote_projects_folders() {
     p.remote.state.ptys.shutdown().await;
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 /// A Codex rollout file for a conversation that began at `began_ms` in `cwd`, as Codex writes after a turn.
 fn rollout(codex_home: &std::path::Path, id: &str, cwd: &std::path::Path, began_ms: i64) {

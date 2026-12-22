@@ -674,6 +674,11 @@ startup, from pdt-host's `result.json` and the request it took (`request.taken.j
 `forge_login::check` for each refused forge account (keyed by its refusal time). `todo.due`: the Notifier's todo pass,
 keyed as the reminder. An integration's own (`scryer.download_finished`) come from its poller.
 
+A sensor finds what to watch through the engine (`workflow/engine`): `enabled_nodes::<Config>(st, kinds)` gives each
+enabled workflow's triggers of those kinds with their configs, and `workflows_listen(st, kinds)` (in the SDK too)
+whether there are any. Both read `enabled_with_docs`, so they share its cache of parsed documents and leave out the
+built-ins of turned-off integrations; never loop over `enabled_workflows()` and `workflow_doc()` in a sensor.
+
 **Auto-start** is the host built-in "Pick up tickets" (`workflow/builtins/pick_up_tickets.rs`): `ticket.startable`, `slot.freed` and a
 one-minute `schedule` lead to `tickets.candidates` → `tickets.choose` → `ticket.start` (`workflow/nodes/pickup.rs`;
 the rules, pure, in pdt-core `pickup.rs`). A config field left out is the project's auto-start setting, so Settings

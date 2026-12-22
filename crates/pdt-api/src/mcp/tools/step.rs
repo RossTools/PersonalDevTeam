@@ -132,12 +132,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                 data.insert("attachments".into(), json!(attached.iter().map(|a| &a.id).collect::<Vec<_>>()));
             }
             let data = (!data.is_empty()).then_some(Value::Object(data));
-            let e = st
-                .store
-                .add_comment_by(&id, &body, by, data, now_ms())
-                .await
-                .map_err(store)?
-                .ok_or("that ticket no longer exists")?;
+            let e = st.store.add_comment_by(&id, &body, by, data, now_ms()).await.map_err(store)?.ok_or(TICKET_GONE)?;
             let ids: Vec<String> = attached.iter().map(|a| a.id.clone()).collect();
             st.store.set_attachments_event(&ids, &e.id).await.map_err(store)?;
             let key = st.store.get_ticket(&id).await.map_err(store)?.map(|t| t.summary.key);

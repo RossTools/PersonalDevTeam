@@ -225,7 +225,7 @@ impl<A: Action> AnyAction for A {
                 && let Some(a) = args.as_object_mut()
             {
                 let given = a.get("connection").and_then(Value::as_str).map(String::from);
-                let conn = crate::workflow::routes::connection_of_kind(cx.st, c.kind, given.as_deref()).await?;
+                let conn = crate::connections::connection_of_kind(cx.st, c.kind, given.as_deref()).await?;
                 a.insert("connection".into(), json!(conn.name));
             }
             let acx = ActionCx { st: cx.st, via: Via::Tool, session: Some(cx.session) };

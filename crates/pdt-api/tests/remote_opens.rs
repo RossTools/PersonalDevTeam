@@ -9,9 +9,7 @@ use base64::Engine;
 use serde_json::{Value, json};
 use std::time::Duration;
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 /// Calls the remote instance's `path` as the owner would, signed with the link's key.
 async fn signed(p: &Pair, path: &str, body: Value) -> (StatusCode, Value) {

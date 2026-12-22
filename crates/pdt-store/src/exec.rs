@@ -1,6 +1,7 @@
 //! Remote attempts (PDT-632). On a remote instance: the sessions it runs for an owner (`exec_sessions`). On the owner:
 //! each project's placement rules (`project_settings.placement`).
 
+use crate::error::unreadable;
 use crate::{Store, StoreError};
 
 /// A session a remote instance runs for its owner: what the relay needs. The session's row is the owner's.
@@ -113,7 +114,7 @@ impl Store {
                 .await?;
         match row.and_then(|(v,)| v) {
             None => Ok(Default::default()),
-            Some(v) => serde_json::from_str(&v).map_err(|e| StoreError::Corrupt(format!("placement settings: {e}"))),
+            Some(v) => serde_json::from_str(&v).map_err(|e| unreadable("placement settings", e)),
         }
     }
 

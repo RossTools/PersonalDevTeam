@@ -12,6 +12,7 @@ mod checks;
 mod ci;
 mod command_trust;
 mod connection_health;
+mod connections;
 mod conversations;
 pub mod documents;
 mod error;

@@ -120,9 +120,7 @@ fn repo_git_dir() -> Option<std::path::PathBuf> {
     cwd.ancestors().map(|d| d.join(".git")).find(|g| g.is_dir())
 }
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0)
-}
+use pdt_core::now_ms;
 
 /// ms since the epoch → RFC 3339 UTC, as Devin stamps messages (Howard Hinnant's civil-from-days).
 fn rfc3339(ms: i64) -> String {

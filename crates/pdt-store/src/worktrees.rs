@@ -1,3 +1,4 @@
+use crate::error::corrupt;
 use crate::{Store, StoreError};
 use pdt_core::worktree::Worktree;
 
@@ -90,7 +91,7 @@ impl Store {
                     ticket_key: pdt_core::ticket::format_key(&pkey, u32::try_from(number).unwrap_or(0)),
                     title,
                     stage: pdt_core::ticket::TicketStage::parse(&stage)
-                        .ok_or_else(|| StoreError::Corrupt(format!("ticket stage {stage:?}")))?,
+                        .ok_or_else(|| corrupt("ticket stage", &stage))?,
                     closed_at,
                     attempt_active: state == "active",
                     merged: state == "merged",

@@ -815,7 +815,7 @@ pub(crate) async fn acts_without_asking(st: &AppState, s: &Session, target: &Ask
         return false;
     }
     if let AskTarget::Connection { kind, name } = target {
-        return crate::workflow::routes::connection_of_kind(st, kind, name.as_deref())
+        return crate::connections::connection_of_kind(st, kind, name.as_deref())
             .await
             .is_ok_and(|c| pm::connection_lets_pm_act(&c.config));
     }

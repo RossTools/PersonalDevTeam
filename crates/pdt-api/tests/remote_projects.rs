@@ -9,9 +9,7 @@ use pdt_api::{AppState, router};
 use pdt_store::Store;
 use serde_json::{Value, json};
 
-fn now_ms() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis() as i64
-}
+use pdt_core::now_ms;
 
 struct Instance {
     app: axum::Router,
