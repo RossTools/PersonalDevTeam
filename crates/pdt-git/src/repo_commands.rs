@@ -720,6 +720,9 @@ mod tests {
         assert!(!marker.exists(), "PDT's git log didn't run the signing program");
 
         git(&repo, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+        // PDT's merge commits with the repository's identity (CI has no global one).
+        git(&repo, &["config", "user.name", "t"]);
+        git(&repo, &["config", "user.email", "t@t"]);
         git(&repo, &["config", "commit.gpgSign", "true"]);
         git(&repo, &["config", "gpg.format", "ssh"]);
         git(&repo, &["config", "gpg.ssh.program", script.to_str().unwrap()]);
