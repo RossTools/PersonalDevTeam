@@ -6,6 +6,8 @@ use crate::config::HostConfig;
 use crate::process::no_window;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 /// How long the installer (or extracting the archive) may take before it is stopped and the update rolled back.
@@ -74,6 +76,11 @@ pub fn replace_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
 
 /// Runs `cmd` to completion; after `timeout` it is stopped together with every process it started.
 pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<ExitStatus, String> {
+    run_until(cmd, timeout, &AtomicBool::new(false))
+}
+
+/// [`run_with_timeout`] that also stops `cmd` (and what it started) as soon as `stop` is set, as if it had timed out.
+pub fn run_until(cmd: &mut Command, timeout: Duration, stop: &AtomicBool) -> Result<ExitStatus, String> {
     let program = cmd.get_program().to_string_lossy().into_owned();
     #[cfg(unix)]
     {
@@ -82,14 +89,17 @@ pub fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<ExitStat
         cmd.process_group(0);
     }
     let mut child = cmd.stdin(Stdio::null()).spawn().map_err(|e| format!("could not start {program}: {e}"))?;
-    let end = Instant::now() + timeout;
+    let started = Instant::now();
+    let end = started + timeout;
     loop {
         match child.try_wait() {
             Ok(Some(status)) => return Ok(status),
-            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(100)),
+            Ok(None) if Instant::now() < end && !stop.load(Ordering::SeqCst) => {
+                std::thread::sleep(Duration::from_millis(100))
+            }
             Ok(None) => {
                 kill_tree(&mut child);
-                return Err(format!("{program} timed out after {timeout:?} and was stopped"));
+                return Err(format!("{program} timed out after {:?} and was stopped", timeout.min(started.elapsed())));
             }
             Err(e) => {
                 kill_tree(&mut child);
@@ -174,6 +184,8 @@ pub struct NsisInstaller {
     /// `None` leaves the registry alone (tests).
     pub registry_backup: Option<PathBuf>,
     pub timeout: Duration,
+    /// Stops a running installer early, as `timeout` does, once set (tests; never set in production).
+    pub stop: Arc<AtomicBool>,
 }
 
 impl NsisInstaller {
@@ -213,8 +225,9 @@ impl Installer for NsisInstaller {
     }
     fn install(&self, asset: &Path) -> Result<(), String> {
         let _tray = TrayPause::stop(&self.install_dir);
-        let status = run_with_timeout(no_window(Command::new(asset).args(nsis_args(&self.install_dir))), self.timeout)
-            .map_err(|e| format!("running the installer: {e}"))?;
+        let status =
+            run_until(no_window(Command::new(asset).args(nsis_args(&self.install_dir))), self.timeout, &self.stop)
+                .map_err(|e| format!("running the installer: {e}"))?;
         if status.success() { Ok(()) } else { Err(format!("the installer failed ({status})")) }
     }
     fn verify(&self) -> Result<(), String> {
@@ -463,6 +476,7 @@ pub fn installer_for(cfg: &HostConfig) -> Result<Box<dyn Installer + Send>, Stri
             backup: update_dir.join("previous"),
             registry_backup: Some(update_dir.join("previous-registry")),
             timeout: INSTALL_TIMEOUT,
+            stop: Arc::default(),
         }))
     } else if cfg!(target_os = "macos") {
         let bundle = bundle_of(&cfg.install_dir).ok_or("pdt-host is not installed from an .app bundle")?;
