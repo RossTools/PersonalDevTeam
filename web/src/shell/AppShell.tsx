@@ -35,7 +35,7 @@ import type { StartResult } from '../api/gen/StartResult';
 import type { Ticket } from '../api/gen/Ticket';
 import type { TabPlacement } from '../api/gen/TabPlacement';
 import type { Workspace } from '../api/gen/Workspace';
-import { BACKLOG_STAGES, looksLikeKey } from '../tickets/model';
+import { BACKLOG_STAGES, fetchFailedNote, looksLikeKey } from '../tickets/model';
 import { STAGE_LABEL } from '../common/StageStepper';
 import { TicketsList } from '../tickets/TicketsList';
 import { useBacklog } from '../tickets/useBacklog';
@@ -401,6 +401,14 @@ export function AppShell() {
       // Started without a session: the ticket's tab.
       await ws.focusItem(r.session ? { kind: 'session', id: r.session.id } : { kind: 'ticket', id: r.ticket.id }, projectId);
     });
+    // The branch may be behind its base (PDT-972): say so, and where the setting that may be why waits.
+    const f = r.fetchFailed;
+    if (f) {
+      toast.info(`${r.ticket.key} started from ${f.base} as last fetched`, {
+        description: fetchFailedNote(f),
+        ...(f.settingsWaiting ? { action: { label: 'Open the Inbox', onClick: () => setView('inbox') } } : {}),
+      });
+    }
   };
   const keyQuery = paletteQuery.trim();
   const ticketHits = useTicketSearch({ q: keyQuery, limit: 5 }, paletteOpen && looksLikeKey(keyQuery));

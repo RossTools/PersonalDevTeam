@@ -1,5 +1,6 @@
 // Pure helpers for the Tickets view and the ticket tab: filters and the list query, saved filters, grouping, link
 // and timeline wording.
+import type { FetchFailed } from '../api/gen/FetchFailed';
 import type { LinkedTicket } from '../api/gen/LinkedTicket';
 import type { Priority } from '../api/gen/Priority';
 import type { MergeUpdateHow } from '../api/gen/MergeUpdateHow';
@@ -254,6 +255,15 @@ interface LinkData { kind?: string; direction?: string; key?: string; system?: s
 interface MovedData { from?: string; to?: string }
 interface EditedData { fields?: string[] }
 interface WaitingData { waiting?: boolean }
+interface StartedData { fetchFailed?: FetchFailed }
+
+/** Why a Start's branch may be behind its base: it couldn't fetch the base first (the toast and the timeline say it). */
+export function fetchFailedNote(f: FetchFailed): string {
+  const waiting = f.settingsWaiting
+    ? ' A setting in this repository waits on your approval in the Inbox; fetches leave it out until you approve it.'
+    : '';
+  return `Couldn't fetch ${f.base} first, so the branch may be behind it: ${f.error}${waiting}`;
+}
 interface OverlapData { files?: string[]; level?: string; cleared?: boolean }
 
 const stageName = (s: string | undefined) => (s ? stageLabel(s) : '?');
@@ -278,7 +288,7 @@ function prEventTitle(d: PrEventData | null): string {
 export type TrackerLabel = (system: string) => string | undefined;
 
 export function eventTitle(e: TicketEvent, trackerLabel: TrackerLabel = () => undefined): string {
-  const data = (e.data ?? {}) as LinkData & MovedData & EditedData & WaitingData & OverlapData;
+  const data = (e.data ?? {}) as LinkData & MovedData & EditedData & WaitingData & OverlapData & StartedData;
   switch (e.kind) {
     case 'created': return 'Created';
     case 'moved': return `Moved from ${stageName(data.from)} to ${stageName(data.to)}`;
@@ -295,7 +305,7 @@ export function eventTitle(e: TicketEvent, trackerLabel: TrackerLabel = () => un
     }
     case 'comment': return 'Commented';
     case 'unblocked': return 'Unblocked';
-    case 'started': return 'Started';
+    case 'started': return data.fetchFailed ? `Started from ${data.fetchFailed.base} as last fetched` : 'Started';
     case 'session': return 'Session';
     case 'merged': return 'Merged';
     case 'abandoned': return 'Abandoned';

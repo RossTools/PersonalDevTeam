@@ -336,7 +336,9 @@ over the `project_settings.branch_names` setting over the default `pdt-{key}-{sl
 responses is that name (`overlap::decorate`). Start adds `-2`, `-3`, … when another branch, here or on origin, or
 another ticket's worktree has the name, and records `attempts.branch_named` (PDT named it, or was given it). Start
 (pdt-api `start.rs`) makes the branch and worktree, the attempt and the first agent session, whose
-prompt is pdt-core `start::start_prompt`; before the branch it refuses a local agent that is switched off, whose
+prompt is pdt-core `start::start_prompt`. The branch begins at `origin/<base>` when a quick fetch finds it ahead
+(`newest_base`); a failed fetch keeps the local refs and comes back as `StartResult.fetchFailed` (git's error, shortened,
+and whether a repository git setting waits on approval), also kept on the `started` event's data; before the branch it refuses a local agent that is switched off, whose
 program isn't found or whose login item is open and its login check, run then, doesn't close it (`agent_installed.rs`, which every new local session checks too, in
 `sessions::create_session`; a local session started again, by Restart, a conversation's reopen or the startup
 auto-resume, is checked for its program and login only, in `sessions::restart_locked` and `conversations::reopen`.

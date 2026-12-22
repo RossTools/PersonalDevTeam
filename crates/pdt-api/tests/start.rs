@@ -735,6 +735,44 @@ async fn a_branch_that_only_caught_up_with_main_is_not_merged() {
     env.state.ptys.shutdown().await;
 }
 
+/// PDT-972: when fetching the base fails, Start still branches from the local refs, and says so in its result and on
+/// the timeline, with git's error and whether a repository setting waits on the user's approval.
+#[tokio::test]
+async fn a_failed_fetch_of_the_base_is_told_not_only_logged() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    let gone = tmp.path().join("no-such-remote");
+    git(&env.repo, &["remote", "add", "origin", &gone.to_string_lossy()]);
+
+    let a = ticket(&env, json!({"title": "Offline"})).await;
+    let r = started(&env, &a, json!({"agent": "claude"})).await;
+    let f = &r["fetchFailed"];
+    assert_eq!(f["base"], "main", "{r}");
+    assert!(f["error"].as_str().unwrap().contains("no-such-remote"), "{f}");
+    assert_eq!(f["settingsWaiting"], false);
+    let wt = env.repo.join(".worktrees/pdt-PDT-1-offline");
+    assert_eq!(pdt_git::rev_parse(&wt, "HEAD"), pdt_git::rev_parse(&env.repo, "main"), "from the local main");
+    let (_, ev) = call(&env.app, "GET", &format!("/api/tickets/{a}/events"), None).await;
+    let start = ev["items"].as_array().unwrap().iter().find(|e| e["kind"] == "started").unwrap().clone();
+    assert_eq!(start["data"]["fetchFailed"], *f, "{start}");
+
+    // A repository's own credential helper, not approved: fetches leave it out, so it may be why.
+    git(&env.repo, &["config", "credential.helper", "!echo nope"]);
+    let b = ticket(&env, json!({"title": "Waiting"})).await;
+    let r = started(&env, &b, json!({"agent": "claude"})).await;
+    assert_eq!(r["fetchFailed"]["settingsWaiting"], true, "{r}");
+
+    // A fetch that works says nothing.
+    git(&env.repo, &["config", "--unset", "credential.helper"]);
+    let upstream = tmp.path().join("upstream");
+    git(tmp.path(), &["clone", "-q", &env.repo.to_string_lossy(), &upstream.to_string_lossy()]);
+    git(&env.repo, &["remote", "set-url", "origin", &upstream.to_string_lossy()]);
+    let c = ticket(&env, json!({"title": "Online"})).await;
+    let r = started(&env, &c, json!({"agent": "claude"})).await;
+    assert!(r["fetchFailed"].is_null(), "{r}");
+    env.state.ptys.shutdown().await;
+}
+
 /// PDT-440: Start fetches the base before it takes its lock, and the lock is per project: a slow fetch in one
 /// project holds up no other project's Start.
 #[tokio::test]
