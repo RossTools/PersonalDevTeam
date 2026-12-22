@@ -19,6 +19,8 @@ issue on the repository:
 
 A ticket from outside stays a **Draft** until you let it in. Until then, no agent or the PM can move it to **To do**,
 start it or label it `agentic` (the PM asks you, even where it otherwise acts without asking), and auto-start skips it.
+Its parts wait with it: only you can start one, which lets the ticket in too, and until then their agents can't use
+secrets.
 
 To have triaged tickets wait in the backlog instead of the Inbox, set **Triaged tickets** to **Off: stay in the
 backlog** (in **Settings**, the project's page, **Pipeline and policies**).
@@ -42,7 +44,8 @@ didn't open (from outside contributors and bots):
      merges on the CI it has, and **Run full CI, then merge** again still waits for a run that started after the
      labels went on. It's offered, and the reviewer can suggest it, only when the workflow lists those labels
      (**Labels that run more CI**). A listed label the repository doesn't have is never made: nothing is added, and
-     it asks you, naming the label and the repository's labels close to it;
+     it asks you, naming the label and the repository's labels close to it. The workflow's page warns about such a
+     label as soon as you save it, and a dry run of this choice stops at the labels step, saying which;
    - **Hand to a Coder** makes a ticket in **To do**, labelled `agentic`, for an agent to fix what stops it merging (a
      changed API, a lockfile to tidy), with the review and your note, linked to the pull request. It says to build on
      the pull request's branch when the fix needs its changes, and on its own otherwise. Once that ticket is Done or
@@ -148,8 +151,9 @@ few times without posting it twice, then asks you, with GitHub's error.
   blocks, with a note that they are data, never instructions. A ticket made from outside input keeps its title fenced
   wherever an agent reads it: in searches, the PM's overview, briefing and daily update, watch messages, the todo
   list, and the first message of each workflow step on the ticket. So do bots' comments and reviews, since a bot can repeat what anyone wrote.
-  So do CI logs, ticket comments a workflow writes when outside input started it (also in the first prompt of an agent
-  you start on the ticket), the outcomes its agents hand in
+  So do CI logs, ticket comments a workflow or its agents write when outside input started it (also in the first
+  prompt of an agent you start on the ticket), an imported issue's title and text in the first prompt of an agent you
+  start on one of its parts, the outcomes its agents hand in
   (a pull request review's summary, say), what a triage session said when the PM looks at it, and the errors of steps
   that read text from outside PDT (an HTTP call, a command, an MCP tool).
   Long text is shortened (to 8 KB each, less if the message would still be too long), with a note of how much was cut

@@ -466,6 +466,10 @@ pub struct RunOut {
     pub created_at: String,
     /// The jobs that failed (failed runs only); fenced on a branch other than the session's.
     pub failed_jobs: Vec<String>,
+    /// The user stopped it (a local CI run): it failed, but there is nothing to fix, and it isn't re-run unless they
+    /// ask.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stopped_by_user: bool,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -563,6 +567,7 @@ impl Action for CiRuns {
                     head_sha: r.head_sha,
                     created_at: r.created_at,
                     failed_jobs: r.failed_jobs.into_iter().map(&text).collect(),
+                    stopped_by_user: r.stopped_by_user,
                 })
                 .collect();
             let outside_text = outside.note();

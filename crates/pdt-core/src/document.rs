@@ -478,6 +478,19 @@ pub struct Sheet {
     /// Its charts, where the provider reads them.
     #[serde(default)]
     pub charts: Vec<Chart>,
+    /// Its whole used size when `rows` holds only part of it (the provider reads at most so many rows and columns).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub cut: Option<SheetSize>,
+}
+
+/// How many rows and columns a sheet uses, from A1.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SheetSize {
+    pub rows: usize,
+    pub columns: usize,
 }
 
 /// A chart on a sheet: its id (to update or delete it) and what it shows.
@@ -956,6 +969,9 @@ pub struct ChartView {
     /// The category labels, as the cells show them.
     pub labels: Vec<String>,
     pub series: Vec<ChartSeriesView>,
+    /// Its data range held more categories or series than a chart draws: these are the first of them.
+    #[serde(default)]
+    pub truncated: bool,
 }
 
 /// One series of a chart: its name and its values (none where a cell holds no number).

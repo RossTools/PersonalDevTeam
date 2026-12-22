@@ -146,6 +146,23 @@ pub(crate) fn held_back(t: &TicketSummary) -> bool {
     t.source == TicketSource::External && !t.admitted
 }
 
+/// The parent of part `t` when it is external (PDT-937): its title and description go into the part's first prompt, so
+/// they are outside input there too. None for a ticket that is not a part, or whose parent is PDT's own.
+pub(crate) async fn outside_parent(st: &AppState, t: &TicketSummary) -> Result<Option<TicketSummary>, ApiError> {
+    let Some(parent) = &t.parent else { return Ok(None) };
+    let p = st.store.get_ticket_summary(&parent.id).await?;
+    Ok(p.filter(|p| p.source == TicketSource::External))
+}
+
+/// The ticket that keeps `t` held back: `t` itself, or the external parent of part `t` the user hasn't let in yet
+/// (PDT-937: a part made under an imported issue is the user's, but its first prompt carries the issue's text).
+pub(crate) async fn held_back_by(st: &AppState, t: &TicketSummary) -> Result<Option<TicketSummary>, ApiError> {
+    if held_back(t) {
+        return Ok(Some(t.clone()));
+    }
+    Ok(outside_parent(st, t).await?.filter(held_back))
+}
+
 /// Whether an edit would let an external ticket in (PDT-201's Todo gate).
 pub(crate) fn lets_in(t: &TicketSummary, p: &pdt_core::ticket::ValidPatch) -> bool {
     held_back(t) && pdt_core::ticket::boards(Some(t.stage), p.stage, &t.labels, p.labels.as_deref())
@@ -290,17 +307,41 @@ impl OutsideRuns {
     }
 
     /// Whether ticket comment `e` is outside text: a workflow step wrote it in a run that outside input started
-    /// (PDT-647: its body is templated, and can quote the issue or webhook that started it), or whose run is gone.
+    /// (PDT-647: its body is templated, and can quote the issue or webhook that started it), or an agent did from a
+    /// session that read outside input or in such a run (PDT-963: a PR Reviewer quoting the pull request), or its
+    /// run is gone ([`comment_origin`]).
     pub(crate) async fn comment(&mut self, st: &AppState, e: &TicketEvent) -> Result<bool, pdt_store::StoreError> {
-        // Only what the workflow wrote: the user's answer to a gate carries its run too, and is the user's own word.
-        if e.actor != Actor::System {
-            return Ok(false);
+        let data = e.data.as_ref();
+        match e.actor {
+            // The user's answer to a gate carries its run too, and is the user's own word.
+            Actor::User => return Ok(false),
+            Actor::Agent if data.and_then(|d| d.get(OUTSIDE_INPUT_KEY)).and_then(Value::as_bool) == Some(true) => {
+                return Ok(true);
+            }
+            Actor::Agent | Actor::System => {}
         }
-        match e.data.as_ref().and_then(|d| d.get("runId")).and_then(Value::as_str) {
+        match data.and_then(|d| d.get("runId")).and_then(Value::as_str) {
             Some(run) => self.run(st, run).await,
             None => Ok(false),
         }
     }
+}
+
+/// The key of an agent's comment data that says its session read outside input when it wrote it.
+const OUTSIDE_INPUT_KEY: &str = "outsideInput";
+
+/// What an agent's ticket comment records of where it came from (PDT-963), for [`OutsideRuns::comment`]: its session's
+/// workflow run (`runId`), and `outsideInput` when the session reads outside input ([`triaging`]: a triage persona's
+/// session counts though it has no run).
+pub(crate) async fn comment_origin(st: &AppState, s: &Session) -> serde_json::Map<String, Value> {
+    let mut m = serde_json::Map::new();
+    if let Some(run) = crate::workflow::agent::session_run(st, &s.id).await {
+        m.insert("runId".into(), Value::String(run));
+    }
+    if triaging(st, s).await {
+        m.insert(OUTSIDE_INPUT_KEY.into(), Value::Bool(true));
+    }
+    m
 }
 
 /// Whether a step's input (or any value) holds a fenced block of outside text.
@@ -313,19 +354,32 @@ pub(crate) fn fenced_input(v: &Value) -> bool {
     }
 }
 
-/// The secret tools a session is refused (PDT-201): one that triages, or whose ticket is external and not let in yet.
+/// The secret tools a session is refused (PDT-201): one that triages, or whose ticket is external and not let in yet, or
+/// is a part of such a ticket (PDT-937).
 pub(crate) async fn refuse_secrets(st: &AppState, s: &Session) -> Result<(), String> {
     if triaging(st, s).await {
         return Err("this session reads input from outside PDT, so it gets no secrets".into());
     }
     if let Some(id) = crate::mcp::tools::session_ticket(st, s).await
         && let Ok(Some(t)) = st.store.get_ticket_summary(&id).await
-        && held_back(&t)
     {
-        return Err(format!(
-            "{} came from outside PDT and the user hasn't moved it to To do yet, so its sessions get no secrets",
-            t.key
-        ));
+        match held_back_by(st, &t).await {
+            Ok(None) => {}
+            Ok(Some(h)) if h.id == t.id => {
+                return Err(format!(
+                    "{} came from outside PDT and the user hasn't moved it to To do yet, so its sessions get no secrets",
+                    t.key
+                ));
+            }
+            Ok(Some(h)) => {
+                return Err(format!(
+                    "{} is part of {}, which came from outside PDT and the user hasn't moved to To do yet, so its \
+                     sessions get no secrets",
+                    t.key, h.key
+                ));
+            }
+            Err(_) => return Err(format!("could not tell whether {} came from outside PDT", t.key)),
+        }
     }
     Ok(())
 }

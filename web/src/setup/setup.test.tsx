@@ -211,9 +211,21 @@ describe('Get started', () => {
     const group = within(def).getByRole('radiogroup', { name: 'Default agent' });
     expect(await within(group).findByRole('radio', { name: /Devin/ })).toBeDisabled();
     expect(within(group).getByRole('radio', { name: /Claude Code/ })).toBeChecked();
+    expect(within(def).queryByText(/No agent is installed yet/)).toBeNull();
     await userEvent.click(within(group).getByRole('radio', { name: /Codex/ }));
     await userEvent.click(within(def).getByRole('button', { name: 'Use Codex' }));
     await waitFor(() => expect(calls.find((c) => c.method === 'PUT' && c.path === '/api/host/settings')?.body).toEqual({ defaultAgent: 'codex' }));
+  });
+
+  it('says why no default agent can be picked when none is installed, and links to the agents step', async () => {
+    stub(view({ steps: { agents: 'todo', github: 'done', project: 'done' } }), { 'GET /api/host/checks': checks({ claude: false }) });
+    renderWithQuery(<SetupPage {...props()} />);
+    const def = await step('Pick a default agent');
+    await userEvent.click(within(def).getByRole('button', { expanded: false }));
+    expect(await within(def).findByText(/No agent is installed yet/)).toBeInTheDocument();
+    expect(within(def).getByRole('button', { name: 'Use Claude Code' })).toBeDisabled();
+    await userEvent.click(within(def).getByText('Agents on this machine'));
+    expect(within(await step('Agents on this machine')).getByRole('button', { expanded: true })).toBeInTheDocument();
   });
 
   it('counts an ACP agent found here: listed, in the summary, and offered as the default', async () => {

@@ -24,4 +24,8 @@ name: string, state: CiState, url: string,
 /**
  * The jobs that failed (filled in for failed runs only).
  */
-failedJobs: Array<string>, };
+failedJobs: Array<string>, 
+/**
+ * The user stopped it (a local CI run, PDT-960): it failed, but there is nothing to fix, so the agent isn't told.
+ */
+stoppedByUser?: boolean, };

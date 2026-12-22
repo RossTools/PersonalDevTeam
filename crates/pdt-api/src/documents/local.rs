@@ -120,6 +120,41 @@ struct Files {
     known: Mutex<HashMap<String, Seen>>,
     /// Per doc: held while its file is read and remembered or written, so those don't interleave.
     doc_locks: Mutex<HashMap<String, Arc<Mutex<()>>>>,
+    /// Where a deleted document's files go ([`LocalProvider::set_trash`]); none (a bare `Files`) refuses deletes.
+    trash: Mutex<Option<Trash>>,
+}
+
+/// Moves a deleted document's files (its file, and a doc's images folder) somewhere they can be got back from, never
+/// deleting them for good (PDT-971): pdtd's is the OS trash ([`os_trash`]); a test state's a folder in its data
+/// folder ([`folder_trash`]), so tests never fill the machine's trash.
+pub type Trash = Arc<dyn Fn(&[PathBuf]) -> std::io::Result<()> + Send + Sync>;
+
+/// The OS trash (the Trash, the Recycle Bin, the freedesktop trash), where the user can put a deleted file back.
+pub fn os_trash(paths: &[PathBuf]) -> std::io::Result<()> {
+    #[allow(unused_mut)]
+    let mut ctx = trash::TrashContext::default();
+    // Finder's way asks for permission to script Finder and plays its sound; the file manager's does neither.
+    #[cfg(target_os = "macos")]
+    trash::macos::TrashContextExtMacos::set_delete_method(&mut ctx, trash::macos::DeleteMethod::NsFileManager);
+    ctx.delete_all(paths).map_err(std::io::Error::other)
+}
+
+/// Moves deleted files into `folder` (made when needed), each under a name not taken there yet.
+pub fn folder_trash(folder: PathBuf) -> Trash {
+    Arc::new(move |paths: &[PathBuf]| {
+        std::fs::create_dir_all(&folder)?;
+        for p in paths {
+            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let mut to = folder.join(&name);
+            let mut n = 2;
+            while to.exists() {
+                to = folder.join(format!("{n} {name}"));
+                n += 1;
+            }
+            std::fs::rename(p, &to)?;
+        }
+        Ok(())
+    })
 }
 
 /// A file's version as PDT last saw it, and its modified time and length then.
@@ -267,11 +302,14 @@ fn edit_error(e: EditError) -> ProviderError {
 }
 
 /// A chart with its numbers: its data range's first column (under the header row) labels it, and each other column
-/// is a series named by its header.
+/// is a series named by its header. The range is cut to the used cells and to what a chart draws
+/// ([`Workbook::chart_range`]), so a chart over whole columns reads only the rows in use.
 fn chart_view(wb: &Workbook, sheet: String, chart: Chart) -> ChartView {
     let mut labels = Vec::new();
     let mut series = Vec::new();
-    if let Some(((r1, c1), (r2, c2))) = parse_range(&chart.spec.data) {
+    let mut truncated = false;
+    if let Ok(Some((((r1, c1), (r2, c2)), cut))) = wb.chart_range(&sheet, &chart.spec.data) {
+        truncated = cut;
         let range = |a: (usize, usize), b: (usize, usize)| format!("{}:{}", cell_name(a.0, a.1), cell_name(b.0, b.1));
         let header =
             wb.shown(&sheet, &range((r1, c1), (r1, c2))).ok().and_then(|r| r.into_iter().next()).unwrap_or_default();
@@ -290,7 +328,7 @@ fn chart_view(wb: &Workbook, sheet: String, chart: Chart) -> ChartView {
             }
         }
     }
-    ChartView { sheet, chart, labels, series }
+    ChartView { sheet, chart, labels, series, truncated }
 }
 
 impl Files {
@@ -437,6 +475,10 @@ impl Files {
             DocumentKind::Doc => {
                 let doc = self.doc_lock(reference);
                 let _held = lock(&doc);
+                // Deleted meanwhile: it isn't written back.
+                if !path.is_file() {
+                    return Err(ProviderError::NotFound);
+                }
                 still(&path)?;
                 write_atomic(&path, bytes).map_err(saving)?;
                 let v = self.wrote(reference, bytes);
@@ -628,6 +670,12 @@ impl Files {
         }
         let stem = file_stem(&given.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default())
             .replace(' ', "-");
+        // Under the doc's lock, so an image never lands beside a doc deleted at the same moment.
+        let doc = self.doc_lock(reference);
+        let _held = lock(&doc);
+        if !path.is_file() {
+            return Err(ProviderError::NotFound);
+        }
         let dir = assets_dir(&path);
         std::fs::create_dir_all(&dir).map_err(saving)?;
         let mut n = 1;
@@ -709,7 +757,13 @@ impl Files {
     }
 
     /// Cell edits on the live model, in order: all or none (a failed list leaves the model as the file has it).
-    fn apply_cells(&self, reference: &str, edits: &[DocumentEdit]) -> ProviderResult<String> {
+    /// `chart_sheets` names the sheet of each chart already there (by id), to check an updated chart's range.
+    fn apply_cells(
+        &self,
+        reference: &str,
+        edits: &[DocumentEdit],
+        chart_sheets: &[(String, String)],
+    ) -> ProviderResult<String> {
         self.with_live(reference, |l| {
             let r = edits.iter().try_for_each(|e| match e {
                 DocumentEdit::SetCells { sheet, cell, values } => l.wb.set_cells(sheet, cell, values),
@@ -723,11 +777,14 @@ impl Files {
                 DocumentEdit::Sort { sheet, range, by, header } => l.wb.sort(sheet, range, by, *header),
                 DocumentEdit::Filter { sheet, range, column, when } => l.wb.filter(sheet, range, column, when),
                 DocumentEdit::ClearFilter { sheet } => l.wb.clear_filter(sheet),
-                DocumentEdit::AddChart { sheet, chart, .. } => l.wb.sheet_index(sheet).and_then(|_| {
-                    parse_range(&chart.data).map(|_| ()).ok_or_else(|| format!("{} is not a range", chart.data))
-                }),
-                DocumentEdit::UpdateChart { chart, .. } => {
-                    parse_range(&chart.data).map(|_| ()).ok_or_else(|| format!("{} is not a range", chart.data))
+                DocumentEdit::AddChart { sheet, chart, .. } => l.wb.check_chart(sheet, &chart.data),
+                DocumentEdit::UpdateChart { id, chart } => {
+                    parse_range(&chart.data).ok_or_else(|| format!("{} is not a range", chart.data))?;
+                    // A chart whose sheet was renamed earlier in the list is checked when it is drawn.
+                    match chart_sheets.iter().find(|(c, _)| c == id) {
+                        Some((_, sheet)) if l.wb.sheet_index(sheet).is_ok() => l.wb.check_chart(sheet, &chart.data),
+                        _ => Ok(()),
+                    }
                 }
                 DocumentEdit::DeleteChart { .. } => Ok(()),
                 DocumentEdit::SetBorders { sheet, range, style, color, inner } => {
@@ -786,14 +843,33 @@ impl Files {
         })
     }
 
+    /// Moves the file (and a doc's images folder) to the trash, under the doc's lock or the live sheet's, so an edit
+    /// landing at the same moment either saves first or finds the file gone; it never writes it back (PDT-971).
     fn delete(&self, reference: &str) -> ProviderResult<()> {
-        let (path, _) = path_of(reference)?;
-        lock(&self.live).remove(reference);
-        std::fs::remove_file(&path).map_err(deleting)?;
+        let (path, kind) = path_of(reference)?;
+        let trash = lock(&self.trash).clone().ok_or_else(|| internal("no trash to move deleted documents to"))?;
+        let mut paths = vec![path.clone()];
         let assets = assets_dir(&path);
         if assets.is_dir() {
-            std::fs::remove_dir_all(&assets).map_err(deleting)?;
+            paths.push(assets);
         }
+        let doc = self.doc_lock(reference);
+        let _doc = lock(&doc);
+        // A sheet's slot is taken even when it isn't loaded, so one loading now waits and then finds no file.
+        let slot = match kind {
+            DocumentKind::Doc => None,
+            DocumentKind::Sheet => Some(lock(&self.live).entry(reference.to_string()).or_default().clone()),
+        };
+        let mut live = slot.as_deref().map(lock);
+        if !path.is_file() {
+            return Err(ProviderError::NotFound);
+        }
+        trash(&paths).map_err(deleting)?;
+        if let Some(live) = live.as_deref_mut() {
+            // Whoever waits on the slot finds it empty, and the file gone.
+            *live = None;
+        }
+        lock(&self.live).remove(reference);
         lock(&self.known).remove(reference);
         Ok(())
     }
@@ -875,7 +951,15 @@ fn ms_of(t: SystemTime) -> Option<i64> {
 
 impl LocalProvider {
     pub fn new(store: Store, data_dir: PathBuf, home: crate::routes::HomeDir) -> Self {
-        Self { store, data_dir, home, files: Default::default() }
+        let files = Files::default();
+        *lock(&files.trash) = Some(folder_trash(data_dir.join("deleted documents")));
+        Self { store, data_dir, home, files: Arc::new(files) }
+    }
+
+    /// Where deleted documents' files go from now on: pdtd sets [`os_trash`]; a test state keeps
+    /// [`folder_trash`] in its data folder.
+    pub fn set_trash(&self, trash: Trash) {
+        *lock(&self.files.trash) = Some(trash);
     }
 
     /// Runs file work (reads, xlsx parsing and writing) on a blocking thread, not the runtime's.
@@ -1119,6 +1203,23 @@ impl DocumentProvider for LocalProvider {
         })
     }
 
+    fn cells<'a>(
+        &'a self,
+        reference: &'a str,
+        sheet: &'a str,
+        range: &'a str,
+        limit: usize,
+    ) -> BoxFut<'a, ProviderResult<Option<super::RangeCells>>> {
+        let (r, sheet, range) = (reference.to_string(), sheet.to_string(), range.to_string());
+        Box::pin(async move {
+            self.blocking(move |f| {
+                f.with_live(&r, |l| l.wb.cells(&sheet, &range, limit).map_err(ProviderError::Invalid))?
+            })
+            .await
+            .map(Some)
+        })
+    }
+
     fn search<'a>(&'a self, q: &'a str, kind: Option<DocumentKind>) -> BoxFut<'a, ProviderResult<ProviderSearch>> {
         Box::pin(async move {
             let q = q.to_lowercase();
@@ -1149,16 +1250,18 @@ impl DocumentProvider for LocalProvider {
                 )
             });
             let doc = if charting { Some(self.document_id(reference).await?) } else { None };
+            let mut chart_sheets = Vec::new();
             // Charts are PDT's: check the list against them before anything changes.
             if let Some(doc) = &doc {
-                let mut ids: Vec<String> = self
+                chart_sheets = self
                     .store
                     .document_charts(doc)
                     .await
                     .map_err(ProviderError::local)?
                     .into_iter()
-                    .map(|(_, c)| c.id)
+                    .map(|(sheet, c)| (c.id, sheet))
                     .collect();
+                let mut ids: Vec<String> = chart_sheets.iter().map(|(id, _)| id.clone()).collect();
                 for e in &edits {
                     match e {
                         DocumentEdit::AddChart { id, .. } => {
@@ -1181,7 +1284,7 @@ impl DocumentProvider for LocalProvider {
             }
             let (v, edits) = self
                 .blocking(move |f| {
-                    let v = f.apply_cells(&r, &edits);
+                    let v = f.apply_cells(&r, &edits, &chart_sheets);
                     Ok((v, edits))
                 })
                 .await?;
@@ -1473,6 +1576,63 @@ mod tests {
         let (_, over) = files.backup(&sheet).unwrap().unwrap();
         files.restore(&sheet, &old, Some(&over)).unwrap();
         assert_eq!(a1(), Value::Empty);
+    }
+
+    /// PDT-971: a delete moves the file and its images to the trash, under the doc's (or live sheet's) lock, so an
+    /// edit landing at the same moment waits and then finds it gone, never writing it back.
+    #[test]
+    fn a_delete_trashes_the_file_and_an_edit_meanwhile_never_writes_it_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let trash = dir.path().join("trash");
+        let files = Arc::new(Files::default());
+        let (in_trash_tx, in_trash_rx) = std::sync::mpsc::channel();
+        let (go_tx, go_rx) = std::sync::mpsc::channel::<()>();
+        let go_rx = Mutex::new(go_rx);
+        let to_folder = folder_trash(trash.clone());
+        *lock(&files.trash) = Some(Arc::new(move |paths: &[PathBuf]| {
+            in_trash_tx.send(()).unwrap();
+            go_rx.lock().unwrap().recv().unwrap();
+            to_folder(paths)
+        }));
+        let doc = dir.path().join("Notes.md");
+        std::fs::write(&doc, "Kept.\n").unwrap();
+        std::fs::create_dir(dir.path().join("Notes.assets")).unwrap();
+        std::fs::write(dir.path().join("Notes.assets").join("a.png"), "png").unwrap();
+        let doc = doc.to_string_lossy().into_owned();
+        let sheet = sheet_file(dir.path(), "Costs.xlsx");
+        files.with_live(&sheet, |_| ()).unwrap();
+
+        type Edit<'a> = Box<dyn Fn(&Files) -> ProviderResult<()> + Send + Sync + 'a>;
+        let edits: [(&str, Edit); 2] = [
+            (
+                &doc,
+                Box::new(|f: &Files| {
+                    f.apply_text(&doc, &[DocumentEdit::AppendText { markdown: "More.".into() }]).map(drop)
+                }),
+            ),
+            (&sheet, Box::new(|f: &Files| f.with_live(&sheet, |l| f.save(&sheet, l).map(drop))?)),
+        ];
+        for (reference, edit) in edits {
+            let deleting = {
+                let (files, r) = (files.clone(), reference.to_string());
+                std::thread::spawn(move || files.delete(&r))
+            };
+            in_trash_rx.recv().unwrap();
+            let (done_tx, done_rx) = std::sync::mpsc::channel();
+            std::thread::scope(|s| {
+                s.spawn(|| done_tx.send(edit(&files)).unwrap());
+                assert!(done_rx.recv_timeout(Duration::from_millis(200)).is_err(), "the edit waits for the delete");
+                go_tx.send(()).unwrap();
+                deleting.join().unwrap().unwrap();
+                let e = done_rx.recv().unwrap().unwrap_err();
+                assert!(matches!(e, ProviderError::NotFound), "{e:?}");
+            });
+            assert!(!Path::new(reference).exists(), "not written back");
+        }
+        assert_eq!(std::fs::read_to_string(trash.join("Notes.md")).unwrap(), "Kept.\n");
+        assert!(trash.join("Notes.assets").join("a.png").is_file());
+        assert!(trash.join("Costs.xlsx").is_file());
+        assert!(!lock(&files.live).contains_key(&sheet));
     }
 
     #[test]

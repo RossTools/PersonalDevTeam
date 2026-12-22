@@ -67,7 +67,10 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
     if (!d) return;
     const { ok } = await confirm(file ? {
       title: `Delete “${d.title}”?`,
-      body: `It is deleted from ${provider?.label ?? d.provider} too, and its links go.`,
+      // A local file goes to the OS trash; what PDT keeps of it (links, comments, changes to restore) can't come back.
+      body: d.provider === 'local'
+        ? 'Its file (and its pictures) moves to the trash, where you can get it back. Its links, comments and the changes you could restore go for good.'
+        : `It is deleted from ${provider?.label ?? d.provider} too. Its links, comments and the changes you could restore go for good.`,
       action: 'Delete document',
       danger: true,
     } : {

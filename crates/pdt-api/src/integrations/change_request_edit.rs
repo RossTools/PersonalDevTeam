@@ -208,7 +208,14 @@ impl Action for ChangeRequestEdit {
                 h.call(move |f, r| f.edit_change_request(r, n, &edit)).await?;
             }
             if let Some(d) = i.draft.filter(|d| *d != pr.draft) {
-                h.call(move |f, r| f.set_change_request_draft(r, n, d)).await?;
+                // The edit is made by then: say so, or the agent may ask for it again (PDT-969).
+                if let Err(e) = h.call(move |f, r| f.set_change_request_draft(r, n, d)).await {
+                    if done.is_empty() {
+                        return Err(e);
+                    }
+                    refresh(cx, &h, own).await;
+                    return Err(format!("{e} (already done: {} changed)", and_list(&done)));
+                }
                 done.push(if d { "now a draft".into() } else { "ready for review".into() });
             }
             refresh(cx, &h, own).await;
@@ -466,7 +473,7 @@ impl Action for ChangeRequestThreads {
             "Lists the review threads of the session's pull request (or one by number), resolved or not, with their \
              comments by collaborators and bots (others' are left out, bots' fenced as outside input). `resolve` and \
              `unresolve` change threads by id first: resolve the ones you answered (`change_request_comment` with \
-             `replyTo`). At most 2,000 threads, and 2,000 comments in each, are read. Listing asks nothing; changing someone else's pull request asks the user first.",
+             `replyTo`). A thread that can't be changed doesn't stop the others; the error says which were. At most 2,000 threads, and 2,000 comments in each, are read. Listing asks nothing; changing someone else's pull request asks the user first.",
         )
     }
 
@@ -509,10 +516,22 @@ impl Action for ChangeRequestThreads {
                     return Err(format!("#{n} has no review thread {id}: name one from its list"));
                 }
             }
+            // Each thread on its own: one that fails doesn't stop the rest, and the answer says which did what
+            // (PDT-969).
+            let (mut done, mut failed) = (vec![], vec![]);
             for (ids, resolved) in changes {
+                let what = if resolved { "resolved" } else { "reopened" };
                 for id in ids {
-                    h.call(move |f, r| f.resolve_review_thread(r, n, &id, resolved)).await?;
+                    let tid = id.clone();
+                    match h.call(move |f, r| f.resolve_review_thread(r, n, &tid, resolved)).await {
+                        Ok(()) => done.push(format!("{id} {what}")),
+                        Err(e) => failed.push(format!("{id} not {what}: {e}")),
+                    }
                 }
+            }
+            if !failed.is_empty() {
+                let done = if done.is_empty() { String::new() } else { format!("; {}", done.join(", ")) };
+                return Err(format!("#{n}: {}{done}", failed.join("; ")));
             }
             let threads = h.call(move |f, r| f.review_threads(r, n)).await?;
             // As `change_request_view` (PDT-202, PDT-415): outsiders' comments left out, bots' fenced.

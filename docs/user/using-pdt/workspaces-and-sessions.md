@@ -17,7 +17,8 @@ link (or leads outside the repository), PDT refuses to make worktrees there.
 
 The project's **Worktrees** section in **Settings** lists them, one per line, with **Review changes**; **Clean build
 output** and **Remove…** are in the row's **⋯** menu. PDT
-asks before removing one with uncommitted changes and won't remove one a ticket is working in. Finishing a merged
+asks before removing one with uncommitted changes, asks again before **Also delete the branch** deletes commits that
+no other branch or remote has, and won't remove one a ticket is working in. Finishing a merged
 ticket removes its worktree for you.
 
 ## Workspaces and tabs

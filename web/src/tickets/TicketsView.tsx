@@ -23,7 +23,7 @@ import { actionError, runAction } from '../common/useAction';
 import { readViewState, useViewKey, useViewState, writeViewState } from '../common/viewState';
 import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import {
-  canStart, isBeforeWork, startNextPart, ticketMenu, useOpenTicket, useStartTicket,
+  acceptGate, canStart, isBeforeWork, refineTicket, startNextPart, ticketActions, ticketMenu, useOpenTicket, useStartTicket,
 } from './actions';
 import { canMakeParts, MakePartsDialog, ParentChip, PartsSection } from './PartsSection';
 import { PartsStepper } from '../common/PartsStepper';
@@ -36,6 +36,9 @@ import { FiltersPopover } from './FilterFields';
 import { PhoneToolbar } from './PhoneTickets';
 import { NewFab } from '../common/NewFab';
 import { PhoneTicket } from './PhoneTicket';
+import { MergeConfirm } from '../inbox/PhoneInbox';
+import { useAnswer } from '../inbox/useAnswer';
+import { useInbox } from '../inbox/useInbox';
 import { useClearToStartToasts } from './clearToStart';
 import { ExternalKeys } from './ExternalKeys';
 import { TicketBadges } from './TicketBadges';
@@ -204,11 +207,12 @@ async function rankMove(qc: QueryClient, key: QueryKey, ids: string[], target: s
 // Rows
 
 function TicketRowContent({ t, phone }: { t: TicketSummary; phone: boolean }) {
+  const parent = t.parent && <ParentChip parent={t.parent} projectId={t.projectId} static />;
   const badges = (
     <>
-      {t.parent && <ParentChip parent={t.parent} projectId={t.projectId} static />}
       {t.parts && <PartsStepper parts={t.parts} showCount className="w-20 shrink-0" />}
-      <TicketBadges ticket={t} />
+      {/* Badges are shrink-0 on their own: here they truncate (each keeps its title) so the row's title doesn't give way. */}
+      <TicketBadges ticket={t} className="*:min-w-12 *:shrink" />
       <TicketWatchMark ticketId={t.id} />
     </>
   );
@@ -225,6 +229,7 @@ function TicketRowContent({ t, phone }: { t: TicketSummary; phone: boolean }) {
             return <><AgentDot state={line.dot} /><span className="max-w-32 shrink-0 truncate">{line.text}</span><span aria-hidden>·</span></>;
           })()}
           <span className="shrink-0">{t.pipelineStage && t.stage === 'in_progress' ? PIPELINE_LABEL[t.pipelineStage] : STAGE_LABEL[t.stage]}</span>
+          {parent}
           {badges}
           <LabelChips labels={t.labels} className="min-w-0 overflow-hidden" />
           <span className="flex-1" />
@@ -233,16 +238,21 @@ function TicketRowContent({ t, phone }: { t: TicketSummary; phone: boolean }) {
       </div>
     );
   }
+  // The list's width decides what fits, not the window's (the Todos panel or the peek narrows it): labels go first,
+  // then the parent chip. The title keeps a floor (12rem, less on a very narrow list); the chips that stay truncate before it gives way (each has a title).
   return (
-    <>
+    <span className="@container flex min-w-0 flex-1 items-center gap-2">
       <span className="flex w-20 shrink-0"><TicketKey ticketKey={t.key} /></span>
-      <span className={cn('min-w-0 flex-1 truncate', isClosed(t.stage) && 'text-muted-foreground line-through')}>{t.title}</span>
-      <ExternalKeys links={t.external} />
-      {badges}
-      <LabelChips labels={t.labels} className="hidden max-w-60 overflow-hidden lg:flex" />
-      <Badge className="w-20 justify-center">{STAGE_LABEL[t.stage]}</Badge>
-      <PriorityIcon priority={t.priority} className="w-4" />
-    </>
+      <span className={cn('min-w-[min(12rem,40cqi)] flex-1 truncate', isClosed(t.stage) && 'text-muted-foreground line-through')}>{t.title}</span>
+      <span className="flex min-w-0 items-center gap-2 overflow-hidden empty:hidden">
+        <ExternalKeys links={t.external} />
+        {parent && <span className="hidden shrink-0 @min-[40rem]:flex">{parent}</span>}
+        {badges}
+        <LabelChips labels={t.labels} className="hidden max-w-60 overflow-hidden @min-[44rem]:flex" />
+      </span>
+      <Badge className="w-20 shrink-0 justify-center">{STAGE_LABEL[t.stage]}</Badge>
+      <PriorityIcon priority={t.priority} className="w-4 shrink-0" />
+    </span>
   );
 }
 
@@ -310,11 +320,31 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
   const t = q.data;
   const workspaceName = useTicketWorkspaceName(t);
   const [making, setMaking] = useState(false);
+  const inbox = useInbox();
+  const accept = t ? acceptGate(inbox.data?.items ?? [], t.id) : null;
+  const [accepting, setAccepting] = useState(false);
+  const { busy: answering, answer } = useAnswer(accept, () => setAccepting(false));
+  const acceptChoice = accept?.choices.find((c) => c.primary)?.id ?? null;
   useCheckMerge(t);
   useEffect(() => {
     if (t) onLoaded(t);
   }, [t, onLoaded]);
   const title = t ? `${t.key} · ${t.title}` : 'Ticket';
+  // The stage's actions, as on a phone (PDT-955): the last is the filled button; Open in workspace stays as a plain one.
+  const stageActions = t ? ticketActions(t, accept !== null) : [];
+  const primary = stageActions.at(-1);
+  const openWork = t && (
+    <Button
+      variant={primary === 'open' ? 'primary' : 'secondary'}
+      title={workspaceName ? `Shows the ticket's tab in ${workspaceName}` : "Shows the ticket's tab in its project's workspace"}
+      onClick={() => void onClose().then((ok) => { if (ok) open(t); })}
+    >
+      Open in workspace
+    </Button>
+  );
+  const refine = t && (
+    <Button variant={primary === 'refine' ? 'primary' : 'secondary'} onClick={() => void runAction(() => refineTicket(qc, t))}>Refine</Button>
+  );
   const actions = t && (
     <>
       <MenuButton
@@ -326,15 +356,12 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
           onDeleted,
         })}
       />
-      {canStart(t) && <Button onClick={() => start(t)}>Start</Button>}
+      {openWork}
+      {primary !== 'refine' && stageActions.includes('refine') && refine}
       {t.parts && !isClosed(t.stage) && <Button onClick={() => void runAction(() => startNextPart(start, t))}>Start next part</Button>}
-      <Button
-        variant="primary"
-        title={workspaceName ? `Shows the ticket's tab in ${workspaceName}` : "Shows the ticket's tab in its project's workspace"}
-        onClick={() => void onClose().then((ok) => { if (ok) open(t); })}
-      >
-        Open in workspace
-      </Button>
+      {primary === 'refine' && refine}
+      {primary === 'start' && <Button variant="primary" onClick={() => start(t)}>Start</Button>}
+      {primary === 'accept' && <Button variant="primary" aria-haspopup="dialog" onClick={() => setAccepting(true)}>Accept…</Button>}
     </>
   );
   const body = (
@@ -377,6 +404,10 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
   return (
     <>
     {makeParts}
+    {accepting && accept && acceptChoice && (
+      <MergeConfirm item={accept} choice={acceptChoice} busy={answering} onCancel={() => setAccepting(false)}
+        onConfirm={() => void answer({ choice: acceptChoice })} />
+    )}
     <Sheet
       side="right"
       title={title}

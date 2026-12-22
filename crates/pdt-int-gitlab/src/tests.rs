@@ -81,6 +81,32 @@ fn a_branchs_merge_request_is_its_newest_open_one_from_the_project_itself() {
     assert_eq!(g.change_request("team/app", "nothing").unwrap(), None);
 }
 
+/// Enough forks' merge requests from a branch of the same name fill a page; the lookup reads on to the project's own
+/// (PDT-961).
+#[test]
+fn forks_merge_requests_filling_a_page_do_not_hide_the_branchs() {
+    let t = Arc::new(Recorded::new());
+    let forks: Vec<Value> = (100..200)
+        .map(|n| {
+            let mut f = mr(n, "opened", "f");
+            f["source_project_id"] = json!(44);
+            f
+        })
+        .collect();
+    let list = format!("{P}/merge_requests?source_branch=pdt-PDT-1-thing");
+    let next = format!("{list}&page=2");
+    t.on(
+        "GET",
+        &list,
+        Response::new(200, json!(forks).to_string()).with_header("Link", &format!("<{next}>; rel=\"next\"")),
+    )
+    .ok("GET", &next, &json!([mr(12, "opened", "abc")]).to_string())
+    .ok("GET", P, &project(false));
+    let cr = api(&t).change_request("team/app", "pdt-PDT-1-thing").unwrap().unwrap();
+    assert_eq!((cr.number, cr.head_sha.as_str()), (12, "abc"));
+    assert!(t.sent()[0].url.contains("per_page=100"), "{}", t.sent()[0].url);
+}
+
 #[test]
 fn merge_requests_say_whether_they_can_merge() {
     let with = |k: &str, v: Value| {

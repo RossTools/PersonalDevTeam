@@ -203,7 +203,12 @@ async fn a_ci_run_is_stopped_and_run_again() {
     // A run the user stopped isn't started again as one cut short would be.
     pdt_api::refresh_prs(&env.state).await;
     assert_eq!(env.state.store.local_ci_runs(1).await.unwrap().len(), 1);
-    assert_eq!(ticket(&env).await["attempt"]["pr"]["ci"]["state"], "failed");
+    let t = ticket(&env).await;
+    assert_eq!(t["attempt"]["pr"]["ci"]["state"], "failed");
+    // PDT-960: nor is the agent told CI failed and to fix it.
+    let run = &t["attempt"]["pr"]["ci"]["runs"][0];
+    assert_eq!((run["stoppedByUser"].as_bool(), run["failedJobs"].clone()), (Some(true), json!([])), "{run}");
+    assert_eq!(events(&env, "ci.run_failed").await, Vec::<Value>::new());
 
     // Re-run: a new run on the head, started at once.
     let (s, r) = post_run(&env, first, "rerun").await;
@@ -224,6 +229,39 @@ async fn a_ci_run_is_stopped_and_run_again() {
     assert_eq!(post_run(&env, run_id(&t), "stop").await.0, StatusCode::NO_CONTENT);
     wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
     assert_eq!(post_run(&env, 999, "stop").await.0, StatusCode::NOT_FOUND);
+}
+
+/// PDT-960: Re-run answers why it can't start (no `[ci]` command, no worktree) rather than queue a run that never
+/// would, and a run queued before `[ci]` was dropped is cancelled.
+#[tokio::test]
+async fn a_rerun_that_cant_start_is_refused() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path(), CI).await;
+    commit(&env.worktree, "work.txt", "work");
+    pdt_api::refresh_prs(&env.state).await;
+    let t = wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+    let first = run_id(&t);
+    let config = env.repo.join(".pdt/project.toml");
+
+    std::fs::write(&config, "forge = \"local\"\n").unwrap();
+    let (s, r) = post_run(&env, first, "rerun").await;
+    assert_eq!((s, r["code"].as_str()), (StatusCode::CONFLICT, Some("no_ci_command")), "{r}");
+    // One queued meanwhile is cancelled at the next read, not left queued.
+    let head = env.state.store.local_ci_run(first).await.unwrap().unwrap().head_sha;
+    let queued = env.state.store.queue_local_ci_run(1, &head, "true", 1).await.unwrap();
+    pdt_api::refresh_prs(&env.state).await;
+    let state = env.state.store.local_ci_run(queued.id).await.unwrap().unwrap().state;
+    assert_eq!(state, pdt_core::pr::CiState::Cancelled);
+
+    std::fs::write(&config, CI).unwrap();
+    // The worktree is gone (its record: on Windows the folder stays in use by the ticket's session).
+    let wt = ticket(&env).await["attempt"]["worktreeId"].as_str().unwrap().to_string();
+    assert!(env.state.store.delete_worktree(&wt).await.unwrap());
+    let (s, r) = post_run(&env, first, "rerun").await;
+    assert_eq!((s, r["code"].as_str()), (StatusCode::CONFLICT, Some("worktree_missing")), "{r}");
+    assert!(r["message"].as_str().unwrap().contains("worktree"), "{r}");
+    let runs = env.state.store.local_ci_runs(1).await.unwrap();
+    assert!(runs.iter().all(|r| r.state != pdt_core::pr::CiState::Queued), "{runs:?}");
 }
 
 /// PDT-855: old CI logs are pruned, and removing the project removes its runs' logs.
@@ -483,4 +521,31 @@ async fn a_push_remote_that_is_not_one_of_the_repositorys_remotes_pushes_nothing
     assert!(!text.contains("git command failed"), "{text}");
     let refs = std::process::Command::new("git").current_dir(&elsewhere).args(["for-each-ref"]).output().unwrap();
     assert!(refs.stdout.is_empty(), "nothing was pushed there: {}", String::from_utf8_lossy(&refs.stdout));
+}
+
+/// PDT-944: a database write the local forge can't make answers as a route's does (503 `write_failed`, the Inbox
+/// saying PDT can't save changes), not as a forge's 502 with the database's own text.
+#[tokio::test]
+async fn a_write_the_local_forge_cannot_make_is_a_failed_write() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path(), CI).await;
+    commit(&env.worktree, "work.txt", "work");
+    pdt_api::refresh_prs(&env.state).await;
+    wait_for(&env, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+    let db = tmp.path().join("pdt.db");
+    let opts = sqlx::sqlite::SqliteConnectOptions::new().filename(&db);
+    let mut c = <sqlx::SqliteConnection as sqlx::Connection>::connect_with(&opts).await.unwrap();
+    sqlx::query(
+        "CREATE TRIGGER test_full_local_changes BEFORE UPDATE ON local_changes \
+         BEGIN SELECT RAISE(ROLLBACK, 'database or disk is full'); END",
+    )
+    .execute(&mut c)
+    .await
+    .unwrap();
+    let (s, r) =
+        call(&env.app, "POST", &format!("/api/attempts/{}/merge", env.attempt), Some(json!({"by": "user"}))).await;
+    assert_eq!((s, r["code"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("write_failed")), "{r}");
+    assert_eq!(r["message"], "PDT can't save changes: the database or disk is full");
+    let (_, inbox) = call(&env.app, "GET", "/api/inbox", None).await;
+    assert!(inbox["items"].as_array().unwrap().iter().any(|i| i["kind"] == "storage"), "{inbox:#}");
 }

@@ -642,3 +642,31 @@ async fn a_failed_start_shows_its_error_and_try_again_starts_it() {
     let (s, _) = call(&env.app, "POST", "/api/tickets/nope/retry-auto-start", None).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
 }
+
+/// PDT-937: a part of an external ticket the user hasn't let in waits with it: auto-start leaves it alone (no failed
+/// start on it), and starts it once the user lets the ticket in.
+#[tokio::test]
+async fn a_part_of_a_held_back_external_ticket_starts_once_the_ticket_is_let_in() {
+    let env = setup().await;
+    settings(&env, json!({"autoStart": "todo", "startDelaySeconds": 0})).await;
+    let t = pdt_core::ticket::NewTicket { title: "From an issue".into(), ..Default::default() }.validate().unwrap();
+    let t = pdt_core::ticket::ValidNewTicket { source: pdt_core::ticket::TicketSource::External, ..t };
+    env.state.store.create_ticket("ext", &env.project, &t, 1).await.unwrap();
+    let parts = json!({"parts": [{"title": "First part"}]});
+    let (s, v) = call_as_ui(&env.app, "POST", "/api/tickets/ext/parts", Some(parts)).await;
+    assert_eq!(s, StatusCode::CREATED, "{v}");
+    let part = v["items"][0]["id"].as_str().unwrap().to_string();
+    move_to(&env, &part, "todo").await;
+    assert_eq!(stage(&env, "ext").await, "draft");
+
+    common::pick_up(&env.state).await;
+    let v = get_ticket(&env, &part).await;
+    assert_eq!((v["stage"].as_str(), &v["pickupFailed"]), (Some("todo"), &Value::Null), "{v}");
+
+    // Let in: the part is told as startable now, and starts.
+    let (s, v) = call_as_ui(&env.app, "PATCH", "/api/tickets/ext", Some(json!({"labels": ["agentic"]}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["admitted"], true, "{v}");
+    common::pick_up(&env.state).await;
+    assert_eq!(stage(&env, &part).await, "in_progress");
+}

@@ -36,13 +36,15 @@ each card says who has it ("Reviewer · working", "Your turn"). See [Workflows](
 2. Pick the **Project** and write a **Title** and **Description** (Markdown; **Preview** renders it, and `- [ ]` / `- [x]`
    lines show as checkboxes you read but don't tick). The agent reads
    exactly this, so say what should change, why, and how to check it.
-3. Optionally set **Stage**, **Priority** and **Labels**, then click **Create ticket**.
+3. Optionally set **Stage**, **Priority**, **Labels** and **Areas**, then click **Create ticket**.
 
 For a quick one, pick a project, type a title in the box at the top of the backlog and press **Enter** (it goes in as a **Draft** at
 the top); **Shift+Enter** opens the full form instead.
 
 Click a ticket to open it beside the list, or **Open in workspace** to give it its own tab in its project's
-workspace. Its **Activity** holds your comments and everything that happened to it: moves, starts, merges, agents'
+workspace. The highlighted button at its foot is the stage's next step: **Start** for a Draft, Ready or To do
+ticket (with **Refine** beside it before To do), **Accept…** while an In progress ticket waits for you to accept it,
+otherwise **Open in workspace**. Its **Activity** holds your comments and everything that happened to it: moves, starts, merges, agents'
 outcomes.
 
 A ticket you didn't make carries a badge saying who did: **PM**, **Workflow**, **External**, or the persona of the
@@ -199,6 +201,11 @@ the list leave the selection; **Clear** or **Esc** clears it.
 Click **Start**. PDT makes the branch and a [worktree](workspaces-and-sessions.md#projects-and-worktrees), moves the
 ticket to **In progress** (one attempt at a time per ticket), starts the agent there with the ticket and its comments
 as the first message, and opens the ticket's tab with the session beside it.
+
+The branch starts from the newest base branch PDT can fetch. If the fetch fails (you're offline, or Git needs a key or
+password it can't ask for), the ticket still starts, from the base branch as it was last fetched, and a message and the
+ticket's activity say so with Git's error. When a setting in the repository waits on your approval (a credential
+helper, say), the message links to it in the Inbox.
 
 Making the worktree runs your repository's `post-checkout` hook and downloads its Git LFS files. Other tickets in the
 project start meanwhile. If it takes longer than three minutes, PDT stops it, removes the half-made worktree and

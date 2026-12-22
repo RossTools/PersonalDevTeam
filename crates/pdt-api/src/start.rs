@@ -16,8 +16,8 @@ use pdt_core::conversation::{PermissionMode, SessionMode};
 use pdt_core::parts::TicketParent;
 use pdt_core::session::{SessionKind, ValidSession};
 use pdt_core::start::{
-    AttemptAgent, PromptComment, StartMode, StartResult, StartTicket, ValidStart, outside_start_prompt, start_prompt,
-    started_session_title,
+    AttemptAgent, FetchFailed, PromptComment, StartMode, StartResult, StartTicket, ValidStart, outside_start_prompt,
+    start_prompt, started_session_title,
 };
 use pdt_core::ticket::{
     Actor, AttemptState, EventKind, LinkDirection, LinkKind, Ticket, TicketOverlap, TicketSource, TicketStage,
@@ -188,6 +188,8 @@ pub(crate) async fn start_ticket(
     // The branch's worktree lock and record while Start makes or adopts its worktree, kept until the attempt row is
     // written (PDT-920).
     let mut making = None;
+    // Where the new worktree's fetch of the base failed, the error (PDT-972): told the user, not only logged.
+    let mut fetch_error = None;
     let (wt, branch) = match (&chat, &personal) {
         (_, Some(_)) => (None, String::new()),
         (Some((_, wt)), None) => (Some(wt.clone()), wt.branch.clone()),
@@ -233,7 +235,8 @@ pub(crate) async fn start_ticket(
                         }
                     };
                     drop(guard);
-                    let wt = new_worktree(&st, &project, placed.as_ref(), &branch, &base, fetched).await?;
+                    let (wt, failed) = new_worktree(&st, &project, placed.as_ref(), &branch, &base, fetched).await?;
+                    fetch_error = failed;
                     guard = st.starts.ticket_start_locks.lock(&project_id).await;
                     let checked = async {
                         ticket = crate::overlap::load_ticket(&st, &id).await?;
@@ -245,7 +248,8 @@ pub(crate) async fn start_ticket(
                         // goes, so the next Start makes it again under the same name.
                         Err(e) => {
                             if !folder_there {
-                                let removed = crate::worktrees::remove_worktree(&st, &wt.id, true, !branch_there).await;
+                                let removed =
+                                    crate::worktrees::remove_worktree(&st, &wt.id, true, !branch_there, true).await;
                                 removed.log_warn("remove the worktree of a refused Start");
                             }
                             return Err(e);
@@ -270,6 +274,18 @@ pub(crate) async fn start_ticket(
     };
     if by == Starter::Auto {
         extra["auto"] = json!(true);
+    }
+    let fetch_failed = match fetch_error {
+        Some(error) => Some(FetchFailed {
+            base: base.clone(),
+            error,
+            settings_waiting: crate::command_trust::git_settings_waiting(&st, &project).await,
+        }),
+        None => None,
+    };
+    // On the timeline too: an auto-start has no one to show a toast to.
+    if let Some(f) = &fetch_failed {
+        extra["fetchFailed"] = json!(f);
     }
     let attempt_id = uuid::Uuid::now_v7().to_string();
     let started = st
@@ -316,7 +332,7 @@ pub(crate) async fn start_ticket(
         let ticket = crate::overlap::load_ticket(&st, &id).await?;
         let attempt =
             ticket.attempts.iter().find(|a| a.id == attempt_id).cloned().unwrap_or_else(|| started.attempt.clone());
-        return Ok(StartResult { ticket, attempt, session: Some(session) });
+        return Ok(StartResult { ticket, attempt, session: Some(session), fetch_failed });
     }
 
     if v.no_session {
@@ -328,7 +344,7 @@ pub(crate) async fn start_ticket(
         let ticket = crate::overlap::load_ticket(&st, &id).await?;
         let attempt =
             ticket.attempts.iter().find(|a| a.id == attempt_id).cloned().unwrap_or_else(|| started.attempt.clone());
-        return Ok(StartResult { ticket, attempt, session: None });
+        return Ok(StartResult { ticket, attempt, session: None, fetch_failed });
     }
 
     let req = ticket_session(
@@ -367,7 +383,7 @@ pub(crate) async fn start_ticket(
     let ticket = crate::overlap::load_ticket(&st, &id).await?;
     let attempt =
         ticket.attempts.iter().find(|a| a.id == attempt_id).cloned().unwrap_or_else(|| started.attempt.clone());
-    Ok(StartResult { ticket, attempt, session: Some(session) })
+    Ok(StartResult { ticket, attempt, session: Some(session), fetch_failed })
 }
 
 /// What a Start must pass, checked under the project's start lock, and again when it let the lock go to make the
@@ -382,14 +398,22 @@ struct Gate {
 async fn gate(st: &AppState, ticket: &Ticket, v: &ValidStart, by: Starter) -> Result<Gate, ApiError> {
     let key = &ticket.summary.key;
     // Only the user starts an external ticket they haven't let in (PDT-201); starting it lets it in.
-    if by == Starter::Auto && crate::untrusted::held_back(&ticket.summary) {
-        return Err(ApiError::forbidden(
-            codes::UNTRUSTED_TICKET,
-            format!("{key} came from outside PDT: only you can start it, or move it to To do"),
-        ));
-    }
-    if by == Starter::Api && crate::untrusted::held_back(&ticket.summary) {
-        return Err(crate::untrusted::refused(key));
+    // So is a part of one (PDT-937): its first prompt carries the parent's text. Starting the part lets the parent in.
+    if by != Starter::User
+        && let Some(h) = crate::untrusted::held_back_by(st, &ticket.summary).await?
+    {
+        if by == Starter::Api {
+            return Err(crate::untrusted::refused(&h.key));
+        }
+        let why = if h.id == ticket.summary.id {
+            format!("{key} came from outside PDT: only you can start it, or move it to To do")
+        } else {
+            format!(
+                "{key} is part of {}, which came from outside PDT: only you can start it, or move {} to To do",
+                h.key, h.key
+            )
+        };
+        return Err(ApiError::forbidden(codes::UNTRUSTED_TICKET, why));
     }
     // A ticket proposal waits for the user's decision in the Inbox (PDT-366): neither auto-start nor an agent's curl
     // starts it.
@@ -662,11 +686,7 @@ async fn known_base(repo_path: &str, base: &str) -> Result<(), ApiError> {
 
 /// The ticket's project, and the base branch with where to branch from it when Start will likely make a worktree
 /// (fetched first: [`newest_base`]). A guess made before the lock: Start fetches again under it if the guess missed.
-async fn fetch_before_start(
-    st: &AppState,
-    id: &str,
-    v: &ValidStart,
-) -> Result<(String, Option<(String, String)>), ApiError> {
+async fn fetch_before_start(st: &AppState, id: &str, v: &ValidStart) -> Result<(String, Option<Fetched>), ApiError> {
     let mut ticket = st.store.get_ticket(id).await?.ok_or_else(|| ApiError::not_found("ticket"))?;
     crate::branch_names::apply(st, &mut ticket).await;
     // A part is always in its parent's project.
@@ -683,8 +703,16 @@ async fn fetch_before_start(
         }
     }
     let base = v.base.clone().unwrap_or_else(|| project.base_branch.clone());
-    let from = newest_base(&project.repo_path, &base).await;
-    Ok((project_id, Some((base, from))))
+    let (from, failed) = newest_base(&project.repo_path, &base).await;
+    Ok((project_id, Some(Fetched { base, from, failed })))
+}
+
+/// Where [`fetch_before_start`] found Start would branch from: the `base` asked for, the start point, and the fetch's
+/// error when it failed.
+struct Fetched {
+    base: String,
+    from: String,
+    failed: Option<String>,
 }
 
 /// The key of `branch`'s entry in [`AppState::worktree_locks`].
@@ -693,7 +721,8 @@ pub(crate) fn worktree_lock_key(project_id: &str, branch: &str) -> String {
 }
 
 /// A new worktree for Start's `branch`, from the newest `base` (`fetched` when it is that base's), on the instance
-/// it was placed on or here. Callers hold the branch's worktree lock, never the project's start lock: a worktree
+/// it was placed on or here, and the error when fetching the base failed (a remote instance fetches on its own).
+/// Callers hold the branch's worktree lock, never the project's start lock: a worktree
 /// another Start or a run made meanwhile is the one.
 async fn new_worktree(
     st: &AppState,
@@ -701,37 +730,46 @@ async fn new_worktree(
     placed: Option<&pdt_core::link::RemoteInstance>,
     branch: &str,
     base: &str,
-    fetched: Option<(String, String)>,
-) -> Result<pdt_core::worktree::Worktree, ApiError> {
+    fetched: Option<Fetched>,
+) -> Result<(pdt_core::worktree::Worktree, Option<String>), ApiError> {
     if let Some(w) = st.store.list_worktrees(&project.id).await?.into_iter().find(|w| w.branch == branch) {
-        return Ok(w);
+        return Ok((w, None));
     }
     if let Some(i) = placed {
-        return crate::exec::make_worktree(st, project, i, branch, base, true).await;
+        return Ok((crate::exec::make_worktree(st, project, i, branch, base, true).await?, None));
     }
-    let from = match fetched {
-        Some((b, from)) if b == base => from,
+    let (from, failed) = match fetched {
+        Some(f) if f.base == base => (f.from, f.failed),
         _ => newest_base(&project.repo_path, base).await,
     };
-    crate::worktrees::make_worktree(st, project, branch, &from, true).await
+    Ok((crate::worktrees::make_worktree(st, project, branch, &from, true).await?, failed))
 }
 
 /// Where Start's new branch begins: the project's `base`, or `origin/<base>` (fetched first) when that is ahead, so
-/// the branch and its `base_commit` start from the newest base (PDT-45). A failed fetch keeps the refs there are.
-async fn newest_base(repo_path: &str, base: &str) -> String {
+/// the branch and its `base_commit` start from the newest base (PDT-45). A failed fetch keeps the refs there are, and
+/// gives git's error, shortened, for Start to tell the user (PDT-972).
+async fn newest_base(repo_path: &str, base: &str) -> (String, Option<String>) {
     let (repo, base) = (PathBuf::from(repo_path), base.to_string());
     let fallback = base.clone();
     tokio::task::spawn_blocking(move || {
         if pdt_git::remote_url(&repo, "origin").is_none() {
-            return base;
+            return (base, None);
         }
-        if let Err(e) = pdt_git::fetch(&repo, "origin", &base, pdt_git::QUICK_FETCH_TIMEOUT) {
-            tracing::info!(error = %e, "could not fetch the base branch before Start; using the local refs");
-        }
-        pdt_git::start_point(&repo, &base)
+        let failed = match pdt_git::fetch(&repo, "origin", &base, pdt_git::QUICK_FETCH_TIMEOUT) {
+            Ok(()) => None,
+            Err(e) => {
+                tracing::info!(error = %e, "could not fetch the base branch before Start; using the local refs");
+                let said = match e {
+                    pdt_git::GitError::Command(m) => m,
+                    e => e.to_string(),
+                };
+                Some(pdt_core::start::short_git_error(&said))
+            }
+        };
+        (pdt_git::start_point(&repo, &base), failed)
     })
     .await
-    .unwrap_or(fallback)
+    .unwrap_or((fallback, None))
 }
 
 fn plural(n: usize) -> &'static str {
@@ -1079,16 +1117,26 @@ pub async fn check_merges(st: &AppState) {
     }
 }
 
-/// An external ticket's description is outside input (PDT-202): its new session reading it is recorded.
+/// An external ticket's description is outside input (PDT-202), and so is an external parent's in a part's first prompt
+/// (PDT-937): its new session reading it is recorded on the ticket.
 async fn outside_ticket(st: &AppState, t: &pdt_core::ticket::TicketSummary, session_id: &str) {
-    if let Some((source, url)) = crate::untrusted::ticket_source(t) {
+    let parent = match crate::untrusted::outside_parent(st, t).await {
+        Ok(p) => p,
+        Err(e) => {
+            tracing::warn!(ticket = %t.id, error = ?e, "could not read the part's parent for outside input");
+            None
+        }
+    };
+    let own = crate::untrusted::ticket_source(t).map(|s| (s, "ticket"));
+    let parent = parent.as_ref().and_then(crate::untrusted::ticket_source).map(|s| (s, "parent"));
+    for ((source, url), via) in own.into_iter().chain(parent) {
         let e = pdt_core::workflow::events::OutsideInput {
             project_id: Some(t.project_id.clone()),
             ticket_id: Some(t.id.clone()),
             session_id: session_id.to_string(),
             source,
             url,
-            via: "ticket".into(),
+            via: via.into(),
             run_id: None,
             workflow_name: None,
         };

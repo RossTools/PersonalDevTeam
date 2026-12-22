@@ -25,6 +25,21 @@ describe('TicketTimeline', () => {
     expect(screen.getByText('a.txt:2')).toBeInTheDocument();
   });
 
+  it("says when Start couldn't fetch the base first, with git's error and a setting waiting on approval", async () => {
+    const fetchFailed = { base: 'main', error: "fatal: 'origin' does not appear to be a git repository", settingsWaiting: true };
+    stubApi({
+      'GET /api/tickets/t1/events': {
+        items: [event('e2', { kind: 'started', data: { attemptId: 'a1', fetchFailed } }), event('e1', { kind: 'started', data: { attemptId: 'a0' } })],
+        nextCursor: null,
+      },
+    });
+    renderWithQuery(<TicketTimeline ticketId="t1" />);
+    expect(await screen.findByText('Started from main as last fetched')).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't fetch main first, so the branch may be behind it: fatal: 'origin'/)).toBeInTheDocument();
+    expect(screen.getByText(/waits on your approval in the Inbox/)).toBeInTheDocument();
+    expect(screen.getByText('Started')).toBeInTheDocument();
+  });
+
   it("shows an agent step's outcome with its summary and workflow, by the persona", async () => {
     stubApi({
       'GET /api/tickets/t1/events': {

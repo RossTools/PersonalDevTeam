@@ -9,6 +9,13 @@ import { renderWithQuery, Reply, stubApi, stubClipboard } from '../test-utils';
 import { AddProjectDialog } from './AddProjectDialog';
 import { RemoteInstances } from './RemoteInstances';
 import { RemoteProjectsPage } from './RemoteProjectsPage';
+import { useProjects } from './queries';
+
+/** What the sidebar and project switcher list: every local project's name. */
+function ProjectNames() {
+  const projects = useProjects();
+  return <ul aria-label="Projects">{(projects.data ?? []).map((p) => <li key={p.id}>{p.name}</li>)}</ul>;
+}
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -245,6 +252,27 @@ describe('Remote projects (the remote instance)', () => {
     await waitFor(() => expect(screen.getByRole('textbox', { name: "Owner's address" })).toHaveFocus());
   });
 
+  it('takes a left project out of the project list at once, so nothing polls it (PDT-947)', async () => {
+    let projects = [remote.project];
+    const calls = stubApi({
+      'GET /api/remote-projects': () => (projects.length ? [remote] : []),
+      'GET /api/projects': () => projects,
+      'DELETE /api/remote-projects/rp': () => { projects = []; return { told: true }; },
+      'GET /api/host/settings': { settings: {}, remote: { active: true } },
+      'GET /api/secrets': [],
+    });
+    renderWithQuery(<><ProjectNames /><RemoteProjectsPage /></>);
+    const list = screen.getByRole('list', { name: 'Projects' });
+    await waitFor(() => expect(list).toHaveTextContent('Valley'));
+    const row = screen.getAllByText('Valley').find((e) => e.closest('li')?.closest('ul') !== list)!.closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: /Leave/ }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Leave project' }));
+    await waitFor(() => expect(list).not.toHaveTextContent('Valley'));
+    // The list is fetched again after leaving, not left to the next refocus.
+    const left = calls.findIndex((c) => c.method === 'DELETE');
+    await waitFor(() => expect(calls.slice(left).some((c) => c.method === 'GET' && c.path === '/api/projects')).toBe(true));
+  });
+
   it('lists what runs here for the owner, read-only, and moves the checkout', async () => {
     const running = { ...remote, running: [{ sessionId: 's', title: 'Coder · VAL-4', agent: 'claude', ticketKey: 'VAL-4', startedAt: Date.now(), live: true }] };
     const calls = stubApi({
@@ -353,6 +381,23 @@ describe('Remote projects (the remote instance)', () => {
     expect(calls).toContainEqual({ method: 'POST', path: '/api/remote-projects', body: { ownerAddress: 'studio.example.ts.net', code: 'abcd-efgh' } });
     await userEvent.click(screen.getByRole('button', { name: 'Join project' }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
+  });
+
+  it('lists a joined project in the project list without a refocus (PDT-947)', async () => {
+    let projects: Project[] = [];
+    stubApi({
+      'GET /api/host/settings': { settings: {}, remote: { active: true } },
+      'GET /api/projects': () => projects,
+      'POST /api/remote-projects': () => { projects = [remote.project]; return remote; },
+    });
+    renderWithQuery(<><ProjectNames /><AddProjectDialog onClose={() => {}} onAdded={() => {}} mode="remote" /></>);
+    // The dialog is modal, so the list behind it is hidden from the accessibility tree.
+    const list = document.querySelector('ul[aria-label="Projects"]')!;
+    await userEvent.type(screen.getByRole('textbox', { name: "Owner's address" }), 'studio.example.ts.net');
+    await userEvent.type(screen.getByRole('textbox', { name: 'Pairing code' }), 'abcd-efgh');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Join project' })).toBeEnabled());
+    await userEvent.click(screen.getByRole('button', { name: 'Join project' }));
+    await waitFor(() => expect(list).toHaveTextContent('Valley'));
   });
 
   it('offers no Join while remote access is off, only a way to turn it on, which closes the dialog', async () => {

@@ -524,8 +524,11 @@ pub fn cells_in(sheet: &Sheet, range: Option<&str>) -> Result<Vec<(String, Cell)
         .collect())
 }
 
-/// A sheet's used size: (rows, columns).
+/// A sheet's used size: (rows, columns); its whole size where the provider gave only part of it.
 pub fn used_size(sheet: &Sheet) -> (usize, usize) {
+    if let Some(cut) = sheet.cut {
+        return (cut.rows, cut.columns);
+    }
     let filled = |r: &Vec<Cell>| r.iter().rposition(|c| !c.value.is_empty() || c.formula.is_some()).map(|c| c + 1);
     let rows = sheet.rows.iter().rposition(|r| filled(r).is_some()).map_or(0, |r| r + 1);
     let cols = sheet.rows.iter().filter_map(filled).max().unwrap_or(0);

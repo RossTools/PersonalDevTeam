@@ -386,8 +386,13 @@ with that message.
 **Ask the user** asks you something and waits. The question shows in the Inbox under **Ready to accept** with a
 box for a note, which goes on the ticket as your comment. Each choice is an exit. A gate can give up
 after a time, or close by itself when something else happens first (the ticket merged, say). A choice whose exit
-leads straight to a step that acts outside PDT as you (posting a pull request review or a comment, closing a pull
-request or an issue, posting to Discord) asks for a second press in the Inbox. A gate can also name the choice an
+leads to a step that acts outside PDT as you asks for a second press in the Inbox, even when conditions, switches,
+waits or **Remember** steps come between them (any of their exits counts, since PDT can't know yet which they take;
+another gate in between asks on its own). Those steps post, close, change or start something: a pull request review
+or a comment, closing a pull request or an issue, labelling or updating a pull request, re-running CI, starting or
+re-running a GitHub workflow, bumping a Homebrew cask, opening an issue, a Jira, Discord or Buildkite step that
+writes or starts something, adding to Radarr or Sonarr, and an **HTTP request** with any method other than GET or
+HEAD. A gate can also name the choice an
 earlier step recommends (**Recommend**, such as a reviewer's outcome): the Inbox leads with it, Enter takes it, and
 any other choice asks for a second press. A recommendation can name fallbacks for when its choice isn't offered;
 when none of them is, no choice leads and Enter takes nothing. A choice can be offered only when its conditions hold (**When**: say,

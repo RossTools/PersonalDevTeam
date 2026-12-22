@@ -290,6 +290,7 @@ mod tests {
                 .map(|r| r.iter().map(|v| Cell { value: v.to_string(), formula: None }).collect())
                 .collect(),
             charts: vec![],
+            cut: None,
         }
     }
 

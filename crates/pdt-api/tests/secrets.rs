@@ -151,6 +151,32 @@ async fn wait_said(env: &Env, session: &str, n: usize) -> String {
     .await
 }
 
+/// PDT-937: a part of an external ticket the user hasn't let in yet carries the ticket's text in its first prompt, so
+/// its sessions get no secrets either (here a started ticket made a part of one), until the user lets the parent in.
+#[tokio::test]
+async fn a_part_of_a_held_back_external_ticket_gets_no_secrets() {
+    let env = setup().await;
+    let session = session_in(&env, "bypass").await;
+    wait_said(&env, &session, 1).await;
+    let t = pdt_core::ticket::NewTicket { title: "From an issue".into(), ..Default::default() }.validate().unwrap();
+    let t = pdt_core::ticket::ValidNewTicket { source: pdt_core::ticket::TicketSource::External, ..t };
+    env.state.store.create_ticket("ext", &env.project, &t, 1).await.unwrap();
+    let (_, s) = call(&env.app, "GET", &format!("/api/sessions/{session}"), None).await;
+    let part = s["ticket"]["id"].as_str().unwrap_or_else(|| panic!("{s}")).to_string();
+    let parent = json!({"parent": "ext"});
+    let (s, v) = common::call_as_ui(&env.app, "PATCH", &format!("/api/tickets/{part}"), Some(parent)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let run = json!({"command": "echo", "env": {"T": "secret:TOKEN"}}).to_string();
+    let said = say(&env, &session, &format!("mcp: run_with_secrets {run}")).await;
+    assert!(said.contains("failed") && said.contains("PX-1 is part of PX-2") && said.contains("no secrets"), "{said}");
+
+    // Let in, its parts' sessions get them as its own would.
+    let (s, v) = common::call_as_ui(&env.app, "PATCH", "/api/tickets/ext", Some(json!({"stage": "todo"}))).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let said = say(&env, &session, &format!("mcp: run_with_secrets {run}")).await;
+    assert!(!said.contains("no secrets"), "{said}");
+}
+
 #[tokio::test]
 async fn an_agent_asks_for_a_secret_and_uses_it_without_ever_seeing_it() {
     let env = setup().await;

@@ -75,11 +75,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   overview, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
   Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
   its own fence), and an external ticket's title and description in Start's first prompt
-  (`start::outside_start_prompt`, cut inside its block); a PR's title and its
+  (`start::outside_start_prompt`, cut inside its block), as are a part's external parent's (and external other parts'
+  titles: `PartContext`, from `parts::context`); a PR's title and its
   files' names in the forge tools), CI logs (`ci_failed_logs`, `ci_jobs`; a run that isn't the session's branch's has
   its job names fenced too, and `ci_runs` fences another branch's workflow and job names; GitHub Actions' `runs`
   keeps only runs whose head is the repository's own, never a fork's same-named branch; `Forge::change_request` likewise never answers a fork's PR, and Merge merges the PR only at the branch's own head, pinned with `Forge::merge_head`: `review::pr_at_branch_head`), a ticket comment a workflow
-  step wrote, and an agent step's outcome (summary and line
+  step wrote, or an agent wrote with `add_ticket_comment` (its data records the session's run, and `outsideInput`
+  when the session `triaging`: `untrusted::comment_origin`), and an agent step's outcome (summary and line
   comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`; such a
   comment in Start's first prompt too, both through `untrusted::OutsideRuns`), the
   messages of a session `untrusted::triaging` says reads outside input or that runs on a linked remote instance
@@ -152,6 +154,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   unless it is made as the user's: only with `admit`, when the newest answer of the gates it names in that run has
   `answeredBy: user` (set only by `engine::commands::answer`, never by a choice made ahead). "Hand to a Coder" in the
   outside-PR template is the one use.
+- **A part of a held-back external ticket is held back with it** (`untrusted::held_back_by`): its first prompt carries
+  the parent's text, though the part itself is the user's. Pickup leaves it out (the watch's `ticket.startable` and
+  the candidates step), so it is told and started once the parent is let in rather than failing auto-start, which
+  would pass it over until the part itself changed. Only the user's Start starts it, which lets the parent in
+  (`Store::part_started`, as `start_attempt` lets in its own ticket); `refuse_secrets` refuses the sessions of a part
+  of one not let in (a ticket made a part of it later, a workflow step). Start records the parent's text reaching the
+  session (`session.outside_input`, `via: parent`) as it does an external ticket's own.
 - **A PM call that may let an external ticket in is held for the user's yes before its request can be seen**
   (`pm::request_opening`, called as the `Request` event comes in, before it is stored): the user's Allow only counts
   for a held request (`Grants::answered`), so holding it later (in `pm::request_opened`, a spawned task) loses a yes
@@ -280,7 +289,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   to the user's own command, never the repository's `core.sshCommand` (`ssh::core_ssh_command` reads only the global
   and system scopes, with their includes), and `git worktree add` runs the hooks and filters on purpose (a Start).
   Fetch, push, `merge` and `merge-tree` leave out the commands the repository's own config names (credential helpers,
-  `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, merge drivers) until the user approves them
+  `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, merge drivers, and `protocol.ext.allow` /
+  `protocol.allow`, which let an `ext::` remote URL or `insteadOf` rewrite run its command) until the user approves them
   (pdt-git `repo_commands`): pdt-api's `command_trust::sync_git_settings` hands pdt-git the approved ones (as
   run-configuration commands are approved) when a project is added, on an approval and every five minutes, so a
   setting changed since is left out until then. PDT's own commits
@@ -368,6 +378,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `worktree remove` only while it is, and `ensure_excluded` rewrites `info/exclude` one at a time. PDT's own removals
   still run their git one at a time per repository (`branch -D` and `prune` share `packed-refs.lock`); only the dirty
   check runs at once.
+- **Removing a worktree checks what it would lose then, on the instance that holds it** (`remove_on_disk`), never
+  from the measured size the dialog shows (up to 30 minutes old, or none yet): `worktree_dirty` unless `force`, and,
+  with `deleteBranch`, `branch_unpushed` while the branch has commits no other branch, remote-tracking branch or tag
+  holds (`pdt_git::commits_only_on`) unless `forceBranch`, both before anything is removed. PDT's own removals
+  (finishing, Stop, a refused Start) decided for themselves and pass `force_branch`.
 - **Secrets are filled in only when a node runs**, only from the node's own config, never from text that arrived as
   data, and never into a node that sends text to an agent or keeps it (`state.set`, `ticket.*`: `vault::keeps_text`);
   the workflow's state is redacted as it is stored. Stored step inputs, outputs and errors are redacted. Errors from
@@ -748,6 +763,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   stay whole for a format), and anything still past `MAX_CELLS` is refused. A new range op goes through one of them.
   IronCalc looks up each row it hides or shows in a list of rows, so a filter goes through at most `FILTER_ROWS`, and
   rows are shown (`show_rows`, only those hidden) and hidden in runs, never one call per row over a whole range.
+  Reads are cut the same way: a range read (`Workbook::cells`) and a chart's data (`chart_range`, at most
+  `CHART_POINTS` categories and `CHART_SERIES` series, refused past them when a chart is added or changed) keep to the
+  used cells.
+- **A cut read says so**: `Workbook::sheets` reads at most `READ_LIMIT` rows and columns and sets `Sheet::cut` (the
+  whole used size) when it cut a sheet; `used_size` reports that size, `sheet_read` sets `truncated` and reads a range
+  from the provider (`DocumentProvider::cells`), and a cut `ChartView` has `truncated`.
 - **Guides served by pdtd link to each other by API path**, never by repository path (a test checks).
 - **The web doesn't test for an integration's id or name**: what a plugin adds to the UI comes from what it declares
   (its connection kinds, project settings schema, label, account sign-in, a document provider's picker, a forge's

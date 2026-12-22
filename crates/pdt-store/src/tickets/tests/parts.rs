@@ -124,6 +124,18 @@ async fn a_part_starting_moves_its_parent_once() {
 }
 
 #[tokio::test]
+async fn a_part_starting_lets_its_external_parent_in() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = store_with_project(tmp.path()).await;
+    add(&store, "par", ValidNewTicket { source: TicketSource::External, ..new("Parent") }).await;
+    add(&store, "a", part("A", "par")).await;
+    assert!(!store.get_ticket("par").await.unwrap().unwrap().summary.admitted);
+    store.part_started("par", 2).await.unwrap();
+    let par = store.get_ticket("par").await.unwrap().unwrap().summary;
+    assert!(par.admitted && par.stage == TicketStage::InProgress, "{par:?}");
+}
+
+#[tokio::test]
 async fn parts_copy_their_parents_areas_and_parents_have_no_overlap() {
     let tmp = tempfile::tempdir().unwrap();
     let store = store_with_project(tmp.path()).await;

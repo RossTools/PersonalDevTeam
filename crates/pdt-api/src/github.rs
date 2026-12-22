@@ -942,7 +942,8 @@ impl Read {
     }
 }
 
-/// Fills in the failed jobs of `ci`'s failed runs (from `known` or `fetched` where already asked).
+/// Fills in the failed jobs of `ci`'s failed runs (from `known` or `fetched` where already asked); one the user
+/// stopped has none (PDT-960).
 fn fill_jobs(
     p: &dyn CiProvider,
     repo: &str,
@@ -950,7 +951,8 @@ fn fill_jobs(
     known: &HashMap<JobKey, Vec<String>>,
     fetched: &mut HashMap<JobKey, Vec<String>>,
 ) {
-    for r in ci.runs.iter_mut().filter(|r| r.state == CiState::Failed && r.failed_jobs.is_empty()) {
+    for r in ci.runs.iter_mut().filter(|r| r.state == CiState::Failed && r.failed_jobs.is_empty() && !r.stopped_by_user)
+    {
         let k = job_key(r);
         if let Some(j) = known.get(&k).or_else(|| fetched.get(&k)) {
             r.failed_jobs = j.clone();
@@ -1214,6 +1216,7 @@ mod tests {
             branch: branch.into(),
             created_at: format!("2026-10-18T00:00:{id:02}Z"),
             failed_jobs: vec![],
+            stopped_by_user: false,
         }
     }
 

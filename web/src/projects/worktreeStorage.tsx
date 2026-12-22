@@ -71,7 +71,8 @@ export function CleanButton({ id, label = 'Clean build output' }: { id: string; 
   );
 }
 
-/** Remove worktree…: confirms, saying what would be lost, and asks again before discarding uncommitted changes. */
+/** Remove worktree…: confirms, saying what would be lost, and asks again before discarding uncommitted changes or
+ * deleting a branch whose commits nothing else has (the server checks both at the time, not the measured size). */
 export function useRemoveWorktree(wt: { id: string; branch: string }, size: WorktreeSize | null) {
   const confirm = useConfirm();
   const settle = useSettle();
@@ -85,30 +86,44 @@ export function useRemoveWorktree(wt: { id: string; branch: string }, size: Work
       checkbox: { label: 'Also delete the branch' },
     });
     if (!first.ok) return;
-    try {
-      await api.removeWorktree(wt.id, { force: false, deleteBranch: first.checked });
-    } catch (e) {
-      if (!(e instanceof ApiError && e.code === 'worktree_dirty')) {
+    let opts = { force: false, deleteBranch: first.checked, forceBranch: false };
+    for (;;) {
+      try {
+        await api.removeWorktree(wt.id, opts);
+      } catch (e) {
+        const code = e instanceof ApiError ? e.code : null;
+        if (code === 'worktree_dirty' && !opts.force) {
+          // Uncommitted changes: ask again, saying what is lost.
+          const again = await confirm({
+            title: `${wt.branch} has uncommitted changes`,
+            body: 'This worktree has uncommitted changes. Removing it discards them.',
+            action: 'Remove anyway',
+            danger: true,
+            checkbox: { label: 'Also delete the branch', defaultChecked: opts.deleteBranch },
+          });
+          if (!again.ok) return;
+          opts = { ...opts, force: true, deleteBranch: again.checked };
+          continue;
+        }
+        if (code === 'branch_unpushed' && opts.deleteBranch && !opts.forceBranch) {
+          // The branch holds commits no other branch or remote has: deleting it loses them.
+          const again = await confirm({
+            title: `${wt.branch} has commits nowhere else`,
+            body: 'The branch has commits that no other branch or remote has. Deleting it loses them; untick the box to keep the branch and remove only the worktree.',
+            action: 'Remove worktree',
+            danger: true,
+            checkbox: { label: 'Also delete the branch', defaultChecked: true },
+          });
+          if (!again.ok) return;
+          opts = { ...opts, deleteBranch: again.checked, forceBranch: again.checked };
+          continue;
+        }
         settle();
         throw e;
       }
-      // Uncommitted changes: ask again, saying what is lost.
-      const again = await confirm({
-        title: `${wt.branch} has uncommitted changes`,
-        body: 'This worktree has uncommitted changes. Removing it discards them.',
-        action: 'Remove anyway',
-        danger: true,
-        checkbox: { label: 'Also delete the branch', defaultChecked: first.checked },
-      });
-      if (!again.ok) return;
-      try {
-        await api.removeWorktree(wt.id, { force: true, deleteBranch: again.checked });
-      } finally {
-        settle();
-      }
+      settle();
       return;
     }
-    settle();
   });
 }
 

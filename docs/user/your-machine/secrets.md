@@ -43,7 +43,7 @@ the agent's permission prompt, or an **Allow** / **Deny** item in your Inbox for
 doesn't ask a session you started with permissions bypassed. Either way, the command must use a secret, and it runs
 and writes only in the session's own folder: never in `.git`, and never through a link to somewhere else.
 
-Agents reading outside input (triaging a new issue, or working on a ticket from outside you haven't let in yet) can't
+Agents reading outside input (triaging a new issue, or working on a ticket from outside you haven't let in yet, or on one of its parts) can't
 use secrets at all. See [Outside contributions](../automation/outside-contributions.md).
 
 ## How workflows use them

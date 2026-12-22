@@ -192,6 +192,18 @@ fn failed(e: impl std::fmt::Display) -> ForgeError {
     ForgeError::Failed(e.to_string())
 }
 
+/// A database error, said and logged as a route says it ([`ApiError`]'s `From<StoreError>`, PDT-944): a failed write
+/// keeps "PDT can't save changes", which [`crate::forge::api_error`] answers as `write_failed`; the database's own
+/// text goes to the log.
+fn store_failed(e: pdt_store::StoreError) -> ForgeError {
+    ForgeError::Failed(ApiError::from(e).message().to_string())
+}
+
+/// A git error, said and logged as a route says it (`From<GitError>`, PDT-944): git's stderr shortened, its paths cut.
+fn git_failed(e: pdt_git::GitError) -> ForgeError {
+    ForgeError::Failed(ApiError::from(e).message().to_string())
+}
+
 /// Where a change request's CI runs.
 enum CiAt {
     /// The attempt's worktree here.
@@ -248,7 +260,7 @@ impl LocalForge {
             _ => None,
         };
         let one = self.ci.step.lock().await;
-        let change = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)?;
+        let change = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(store_failed)?;
         let attempt = self.attempt(branch).await?;
         let remote = match &attempt {
             Some(a) if a.instance_id.is_some() => {
@@ -281,16 +293,16 @@ impl LocalForge {
         let preview = tokio::task::spawn_blocking(move || pdt_git::merge_preview(&repo, &b, &base_c))
             .await
             .map_err(failed)?
-            .map_err(failed)?;
+            .map_err(git_failed)?;
         let mut change = match change {
             Some(c) if c.state == PrState::Open => {
                 if preview.commits == 0 {
                     // Its commits reached the base some other way (merged by hand): merged.
-                    self.store.end_local_change(c.id, PrState::Merged, &head, now_ms()).await.map_err(failed)?;
+                    self.store.end_local_change(c.id, PrState::Merged, &head, now_ms()).await.map_err(store_failed)?;
                     return self.reread(branch, Mergeable::Mergeable).await;
                 }
                 if c.head_sha != head {
-                    self.store.set_local_change_head(c.id, &head).await.map_err(failed)?;
+                    self.store.set_local_change_head(c.id, &head).await.map_err(store_failed)?;
                     self.push_branch(branch);
                 }
                 LocalChange { head_sha: head.clone(), ..c }
@@ -303,7 +315,7 @@ impl LocalForge {
                 });
             }
             _ => {
-                let title = match self.store.get_ticket_summary(&attempt.ticket_id).await.map_err(failed)? {
+                let title = match self.store.get_ticket_summary(&attempt.ticket_id).await.map_err(store_failed)? {
                     Some(t) => format!("{}: {}", attempt.ticket_key, t.title),
                     None => attempt.ticket_key.clone(),
                 };
@@ -311,7 +323,7 @@ impl LocalForge {
                     .store
                     .open_local_change(&self.project_id, branch, &base, &title, &head, now_ms())
                     .await
-                    .map_err(failed)?;
+                    .map_err(store_failed)?;
                 tracing::info!(ticket = %attempt.ticket_key, number = c.number, "opened a local change request");
                 self.push_branch(branch);
                 c
@@ -328,7 +340,11 @@ impl LocalForge {
             (Some(command), Some(at)) => self.run_ci(&change, command, at).await?,
             // No worktree to run in (or its instance can't be reached): CI waits for one.
             (Some(_), None) => None,
-            (None, _) => Some(CiState::Passed),
+            // No CI: a run queued before `[ci]` was dropped would never start (PDT-960).
+            (None, _) => {
+                self.cancel_queued(&change).await?;
+                Some(CiState::Passed)
+            }
         };
         // A remote attempt merges only as it is there now: not while its instance can't be asked.
         let reached = !matches!(remote, Some(None));
@@ -354,7 +370,10 @@ impl LocalForge {
                 .map_err(failed)?;
             match merged {
                 Ok(pdt_git::MergeOutcome::Merged { commit }) => {
-                    self.store.end_local_change(change.id, PrState::Merged, &head, now_ms()).await.map_err(failed)?;
+                    self.store
+                        .end_local_change(change.id, PrState::Merged, &head, now_ms())
+                        .await
+                        .map_err(store_failed)?;
                     tracing::info!(ticket = %attempt.ticket_key, number = change.number, commit = %commit,
                         "merged a local change request");
                     return self.reread(branch, mergeable).await;
@@ -372,7 +391,7 @@ impl LocalForge {
 
     /// The project's active attempt on `branch`.
     async fn attempt(&self, branch: &str) -> Result<Option<AttemptInfo>, ForgeError> {
-        let attempts = self.store.list_active_attempts().await.map_err(failed)?;
+        let attempts = self.store.list_active_attempts().await.map_err(store_failed)?;
         Ok(attempts.into_iter().find(|a| a.project_id == self.project_id && a.attempt.branch == branch))
     }
 
@@ -394,7 +413,7 @@ impl LocalForge {
     }
 
     async fn reread(&self, branch: &str, mergeable: Mergeable) -> Result<Option<Stepped>, ForgeError> {
-        match self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)? {
+        match self.store.local_change_for_branch(&self.project_id, branch).await.map_err(store_failed)? {
             Some(c) => Ok(Some(self.stepped(c, mergeable).await)),
             None => Ok(None),
         }
@@ -478,7 +497,10 @@ impl LocalForge {
             self.give_up(attempt, change, "advance-failed", title, text, &cause).await;
             return Ok(());
         }
-        self.store.end_local_change(change.id, PrState::Merged, &change.head_sha, now_ms()).await.map_err(failed)?;
+        self.store
+            .end_local_change(change.id, PrState::Merged, &change.head_sha, now_ms())
+            .await
+            .map_err(store_failed)?;
         self.ci.recoveries().remove(&change.id);
         tracing::info!(ticket = %attempt.ticket_key, number = change.number, commit = %commit, remote = %push.remote,
             "merged a local change request and pushed it");
@@ -640,14 +662,23 @@ impl LocalForge {
         Ok(false)
     }
 
+    /// Cancels the change request's queued CI runs.
+    async fn cancel_queued(&self, change: &LocalChange) -> Result<(), ForgeError> {
+        let runs = self.store.local_ci_runs(change.id).await.map_err(store_failed)?;
+        for r in runs.iter().filter(|r| r.state == CiState::Queued) {
+            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(store_failed)?;
+        }
+        Ok(())
+    }
+
     /// CI on the change request's head: stops runs of older heads, starts one on the head unless it has one (a run
     /// this pdtd isn't running any more was cut short by a restart: it is cancelled and run again; a queued one, a
     /// re-run, starts). Its state.
     async fn run_ci(&self, change: &LocalChange, command: &str, at: CiAt) -> Result<Option<CiState>, ForgeError> {
-        let runs = self.store.local_ci_runs(change.id).await.map_err(failed)?;
+        let runs = self.store.local_ci_runs(change.id).await.map_err(store_failed)?;
         let head = &change.head_sha;
         for r in runs.iter().filter(|r| r.state == CiState::Queued && &r.head_sha != head) {
-            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(failed)?;
+            self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(store_failed)?;
         }
         for r in runs.iter().filter(|r| r.state == CiState::Running) {
             let stop = self.ci.live().get(&r.id).cloned();
@@ -655,7 +686,10 @@ impl LocalForge {
                 Some(stop) if &r.head_sha != head => stop.newer_commit(),
                 Some(_) => {}
                 None => {
-                    self.store.finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms()).await.map_err(failed)?;
+                    self.store
+                        .finish_local_ci_run(r.id, CiState::Cancelled, None, now_ms())
+                        .await
+                        .map_err(store_failed)?;
                     // One a remote instance may still be running.
                     if let CiAt::Remote(i) = &at {
                         let (st, i, id) = (self.st.clone(), i.clone(), r.id);
@@ -673,8 +707,8 @@ impl LocalForge {
             _ => None,
         };
         let id = match queued {
-            Some(id) if self.store.start_local_ci_run(id, command).await.map_err(failed)? => id,
-            _ => self.store.add_local_ci_run(change.id, head, command, now_ms()).await.map_err(failed)?.id,
+            Some(id) if self.store.start_local_ci_run(id, command).await.map_err(store_failed)? => id,
+            _ => self.store.add_local_ci_run(change.id, head, command, now_ms()).await.map_err(store_failed)?.id,
         };
         let stop = Arc::new(Stop::default());
         self.ci.live().insert(id, stop.clone());
@@ -1023,7 +1057,7 @@ impl Forge for LocalForge {
         if let Some(push) = &self.push {
             let ci = match &self.command {
                 Some(c) => format!(
-                    " runs its CI (`{c}`) in this worktree on each new commit (a run's log is at `GET {api}/local-ci/runs/<id>/log`; `POST {api}/local-ci/runs/<id>/rerun` runs a flaky one again) and, once it passes,"
+                    " runs its CI (`{c}`) in this worktree on each new commit (a run's log is at `GET {api}/local-ci/runs/<id>/log`; `POST {api}/local-ci/runs/<id>/rerun` runs a flaky one again, but not one the user stopped unless they ask) and, once it passes,"
                 ),
                 None => String::new(),
             };
@@ -1039,7 +1073,7 @@ impl Forge for LocalForge {
                 "This project has no remote: commit on `{{branch}}`, don't push. {SHORT_NAME} runs its CI (`{c}`) in \
                  this worktree on each new commit and merges the branch into its base itself once CI passes; a run's \
                  log is at `GET {api}/local-ci/runs/<id>/log`, and `POST {api}/local-ci/runs/<id>/rerun` runs a \
-                 flaky one again."
+                 flaky one again (not one the user stopped, unless they ask)."
             ),
             None => format!(
                 "This project has no remote: commit on `{{branch}}`, don't push. {SHORT_NAME} merges the branch into \
@@ -1077,10 +1111,10 @@ impl Forge for LocalForge {
     /// Sets the change request to merge once CI passes; one whose CI passed merges now.
     fn merge(&self, _repo: &str, number: u32, _strategy: Option<MergeStrategy>) -> Result<(), ForgeError> {
         self.block(async {
-            let c = self.store.local_change(&self.project_id, number).await.map_err(failed)?;
+            let c = self.store.local_change(&self.project_id, number).await.map_err(store_failed)?;
             let c = c.filter(|c| c.state == PrState::Open);
             let c = c.ok_or_else(|| ForgeError::Failed(format!("change request #{number} is not open")))?;
-            self.store.set_local_change_auto_merge(c.id, true).await.map_err(failed)?;
+            self.store.set_local_change_auto_merge(c.id, true).await.map_err(store_failed)?;
             self.step(&c.branch).await.map(|_| ())
         })
     }
@@ -1089,8 +1123,8 @@ impl Forge for LocalForge {
 /// The local forge's CI (PDT-242): the runs of the `[ci]` command on a branch's change request, which the local forge
 /// starts as it moves the change request on. Each run has one job, the command, whose log is PDT's.
 pub(crate) struct LocalCi {
+    st: AppState,
     store: Store,
-    ci: Arc<LocalCiState>,
     rt: tokio::runtime::Handle,
     project_id: String,
     logs: PathBuf,
@@ -1100,8 +1134,8 @@ pub(crate) struct LocalCi {
 impl LocalCi {
     pub(crate) fn new(st: &AppState, project_id: &str) -> Self {
         LocalCi {
+            st: st.clone(),
             store: st.store.clone(),
-            ci: st.local_ci.clone(),
             rt: tokio::runtime::Handle::current(),
             project_id: project_id.to_string(),
             logs: st.data_dir.join("local-ci"),
@@ -1134,10 +1168,11 @@ impl CiProvider for LocalCi {
 
     fn runs(&self, _repo: &str, branch: &str, _sha: Option<&str>) -> Result<Vec<CiRun>, ForgeError> {
         self.block(async {
-            let Some(c) = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(failed)? else {
+            let Some(c) = self.store.local_change_for_branch(&self.project_id, branch).await.map_err(store_failed)?
+            else {
                 return Ok(vec![]);
             };
-            let runs = self.store.local_ci_runs(c.id).await.map_err(failed)?;
+            let runs = self.store.local_ci_runs(c.id).await.map_err(store_failed)?;
             Ok(runs
                 .into_iter()
                 .map(|r| CiRun {
@@ -1151,7 +1186,13 @@ impl CiProvider for LocalCi {
                     branch: branch.to_string(),
                     // Ordered as text: fixed width.
                     created_at: format!("{:020}", r.created_at),
-                    failed_jobs: if r.state == CiState::Failed { vec![r.command] } else { vec![] },
+                    // One the user stopped has no failed job (PDT-960).
+                    failed_jobs: if r.state == CiState::Failed && !r.stopped_by_user {
+                        vec![r.command]
+                    } else {
+                        vec![]
+                    },
+                    stopped_by_user: r.state == CiState::Failed && r.stopped_by_user,
                 })
                 .collect())
         })
@@ -1159,7 +1200,7 @@ impl CiProvider for LocalCi {
 
     fn jobs(&self, _repo: &str, run: &CiRun) -> Result<Vec<CiJob>, ForgeError> {
         let Ok(id) = run.id.parse::<i64>() else { return Ok(vec![]) };
-        let found = self.block(async { self.store.local_ci_run(id).await.map_err(failed) })?;
+        let found = self.block(async { self.store.local_ci_run(id).await.map_err(store_failed) })?;
         Ok(found
             .map(|r| {
                 vec![CiJob {
@@ -1191,7 +1232,7 @@ impl CiProvider for LocalCi {
     fn retry(&self, _repo: &str, run: &CiRun, _failed_only: bool) -> Result<(), ForgeError> {
         let id = run.id.parse::<i64>().map_err(|_| ForgeError::Failed(format!("{} is not a local CI run", run.id)))?;
         self.block(async {
-            rerun_run(&self.store, &self.ci, id).await.map(|_| ()).map_err(|e| ForgeError::Failed(e.message().into()))
+            rerun_run(&self.st, id).await.map(|_| ()).map_err(|e| ForgeError::Failed(e.message().into()))
         })
     }
 }
@@ -1239,17 +1280,21 @@ async fn wake(store: &Store, ci: &LocalCiState, change_id: i64) {
 }
 
 /// Stops CI run `id` (PDT-921): it fails, its log saying the user stopped it, so it doesn't merge and isn't started
-/// again until Re-run. A queued run (or one a restart cut short) ends without running.
+/// again until Re-run. A queued run (or one a restart cut short) ends without running. It is marked stopped by the
+/// user, so the agent isn't told to fix it (PDT-960).
 async fn stop_run(store: &Store, ci: &LocalCiState, logs: &std::path::Path, id: i64) -> Result<(), ApiError> {
     let run = store.local_ci_run(id).await?.or_404("CI run")?;
     // `step` keeps a read from starting a queued run meanwhile.
     let step = ci.step.lock().await;
-    if let Some(stop) = ci.live().get(&id).cloned() {
-        // It ends (and wakes the watch) as its process stops.
+    let live = ci.live().get(&id).cloned();
+    if let Some(stop) = live {
+        // Marked first, so no read sees it failed as a failure to fix (PDT-960). It ends (and wakes the watch) as its
+        // process stops.
+        store.set_local_ci_run_stopped_by_user(id).await?;
         stop.by_user();
         return Ok(());
     }
-    if !store.finish_local_ci_run(id, CiState::Failed, None, now_ms()).await? {
+    if !store.stop_local_ci_run(id, now_ms()).await? {
         return Err(ApiError::conflict(codes::ALREADY_FINISHED, format!("CI run {id} has already ended")));
     }
     drop(step);
@@ -1259,9 +1304,11 @@ async fn stop_run(store: &Store, ci: &LocalCiState, logs: &std::path::Path, id: 
 }
 
 /// Runs CI again on the head of run `id`'s change request (PDT-921): a run queued with its command, which the local
-/// forge starts as it reads the change request (at once: the watch is woken). Only for the change request's head, and
-/// not while CI runs there.
-async fn rerun_run(store: &Store, ci: &LocalCiState, id: i64) -> Result<LocalCiRun, ApiError> {
+/// forge starts as it reads the change request (at once: the watch is woken). Only for the change request's head, not
+/// while CI runs there, and only when it can start: the project has a `[ci]` command and the attempt a worktree
+/// (PDT-960; else the run would wait queued for good).
+async fn rerun_run(st: &AppState, id: i64) -> Result<LocalCiRun, ApiError> {
+    let (store, ci) = (&st.store, &st.local_ci);
     let run = store.local_ci_run(id).await?.or_404("CI run")?;
     let change = store.local_change_by_id(run.change_id).await?.or_404("change request")?;
     if change.state != PrState::Open {
@@ -1276,6 +1323,30 @@ async fn rerun_run(store: &Store, ci: &LocalCiState, id: i64) -> Result<LocalCiR
                 short_sha(&run.head_sha),
                 short_sha(head)
             ),
+        ));
+    }
+    let attempts = store.list_active_attempts().await?;
+    let attempt = attempts.iter().find(|a| a.project_id == change.project_id && a.attempt.branch == change.branch);
+    let Some(attempt) = attempt else {
+        return Err(ApiError::conflict(
+            codes::WORKTREE_MISSING,
+            format!("{} has no active attempt: CI has no worktree to run in", change.branch),
+        ));
+    };
+    // A remote attempt's worktree is on its instance; one here must still be there.
+    let worktree = attempt.instance_id.is_some()
+        || attempt.worktree_path.as_deref().is_some_and(|w| std::path::Path::new(w).is_dir());
+    if !worktree {
+        return Err(ApiError::conflict(
+            codes::WORKTREE_MISSING,
+            format!("the worktree of {} is gone: CI has nowhere to run", change.branch),
+        ));
+    }
+    let config = crate::forge::run_config(st, &change.project_id, &attempt.repo_path).await;
+    if config.and_then(|c| c.ci).is_none() {
+        return Err(ApiError::conflict(
+            codes::NO_CI_COMMAND,
+            "the project has no CI command (`[ci]` in .pdt/project.toml): there is nothing to run",
         ));
     }
     let step = ci.step.lock().await;
@@ -1302,7 +1373,7 @@ pub(crate) async fn stop(State(st): State<AppState>, ApiPath(id): ApiPath<i64>) 
 
 /// `POST /api/local-ci/runs/{id}/rerun`: runs CI again on the head ([`rerun_run`]).
 pub(crate) async fn rerun(State(st): State<AppState>, ApiPath(id): ApiPath<i64>) -> Result<StatusCode, ApiError> {
-    rerun_run(&st.store, &st.local_ci, id).await?;
+    rerun_run(&st, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

@@ -37,6 +37,7 @@ pub mod codes {
     pub const BAD_SIGNATURE: &str = "bad_signature";
     pub const BRANCH_EXISTS: &str = "branch_exists";
     pub const BRANCH_NOT_DELETED: &str = "branch_not_deleted";
+    pub const BRANCH_UNPUSHED: &str = "branch_unpushed";
     pub const BUG_REPORTS_OFF: &str = "bug_reports_off";
     pub const BUILTIN_PERSONA: &str = "builtin_persona";
     pub const BUILTIN_TEMPLATE: &str = "builtin_template";
@@ -138,6 +139,7 @@ pub mod codes {
     pub const NO_AGENT_SESSION: &str = "no_agent_session";
     pub const NO_BUG_PROJECT: &str = "no_bug_project";
     pub const NO_CLIENT_ID: &str = "no_client_id";
+    pub const NO_CI_COMMAND: &str = "no_ci_command";
     pub const NO_COMMITS: &str = "no_commits";
     pub const NO_DEVICE_FLOW: &str = "no_device_flow";
     pub const NO_DRAFTS: &str = "no_drafts";

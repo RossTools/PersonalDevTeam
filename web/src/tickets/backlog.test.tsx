@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery, stubApi, type Call } from '../test-utils';
 import { OpenTicketContext } from './actions';
-import { event, page, params, project, summary, ticket } from './fixtures';
+import { event, page, params, project, STAGE_ACTIONS, stageTicket, summary, ticket } from './fixtures';
 import { TicketsList } from './TicketsList';
 import { TicketsView } from './TicketsView';
 import { useBacklog } from './useBacklog';
@@ -67,6 +67,23 @@ describe('backlog', () => {
     expect(screen.getByText(/All projects · 3 tickets/)).toBeInTheDocument();
     // The list column: projects with their open-ticket count.
     expect(await screen.findByLabelText('7 open')).toBeInTheDocument();
+  });
+
+  it('keeps a row title readable when a side panel narrows the list: chips hide by the list width and clip first', async () => {
+    const parent = { id: 't9', key: 'ALP-9', title: 'Parent' };
+    stub({}, () => page([summary(1, { title: 'Password reset by email', parent, blockedBy: 1, overlap: 'overlap', overlapWith: ['ALP-2'], labels: ['auth', 'ui'] })], null, 1));
+    renderWithQuery(<Harness />);
+    const row = await within(await screen.findByRole('grid', { name: 'Tickets' })).findByRole('row', { name: /ALP-1/ });
+    const title = within(row).getByText('Password reset by email');
+    // A floor the chips can't take, measured against the list (a container), not the window.
+    expect(title.className).toContain('min-w-[min(12rem,40cqi)]');
+    expect(title.parentElement!.className).toContain('@container');
+    // The chips shrink and clip before the title gives way; labels drop first, then the parent chip.
+    expect(title.nextElementSibling!.className).toMatch(/min-w-0.*overflow-hidden/);
+    expect(within(row).getByText('Blocked').closest('span.flex')!.className).toContain('*:shrink');
+    expect(within(row).getByText('auth').closest('span.hidden')!.className).toContain('@min-[44rem]:flex');
+    expect(within(row).getByText('ALP-9 ›').closest('span.hidden')!.className).toContain('@min-[40rem]:flex');
+    expect(row.className).not.toMatch(/\blg:flex/);
   });
 
   it('scopes to a project, and filters by stage, Show closed and search', async () => {
@@ -237,6 +254,48 @@ describe('backlog', () => {
     expect(await within(sheet).findByText('Created')).toBeInTheDocument();
     await userEvent.click(within(sheet).getByRole('button', { name: 'Open in workspace' }));
     expect(onOpen).toHaveBeenCalledWith(expect.objectContaining({ id: 't1', projectId: project.id }));
+  });
+
+  // The same stage → actions table as the phone's bottom bar: the last action is the filled button, and Open in
+  // workspace is always there.
+  const LABEL = { refine: 'Refine', start: 'Start', open: 'Open in workspace', accept: 'Accept…' } as const;
+  const footer = (sheet: HTMLElement) => within(sheet).getAllByRole('button')
+    .filter((b) => Object.values(LABEL).includes(b.textContent as never))
+    .map((b) => `${b.textContent}${b.getAttribute('data-variant') === 'default' ? ' (primary)' : ''}`);
+
+  it.each(STAGE_ACTIONS)('gives the peek of a %s ticket the stage’s actions %j', async (stage, want) => {
+    stub({ 'GET /api/tickets/t1': stageTicket(stage) });
+    renderWithQuery(<Harness />);
+    await userEvent.click(within(await screen.findByRole('grid', { name: 'Tickets' })).getByRole('row', { name: /ALP-1 / }));
+    const sheet = await screen.findByRole('dialog', { name: 'ALP-1 · Ticket 1' });
+    const primary = want.at(-1);
+    const rest = want.filter((a) => a !== 'open' && a !== primary);
+    expect(footer(sheet)).toEqual([
+      `Open in workspace${primary === 'open' ? ' (primary)' : ''}`,
+      ...rest.map((a) => LABEL[a]),
+      ...(primary && primary !== 'open' ? [`${LABEL[primary]} (primary)`] : []),
+    ]);
+  });
+
+  it('offers Accept… in the peek while the ticket’s Accept gate waits, asking first', async () => {
+    const calls = stub({
+      'GET /api/tickets/t1': stageTicket('in_progress'),
+      'GET /api/inbox': {
+        total: 1,
+        items: [{
+          id: 'g1', kind: 'gate', group: 'accept', status: 'open', projectId: project.id, ticketId: 't1', ticketKey: 'ALP-1', ticketTitle: 'Ticket 1',
+          attemptId: 'a1', sessionId: null, runId: 'r1', stepId: null, personaId: null, personaName: null, changeRequest: null, title: 'Accept ALP-1?', body: {},
+          choices: [{ id: 'reject', title: 'reject', primary: false }, { id: 'merge', title: 'merge', primary: true }], resolution: null, createdAt: 1, resolvedAt: null,
+        }],
+      },
+    });
+    renderWithQuery(<Harness />);
+    await userEvent.click(within(await screen.findByRole('grid', { name: 'Tickets' })).getByRole('row', { name: /ALP-1 / }));
+    const sheet = await screen.findByRole('dialog', { name: 'ALP-1 · Ticket 1' });
+    await waitFor(() => expect(footer(sheet)).toEqual(['Open in workspace', 'Accept… (primary)']));
+    await userEvent.click(within(sheet).getByRole('button', { name: 'Accept…' }));
+    expect(await screen.findByRole('dialog', { name: 'Merge ALP-1?' })).toBeInTheDocument();
+    expect(calls.some((c) => c.method === 'POST' && c.path.startsWith('/api/inbox'))).toBe(false);
   });
 
   it('shows the ticket’s own attachments in the peek', async () => {

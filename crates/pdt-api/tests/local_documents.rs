@@ -196,7 +196,7 @@ async fn a_local_doc(dog: &Watchdog) {
     assert_eq!(s, StatusCode::BAD_REQUEST);
 
     dog.step("search and import");
-    // The local provider finds its files to import, and deleting removes the file and its images.
+    // The local provider finds its files to import, and deleting moves the file and its images to the trash.
     let (_, found) = call(&env.app, "GET", "/api/documents/providers/local/files?q=launch", None).await;
     assert_eq!(found["cutShort"], false, "{found}");
     let files = &found["files"];
@@ -227,6 +227,10 @@ async fn a_local_doc(dog: &Watchdog) {
     let (s, _) = call(&env.app, "DELETE", &format!("/api/documents/{id}?file=true"), None).await;
     assert_eq!(s, StatusCode::NO_CONTENT);
     assert!(!path.exists() && !path.with_file_name("Launch plan.assets").exists());
+    // A test state's trash is a folder in its data folder, never the machine's (pdtd's is the OS trash).
+    let trash = env.tmp.path().join("data").join("deleted documents");
+    assert!(trash.join("Launch plan.md").is_file());
+    assert!(trash.join("Launch plan.assets").join("shot.png").is_file());
     dog.step("dropping the app and its folder");
     drop(env);
 }
@@ -357,6 +361,54 @@ async fn a_local_sheet_computes_formats_sorts_filters_charts_and_exports() {
     assert_eq!(s, StatusCode::OK);
     let (_, charts) = call(&env.app, "GET", &format!("/api/documents/{id}/charts"), None).await;
     assert_eq!(charts, json!([]));
+}
+
+/// Rows `from..=to` of a number and its double, as `set_cells` values.
+fn numbers(from: usize, to: usize) -> Value {
+    json!((from..=to).map(|n| [n.to_string(), (n * 2).to_string()]).collect::<Vec<_>>())
+}
+
+#[tokio::test]
+async fn a_chart_over_whole_columns_reads_the_rows_in_use_and_no_more_than_it_draws() {
+    let env = setup().await;
+    let d = create(&env, json!({"title": "Long", "kind": "sheet"})).await;
+    let id = d["id"].as_str().unwrap().to_string();
+    let (s, r) = edit(
+        &env,
+        &id,
+        json!([{"op": "set_cells", "sheet": "Sheet1", "cell": "A1", "values": [["N", "Double"]]},
+               {"op": "set_cells", "sheet": "Sheet1", "cell": "A2", "values": numbers(1, 100)},
+               {"op": "add_chart", "sheet": "Sheet1", "chart": {"kind": "line", "data": "A1:B1048576"}}]),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let chart = r["charts"][0].as_str().unwrap().to_string();
+    let (_, charts) = call(&env.app, "GET", &format!("/api/documents/{id}/charts"), None).await;
+    assert_eq!(charts[0]["labels"].as_array().unwrap().len(), 100, "only the rows in use");
+    assert_eq!((&charts[0]["series"][0]["name"], &charts[0]["truncated"]), (&json!("Double"), &json!(false)));
+
+    // The data grows past what a chart draws: it draws the first of it and says so.
+    let (s, r) =
+        edit(&env, &id, json!([{"op": "set_cells", "sheet": "Sheet1", "cell": "A102", "values": numbers(101, 6000)}]))
+            .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
+    let (_, charts) = call(&env.app, "GET", &format!("/api/documents/{id}/charts"), None).await;
+    let values = charts[0]["series"][0]["values"].as_array().unwrap();
+    assert_eq!((values.len(), &values[4999], &charts[0]["truncated"]), (5000, &json!(10000.0), &json!(true)));
+
+    // A new or changed chart over more than that is refused.
+    for e in [
+        json!({"op": "add_chart", "sheet": "Sheet1", "chart": {"kind": "line", "data": "A1:B1048576"}}),
+        json!({"op": "update_chart", "id": chart, "chart": {"kind": "bar", "data": "A1:B6001"}}),
+    ] {
+        let (s, r) = edit(&env, &id, json!([e])).await;
+        assert_eq!(s, StatusCode::BAD_REQUEST, "{r}");
+        assert!(r["message"].as_str().unwrap().contains("more than a chart draws"), "{r}");
+    }
+    let (s, r) =
+        edit(&env, &id, json!([{"op": "update_chart", "id": chart, "chart": {"kind": "bar", "data": "A1:B5001"}}]))
+            .await;
+    assert_eq!(s, StatusCode::OK, "{r}");
 }
 
 #[tokio::test]

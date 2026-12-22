@@ -78,6 +78,10 @@ pub struct CiRun {
     pub created_at: String,
     /// The jobs that failed (filled in for failed runs only).
     pub failed_jobs: Vec<String>,
+    /// The user stopped it (a local CI run, PDT-960): it failed, but there is nothing to fix, so the agent isn't told.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub stopped_by_user: bool,
 }
 
 /// One job of a CI run ([`CiRun`]): what `ci_failed_logs` reads the log of.
@@ -281,7 +285,11 @@ pub fn ci_failed_notice(
     if ci.state != CiState::Failed {
         return None;
     }
-    let failed: Vec<&CiRun> = ci.failed().collect();
+    // A run the user stopped has nothing to fix (PDT-960): with no other failure, there is no news.
+    let failed: Vec<&CiRun> = ci.failed().filter(|r| !r.stopped_by_user).collect();
+    if failed.is_empty() {
+        return None;
+    }
     let ids: Vec<String> = failed.iter().map(|r| r.key()).collect();
     let jobs: Vec<String> = failed.iter().flat_map(|r| r.failed_jobs.iter().cloned()).collect();
     let local = pr.is_some_and(|p| p.local);
@@ -821,6 +829,7 @@ pub(crate) mod tests {
             branch: "b".into(),
             created_at: at.into(),
             failed_jobs: vec![],
+            stopped_by_user: false,
         }
     }
 
@@ -1000,6 +1009,16 @@ pub(crate) mod tests {
         assert!(t.contains("It is set to merge") && !t.contains("gh ") && !t.contains("push"), "{t}");
         let CiGate::Failed(why) = ci_gate(&p, p.ci.as_ref(), true) else { panic!() };
         assert!(why.contains("change request #3") && why.contains("curl -s http://127.0.0.1"), "{why}");
+        // PDT-960: a run the user stopped is no failure to fix; another one still is.
+        let mut stopped = run(8, "ci", "abcdef0123", "t", CiState::Failed);
+        (stopped.provider, stopped.stopped_by_user) = (LOCAL_CI.into(), true);
+        let ci = CiStatus::of(std::slice::from_ref(&stopped), "abcdef0123").unwrap();
+        assert_eq!(ci.state, CiState::Failed, "it doesn't pass");
+        assert!(ci_failed_notice(&local, &ci, Some(&p), "b", &p.head_sha).is_none());
+        let mut other = run(9, "lint", "abcdef0123", "t", CiState::Failed);
+        other.provider = LOCAL_CI.into();
+        let ci = CiStatus::of(&[stopped, other], "abcdef0123").unwrap();
+        assert_eq!(ci_failed_notice(&local, &ci, Some(&p), "b", &p.head_sha).unwrap().key, "ci_failed:9.1");
         p.ci = None;
         p.mergeable = Mergeable::Conflicting;
         let t = &notices(&p, "b")[0].text;

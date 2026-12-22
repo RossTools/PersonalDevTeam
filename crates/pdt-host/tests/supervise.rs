@@ -413,6 +413,7 @@ fn a_failed_installer_is_rolled_back() {
         backup: tmp.path().join("backup"),
         registry_backup: None,
         timeout: Duration::from_secs(30),
+        stop: Arc::default(),
     };
     let _h = supervise_with(config(&install, &data, port), Box::new(installer));
     wait_version(port, "0.1.5", Duration::from_secs(20));
@@ -439,6 +440,7 @@ fn an_installer_that_did_not_replace_pdtd_is_rolled_back() {
         backup: tmp.path().join("backup"),
         registry_backup: None,
         timeout: Duration::from_secs(30),
+        stop: Arc::default(),
     };
     let cfg = config(&install, &data, port);
     let _h = supervise_with(cfg.clone(), Box::new(installer));
@@ -467,6 +469,7 @@ fn a_hanging_installer_times_out_and_is_rolled_back() {
         backup: tmp.path().join("backup"),
         registry_backup: None,
         timeout: Duration::from_secs(1),
+        stop: Arc::default(),
     };
     let _h = supervise_with(config(&install, &data, port), Box::new(installer));
     wait_version(port, "0.1.5", Duration::from_secs(20));
@@ -724,19 +727,27 @@ fn a_timed_out_installer_is_stopped_with_its_children() {
     let setup = fake_installer(&tmp.path().join("release"), "hang_tree");
     let data = tmp.path().join("data");
     let port = free_port();
+    let stop = Arc::new(AtomicBool::new(false));
     let installer = NsisInstaller {
         install_dir: install.clone(),
         backup: tmp.path().join("backup"),
         registry_backup: None,
-        timeout: Duration::from_secs(30), // the installer and its child must start before it, even under load
+        timeout: Duration::from_secs(600), // never reached: `stop` ends the wait once the whole tree has started
+        stop: stop.clone(),
     };
     let _h = supervise_with(config(&install, &data, port), Box::new(installer));
     wait_version(port, "0.1.5", Duration::from_secs(20));
     request(&data, "0.1.6", &setup);
     hand_over(port);
+    // The installer hangs only once its child has recorded its pid, so the whole tree is running by then.
+    let pid_file = tmp.path().join("release").join("grandchild.pid");
+    let pid: u32 = wait_until_blocking("the installer's child to start", || {
+        std::fs::read_to_string(&pid_file).ok().and_then(|p| p.trim().parse().ok())
+    });
+    stop.store(true, Ordering::SeqCst);
     let r = read_result(&data);
     assert_eq!(r.outcome, UpdateOutcome::RolledBack, "{}", r.message);
-    let pid: u32 = read(&tmp.path().join("release").join("grandchild.pid")).trim().parse().expect("the child started");
+    assert!(r.message.contains("timed out"), "{}", r.message);
     let end = Instant::now() + Duration::from_secs(10);
     while process_alive(pid) {
         assert!(Instant::now() < end, "the installer's child {pid} is still running");

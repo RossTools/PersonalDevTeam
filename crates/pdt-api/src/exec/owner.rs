@@ -612,8 +612,9 @@ pub(crate) async fn remove_worktree(
     branch: &str,
     force: bool,
     delete_branch: bool,
+    force_branch: bool,
 ) -> Result<Option<String>, ApiError> {
-    let req = RemoveWorktreeReq { branch: branch.into(), force, delete_branch };
+    let req = RemoveWorktreeReq { branch: branch.into(), force, delete_branch, force_branch };
     let r: Removed = call(st, i, REMOVE_WORKTREE_PATH, &req, GIT_TIMEOUT).await.map_err(|e| e.into_api(&i.name))?;
     Ok(r.branch_error)
 }

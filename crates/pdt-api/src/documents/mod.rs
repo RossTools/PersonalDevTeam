@@ -16,6 +16,7 @@ pub mod watch;
 
 use crate::routes::AppState;
 use crate::workflow::catalog::BoxFut;
+use pdt_core::document::Cell;
 pub use pdt_core::document::{
     CommentAnchor, CommentReply, DocumentComment, DocumentContent, DocumentEdit, DocumentKind, ProviderCapabilities,
     ProviderFile, ProviderInfo, ProviderPicker, ProviderSearch,
@@ -79,6 +80,10 @@ pub struct CommentInput {
     pub actor: Actor,
 }
 
+/// A range's cells that hold something, each with its place (`B3`), and whether there were more
+/// ([`DocumentProvider::cells`]).
+pub type RangeCells = (Vec<(String, Cell)>, bool);
+
 fn unsupported<'a, T: Send + 'a>(what: &str) -> BoxFut<'a, ProviderResult<T>> {
     let e = ProviderError::Unsupported(what.to_string());
     Box::pin(async move { Err(e) })
@@ -98,6 +103,19 @@ pub trait DocumentProvider: Send + Sync {
     fn file<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<ProviderFile>>;
     /// Its content: a doc as Markdown, a sheet as its sheets of cells (values and formulas).
     fn read<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<DocumentContent>>;
+
+    /// A range of one sheet's cells (`A1:F40`) that hold something, read from the whole sheet where [`Self::read`]
+    /// gives only part of a big one ([`pdt_core::document::Sheet::cut`]): at most `limit` of them, and whether there were more. None
+    /// where the provider reads no ranges of its own.
+    fn cells<'a>(
+        &'a self,
+        _reference: &'a str,
+        _sheet: &'a str,
+        _range: &'a str,
+        _limit: usize,
+    ) -> BoxFut<'a, ProviderResult<Option<RangeCells>>> {
+        Box::pin(async { Ok(None) })
+    }
 
     /// Files to import or link, by words in their names (all of them for none), newest first, and whether it stopped
     /// looking before the end.

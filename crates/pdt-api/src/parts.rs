@@ -13,8 +13,8 @@ use pdt_core::parts::{
     NewParts, NoNextPart, PartFacts, PartState, PartsCreated, PartsProgress, next_part, part_state, progress,
 };
 use pdt_core::pr::PrState;
-use pdt_core::start::PartContext;
-use pdt_core::ticket::{AttemptState, Ticket, TicketSummary};
+use pdt_core::start::{OtherPart, PartContext};
+use pdt_core::ticket::{AttemptState, Ticket, TicketSource, TicketSummary};
 use pdt_store::PartRow;
 use std::collections::HashMap;
 
@@ -71,8 +71,9 @@ fn label(state: PartState, pr: Option<u32>) -> String {
     }
 }
 
-/// The "Part of" block of a part's first prompt: its parent and the parent's other parts. None for a ticket that is
-/// not a part.
+/// The "Part of" block of a part's first prompt: its parent and the parent's other parts, each marked outside text when
+/// it is external (PDT-963: a part made under an imported issue is the user's, its parent the issue author's). None for
+/// a ticket that is not a part.
 pub(crate) async fn context(st: &AppState, part: &Ticket) -> Result<Option<PartContext>, ApiError> {
     let Some(parent) = &part.summary.parent else { return Ok(None) };
     let Some(p) = st.store.get_ticket(&parent.id).await? else { return Ok(None) };
@@ -84,10 +85,12 @@ pub(crate) async fn context(st: &AppState, part: &Ticket) -> Result<Option<PartC
         .filter(|r| r.id != part.summary.id)
         .map(|r| {
             let (state, pr) = state_of(st, &r);
-            format!("{} {}: {}", r.key, r.title, label(state, pr))
+            let outside = r.source == TicketSource::External;
+            OtherPart { key: r.key, title: r.title, state: label(state, pr), outside }
         })
         .collect();
     Ok(Some(PartContext {
+        parent_outside: p.summary.source == TicketSource::External,
         parent_key: p.summary.key,
         parent_title: p.summary.title,
         parent_description: p.description,
