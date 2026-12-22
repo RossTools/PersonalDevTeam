@@ -286,7 +286,7 @@ export function MergeConfirm({ item, choice, busy, onCancel, onConfirm }: {
     >
       <div className="flex flex-col gap-3 text-sm" aria-label="What merges">
         {ticket.isLoading ? <Skeleton lines={2} /> : attempt?.pr ? (
-          <PrDetails pr={attempt.pr} {...(queueName ? { queueName } : {})} />
+          <PrDetails pr={attempt.pr} ticketId={item.ticketId} {...(queueName ? { queueName } : {})} />
         ) : (
           <p className="text-muted-foreground">
             No pull request{attempt ? `: ${attempt.branch} merges into ${attempt.baseBranch}` : ''}.

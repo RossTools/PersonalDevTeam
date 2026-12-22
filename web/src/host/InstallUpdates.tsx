@@ -7,9 +7,8 @@ import { AutoSaveRow, AutoSaveText } from '../common/AutoSave';
 import { ChatChannelRow, CustomizedNotice, type PutInputs } from '../common/BuiltinSettings';
 import { openWorkflow } from '../common/open';
 import { invalidateWorkflow, workflowKeys } from '../workflows/queries';
+import { hostKeys } from './queries';
 import { plural } from '../common/text';
-
-const KEY = ['install-updates'];
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 
@@ -25,9 +24,9 @@ const anywayChoices = [
  */
 export function InstallUpdates({ policy }: { policy: UpdatePolicy }) {
   const qc = useQueryClient();
-  const view = useQuery({ queryKey: KEY, queryFn: api.installUpdates.get });
+  const view = useQuery({ queryKey: hostKeys.installUpdates, queryFn: api.installUpdates.get });
   const done = (v: BuiltinSettingsView) => {
-    qc.setQueryData(KEY, v);
+    qc.setQueryData(hostKeys.installUpdates, v);
     void qc.invalidateQueries({ queryKey: workflowKeys.one(v.workflowId) });
   };
   const save = useMutation({ meta: { errorShown: true }, mutationFn: api.installUpdates.save, onSuccess: done });
