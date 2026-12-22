@@ -224,6 +224,8 @@ sessions aren't in the sidebar's **Agents** list; open them here or from the tic
   step can say what it waits on (its **note**, such as **Waiting on main**): the run's row shows it while it waits.
 - **Retry from the failed step** runs a failed run again from where it stopped, with the same ticket and data.
 - **Resume from** restarts an agent step that stopped or timed out, in the same session, with an optional note.
+- A gate waiting on you shows its question and choices on its step, and answering there works as in the Inbox: a
+  choice that asks for a second press there asks for one here too, and the answer waits five seconds for **Undo**.
 
 Failed runs also show in the Inbox's **Updates**. To hear when one run finishes, fails or waits on you, click
 **Watch** beside its status, or ask the PM to watch it.

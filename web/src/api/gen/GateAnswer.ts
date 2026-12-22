@@ -4,4 +4,8 @@ export type GateAnswer = { choice: string,
 /**
  * The user's note with the choice (e.g. why they rejected): it goes on the run's ticket as their comment.
  */
-text?: string, };
+text?: string, 
+/**
+ * The user confirmed a choice that asks twice (PDT-962: Hand to a Coder, one that posts on a pull request).
+ */
+confirmed?: boolean, };

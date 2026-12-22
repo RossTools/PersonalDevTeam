@@ -550,6 +550,10 @@ pub(crate) async fn answer(
     {
         return Err(ApiError::invalid(format!("{c} is not a choice of this item")));
     }
+    if let (InboxKind::Gate, Some(c)) = (item.kind, a.choice.as_deref()) {
+        inbox::check_confirmed(&item.choices, c, a.confirmed)
+            .map_err(|m| ApiError::conflict(codes::CANNOT_ANSWER, m))?;
+    }
     let r = match (item.kind, a.choice.as_deref()) {
         (InboxKind::Admit, Some(c)) => {
             let from_ui = crate::untrusted::from_ui(&st, &headers)?;

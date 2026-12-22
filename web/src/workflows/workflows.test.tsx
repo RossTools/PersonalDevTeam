@@ -1,6 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { InboxChoice } from '../api/gen/InboxChoice';
+import type { InboxItem } from '../api/gen/InboxItem';
 import type { WorkflowDoc } from '../api/gen/WorkflowDoc';
 import { TopBarActionsContext, type TopBarActions } from '../shell/PhoneTopBar';
 import { OpenSessionContext } from '../common/open';
@@ -330,9 +332,17 @@ describe('runs view', () => {
     port: status === 'succeeded' ? 'out' : null, attempts: 1, error: null, wakeAt: null, wait: null, startedAt: 1, endedAt: null, ...extra,
   });
 
-  it('lists runs, retries a failed one and answers a waiting gate', async () => {
+  const gateItem = (choices: InboxChoice[]): InboxItem => ({
+    id: 'g1', kind: 'gate', group: 'gate', status: 'open', projectId: null, ticketId: null, ticketKey: null, ticketTitle: null,
+    attemptId: null, sessionId: null, runId: 'r2', stepId: 's2', personaId: null, personaName: null, changeRequest: null, title: 'Go on?',
+    body: { question: 'Go on?' }, choices, resolution: null, createdAt: 1, resolvedAt: null,
+  });
+  const waitingRun = (choices: string[]) =>
+    ({ ...run('waiting', [step('s1', 'ci', 'succeeded'), step('s2', 'tell', 'waiting', { wait: { answer: { question: 'Go on?', choices } } })]), id: 'r2' });
+
+  it('lists runs, retries a failed one and answers a waiting gate through its Inbox item', async () => {
     const failed = run('failed', [step('s1', 'ci', 'succeeded'), step('s2', 'tell', 'failed', { error: 'no session' })]);
-    const waiting = { ...run('waiting', [step('s1', 'ci', 'succeeded'), step('s2', 'tell', 'waiting', { wait: { answer: { question: 'Go on?', choices: ['yes', 'no'] } } })]), id: 'r2' };
+    const waiting = waitingRun(['yes', 'no']);
     const calls = stubApi({
       'GET /api/workflow-runs': [failed, waiting],
       'GET /api/workflow-runs/r1': failed,
@@ -340,7 +350,8 @@ describe('runs view', () => {
       'GET /api/workflows/w1/versions/1': { workflowId: 'w1', version: 1, author: 'user', status: 'saved', note: '', createdAt: 1, doc: DOC },
       'POST /api/workflows/check': check,
       'POST /api/workflow-runs/r1/retry': { ...failed, status: 'running' },
-      'POST /api/workflow-runs/r2/steps/s2/answer': { ...waiting, status: 'running' },
+      'GET /api/inbox': { items: [gateItem([{ id: 'yes', title: 'Yes, go on', primary: true }, { id: 'no', title: 'No', primary: false }])], snoozed: [], total: 1 },
+      'POST /api/inbox/g1/answer': {},
     });
     let runId: string | null = null;
     const { rerender } = renderWithQuery(<RunsView workflowId="w1" catalog={CATALOG} runId={runId} onRunChange={(id) => { runId = id; }} />);
@@ -352,8 +363,31 @@ describe('runs view', () => {
     await userEvent.click(within(screen.getByRole('navigation', { name: 'Runs' })).getAllByRole('row')[1]);
     rerender(<RunsView workflowId="w1" catalog={CATALOG} runId={runId} onRunChange={() => {}} />);
     expect(await screen.findByText('Go on?')).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'yes' }));
+    // The choice's title, not its id.
+    await userEvent.click(await screen.findByRole('button', { name: 'Yes, go on' }));
     await waitFor(() => expect(calls.find((c) => c.path.endsWith('/answer'))?.body).toEqual({ choice: 'yes' }));
+    expect(calls.some((c) => c.path.startsWith('/api/workflow-runs/') && c.path.endsWith('/answer'))).toBe(false);
+  });
+
+  it('asks again before a gate choice that always asks or acts outside PDT, and says it was confirmed', async () => {
+    const waiting = waitingRun(['approve_merge', 'hand_to_coder']);
+    const calls = stubApi({
+      'GET /api/workflow-runs': [waiting],
+      'GET /api/workflow-runs/r2': waiting,
+      'GET /api/workflows/w1/versions/1': { workflowId: 'w1', version: 1, author: 'user', status: 'saved', note: '', createdAt: 1, doc: DOC },
+      'POST /api/workflows/check': check,
+      'GET /api/inbox': { items: [gateItem([
+        { id: 'approve_merge', title: 'Approve & merge', primary: false, outward: true },
+        { id: 'hand_to_coder', title: 'Hand to a Coder', primary: true, confirm: "a Coder runs the pull request's code on this computer" },
+      ])], snoozed: [], total: 1 },
+      'POST /api/inbox/g1/answer': {},
+    });
+    renderWithQuery(<RunsView workflowId="w1" catalog={CATALOG} runId="r2" onRunChange={() => {}} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Hand to a Coder' }));
+    expect(await screen.findByText(/Press again to confirm: A Coder runs the pull request's code on this computer/)).toBeInTheDocument();
+    expect(calls.some((c) => c.path.endsWith('/answer'))).toBe(false);
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm hand to a Coder' }));
+    await waitFor(() => expect(calls.find((c) => c.path.endsWith('/answer'))?.body).toEqual({ choice: 'hand_to_coder', confirmed: true }));
   });
 
   it('on a phone: the list is its own screen, and a run is its steps, each opening to its input and output', async () => {

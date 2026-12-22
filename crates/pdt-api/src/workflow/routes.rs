@@ -547,6 +547,10 @@ pub struct GateAnswer {
     #[serde(default)]
     #[ts(optional)]
     pub text: Option<String>,
+    /// The user confirmed a choice that asks twice (PDT-962: Hand to a Coder, one that posts on a pull request).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub confirmed: bool,
 }
 
 pub(crate) async fn answer(
@@ -558,6 +562,10 @@ pub(crate) async fn answer(
     run_detail(&st, &id).await?;
     // The gate's Inbox item, for `inbox.answered` (PDT-364; once per item, whichever way it was answered).
     let items = st.store.open_items_for_step(&step).await?;
+    for item in items.iter().filter(|i| i.kind == pdt_core::inbox::InboxKind::Gate) {
+        pdt_core::inbox::check_confirmed(&item.choices, &a.choice, a.confirmed)
+            .map_err(|m| ApiError::conflict(codes::CANNOT_ANSWER, m))?;
+    }
     engine::answer(&st, &id, &step, &a.choice, a.text.as_deref())
         .await
         .map_err(|e| e.into_api(codes::CANNOT_ANSWER))?;
