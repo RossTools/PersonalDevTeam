@@ -148,7 +148,7 @@ export function SetupPage(props: SetupPageProps) {
         <AgentsStep {...step('agents')} checks={checks.data} loading={checks.isPending} onHostSettings={props.onHostSettings} />
         <GithubStep {...step('github')} onDone={() => next('github')} />
         <ProjectStep {...step('project')} {...props} />
-        <DefaultAgentStep {...step('defaultAgent')} v={v} checks={checks.data} />
+        <DefaultAgentStep {...step('defaultAgent')} v={v} checks={checks.data} onAgents={() => setOpen('agents')} />
         <PermissionsStep {...step('permissions')} />
       </div>
       <footer className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
@@ -441,7 +441,7 @@ function ProjectStep({ onAddProject, onHostSettings, ...step }: StepProps & Setu
   );
 }
 
-function DefaultAgentStep({ v, checks, ...step }: StepProps & { v: SetupView; checks: HostChecks | undefined }) {
+function DefaultAgentStep({ v, checks, onAgents, ...step }: StepProps & { v: SetupView; checks: HostChecks | undefined; onAgents: () => void }) {
   const qc = useQueryClient();
   const off = useAgentsOff();
   const found = foundAgents(checks, off);
@@ -486,6 +486,11 @@ function DefaultAgentStep({ v, checks, ...step }: StepProps & { v: SetupView; ch
           Use {agentName(agent, acp)}
         </Button>
       </div>
+      {checks !== undefined && found.length === 0 && (
+        <p className="text-xs text-muted-foreground">
+          No agent is installed yet. Install one under <Link onClick={onAgents}>Agents on this machine</Link> first.
+        </p>
+      )}
       {save.error && <Alert tone="error">{save.error.message}</Alert>}
     </Step>
   );

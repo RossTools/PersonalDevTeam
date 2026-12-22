@@ -61,4 +61,10 @@ describe('ChoiceCardGroup', () => {
     expect(onChange).toHaveBeenLastCalledWith('claude');
     expect(screen.getByRole('radio', { name: /Devin/ })).toBeDisabled();
   });
+
+  it('shows each description whole, where a lone card clamps it to two lines', () => {
+    render(<><Demo onChange={() => {}} /><ChoiceCard title="Nightly digest" description="Plugin turned off." /></>);
+    expect(screen.getAllByText('Found')[0]).not.toHaveClass('line-clamp-2');
+    expect(screen.getByText('Plugin turned off.')).toHaveClass('line-clamp-2');
+  });
 });

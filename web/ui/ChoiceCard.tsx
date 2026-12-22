@@ -12,11 +12,12 @@ const card = (size: 'sm' | 'md') =>
 const chosen = 'border-primary bg-accent hover:border-primary';
 const off = 'cursor-not-allowed opacity-50 hover:border-border';
 
-function Body({ title, description, children }: { title?: ReactNode; description?: ReactNode; children?: ReactNode }) {
+/** `clamp`: the description stops at two lines (a grid of many cards); off, it shows whole (a few options to weigh). */
+function Body({ title, description, clamp = true, children }: { title?: ReactNode; description?: ReactNode; clamp?: boolean; children?: ReactNode }) {
   return (
     <>
       {title && <span className="text-sm font-medium">{title}</span>}
-      {description && <span className="line-clamp-2 text-xs text-muted-foreground">{description}</span>}
+      {description && <span className={cn('text-xs text-muted-foreground', clamp && 'line-clamp-2')}>{description}</span>}
       {children}
     </>
   );
@@ -80,7 +81,10 @@ export interface ChoiceOption<V extends string = string> {
   'aria-label'?: string;
 }
 
-/** One of a few options as cards side by side (the default agent): a radio group, arrow keys move and pick. */
+/**
+ * One of a few options as cards side by side (the default agent): a radio group, arrow keys move and pick. Each
+ * description shows whole: it is what the user weighs the options by.
+ */
 export function ChoiceCardGroup<V extends string = string>({ options, value, onChange, size = 'md', className, ...aria }: {
   options: ChoiceOption<V>[];
   value: V | null;
@@ -106,7 +110,7 @@ export function ChoiceCardGroup<V extends string = string>({ options, value, onC
           // The focus is on the hidden input: React Aria marks the card with data-focus-visible.
           className={({ isSelected, isDisabled }) => cn(card(size), 'cursor-default data-focus-visible:ring-2 data-focus-visible:ring-ring', isSelected && chosen, isDisabled && off)}
         >
-          <Body title={o.title} description={o.description} />
+          <Body title={o.title} description={o.description} clamp={false} />
         </Radio>
       ))}
     </RadioGroup>
