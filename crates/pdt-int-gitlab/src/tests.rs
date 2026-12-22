@@ -383,26 +383,46 @@ fn issues_are_read_opened_commented_labelled_and_closed() {
     assert_eq!((d.id, d.closed), (3, false), "its id is its iid, what /duplicate names");
     assert_eq!(g.issue("team/app", 4).unwrap(), None);
     let new = NewIssue { title: "Crash".into(), body: "It fell over".into(), labels: vec!["bug".into(), "p1".into()] };
-    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"P1"}]"#);
+    // PDT-968: each label is looked up by name; one GitLab doesn't find (it matches the case) is matched in the list.
+    t.ok("GET", &format!("{P}/labels/bug?include_ancestor_groups=true"), r#"{"name":"bug"}"#);
+    t.ok("GET", &format!("{P}/labels?"), r#"[{"name":"bug"},{"name":"P1"}]"#);
     assert_eq!(g.create_issue("team/app", &new).unwrap().number, 6);
-    assert_eq!(t.sent()[3].method, "GET", "the project's labels");
-    let body: Value = serde_json::from_str(t.sent()[4].body.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        t.urls()[3..6],
+        [
+            format!("GET {P}/labels/bug?include_ancestor_groups=true"),
+            format!("GET {P}/labels/p1?include_ancestor_groups=true"),
+            format!("GET {P}/labels?per_page=100"),
+        ]
+    );
+    let body: Value = serde_json::from_str(t.sent()[6].body.as_deref().unwrap()).unwrap();
     assert_eq!((body["labels"].as_str(), body["description"].as_str()), (Some("bug,P1"), Some("It fell over")));
-    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
+    t.ok("GET", &format!("{P}/labels/triaged"), r#"{"name":"Triaged"}"#);
     g.add_labels("team/app", 3, &["triaged".into()]).unwrap();
-    assert_eq!(t.sent()[5].method, "GET", "the project's labels");
-    assert_eq!(t.sent()[6].body.as_deref(), Some(r#"{"add_labels":"Triaged"}"#), "as the project spells it");
+    assert_eq!(t.urls()[7], format!("GET {P}/labels/triaged?include_ancestor_groups=true"), "no list is read");
+    assert_eq!(t.sent()[8].body.as_deref(), Some(r#"{"add_labels":"Triaged"}"#), "as the project spells it");
+    // GitLab finds a label by id too: label 12 isn't one named `12`.
+    let before = t.sent().len();
+    t.ok("GET", &format!("{P}/labels/12"), r#"{"name":"bug"}"#).ok(
+        "GET",
+        &format!("{P}/labels?"),
+        r#"[{"name":"bug"}]"#,
+    );
+    let e = g.add_labels("team/app", 3, &["12".into()]).unwrap_err();
+    assert!(matches!(&e, ForgeError::Refused(m) if m == "label `12` doesn't exist on team/app"), "{e:?}");
+    assert_eq!(t.sent().len(), before + 2, "nothing is added");
+    let before = before + 2;
     g.close_issue("team/app", 2, CloseReason::Duplicate, Some(3)).unwrap();
-    assert_eq!(t.sent()[7].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
+    assert_eq!(t.sent()[before].body.as_deref(), Some(r##"{"body":"/duplicate #3"}"##));
     g.close_issue("team/app", 3, CloseReason::NotPlanned, None).unwrap();
-    assert_eq!(t.sent()[8].body.as_deref(), Some(r#"{"state_event":"close"}"#));
+    assert_eq!(t.sent()[before + 1].body.as_deref(), Some(r#"{"state_event":"close"}"#));
 
     // PDT-931: opening an issue checks its labels the same way, before anything is opened.
     let before = t.sent().len();
     let e = g.create_issue("team/app", &NewIssue { labels: vec!["bug, p1".into()], ..new.clone() }).unwrap_err();
     assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
     assert_eq!(t.sent().len(), before, "refused before asking GitLab");
-    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"}]"#);
+    t.ok("GET", &format!("{P}/labels?"), r#"[{"name":"bug"}]"#);
     let e = g.create_issue("team/app", &NewIssue { labels: vec!["bgu".into()], ..new.clone() }).unwrap_err();
     assert!(
         matches!(&e, ForgeError::Refused(m) if m == "label `bgu` doesn't exist on team/app (close: `bug`)"),
@@ -415,7 +435,7 @@ fn issues_are_read_opened_commented_labelled_and_closed() {
     let e = g.add_labels("team/app", 3, &["bug, p1".into()]).unwrap_err();
     assert!(matches!(&e, ForgeError::Refused(m) if m.contains("comma")), "{e:?}");
     assert_eq!(t.sent().len(), before, "refused before asking GitLab");
-    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
+    t.ok("GET", &format!("{P}/labels?"), r#"[{"name":"bug"},{"name":"Triaged"}]"#);
     let e = g.add_labels("team/app", 3, &["bgu".into()]).unwrap_err();
     assert!(
         matches!(&e, ForgeError::Refused(m) if m == "label `bgu` doesn't exist on team/app (close: `bug`)"),
@@ -772,7 +792,7 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
 
     let mut labelled = mr(7, "opened", "abc");
     labelled["labels"] = json!(["pdt", "ready"]);
-    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"pdt"},{"name":"ready"}]"#).ok("PUT", &m, &labelled.to_string());
+    t.ok("GET", &format!("{P}/labels/ready"), r#"{"name":"ready"}"#).ok("PUT", &m, &labelled.to_string());
     let now = g.label_change_request("team/app", 7, &["ready".into()], &["wip".into()]).unwrap();
     assert_eq!(now, ["pdt", "ready"]);
     assert_eq!(body(t.sent().last().unwrap()), json!({"add_labels": "ready", "remove_labels": "wip"}));
@@ -801,6 +821,8 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     ]);
     t.ok("GET", &format!("{m}/discussions"), &discussions.to_string());
     let threads = g.review_threads("team/app", 7).unwrap();
+    assert!(!threads.truncated);
+    let threads = threads.threads;
     assert_eq!(threads.len(), 1, "a plain comment is no thread");
     let th = &threads[0];
     assert_eq!((th.id.as_str(), th.resolved, th.path.as_deref(), th.line), ("d1", false, Some("a.rs"), Some(4)));
@@ -808,6 +830,25 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     t.ok("PUT", &format!("{m}/discussions/d1"), "{}");
     g.resolve_review_thread("team/app", 7, "d1", true).unwrap();
     assert_eq!(body(t.sent().last().unwrap()), json!({"resolved": true}));
+
+    // PDT-968: general comments count towards the discussions read, so past them the threads are cut, and the answer
+    // says so; a thread is then found by id on this merge request.
+    let max = pdt_forge::rest::MAX_PAGES;
+    for n in 1..=max {
+        let next = format!("<{m}/discussions?per_page=100&page={}>; rel=\"next\"", n + 1);
+        t.on(
+            "GET",
+            &format!("{m}/discussions"),
+            Response::new(200, discussions.to_string()).with_header("Link", &next),
+        );
+    }
+    let threads = g.review_threads("team/app", 7).unwrap();
+    assert_eq!((threads.threads.len(), threads.truncated), (max, true));
+    t.ok("GET", &format!("{m}/discussions/d9"), &discussions[0].to_string());
+    t.ok("GET", &format!("{m}/discussions/d2"), &discussions[1].to_string());
+    assert_eq!(g.has_review_thread("team/app", 7, "d9").unwrap(), Some(true));
+    assert_eq!(g.has_review_thread("team/app", 7, "d2").unwrap(), Some(false), "a plain comment is no thread");
+    assert_eq!(g.has_review_thread("team/app", 7, "gone").unwrap(), Some(false));
 
     // The rebase runs in the background: it is read until done. It rewrites the branch, which agents are told.
     assert!(g.update_rebases());
@@ -850,7 +891,7 @@ fn edits_a_merge_request_its_discussions_and_an_issue() {
     assert_eq!(body(t.sent().last().unwrap()), json!({"state_event": "reopen"}));
 
     let issue = format!("{P}/issues/3");
-    t.ok("GET", &format!("{P}/labels"), r#"[{"name":"bug"},{"name":"P1"}]"#)
+    t.ok("GET", &format!("{P}/labels?"), r#"[{"name":"bug"},{"name":"P1"}]"#)
         .ok("GET", &issue, r#"{"iid":3,"assignees":[{"id":3,"username":"bo"}]}"#)
         .ok("GET", &format!("{API}/users?username=al"), r#"[{"id":11}]"#)
         .ok("PUT", &issue, "{}");

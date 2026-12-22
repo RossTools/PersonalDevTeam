@@ -604,7 +604,7 @@ impl<F: Flavor> RestClient<F> {
     }
 
     /// The items of up to [`MAX_PAGES`] pages, and whether that was all of them.
-    fn pages(&self, path: &str) -> Result<(Vec<Value>, bool), RestError<F>> {
+    pub fn pages(&self, path: &str) -> Result<(Vec<Value>, bool), RestError<F>> {
         let mut out = vec![];
         let mut next = Some(path.to_string());
         for _ in 0..MAX_PAGES {

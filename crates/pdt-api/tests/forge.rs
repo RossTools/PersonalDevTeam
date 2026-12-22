@@ -440,6 +440,19 @@ async fn an_agent_edits_its_own_pull_request_without_gh() {
     let now: Vec<_> = gh.threads.lock().unwrap()[&12].iter().map(|t| t.resolved).collect();
     assert_eq!(now, [true, false, true]);
     gh.call_errors.lock().unwrap().clear();
+    // PDT-968: a list cut short says so, and a thread past it is checked directly where the forge can, else refused.
+    *gh.threads_read.lock().unwrap() = Some(1);
+    let said = say(&env, &s, "mcp: change_request_threads {}").await;
+    assert!(said.contains("\"truncated\": true") && !said.contains("RT_2"), "{said}");
+    let said = say_allowed(&env, &s, r#"mcp: change_request_threads {"unresolve": ["RT_3"]}"#).await;
+    assert!(said.contains("#12 has more review threads than are read, and RT_3 isn't among them"), "{said}");
+    *gh.threads_looked_up.lock().unwrap() = true;
+    let said =
+        say_allowed(&env, &s, r#"mcp: change_request_threads {"unresolve": ["RT_3"], "resolve": ["RT_9"]}"#).await;
+    assert!(said.contains("#12 has no review thread RT_9"), "{said}");
+    say_allowed(&env, &s, r#"mcp: change_request_threads {"unresolve": ["RT_3"]}"#).await;
+    assert!(!gh.threads.lock().unwrap()[&12][2].resolved, "found by id past the list");
+    *gh.threads_read.lock().unwrap() = None;
 
     let said = say_allowed(&env, &s, "mcp: change_request_update_branch {}").await;
     assert!(said.contains("`git pull` before you push again"), "{said}");
