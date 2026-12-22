@@ -15,7 +15,6 @@ use pdt_core::activity::{
     program_status_app, squash, strip_ansi, tick_with, titles_say_action_required,
 };
 use pdt_core::session::{AgentKind, Session, SessionKind, SessionStatus};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use tokio::sync::broadcast::error::RecvError;
 
@@ -96,20 +95,14 @@ impl Screen {
 
 /// The session's activity ordering point: transitions and their store writes happen one at a time, in order, so the
 /// row always ends with the latest state.
-fn order_lock(st: &AppState, id: &str) -> Arc<tokio::sync::Mutex<()>> {
-    st.sessions.activity_order.lock().unwrap_or_else(|e| e.into_inner()).entry(id.to_string()).or_default().clone()
-}
-
-/// Forgets a removed session's ordering point.
-pub(crate) fn forget(st: &AppState, id: &str) {
-    st.sessions.activity_order.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
+async fn order_lock(st: &AppState, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
+    st.sessions.activity_order.lock(id).await
 }
 
 /// Applies a signal to a session: to its tracker when it has one (running in this daemon), else to the stored row
 /// of a running agent session. Records attention when it becomes idle or needs the user.
 pub(crate) async fn apply(st: &AppState, id: &str, sig: Signal) -> Result<(), ApiError> {
-    let order = order_lock(st, id);
-    let _in_order = order.lock().await;
+    let _in_order = order_lock(st, id).await;
     apply_ordered(st, id, sig).await
 }
 
@@ -183,8 +176,7 @@ pub(crate) async fn track(st: &AppState, s: &Session) {
     }
     let generation = GENERATION.fetch_add(1, Ordering::SeqCst);
     {
-        let order = order_lock(st, &s.id);
-        let _in_order = order.lock().await;
+        let _in_order = order_lock(st, &s.id).await;
         st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner()).insert(
             s.id.clone(),
             Tracker {
@@ -217,8 +209,7 @@ pub(crate) async fn track(st: &AppState, s: &Session) {
                 Err(RecvError::Lagged(_)) => continue,
             }
         }
-        let order = order_lock(&st, &id);
-        let _in_order = order.lock().await;
+        let _in_order = order_lock(&st, &id).await;
         let mine = {
             let mut map = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner());
             let mine = map.get(&id).is_some_and(|t| t.generation == generation);
@@ -237,8 +228,7 @@ pub(crate) async fn track(st: &AppState, s: &Session) {
 /// by the remote) and the input typed through the owner. Its output stays there, so nothing is read from it.
 pub(crate) async fn track_remote(st: &AppState, s: &Session) {
     let Some(agent) = s.agent.filter(|_| s.kind == SessionKind::AgentTui) else { return };
-    let order = order_lock(st, &s.id);
-    let _in_order = order.lock().await;
+    let _in_order = order_lock(st, &s.id).await;
     let tracker = Tracker {
         agent,
         activity: Activity::Idle,
@@ -266,8 +256,7 @@ pub(crate) async fn track_remote(st: &AppState, s: &Session) {
 /// local tracker's own end, whenever its exit arrives, then leaves the row alone: the conversation's activity may
 /// already be written there (PDT-734).
 pub(crate) async fn untrack(st: &AppState, id: &str) {
-    let order = order_lock(st, id);
-    let _in_order = order.lock().await;
+    let _in_order = order_lock(st, id).await;
     if st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner()).remove(id).is_some() {
         let _ = st.store.update_activity(id, None, None).await;
     }
@@ -442,8 +431,7 @@ pub(crate) fn on_input(st: &AppState, id: &str, bytes: &[u8]) {
     if prev != now {
         let (st, id) = (st.clone(), id.to_string());
         tokio::spawn(async move {
-            let order = order_lock(&st, &id);
-            let _in_order = order.lock().await;
+            let _in_order = order_lock(&st, &id).await;
             // A later transition already stored (or will store) the newer state.
             if activity_of(&st, &id) == Some(now) {
                 let _ = persist(&st, &id, prev, now).await;
@@ -514,8 +502,7 @@ pub(crate) async fn report(st: &AppState, id: &str, report: HookReport) -> Resul
     if let HookReport::Devin { session_id: Some(conversation), .. } = &report {
         remember_devin_conversation(&st, &s, conversation).await;
     }
-    let order = order_lock(&st, &id);
-    let _in_order = order.lock().await;
+    let _in_order = order_lock(&st, &id).await;
     if let Some(t) = st.sessions.activity.lock().unwrap_or_else(|e| e.into_inner()).get_mut(&id) {
         if matches!(&report, HookReport::Claude { event, .. }
             if event == "UserPromptSubmit" || (event == "PreToolUse" && t.interrupted))
@@ -656,8 +643,7 @@ mod tests {
                 last_input_ms: 0,
             },
         );
-        let order = order_lock(&st, "c");
-        let busy = order.lock().await;
+        let busy = order_lock(&st, "c").await;
         on_input(&st, "c", b"y\r");
         assert_eq!(activity_of(&st, "c"), Some(Activity::Working), "the answer counts at once");
         // The output task gets the ordering point first and sees the next prompt.
