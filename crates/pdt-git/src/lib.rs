@@ -18,7 +18,7 @@ mod repo_config;
 mod review;
 mod ssh;
 mod update;
-pub use bounded::WORKTREE_ADD_TIMEOUT;
+pub use bounded::{MERGE_TIMEOUT, WORKTREE_ADD_TIMEOUT};
 pub use bundle::*;
 pub use changes::*;
 pub use cloning::*;
@@ -388,7 +388,13 @@ pub fn add_worktree_within(
         Err(f) => return Err(command_failed(f.stderr)),
     }
     let path_str = path.to_string_lossy();
-    let added = match bounded::git_bounded(repo, &["worktree", "add", &path_str, branch], timeout, &|| !path.exists()) {
+    let added = match bounded::git_bounded(
+        repo,
+        &["worktree", "add", &path_str, branch],
+        timeout,
+        bounded::HANGING_CHECKOUT,
+        &|| !path.exists(),
+    ) {
         Err(e @ GitError::TimedOut(_)) => {
             bounded::undo_worktree_add(repo, path, Some(branch));
             return Err(e);
@@ -519,7 +525,7 @@ pub fn add_worktree_for_branch_within(
         vec!["worktree", "add", "--track", "-b", branch, &path_str, &remote]
     };
     make_worktree_parent(repo, path)?;
-    match bounded::git_bounded(repo, &args, timeout, &|| !path.exists()) {
+    match bounded::git_bounded(repo, &args, timeout, bounded::HANGING_CHECKOUT, &|| !path.exists()) {
         Err(e @ GitError::TimedOut(_)) => {
             bounded::undo_worktree_add(repo, path, (!had_branch).then_some(branch));
             return Err(e);
@@ -865,6 +871,27 @@ mod tests {
         std::fs::create_dir_all(hook.parent().unwrap()).unwrap();
         std::fs::write(&hook, format!("#!/bin/sh\n{script}\n")).unwrap();
         std::fs::set_permissions(&hook, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    // PDT-965: a hook that leaves something running in the background (a dev server, a watcher) holding git's output
+    // open doesn't hold up the answer: git is done once it exits.
+    #[cfg(unix)]
+    #[test]
+    fn a_hook_that_leaves_a_process_holding_the_output_still_returns() {
+        use std::time::{Duration, Instant};
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        repo_with_commit(&repo);
+        post_checkout_hook(&repo, "echo started; sleep 10 &");
+        let wt = repo.join(".worktrees").join("served");
+        let started = Instant::now();
+        add_worktree_within(&repo, &wt, "served", "main", Duration::from_secs(30)).unwrap();
+        assert!(
+            started.elapsed() < Duration::from_secs(8),
+            "waited on the background process: {:?}",
+            started.elapsed()
+        );
+        assert!(wt.is_dir());
     }
 
     // PDT-861: a hook that hangs stops `worktree add` at its deadline, with what it was making removed again.
