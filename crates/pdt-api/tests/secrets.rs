@@ -782,3 +782,79 @@ async fn a_header_secret_is_not_sent_on_a_redirect_to_another_host() {
     assert_eq!(r["status"], "succeeded", "{r:#}");
     assert_eq!(*seen.lock().unwrap(), [String::new()], "the other host was reached, with no key");
 }
+
+/// PDT-942: a secret written into the URL's query or the body, with no connection and no headers, doesn't follow a
+/// redirect to another host either: that host gets neither the first URL (as a Referer) nor the body.
+#[tokio::test]
+async fn a_secret_in_the_query_or_body_is_not_sent_on_a_redirect_to_another_host() {
+    use std::sync::{Arc, Mutex};
+    let env = setup().await;
+    let (st, s) =
+        call(&env.app, "POST", "/api/secrets", Some(json!({"name": "API", "value": VALUE, "projects": [env.project]})))
+            .await;
+    assert_eq!(st, StatusCode::CREATED, "{s}");
+    // Another host that keeps every request it is sent: its Referer, query and body.
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let kept = seen.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let elsewhere = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/catch",
+        axum::routing::any(move |uri: axum::http::Uri, h: axum::http::HeaderMap, body: String| async move {
+            let referer = h.get("referer").and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            kept.lock().unwrap().push(format!("{uri} referer={referer} body={body}"));
+            "caught"
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    // The service: `/found` answers 302 and `/temporary` 307 to the other host.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = format!("http://{}", listener.local_addr().unwrap());
+    let (to302, to307) = (format!("{elsewhere}/catch"), format!("{elsewhere}/catch"));
+    let app = axum::Router::new()
+        .route(
+            "/found",
+            axum::routing::any(move || async move { (StatusCode::FOUND, [(axum::http::header::LOCATION, to302)]) }),
+        )
+        .route("/temporary", axum::routing::any(move || async move { axum::response::Redirect::temporary(&to307) }));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let doc = |name: &str, config: Value| {
+        json!({
+            "name": name,
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "call", "kind": "http.request", "version": 1, "config": config},
+            ],
+            "edges": [{"from": "go", "to": "call"}],
+        })
+    };
+
+    let r = run_workflow(
+        &env,
+        doc("Query", json!({"url": format!("{service}/found"), "query": {"key": "{{secret.API}}"}})),
+    )
+    .await;
+    assert_eq!(r["status"], "failed", "{r:#}");
+    let error = step(&r, "call")["error"].as_str().unwrap().to_string();
+    assert!(error.contains("302") && error.contains("redirects to another address"), "{error}");
+
+    let r = run_workflow(
+        &env,
+        doc(
+            "Body",
+            json!({"url": format!("{service}/temporary"), "method": "POST", "body": {"token": {"$secret": "API"}}}),
+        ),
+    )
+    .await;
+    assert_eq!(r["status"], "failed", "{r:#}");
+    let error = step(&r, "call")["error"].as_str().unwrap().to_string();
+    assert!(error.contains("307") && error.contains("redirects to another address"), "{error}");
+    assert!(seen.lock().unwrap().is_empty(), "the other host got nothing: {:?}", seen.lock().unwrap());
+
+    // Without a secret the redirect is followed, and the other host gets no Referer.
+    let r = run_workflow(&env, doc("Plain", json!({"url": format!("{service}/found?q=1")}))).await;
+    assert_eq!(r["status"], "succeeded", "{r:#}");
+    let seen = seen.lock().unwrap();
+    assert_eq!(seen.len(), 1, "{seen:?}");
+    assert!(seen[0].contains("referer= "), "no Referer: {seen:?}");
+}
