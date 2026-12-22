@@ -2694,8 +2694,10 @@ async fn an_agents_comment_is_fenced_once_its_run_is_gone() {
     )
     .await;
     run_ended(&env, &id).await;
-    // Its run gone: another step reads it fenced.
-    assert_eq!(env.state.store.prune_workflow_runs(i64::MAX, 0).await.unwrap(), 1);
+    // Its run gone: another step reads it fenced. (Other finished runs, ones the ticket's events started, may go with
+    // it: how many have ended by now depends on timing.)
+    assert!(env.state.store.prune_workflow_runs(i64::MAX, 0).await.unwrap() >= 1);
+    assert!(env.state.store.get_workflow_run(&id).await.unwrap().is_none());
     let reader = create_workflow(&env, review_doc("mcp: get_ticket {}", json!({}))).await;
     let id = run_now(&env, &reader, json!({"ticketId": t})).await;
     let session = step_session(&env, &id).await;
