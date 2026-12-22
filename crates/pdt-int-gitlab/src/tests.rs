@@ -296,7 +296,40 @@ fn discussions_are_comments_and_replies_go_into_them() {
     );
     let url = g.reply_review_comment("team/app", 12, 502, "Done").unwrap();
     assert_eq!(url, "https://gitlab.com/team/app/-/merge_requests/12#note_600");
-    assert!(g.reply_review_comment("team/app", 12, 999, "x").is_err(), "no such comment");
+    t.ok("GET", &format!("{P}/merge_requests/12/discussions"), &discussions());
+    let e = g.reply_review_comment("team/app", 12, 999, "x").unwrap_err();
+    assert!(matches!(&e, ForgeError::Failed(m) if m.contains("has no comment 999")), "{e:?}");
+
+    // PDT-978: a comment past a list read's pages is still found, the search stopping at it; past the search's pages
+    // the answer says the discussions were cut, not that the comment doesn't exist.
+    let d = format!("{P}/merge_requests/12/discussions");
+    let page = |n: usize, last: usize, body: String| {
+        let res = Response::new(200, body);
+        if n < last {
+            res.with_header("Link", &format!("<{d}?per_page=100&page={}>; rel=\"next\"", n + 1))
+        } else {
+            res
+        }
+    };
+    let late = pdt_forge::rest::MAX_PAGES + 3;
+    let before = t.sent().len();
+    for n in 1..late {
+        t.on("GET", &d, page(n, late + 5, discussions()));
+    }
+    let newest = json!([{"id": "d9", "notes": [{"id": 900, "body": "Newest", "author": {"username": "al"}}]}]);
+    t.on("GET", &d, page(late, late + 5, newest.to_string())).on(
+        "POST",
+        &format!("{d}/d9/notes"),
+        Response::new(201, r#"{"id":901}"#),
+    );
+    assert!(g.reply_review_comment("team/app", 12, 900, "Done").unwrap().ends_with("#note_901"));
+    assert_eq!(t.sent().len() - before, late + 1, "no page past the comment's is read");
+    let max = pdt_forge::rest::MAX_SEARCH_PAGES;
+    for n in 1..=max {
+        t.on("GET", &d, page(n, max + 1, discussions()));
+    }
+    let e = g.reply_review_comment("team/app", 12, 999, "x").unwrap_err();
+    assert!(matches!(&e, ForgeError::Failed(m) if m.contains("not in the first 10000 discussions")), "{e:?}");
 
     t.on("POST", &format!("{P}/merge_requests/12/notes"), Response::new(201, r#"{"id":601}"#));
     let url = g.comment_change_request("team/app", 12, "Hello").unwrap();

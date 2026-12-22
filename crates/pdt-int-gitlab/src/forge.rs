@@ -548,15 +548,27 @@ impl Forge for GitlabApi {
     fn comment_change_request(&self, repo: &str, number: u32, body: &str) -> Result<String, ForgeError> {
         Ok(self.post_note(repo, "merge_requests", number.into(), body)?)
     }
-    /// Into the discussion the comment is in.
+    /// Into the discussion the comment is in, searched for page by page past a list read's cut (PDT-978: notes carry
+    /// no discussion id, and a long-lived merge request's newest comments are its last discussions).
     fn reply_review_comment(&self, repo: &str, number: u32, comment_id: u64, body: &str) -> Result<String, ForgeError> {
         let mr = Self::mr_path(repo, number);
-        let discussions = self.get_pages(&format!("{mr}/discussions?per_page=100"))?;
-        let id = discussions
-            .iter()
-            .find(|d| d["notes"].as_array().is_some_and(|n| n.iter().any(|n| n["id"].as_u64() == Some(comment_id))))
-            .and_then(|d| d["id"].as_str())
-            .ok_or_else(|| ForgeError::Failed(format!("!{number} has no comment {comment_id} to reply to")))?;
+        let has_note =
+            |d: &Value| d["notes"].as_array().is_some_and(|n| n.iter().any(|n| n["id"].as_u64() == Some(comment_id)));
+        let discussion = match self.find_in_pages(
+            &format!("{mr}/discussions?per_page=100"),
+            pdt_forge::rest::MAX_SEARCH_PAGES,
+            has_note,
+        )? {
+            Ok(d) => d,
+            Err(true) => return Err(ForgeError::Failed(format!("!{number} has no comment {comment_id} to reply to"))),
+            Err(false) => {
+                return Err(ForgeError::Failed(format!(
+                    "comment {comment_id} is not in the first {} discussions of !{number}, all that were read",
+                    pdt_forge::rest::MAX_SEARCH_PAGES * 100
+                )));
+            }
+        };
+        let id = discussion["id"].as_str().ok_or_else(|| GlError::BadAnswer("a discussion without an id".into()))?;
         let v = self.send_json("POST", &format!("{mr}/discussions/{id}/notes"), json!({"body": comment_body(body)}))?;
         Ok(self.note_url(repo, "merge_requests", number.into(), &v))
     }

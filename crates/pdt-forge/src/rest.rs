@@ -21,6 +21,9 @@ use std::sync::{Arc, Mutex, RwLock};
 
 /// The most pages one list read follows.
 pub const MAX_PAGES: usize = 10;
+/// The most pages a search for one item follows ([`RestClient::find_in_pages`]): it stops at the item, so it can go
+/// further than a list read.
+pub const MAX_SEARCH_PAGES: usize = 100;
 /// The most GET answers kept for conditional requests.
 pub const ETAG_CACHE: usize = 500;
 /// The most recent calls kept, for the log of a refused login (PDT-252).
@@ -606,15 +609,48 @@ impl<F: Flavor> RestClient<F> {
     /// The items of up to [`MAX_PAGES`] pages, and whether that was all of them.
     pub fn pages(&self, path: &str) -> Result<(Vec<Value>, bool), RestError<F>> {
         let mut out = vec![];
+        let whole = self.walk_pages(path, MAX_PAGES, |items| {
+            out.extend(items);
+            false
+        })?;
+        Ok((out, whole))
+    }
+
+    /// The first item `found` picks, of up to `max_pages` pages read one at a time until it turns up; when it doesn't,
+    /// whether the pages read were the whole list (PDT-978: a search can go further than a list read).
+    pub fn find_in_pages(
+        &self,
+        path: &str,
+        max_pages: usize,
+        mut found: impl FnMut(&Value) -> bool,
+    ) -> Result<Result<Value, bool>, RestError<F>> {
+        let mut hit = None;
+        let whole = self.walk_pages(path, max_pages, |items| {
+            hit = items.into_iter().find(|v| found(v));
+            hit.is_some()
+        })?;
+        Ok(hit.ok_or(whole))
+    }
+
+    /// Hands each of up to `max_pages` pages to `page` until it says stop; whether no page was left unread.
+    fn walk_pages(
+        &self,
+        path: &str,
+        max_pages: usize,
+        mut page: impl FnMut(Vec<Value>) -> bool,
+    ) -> Result<bool, RestError<F>> {
         let mut next = Some(path.to_string());
-        for _ in 0..MAX_PAGES {
+        for _ in 0..max_pages {
             let Some(p) = next.take() else { break };
             let res = self.call("GET", &p, None, true)?;
-            match json(&res.body)? {
-                Value::Array(items) => out.extend(items),
+            let stop = match json(&res.body)? {
+                Value::Array(items) => page(items),
                 _ => return Err(RestError::BadAnswer("a list is not an array".into())),
-            }
+            };
             next = res.header("link").and_then(next_link);
+            if stop {
+                break;
+            }
             // `call` sends the token to any whole URL it is given: a next page off the API's host is refused (PDT-543).
             if let Some(n) = &next
                 && (n.starts_with("https://") || n.starts_with("http://"))
@@ -623,7 +659,7 @@ impl<F: Flavor> RestClient<F> {
                 return Err(RestError::BadAnswer(format!("the next page is on another host: {}", bare_url(n))));
             }
         }
-        Ok((out, next.is_none()))
+        Ok(next.is_none())
     }
 }
 
@@ -820,6 +856,30 @@ mod tests {
         assert_eq!(list(MAX_PAGES + 1).0.get_pages("a").unwrap().len(), MAX_PAGES);
         assert_eq!(list(MAX_PAGES + 1).0.get_whole_pages("a").unwrap(), None);
         assert_eq!(list(MAX_PAGES).0.get_whole_pages("a").unwrap().map(|v| v.len()), Some(MAX_PAGES));
+    }
+
+    #[test]
+    fn a_search_reads_pages_until_it_finds_the_item() {
+        // A client whose list `a` has `pages` pages, page n holding item n.
+        let list = |pages: usize| {
+            let (c, t) = client();
+            let url = |n: usize| {
+                if n == 1 { "https://f.example/api/a".into() } else { format!("https://f.example/api/a?page={n}") }
+            };
+            for n in 1..=pages {
+                let res = Response::new(200, format!("[{n}]"));
+                let res =
+                    if n < pages { res.with_header("Link", &format!("<{}>; rel=\"next\"", url(n + 1))) } else { res };
+                t.on("GET", &url(n), res);
+            }
+            (c, t)
+        };
+        let past = MAX_PAGES + 2;
+        let (c, t) = list(past + 3);
+        assert_eq!(c.find_in_pages("a", MAX_SEARCH_PAGES, |v| *v == past).unwrap(), Ok(Value::from(past)));
+        assert_eq!(t.sent().len(), past, "no page past the item is read");
+        assert_eq!(list(3).0.find_in_pages("a", MAX_SEARCH_PAGES, |v| *v == 9).unwrap(), Err(true), "not there");
+        assert_eq!(list(5).0.find_in_pages("a", 3, |v| *v == 5).unwrap(), Err(false), "not among the pages read");
     }
 
     #[test]
