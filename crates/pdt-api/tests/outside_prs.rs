@@ -2389,6 +2389,62 @@ async fn the_inbox_reads_the_gates_ci_now() {
     assert!(v["url"].as_str().unwrap().ends_with("/pull/706/checks"), "{v}");
 }
 
+/// PDT-970: a CI label the repository doesn't have shows in a dry run, as the real step's refusal with its close ones,
+/// not first after the user approved a pull request.
+#[tokio::test]
+async fn a_dry_run_says_a_ci_label_the_repository_lacks_would_be_refused() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    *env.gh.repo_labels.lock().unwrap() = Some(vec!["ci:windows".into(), "macos".into()]);
+    let payload = json!({"projectId": env.project, "repo": RELEASE_REPO, "number": 20, "title": "T", "body": "B",
+        "url": format!("https://github.com/{RELEASE_REPO}/pull/20"), "author": "al", "kind": "outside",
+        "headRepo": "al/fork", "headBranch": "b", "headSha": "s", "fork": true, "base": "main", "labels": [],
+        "draft": false, "changedFiles": 1, "additions": 1, "deletions": 0, "updateType": null,
+        "createdAt": at(1), "previousHead": null, "merged": false});
+    let body = json!({"workflowId": env.wf, "answers": {"review": "full_ci", "decide": "full_ci_merge"},
+                      "event": {"type": "github.pull_request.opened", "payload": payload}});
+    let (s, v) = call(&env.app, "POST", "/api/workflows/dry-run", Some(body)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    let labels = v["run"]["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "labels").unwrap();
+    assert_eq!(
+        labels["error"],
+        format!("would refuse: label `windows` doesn't exist on {RELEASE_REPO} (close: `ci:windows`)"),
+        "{v}"
+    );
+    assert!(env.gh.added_labels.lock().unwrap().is_empty(), "a dry run adds nothing");
+}
+
+/// PDT-970: the workflow warns about CI labels the repository doesn't have when it is made from the template or saved,
+/// naming the close ones; labels it has say nothing.
+#[tokio::test]
+async fn saving_with_ci_labels_the_repository_lacks_warns() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    *env.gh.repo_labels.lock().unwrap() = Some(vec!["ci:windows".into(), "macos".into()]);
+    let unknown = |w: &Value| -> Vec<String> {
+        let issues = w["issues"].as_array().unwrap().iter().filter(|i| i["code"] == "unknown_label");
+        issues.map(|i| format!("{} {}", i["severity"].as_str().unwrap(), i["message"].as_str().unwrap())).collect()
+    };
+    let body = json!({"params": {"ciLabels": ["windows", "MacOS"]}, "scope": "project", "projectId": env.project});
+    let (s, w) =
+        call(&env.app, "POST", "/api/workflow-templates/builtin:review-outside-prs/instantiate", Some(body)).await;
+    assert_eq!(s, StatusCode::CREATED, "{w}");
+    let warned = vec![format!(
+        "warning Add the CI labels: label `windows` doesn't exist on {RELEASE_REPO} (close: `ci:windows`). The step \
+         would stop there: fix its labels, or add them on GitHub"
+    )];
+    assert_eq!(unknown(&w), warned, "{w}");
+    let id = w["id"].as_str().unwrap().to_string();
+    let (_, again) = call(&env.app, "GET", &format!("/api/workflows/{id}"), None).await;
+    assert_eq!(unknown(&again), warned, "still there on the workflow's page: {again}");
+
+    let mut doc = w["doc"].clone();
+    let node = doc["nodes"].as_array_mut().unwrap().iter_mut().find(|n| n["id"] == "labels").unwrap();
+    node["config"]["allowed"] = json!(["ci:windows", "macos"]);
+    node["config"]["fallback"] = json!(["ci:windows"]);
+    let (s, saved) = call(&env.app, "PUT", &format!("/api/workflows/{id}"), Some(json!({"doc": doc}))).await;
+    assert_eq!(s, StatusCode::OK, "{saved}");
+    assert_eq!(unknown(&saved), Vec::<String>::new(), "{saved}");
+}
+
 /// Dry runs follow each answer to the questions (`answers`), with the labels that run more CI.
 #[tokio::test]
 async fn dry_runs_follow_each_choice() {

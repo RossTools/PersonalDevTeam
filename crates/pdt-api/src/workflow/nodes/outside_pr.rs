@@ -4,7 +4,7 @@
 //! `github.pr.close`. None of them touches the contributor's branch. A ticket links a pull request as `owner/name#12`,
 //! as an issue ([`pdt_core::github_issue`]: they share numbers); linking is the dedupe.
 
-use crate::routes::now_ms;
+use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::{
     BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, nonblank, parse, setup_error, spec,
 };
@@ -13,12 +13,17 @@ use pdt_core::github_issue::{GITHUB, issue_key, repo_id, valid_repo};
 use pdt_core::issue_link::LinkOrigin;
 use pdt_core::pr::{Mergeable, PrState};
 use pdt_core::ticket::{Actor, NewTicket};
+use pdt_core::workflow::doc::WorkflowDoc;
+use pdt_core::workflow::dry::is_stand_in;
+use pdt_core::workflow::validate::{Issue, Severity};
 use pdt_forge::{Forge, ForgeError, ReviewVerdict};
 use pdt_store::StoredExternalLink;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 use ts_rs::TS;
 
 /// Runs a call on GitHub off the async threads: the run's project's forge when it is on GitHub, else GitHub's account.
@@ -576,10 +581,15 @@ fn labels_to_add(c: &PrLabelConfig) -> (Vec<String>, Vec<String>) {
 
 pub struct PrLabel;
 
+const PR_LABEL: &str = "github.pr.label";
+
+/// The code of [`label_issues`]' warnings.
+pub const UNKNOWN_LABEL: &str = "unknown_label";
+
 impl NodeKind for PrLabel {
     fn spec(&self) -> KindSpec {
         spec::<PrLabelConfig, Value>(
-            "github.pr.label",
+            PR_LABEL,
             1,
             Category::Action,
             "Label a GitHub pull request",
@@ -615,6 +625,13 @@ impl NodeKind for PrLabel {
             let (repo, number) = c.pr().resolved()?;
             let (add, dropped) = labels_to_add(&c);
             if cx.dry_run {
+                // A label the repository lacks stops the real step after the user approved (PDT-970): said now.
+                // GitHub not answering leaves it to the real run.
+                let check: Vec<String> = add.iter().filter(|l| !is_stand_in(l)).cloned().collect();
+                let r = repo.clone();
+                if let Ok(Some(m)) = gh(cx, move |f| refusal(f, &r, &check)).await {
+                    return Err(setup_error(format!("would refuse: {m}")));
+                }
                 let would = format!("label {repo}#{number}: {}", add.join(", "));
                 return Ok(Outcome::next("out", json!({"would": would, "added": add, "dropped": dropped})));
             }
@@ -677,6 +694,72 @@ impl NodeKind for PrLabel {
             Ok(Outcome::next("out", out))
         })
     }
+}
+
+/// Why `repo` would refuse `labels` (it lacks some: [`Forge::known_labels`]), if it would.
+fn refusal(f: &dyn Forge, repo: &str, labels: &[String]) -> Result<Option<String>, ForgeError> {
+    match f.known_labels(repo, labels) {
+        Err(ForgeError::Refused(m)) => Ok(Some(m)),
+        other => other.map(|_| None),
+    }
+}
+
+/// Label steps' labels checked against their repository ([`label_issues`]), by repository and labels: when, and the
+/// refusal if any (none when GitHub couldn't be read).
+pub type LabelChecks = Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>;
+
+/// How long a check in [`LabelChecks`] stands: the workflow's page polls, and a label added on GitHub shows soon.
+const LABELS_CHECKED_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// Warnings for the labels a workflow's label steps name that their repository doesn't have (PDT-970): those written in
+/// the step (`labels`, `allowed`, `fallback`; a template's params are written in), checked against the step's `repo`,
+/// else the workflow's project's on GitHub. Found when the workflow is saved, not when a pull request the user approved
+/// reaches the step. Nothing when GitHub can't be read.
+pub(crate) async fn label_issues(st: &AppState, project: Option<&str>, doc: &WorkflowDoc) -> Vec<Issue> {
+    let mut out = vec![];
+    for n in doc.nodes.iter().filter(|n| n.kind == PR_LABEL) {
+        let Ok(c) = serde_json::from_value::<PrLabelConfig>(n.config.clone()) else { continue };
+        let mut labels: Vec<String> = vec![];
+        for l in [&c.labels, &c.allowed, &c.fallback].into_iter().flat_map(label_list) {
+            if !labels.iter().any(|o| o.eq_ignore_ascii_case(&l)) {
+                labels.push(l);
+            }
+        }
+        if labels.is_empty() {
+            continue;
+        }
+        let repo = Some(c.repo.trim().to_string()).filter(|r| !templated(r));
+        let Ok(of) = super::repo_of::repo_for(st, project, &repo).await else { continue };
+        let key = format!("{}\n{}", of.repo, labels.join("\n"));
+        let cached = st.label_checks.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
+        let refused = match cached {
+            Some((at, refused)) if at.elapsed() < LABELS_CHECKED_FOR => refused,
+            _ => {
+                let r = of.repo.clone();
+                let refused = super::forge_call::forge_call(&of.forge, move |f| refusal(f, &r, &labels))
+                    .await
+                    .unwrap_or_else(|e| {
+                        tracing::debug!(error = %e, "could not check a label step's labels");
+                        None
+                    });
+                st.label_checks
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .insert(key, (Instant::now(), refused.clone()));
+                refused
+            }
+        };
+        if let Some(m) = refused {
+            let step = if n.title.trim().is_empty() { &n.id } else { &n.title };
+            out.push(Issue {
+                severity: Severity::Warning,
+                code: UNKNOWN_LABEL.into(),
+                node: Some(n.id.clone()),
+                message: format!("{step}: {m}. The step would stop there: fix its labels, or add them on GitHub"),
+            });
+        }
+    }
+    out
 }
 
 /// The `at` of a last visit that added (or kept) some of `already` (those on now), and those labels: still on, so CI

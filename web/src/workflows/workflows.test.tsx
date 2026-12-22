@@ -187,6 +187,14 @@ describe('workflow page', () => {
     expect(screen.queryByRole('button', { name: 'Add node' })).not.toBeInTheDocument();
   });
 
+  it('warns about a label the repository lacks in its own banner', async () => {
+    page({ issues: [{ severity: 'warning', code: 'unknown_label', node: 'labels',
+      message: "Add the CI labels: label `windows` doesn't exist on o/r (close: `ci:windows`)." }] });
+    const banner = (await screen.findByText("Doesn't match the repository:")).closest('[data-tone]') as HTMLElement;
+    expect(within(banner).getByText(/label `windows` doesn't exist on o\/r \(close: `ci:windows`\)/)).toBeInTheDocument();
+    expect(screen.queryByText('Not set up on this host yet:')).not.toBeInTheDocument();
+  });
+
   it("accepts or discards an agent's proposal from its banner", async () => {
     const calls = stubApi({
       'GET /api/workflows/w1': detail({ proposed: 2 }),
