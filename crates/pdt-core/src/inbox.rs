@@ -375,6 +375,26 @@ impl InboxChoice {
     pub fn confirm(self, confirm: Option<String>) -> Self {
         Self { confirm: confirm.map(|c| c.trim().to_string()).filter(|c| !c.is_empty()), ..self }
     }
+
+    /// Whether the Inbox asks again before it takes it, whatever was recommended: it acts outside PDT, or says why
+    /// it asks (`confirm`).
+    pub fn asks_twice(&self) -> bool {
+        self.outward || self.confirm.is_some()
+    }
+}
+
+/// Refuses an answer of `choice` that wasn't confirmed when the choice asks twice ([`InboxChoice::asks_twice`],
+/// PDT-962): whichever client answers (the Inbox, a run's page in Workflows, a script), Hand to a Coder or a choice
+/// that posts on a pull request takes a second, deliberate step. A choice not among `choices` passes: the caller
+/// refuses it on its own.
+pub fn check_confirmed(choices: &[InboxChoice], choice: &str, confirmed: bool) -> Result<(), String> {
+    match choices.iter().find(|c| c.id == choice) {
+        Some(c) if c.asks_twice() && !confirmed => {
+            let why = c.confirm.as_deref().unwrap_or("it acts outside PDT, as you");
+            Err(format!("{} asks to be confirmed ({why}): answer again with `confirmed: true`", c.title))
+        }
+        _ => Ok(()),
+    }
 }
 
 /// The choice id that takes an agent step out by `outcome` (Take over).
@@ -803,6 +823,10 @@ pub struct InboxAnswer {
     #[serde(default)]
     #[ts(optional)]
     pub rows: Option<Vec<u32>>,
+    /// The user confirmed a choice that asks twice ([`check_confirmed`], PDT-962).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[ts(as = "Option<bool>", optional)]
+    pub confirmed: bool,
 }
 
 /// How an answer was given (PDT-623): a click (or tap) or a key, on which kind of device. PDT's web client says so in
@@ -1178,6 +1202,23 @@ mod tests {
         let long = gate_title("", &"word ".repeat(60));
         assert!(long.chars().count() <= TITLE_CHARS && long.ends_with('…'), "{long}");
         assert_eq!(plain_line("![logo](x.png) and [a](b) [not a link"), "logo and a [not a link");
+    }
+
+    #[test]
+    fn a_choice_that_asks_twice_needs_a_confirmed_answer() {
+        let choices = [
+            InboxChoice::new("approve", "Approve", true),
+            InboxChoice::new("close", "Close", false).outward(true),
+            InboxChoice::new("hand_to_coder", "Hand to a Coder", false).confirm(Some("it runs their code here".into())),
+        ];
+        assert!(check_confirmed(&choices, "approve", false).is_ok());
+        assert!(check_confirmed(&choices, "unknown", false).is_ok(), "an unknown choice is refused elsewhere");
+        let close = check_confirmed(&choices, "close", false).unwrap_err();
+        assert!(close.contains("Close") && close.contains("outside PDT") && close.contains("confirmed"), "{close}");
+        let hand = check_confirmed(&choices, "hand_to_coder", false).unwrap_err();
+        assert!(hand.contains("it runs their code here"), "{hand}");
+        assert!(check_confirmed(&choices, "close", true).is_ok());
+        assert!(check_confirmed(&choices, "hand_to_coder", true).is_ok());
     }
 
     #[test]
