@@ -60,8 +60,9 @@ Open the ticket's **Changes** tab: everything on the branch against the base bra
 
 Click **Merge…**:
 
-- **With a GitHub pull request**, PDT turns on auto-merge (or joins the merge queue), and GitHub merges once the
-  required checks pass.
+- **With a GitHub pull request**, PDT joins the merge queue or turns on auto-merge, and GitHub merges once the
+  required checks pass. A repository with neither gets **Merge when CI passes**: PDT merges it itself once CI
+  passes.
 - **Without one**, PDT merges the branch into your base branch locally.
 
 Once the branch is merged, PDT moves the ticket to **Done** and tidies up.

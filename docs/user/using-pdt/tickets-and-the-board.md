@@ -36,7 +36,7 @@ each card says who has it ("Reviewer · working", "Your turn"). See [Workflows](
 2. Pick the **Project** and write a **Title** and **Description** (Markdown; **Preview** renders it, and `- [ ]` / `- [x]`
    lines show as checkboxes you read but don't tick). The agent reads
    exactly this, so say what should change, why, and how to check it.
-3. Optionally set **Stage**, **Priority** and **Labels**, then click **Create ticket**.
+3. Optionally set **Stage**, **Priority**, **Labels** and **Areas**, then click **Create ticket**.
 
 For a quick one, pick a project, type a title in the box at the top of the backlog and press **Enter** (it goes in as a **Draft** at
 the top); **Shift+Enter** opens the full form instead.
