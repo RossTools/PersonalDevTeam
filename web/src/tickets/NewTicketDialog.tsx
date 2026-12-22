@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Checkbox, Dialog, DialogActions, EmptyState, Field, Input, Select, Textarea, toast, useConfirm } from '@ui';
+import { Alert, Checkbox, Dialog, DialogActions, EmptyState, Field, Input, Select, Textarea, toast, useConfirm, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { Priority } from '../api/gen/Priority';
 import type { Project } from '../api/gen/Project';
@@ -10,7 +10,7 @@ import { PreviewEdit } from '../common/PreviewEdit';
 import { Markdown } from '../common/Markdown';
 import { PRIORITIES, PRIORITY_LABEL } from '../common/PriorityIcon';
 import { STAGE_LABEL } from '../common/StageStepper';
-import { actionError, useFormAction } from '../common/useAction';
+import { useFormAction } from '../common/useAction';
 import { AreasEditor } from './Areas';
 import { LabelsEditor } from './LabelsEditor';
 import { OPEN_STAGES } from './model';
@@ -91,7 +91,7 @@ export function NewTicketDialog({
         await then.run(t);
       } catch (e) {
         // The ticket exists; only the follow-up failed.
-        toast.error(`${t.key} was created, but: ${actionError(e)}`);
+        toast.error(`${t.key} was created, but: ${errorMessage(e)}`);
       }
     }
     onCreated?.(t);

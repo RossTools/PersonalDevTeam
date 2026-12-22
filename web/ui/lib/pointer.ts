@@ -1,6 +1,6 @@
 // Whether the main pointer is coarse (a finger): no hover, no HTML drag and drop, 44px targets. One home for the check.
 
-import { useEffect, useState } from 'react';
+import { useMediaQuery } from './mediaQuery';
 
 const COARSE = '(pointer: coarse)';
 
@@ -11,14 +11,5 @@ export function isCoarsePointer(): boolean {
 
 /** Whether the pointer is coarse, kept current when it changes (a tablet's keyboard and trackpad attached). */
 export function useCoarsePointer(): boolean {
-  const [coarse, setCoarse] = useState(isCoarsePointer);
-  useEffect(() => {
-    const mq = window.matchMedia?.(COARSE);
-    if (!mq) return;
-    const on = () => setCoarse(mq.matches);
-    on();
-    mq.addEventListener?.('change', on);
-    return () => mq.removeEventListener?.('change', on);
-  }, []);
-  return coarse;
+  return useMediaQuery(COARSE);
 }

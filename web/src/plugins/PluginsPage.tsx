@@ -5,7 +5,7 @@
 // checks); its connections, project settings and workflows are kept for when it is on again.
 import { useState } from 'react';
 import { LayoutGrid, List as ListIcon } from 'lucide-react';
-import { Alert, EmptyState, Input, Link, Page, SectionLabel, SegmentedControl, Skeleton, useStoredState } from '@ui';
+import { Alert, EmptyState, Input, Link, Page, SectionLabel, SegmentedControl, Skeleton, useStoredState, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import {
   CATEGORY_LABEL, NO_FILTER, filterPlugins, groupPlugins, LAYOUT_KEY, needsAttention,
@@ -13,7 +13,6 @@ import {
 } from './model';
 import { PluginIcon, PluginStatusBadge, PluginSwitch, usePluginSwitch } from './parts';
 import { usePlugins } from './queries';
-import { LoadError } from '../common/QueryStatus';
 
 interface ItemProps {
   p: Plugin;

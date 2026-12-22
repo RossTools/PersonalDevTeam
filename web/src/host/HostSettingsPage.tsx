@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import { absoluteTime, Alert, Badge, Button, clockTime, Disclosure, EmptyState, Input, Link, Page, Section, Select, SettingsRow, shortDate, Skeleton, StatusDot, Switch, useConfirm, useThemePref, type BadgeTone, type Status, type ThemePref } from '@ui';
+import { absoluteTime, Alert, Badge, Button, clockTime, Disclosure, EmptyState, Input, Link, Page, Section, Select, SettingsRow, shortDate, Skeleton, StatusDot, Switch, useConfirm, useThemePref, type BadgeTone, type Status, type ThemePref, LoadError, SaveStatus } from '@ui';
 import { api } from '../api/client';
 import type { AgentKind } from '../api/gen/AgentKind';
 import type { BugReportSetting } from '../api/gen/BugReportSetting';
@@ -14,7 +14,7 @@ import type { UpdateChannel } from '../api/gen/UpdateChannel';
 import type { UpdateNotice } from '../api/gen/UpdateNotice';
 import type { UpdatePolicy } from '../api/gen/UpdatePolicy';
 import type { NetworkSettings } from '../api/gen/NetworkSettings';
-import { AutoSaveText, SaveStatus, useSaveState } from '../common/AutoSave';
+import { AutoSaveText, useSaveState } from '../common/AutoSave';
 import { FolderField } from '../common/FolderField';
 import { HOST_SECTIONS } from '../common/settingsSections';
 import { SettingsScreens } from '../common/SettingsScreens';
@@ -35,7 +35,6 @@ import { StuckAgents } from './StuckAgents';
 import { PmSettings } from '../pm/PmCheckpointSettings';
 import { documentKeys, useDocumentProviders } from '../documents/queries';
 import { hostKeys, useHostSettings, setHostSettings, useHostChecks, useAgentCapabilities } from './queries';
-import { LoadError } from '../common/QueryStatus';
 import { STEPS } from '../setup/SetupPage';
 
 /** The stored token's state as a badge (never the token itself). */

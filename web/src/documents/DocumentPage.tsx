@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus } from 'lucide-react';
-import { Button, Chip, Dialog, download, EmptyState, Link, MenuButton, RelativeTime, Skeleton, toast, useConfirm, type MenuEntry } from '@ui';
+import { Button, Chip, Dialog, download, EmptyState, Link, MenuButton, RelativeTime, Skeleton, toast, useConfirm, type MenuEntry, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
 import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
@@ -22,7 +22,6 @@ import { DocumentBody, type SheetHandle } from './DocumentBody';
 import { DocumentComments, headingsOf } from './DocumentComments';
 import { KIND_LABEL, documentKeys, invalidateDocuments, providerLabel, useDocument, useDocumentContent, useDocumentProviders } from './queries';
 import { useProjects } from '../projects/queries';
-import { LoadError } from '../common/QueryStatus';
 
 /** The ids of the tickets a document is linked to (their conversations are where it can open beside). */
 const linkedTickets = (d: Document | null | undefined) => d?.tickets.map((t) => t.id) ?? [];

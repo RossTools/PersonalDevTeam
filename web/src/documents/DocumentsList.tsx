@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { FileDown, ListFilter } from 'lucide-react';
-import { Button, Chip, Dialog, EmptyState, IconButton, List, ListRow, MenuButton, RelativeTime, SearchInput, Skeleton, type MenuEntry } from '@ui';
+import { Button, Chip, Dialog, EmptyState, IconButton, List, ListRow, MenuButton, RelativeTime, SearchInput, Skeleton, type MenuEntry, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
 import type { Document } from '../api/gen/Document';
 import type { DocumentFilter } from '../api/gen/DocumentFilter';
 import type { DocumentKind } from '../api/gen/DocumentKind';
@@ -11,9 +11,7 @@ import { KindIcon } from './KindIcon';
 import { providerLabel, useDocumentProviders, useDocuments } from './queries';
 import { useProjects } from '../projects/queries';
 import { usePageLimit } from '../common/usePageLimit';
-import { LoadError } from '../common/QueryStatus';
 import { ListColumnHeader } from '../common/ListColumnHeader';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { useTopBarActions } from '../shell/PhoneTopBar';
 
 const ANY = '';

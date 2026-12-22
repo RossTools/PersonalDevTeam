@@ -1,6 +1,6 @@
 import { MutationCache, QueryClient, type QueryClientConfig } from '@tanstack/react-query';
 import { toast } from '@ui/Toaster';
-import { actionError } from './useAction';
+import { errorMessage } from '@ui';
 
 declare module '@tanstack/react-query' {
   interface Register {
@@ -21,7 +21,7 @@ export function createQueryClient(config: QueryClientConfig = {}): QueryClient {
     mutationCache: new MutationCache({
       onError: (err, _vars, _ctx, mutation) => {
         if (mutation.meta?.errorShown || mutation.options.onError) return;
-        toast.error(actionError(err));
+        toast.error(errorMessage(err));
       },
     }),
   });

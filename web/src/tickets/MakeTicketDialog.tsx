@@ -3,13 +3,12 @@
 // this chat" (a chat in its own worktree) makes the chat the ticket's attempt; nothing is sent to the agent.
 import { Suspense, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Dialog, Spinner } from '@ui';
+import { Alert, Button, Dialog, Spinner, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { Session } from '../api/gen/Session';
 import type { Ticket } from '../api/gen/Ticket';
 import type { TicketDraft } from '../api/gen/TicketDraft';
 import { useAgents } from '../common/agents';
-import { actionError } from '../common/useAction';
 import { NewTicketDialog } from '../shell/screens';
 import { invalidateTickets } from './queries';
 import { invalidateWorktrees } from '../common/worktrees';
@@ -40,7 +39,7 @@ export function MakeTicketDialog({ session, canStartHere, onClose, onCreated }: 
     api.draftTicket(session.id, ac.signal).then(
       (draft) => setPhase({ step: 'form', draft }),
       (e) => {
-        if (!ac.signal.aborted) setPhase({ step: 'failed', error: actionError(e) });
+        if (!ac.signal.aborted) setPhase({ step: 'failed', error: errorMessage(e) });
       },
     );
     return () => ac.abort();

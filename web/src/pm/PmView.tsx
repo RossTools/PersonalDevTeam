@@ -1,11 +1,10 @@
 import { useEffect, useState } from 'react';
 import { buttonNamed } from '@ui/lib/focusLost';
 import { BriefcaseBusiness, FileStack } from 'lucide-react';
-import { Button, EmptyState, List, ListRow, MenuButton, PromptBox, RelativeTime, Skeleton, ViewHeader, absoluteTime } from '@ui';
+import { Button, EmptyState, List, ListRow, MenuButton, PromptBox, RelativeTime, Skeleton, ViewHeader, absoluteTime, PHONE_QUERY, useMediaQuery } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { Session } from '../api/gen/Session';
 import { useAction } from '../common/useAction';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { ConversationView } from '../conversation/ConversationView';
 import { DocumentsBesideLayout, useOpenBesidePicker } from '../documents/BesidePanel';
 import { enterAddsLine } from '../conversation/ConversationComposer';

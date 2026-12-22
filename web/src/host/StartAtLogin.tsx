@@ -1,10 +1,9 @@
 // Settings › Startup (PDT-489): whether PDT's background service starts at login. The tray icon has its own
 // "Start at login"; this one is the service that runs PDT.
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Section, Skeleton, Switch } from '@ui';
+import { Section, Skeleton, Switch, LoadError } from '@ui';
 import { api } from '../api/client';
 import { AutoSaveRow } from '../common/AutoSave';
-import { LoadError } from '../common/QueryStatus';
 
 const START_AT_LOGIN_KEY = ['host-start-at-login'];
 

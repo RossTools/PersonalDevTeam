@@ -22,6 +22,9 @@ import {
   Textarea,
   toast,
   useConfirm,
+  PHONE_QUERY,
+  useMediaQuery,
+  LoadError,
 } from '@ui';
 import { api } from '../api/client';
 import type { Persona } from '../api/gen/Persona';
@@ -33,7 +36,6 @@ import { PreviewEdit } from '../common/PreviewEdit';
 import { useAgents } from '../common/agents';
 import { EmptyPane } from '../common/EmptyPane';
 import { useAction } from '../common/useAction';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { PERMISSION_LABEL, PERMISSION_MODES } from '../conversation/ConversationComposer';
 import {
   AUTHOR_LABEL,
@@ -53,7 +55,6 @@ import {
   usePersonas,
   type ModeChoice,
 } from './model';
-import { LoadError } from '../common/QueryStatus';
 import { ToolsDialog } from './ToolsDialog';
 
 const MAX_NAME = 60;

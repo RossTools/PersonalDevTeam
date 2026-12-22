@@ -1,12 +1,11 @@
 // One connection on its plugin's page (PDT-228): its name and details, Edit and Delete, why it is failing, and an MCP
 // server's tools. Secrets stay in the OS keychain.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, Button, RelativeTime } from '@ui';
+import { Badge, Button, RelativeTime, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { Connection } from '../api/gen/Connection';
 import { hookUrl, summaryText, useConnectionKinds, type ConnectionKind } from './kinds';
 import { POLL } from '../common/poll';
-import { actionError } from '../common/useAction';
 import { connectionToolsKey, useConnectionStatus } from './queries';
 
 /** An MCP server's tools: how many (their names on hover), or why listing them failed; List again asks it now. */
@@ -32,7 +31,7 @@ function McpToolsLine({ c }: { c: Connection }) {
 function StatusLine({ c }: { c: Connection }) {
   const status = useConnectionStatus(c.id);
   const s = status.data;
-  if (status.isError) return <p role="status" className="w-full pl-2 text-xs text-muted-foreground">Status could not be loaded: {actionError(status.error)}</p>;
+  if (status.isError) return <p role="status" className="w-full pl-2 text-xs text-muted-foreground">Status could not be loaded: {errorMessage(status.error)}</p>;
   if (!s) return null;
   const tone = s.tone === 'failed' ? 'text-destructive' : s.tone === 'ok' ? 'text-foreground' : undefined;
   return (

@@ -2,8 +2,9 @@ import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Toaster, toast } from '@ui/Toaster';
+import { errorMessage } from '@ui';
 import { ApiError } from '../api/client';
-import { actionError, runAction, useAction, useFormAction } from './useAction';
+import { runAction, useAction, useFormAction } from './useAction';
 
 afterEach(() => act(() => { toast.dismiss(); }));
 
@@ -79,10 +80,10 @@ describe('runAction', () => {
   });
 });
 
-describe('actionError', () => {
+describe('errorMessage', () => {
   it('uses the message, else a generic one', () => {
-    expect(actionError(new Error('Gone'))).toBe('Gone');
-    expect(actionError('plain')).toBe('plain');
-    expect(actionError(undefined)).toBe('Something went wrong');
+    expect(errorMessage(new Error('Gone'))).toBe('Gone');
+    expect(errorMessage('plain')).toBe('plain');
+    expect(errorMessage(undefined)).toBe('Something went wrong');
   });
 });

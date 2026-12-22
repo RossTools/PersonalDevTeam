@@ -1,8 +1,7 @@
 import type { ReactNode, Ref } from 'react';
 import { Plus } from 'lucide-react';
-import { Button } from '@ui';
+import { Button, PHONE_QUERY, useMediaQuery } from '@ui';
 import { NewFab } from './NewFab';
-import { PHONE_QUERY, useMediaQuery } from './useMediaQuery';
 
 /**
  * The top of every view's list column, built one way (PDT-678, PDT-851): the title,

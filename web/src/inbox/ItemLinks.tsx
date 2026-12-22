@@ -1,8 +1,7 @@
 // The links row under an Inbox item's title (PDT-361): its ticket, session, changes, pull request and runs.
 import type { ReactNode } from 'react';
-import { Button, DiffStat, Kbd, toast } from '@ui';
+import { Button, DiffStat, Kbd, toast, errorMessage } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
-import { actionError } from '../common/useAction';
 import { useOpenSession, useOpenTicket, useOpenChanges, openExternal } from '../common/open';
 import { useChangeSize, useItemAttempt } from './itemAttempt';
 import { inboxTargets } from './model';
@@ -49,7 +48,7 @@ export function ItemLinks({ item, extra = [] }: { item: InboxItem; extra?: ItemL
   const run = (choice: string) => {
     const tab = tabs.placementNear(item.ticketId!);
     if (!worktreeId) return;
-    start.mutate({ worktreeId, ...parseChoice(choice), ...(tab ? { tab } : {}) }, { onError: (err) => toast.error(actionError(err)) });
+    start.mutate({ worktreeId, ...parseChoice(choice), ...(tab ? { tab } : {}) }, { onError: (err) => toast.error(errorMessage(err)) });
   };
   const targets = inboxTargets(item);
   const ownSession = item.kind !== 'session' ? targets.session : null;

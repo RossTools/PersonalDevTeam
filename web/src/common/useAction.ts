@@ -1,16 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { toast } from '@ui/Toaster';
+import { errorMessage } from '@ui/lib/errorMessage';
 
 export interface ActionOptions {
   /** Toasted when the action succeeds ("Branch pushed"). Errors always toast. */
   success?: string;
-}
-
-/** The message to show for a failed action: an ApiError's (or any Error's) message, else a generic one. */
-export function actionError(err: unknown): string {
-  if (err instanceof Error && err.message) return err.message;
-  if (typeof err === 'string' && err) return err;
-  return 'Something went wrong';
 }
 
 /**
@@ -23,7 +17,7 @@ export async function runAction<R>(fn: () => Promise<R> | R, opts?: ActionOption
     if (opts?.success) toast.success(opts.success);
     return r;
   } catch (err) {
-    toast.error(actionError(err));
+    toast.error(errorMessage(err));
     return undefined;
   }
 }
@@ -95,7 +89,7 @@ export function useFormAction<A extends unknown[], R>(fn: (...args: A) => Promis
     try {
       return await fnRef.current(...args);
     } catch (err) {
-      if (mounted.current) setError(actionError(err));
+      if (mounted.current) setError(errorMessage(err));
       return undefined;
     } finally {
       busy.current = false;

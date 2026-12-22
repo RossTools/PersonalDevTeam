@@ -3,9 +3,8 @@
 // (workflows are view-only there, PDT-120).
 import { lazy, Suspense, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Badge, EmptyState, List, ListHeading, ListRow, MenuButton, StatusDot } from '@ui';
+import { Badge, EmptyState, List, ListHeading, ListRow, MenuButton, StatusDot, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
 import { api } from '../api/client';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import type { Project } from '../api/gen/Project';
 import type { Workflow } from '../api/gen/Workflow';
 import { ExportDialog } from './ExportDialog';
@@ -13,7 +12,6 @@ import { scopeLabel } from './scope';
 import type { WorkflowTab } from './WorkflowPage';
 import { workflowKeys } from './queries';
 import { POLL } from '../common/poll';
-import { LoadError } from '../common/QueryStatus';
 import { ListColumnHeader } from '../common/ListColumnHeader';
 
 // Import is loaded the first time it opens, not with the app.

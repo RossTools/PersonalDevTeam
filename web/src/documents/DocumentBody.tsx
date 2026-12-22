@@ -5,13 +5,12 @@
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { BarChart3 } from 'lucide-react';
-import { EmptyState, SegmentedControl, Skeleton, useStoredState } from '@ui';
+import { EmptyState, SegmentedControl, Skeleton, useStoredState, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import type { CommentAnchor } from '../api/gen/CommentAnchor';
 import type { DocumentContent } from '../api/gen/DocumentContent';
 import type { Sheet } from '../api/gen/Sheet';
 import { Markdown } from '../common/Markdown';
-import { LoadError } from '../common/QueryStatus';
 import { DocEditor } from './DocEditor';
 import { documentKeys, useDocument, useDocumentContent, useDocumentProviders, useDocumentVersion } from './queries';
 

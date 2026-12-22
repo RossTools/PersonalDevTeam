@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useEffect, useState, type ReactNode } from 'react';
-import { Alert, Button, EmptyState, Field, MenuButton, Section, Select, SettingsRow, Skeleton, Switch, Textarea, type SelectOption } from '@ui';
-import { AutoSaveRow, AutoSaveText, SaveStatus } from '../common/AutoSave';
+import { Alert, Button, EmptyState, Field, MenuButton, Section, Select, SettingsRow, Skeleton, Switch, Textarea, type SelectOption, LoadError, SaveStatus } from '@ui';
+import { AutoSaveRow, AutoSaveText } from '../common/AutoSave';
 import { api } from '../api/client';
 import { runAction } from '../common/useAction';
 import { useAgentAvailability } from '../common/useAgentAvailability';
@@ -33,7 +33,6 @@ import { projectKeys } from '../projects/queries';
 import { invalidateSessions } from '../sessions/queries';
 import { runKeys } from './queries';
 import { ticketKeys } from '../tickets/queries';
-import { LoadError } from '../common/QueryStatus';
 
 /** The Select's value for "no override: use the host setting" (its empty value would show the placeholder). */
 const HOST = 'host';

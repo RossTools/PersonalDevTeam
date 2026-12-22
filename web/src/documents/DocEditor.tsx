@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus } from 'lucide-react';
-import { Alert, Button, EmptyState, useFilePicker } from '@ui';
+import { Alert, Button, EmptyState, useFilePicker, errorMessage } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { DocumentRead } from '../api/gen/DocumentRead';
 import { PreviewEdit } from '../common/PreviewEdit';
 import { MarkdownEditor } from '../common/LazyMarkdownEditor';
 import { Markdown, MarkdownImageContext } from '../common/Markdown';
-import { actionError, runAction } from '../common/useAction';
+import { runAction } from '../common/useAction';
 import { documentKeys } from './queries';
 import { useDocumentEvents } from './useDocumentEvents';
 
@@ -83,7 +83,7 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
         d && d.content.kind === 'doc' ? { ...d, content: { ...d.content, markdown: sent, version: r.version } } : d);
     } catch (e) {
       if (e instanceof ApiError && e.code === 'conflict') setConflict(true);
-      else setSaveError(actionError(e));
+      else setSaveError(errorMessage(e));
     } finally {
       inFlight.current = false;
       setSaving(false);

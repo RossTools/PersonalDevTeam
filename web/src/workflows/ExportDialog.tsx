@@ -2,10 +2,9 @@
 // asks which workflows go in (all of them, to start with).
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Checkbox, Dialog, DialogActions, download, Skeleton, Textarea } from '@ui';
+import { Button, Checkbox, Dialog, DialogActions, download, Skeleton, Textarea, LoadError } from '@ui';
 import type { Workflow } from '../api/gen/Workflow';
 import { copyToClipboard } from '../common/clipboard';
-import { LoadError } from '../common/QueryStatus';
 import { exportFileName, exportText, fetchExport } from './transfer';
 import { workflowKeys } from './queries';
 

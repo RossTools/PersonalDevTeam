@@ -7,14 +7,14 @@ import { ArcElement, BarController, BarElement, CategoryScale, Chart, Filler, Le
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ArrowDownAZ, ArrowUpZA, ChartColumn, Filter, FilterX } from 'lucide-react';
-import { Alert, Button, Dialog, Field, Input, MenuButton, Select, Skeleton, type MenuEntry } from '@ui';
+import { Alert, Button, Dialog, Field, Input, MenuButton, Select, Skeleton, type MenuEntry, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { ChartKind } from '../api/gen/ChartKind';
 import type { ChartSpec } from '../api/gen/ChartSpec';
 import type { ChartView } from '../api/gen/ChartView';
 import type { CommentAnchor } from '../api/gen/CommentAnchor';
 import type { DocumentEdit } from '../api/gen/DocumentEdit';
-import { actionError, runAction } from '../common/useAction';
+import { runAction } from '../common/useAction';
 import { cssVar } from '../terminal/theme';
 import { documentKeys, useDocumentCharts } from './queries';
 import { fromBase64, useDocumentEvents, VIEW_ID } from './useDocumentEvents';
@@ -245,7 +245,7 @@ export default function SheetEditor({ id, onReady }: SheetEditorProps) {
   }, [id, refreshCharts]);
 
   useEffect(() => {
-    load().catch((e: unknown) => setError(actionError(e)));
+    load().catch((e: unknown) => setError(errorMessage(e)));
   }, [load]);
 
   /** Sends the view's edits not sent yet. */
@@ -265,7 +265,7 @@ export default function SheetEditor({ id, onReady }: SheetEditorProps) {
           await load();
         }
       } catch (e) {
-        setNotice(`Your last change could not be saved (${actionError(e)}). The sheet shows what is saved.`);
+        setNotice(`Your last change could not be saved (${errorMessage(e)}). The sheet shows what is saved.`);
         await load();
       }
     })();

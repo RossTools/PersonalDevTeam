@@ -6,16 +6,14 @@
 // account with the user's own OAuth client is under Advanced.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Disclosure, Input, Section, Skeleton, useConfirm } from '@ui';
+import { Alert, Badge, Button, Disclosure, Input, Section, Skeleton, useConfirm, errorMessage, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { SignIn } from '../api/gen/SignIn';
 import type { SignInAccount } from '../api/gen/SignInAccount';
 import type { AccountSignInStart } from '../api/gen/AccountSignInStart';
-import { actionError } from '../common/useAction';
 import { ConnectionDialog } from '../connections/ConnectionDialog';
 import { connectionsKey } from '../connections/queries';
 import { POLL } from '../common/poll';
-import { LoadError } from '../common/QueryStatus';
 
 // Under the connections' key, so saving or deleting a connection anywhere reads the accounts again (PDT-464).
 const signInAccountsKey = (url: string) => [...connectionsKey, 'sign-in', url] as const;
@@ -121,7 +119,7 @@ export function AccountSignIn({ signIn: s }: { signIn: SignIn }) {
       setWaiting(true);
     } catch (e) {
       w?.close();
-      setError(actionError(e));
+      setError(errorMessage(e));
     }
   };
   const paste = async () => {
@@ -132,7 +130,7 @@ export function AccountSignIn({ signIn: s }: { signIn: SignIn }) {
       setDone(message);
       refresh();
     } catch (e) {
-      setError(actionError(e));
+      setError(errorMessage(e));
     }
   };
   const act = async (f: () => Promise<void>) => {
@@ -141,7 +139,7 @@ export function AccountSignIn({ signIn: s }: { signIn: SignIn }) {
       await f();
       refresh();
     } catch (e) {
-      setError(actionError(e));
+      setError(errorMessage(e));
     }
   };
   // Taking either back means the whole consent again, so each says first what stops working (PDT-786).

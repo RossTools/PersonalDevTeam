@@ -1,13 +1,9 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Check } from 'lucide-react';
-import { Input, SettingsRow, Textarea, type InputProps, type SettingsRowProps } from '@ui';
+import { Input, SaveStatus, SettingsRow, Textarea, type InputProps, type SaveState, type SettingsRowProps } from '@ui';
 import { cn } from '@ui/lib/utils';
 
-/**
- * Settings save as they change (PDT-231): switches and selects at once, text on blur or Enter. Each control shows a
- * short "Saved" beside it, or its error.
- */
-export type SaveState = { kind: 'idle' } | { kind: 'saving' } | { kind: 'saved' } | { kind: 'error'; message: string };
+// Settings save as they change (PDT-231): switches and selects at once, text on blur or Enter. Each control shows a
+// short "Saved" beside it, or its error (`SaveStatus`, from '@ui').
 
 /** How long "Saved" shows. */
 const SAVED_FOR_MS = 2000;
@@ -31,19 +27,6 @@ export function useSaveState(): [SaveState, <T>(p: Promise<T>) => Promise<T | un
     }
   };
   return [state, track];
-}
-
-/** "Saved ✓" for a moment after a save, or the error, beside the control. */
-export function SaveStatus({ state }: { state: SaveState }) {
-  if (state.kind === 'error') return <span role="alert" className="text-xs text-destructive">{state.message}</span>;
-  if (state.kind === 'saved') {
-    return (
-      <span role="status" className="flex items-center gap-1 text-xs text-muted-foreground">
-        <Check aria-hidden className="size-3" />Saved
-      </span>
-    );
-  }
-  return null;
 }
 
 export interface AutoSaveTextProps extends Omit<InputProps, 'value' | 'onChange' | 'onBlur' | 'onKeyDown' | 'defaultValue'> {

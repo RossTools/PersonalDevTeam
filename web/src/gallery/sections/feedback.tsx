@@ -11,6 +11,8 @@ import { Meter, ProgressBar } from '@ui/ProgressBar';
 import { OverlapBadge } from '@ui/OverlapBadge';
 import { WatchMark } from '@ui/WatchMark';
 import { Alert } from '@ui/Alert';
+import { LoadError } from '@ui/LoadError';
+import { SaveStatus } from '@ui/SaveStatus';
 import { Banner } from '@ui/Banner';
 import { EmptyState } from '@ui/EmptyState';
 import { Toaster, toast } from '@ui/Toaster';
@@ -182,6 +184,18 @@ function render() {
             <Alert tone="warning">The worktree has uncommitted changes.</Alert>
             <Alert tone="info" title="Remote access is off">Turn it on in Host settings to reach PDT from your phone.</Alert>
           </div>
+        </Row>
+
+        <Row label="LoadError (a query that failed; Retry with onRetry)">
+          <div className="flex w-full max-w-lg flex-col gap-2">
+            <LoadError what="Secrets" error={new Error('connection refused')} onRetry={() => {}} />
+            <LoadError what="The run" error={new Error('not found')} />
+          </div>
+        </Row>
+
+        <Row label="SaveStatus (beside a control that saves as it changes)">
+          <SaveStatus state={{ kind: 'saved' }} />
+          <SaveStatus state={{ kind: 'error', message: 'Not a valid branch name' }} />
         </Row>
 
         <Row label="Banner (fixed h-8, never wraps)">

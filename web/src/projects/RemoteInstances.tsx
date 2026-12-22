@@ -1,7 +1,7 @@
 import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { useRef, useState } from 'react';
 import { Copy, Plus, RefreshCw, Trash2, X } from 'lucide-react';
-import { Alert, Badge, Button, clockTime, EmptyState, IconButton, Input, minutesLeft, RelativeTime, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, toast, useConfirm, useNow, type BadgeTone } from '@ui';
+import { Alert, Badge, Button, clockTime, EmptyState, IconButton, Input, minutesLeft, RelativeTime, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, toast, useConfirm, useNow, type BadgeTone, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { LinkState } from '../api/gen/LinkState';
 import type { Project } from '../api/gen/Project';
@@ -9,7 +9,6 @@ import type { RemoteInstanceView } from '../api/gen/RemoteInstanceView';
 import type { RemoteInstancesView } from '../api/gen/RemoteInstancesView';
 import { AutoSaveText } from '../common/AutoSave';
 import { copyToClipboard } from '../common/clipboard';
-import { LoadError } from '../common/QueryStatus';
 import { itemInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { formatBytes } from '../common/text';
 import { useAction } from '../common/useAction';

@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { toast } from '@ui';
+import { toast, errorMessage } from '@ui';
 import { api } from '../api/client';
-import { actionError } from '../common/useAction';
 import { invalidateWorkflow, workflowKeys } from '../workflows/queries';
 import type { NotificationList } from '../api/gen/NotificationList';
 import type { NotificationRulesView } from '../api/gen/NotificationRulesView';
@@ -32,7 +31,7 @@ export function useReadNotification() {
   const refresh = useRefreshNotifications();
   return useMutation({
     mutationFn: (id: string) => api.readNotification(id),
-    onError: (e) => toast.error(`Couldn't mark the update read: ${actionError(e)}`),
+    onError: (e) => toast.error(`Couldn't mark the update read: ${errorMessage(e)}`),
     onSettled: () => void refresh(),
   });
 }
@@ -51,7 +50,7 @@ export function useReadAllUpdates() {
   const refresh = useRefreshNotifications();
   return useMutation({
     mutationFn: () => api.readNotifications({ section: 'updates' }),
-    onError: (e) => toast.error(`Couldn't mark the updates read: ${actionError(e)}`),
+    onError: (e) => toast.error(`Couldn't mark the updates read: ${errorMessage(e)}`),
     onSettled: () => void refresh(),
   });
 }
@@ -80,7 +79,7 @@ export function useClearUpdate() {
     onMutate: (id) => optimistic(qc, (l) => ({ ...l, items: l.items.filter((u) => u.id !== id) })),
     onError: (e, _id, context) => {
       rollBack(qc, context);
-      toast.error(`Couldn't clear the update: ${actionError(e)}`);
+      toast.error(`Couldn't clear the update: ${errorMessage(e)}`);
     },
     onSettled: () => void refresh(),
   });
@@ -95,7 +94,7 @@ export function useClearAllUpdates() {
     onMutate: () => optimistic(qc, (l) => ({ ...l, items: [], unreadUpdates: 0 })),
     onError: (e, _v, context) => {
       rollBack(qc, context);
-      toast.error(`Couldn't clear the updates: ${actionError(e)}`);
+      toast.error(`Couldn't clear the updates: ${errorMessage(e)}`);
     },
     onSettled: () => void refresh(),
   });

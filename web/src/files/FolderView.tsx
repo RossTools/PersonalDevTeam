@@ -4,6 +4,7 @@ import { ChevronRight, Download, File, FilePlus, FileQuestion, Folder, FolderOpe
 import {
   Alert, Banner, Button, Chip, Dialog, EmptyState, IconButton, List, ListRow, MenuButton, Skeleton, toast, TreeView,
   download, useConfirm, useMenuAt, ViewHeader, type MenuEntry, type TreeChildren, type TreeNode,
+  LoadError,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { useLatest } from '@ui/lib/latest';
@@ -21,7 +22,7 @@ import { isMarkdownPath } from '../common/markdownPath';
 import { PlacePicker, placeKey, usePlaceName, type Place } from '../common/PlacePicker';
 import { GIT_STATUS_TONE } from '../common/gitStatus';
 import { EmptyPane } from '../common/EmptyPane';
-import { LoadError, QueryStatus } from '../common/QueryStatus';
+import { QueryStatus } from '../common/QueryStatus';
 import { useNavigationGuard } from '../shell/router';
 import { CodeViewer } from './LazyCodeViewer';
 import { FileSearch } from './FileSearch';
