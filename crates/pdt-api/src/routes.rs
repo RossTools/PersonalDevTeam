@@ -35,7 +35,7 @@ pub struct AppState {
     /// Minimum gap between two fresh Codex launches in one folder. Codex's conversations are matched to sessions by
     /// start time, so launches this close together would be ambiguous.
     pub codex_spawn_spacing: std::time::Duration,
-    /// Refused webhook requests per hook name, to slow guessing a secret.
+    /// Refused webhook requests per caller, to slow guessing a secret.
     pub(crate) hook_failures: std::sync::Arc<crate::hooks::HookFailures>,
     /// Set when pdtd starts shutting down, so a background auto-resume stops launching sessions.
     pub shutting_down: std::sync::Arc<std::sync::atomic::AtomicBool>,
