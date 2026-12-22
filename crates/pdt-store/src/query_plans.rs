@@ -217,7 +217,7 @@ async fn the_polled_lists_read_only_their_rows() {
 /// More polled queries (PDT-832), each with the index it must search: the engine's per-step recovery check
 /// (`latest_session_message`), the Inbox poll's snoozes (`inbox_snoozes`), approvals (`session_events_of_kind`) and
 /// waiting sessions (`list_notifications` live needs-you), the overlaps loop (`overlap_rows` for every project) and
-/// the storage loop's `prune_watches`.
+/// the storage loop's `prune_watches` and the Notifier's hourly `prune_notifications` (PDT-946).
 #[tokio::test]
 async fn the_inbox_and_loop_queries_search_their_indexes() {
     let tmp = tempfile::tempdir().unwrap();
@@ -248,6 +248,10 @@ async fn the_inbox_and_loop_queries_search_their_indexes() {
         (
             "DELETE FROM watches WHERE ended_at IS NOT NULL AND ended_at < ?",
             "SEARCH watches USING INDEX watches_ended (ended_at>? AND ended_at<?)",
+        ),
+        (
+            crate::notifications::PRUNE_NOTIFICATIONS,
+            "SEARCH notifications USING INDEX notifications_feed (needs_you=? AND created_at<?)",
         ),
     ];
     for (sql, uses) in cases {
@@ -282,5 +286,32 @@ async fn the_notifiers_pass_reads_only_rows_it_can_clear() {
         assert!(scans(&plan).is_empty(), "{sql}\n{plan:#?}");
         assert!(plan.iter().any(|d| d == searches), "{sql}\n{plan:#?}");
         assert!(!plan.iter().any(|d| d.starts_with("USE TEMP B-TREE")), "{sql}\n{plan:#?}");
+    }
+}
+
+/// Every foreign key's child column leads an index (PDT-946): without one, deleting a parent row scans the child
+/// table for the rows to cascade or set to NULL.
+#[tokio::test]
+async fn every_foreign_key_has_a_child_index() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(&tmp.path().join("pdt.db")).await.unwrap();
+    let unindexed: Vec<(String, String)> = sqlx::query_as(
+        "SELECT t.name, fk.\"from\" FROM sqlite_schema t, pragma_foreign_key_list(t.name) fk \
+         WHERE t.type = 'table' AND NOT EXISTS (SELECT 1 FROM pragma_index_list(t.name) il \
+             JOIN pragma_index_info(il.name) ii ON ii.seqno = 0 WHERE ii.name = fk.\"from\") \
+         ORDER BY t.name, fk.\"from\"",
+    )
+    .fetch_all(&store.pool)
+    .await
+    .unwrap();
+    assert_eq!(unindexed, [] as [(String, String); 0]);
+    // The partial ones serve the lookups a parent's delete makes.
+    for sql in [
+        "DELETE FROM review_comments WHERE parent_id = ?",
+        "DELETE FROM document_comments WHERE parent_id = ?",
+        "UPDATE todos SET ticket_id = NULL WHERE ticket_id = ?",
+    ] {
+        let plan = plan(&store, sql).await;
+        assert!(scans(&plan).is_empty(), "{sql}\n{plan:#?}");
     }
 }

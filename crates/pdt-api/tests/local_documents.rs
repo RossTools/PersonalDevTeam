@@ -558,6 +558,32 @@ async fn the_local_provider_finds_files_in_the_home_the_state_has() {
     assert_eq!((s, &d["title"]), (StatusCode::CREATED, &json!("Field notes")), "{d}");
 }
 
+/// The import search lists at most 200 files, says it stopped short past them, and marks the ones PDT has (PDT-946).
+#[tokio::test]
+async fn the_import_search_lists_a_capped_number_of_files() {
+    let env = setup().await;
+    let notes = env.tmp.path().join("notes");
+    std::fs::create_dir_all(&notes).unwrap();
+    let (s, h) = call(&env.app, "PUT", "/api/host/settings", Some(json!({"documentsDir": notes}))).await;
+    assert_eq!(s, StatusCode::OK, "{h}");
+    for n in 0..201 {
+        std::fs::write(notes.join(format!("Note {n}.md")), "").unwrap();
+    }
+    let reference = notes.join("Note 7.md").to_string_lossy().into_owned();
+    let (s, d) =
+        call(&env.app, "POST", "/api/documents/import", Some(json!({"provider": "local", "reference": reference})))
+            .await;
+    assert_eq!(s, StatusCode::CREATED, "{d}");
+    let (_, all) = call(&env.app, "GET", "/api/documents/providers/local/files?q=note", None).await;
+    assert_eq!((all["files"].as_array().unwrap().len(), &all["cutShort"]), (200, &json!(true)));
+    let (_, one) = call(&env.app, "GET", "/api/documents/providers/local/files?q=note+7", None).await;
+    let files = one["files"].as_array().unwrap();
+    assert_eq!(one["cutShort"], false, "{one}");
+    let seven = files.iter().find(|f| f["reference"] == json!(reference)).expect("Note 7");
+    assert_eq!(seven["documentId"], d["id"], "{one}");
+    assert!(files.iter().filter(|f| f["reference"] != json!(reference)).all(|f| f["documentId"].is_null()), "{one}");
+}
+
 /// A local document that can't be saved is PDT's own failure, said as one, never a 502 blaming a provider with the
 /// OS's text (PDT-831).
 #[cfg(unix)]
