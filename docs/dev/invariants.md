@@ -72,7 +72,7 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Text from outside is fenced.** A tool's answer fences what it quotes through pdt-core `fence::Outside` (one fence
   per answer, `outsideText` only when it was used, `wrap_paths` for values by path); don't hand-roll another. Issue and PR text (titles too, a linked issue's on any ticket: `get_ticket`,
   `link_issue`; an external ticket's title wherever an agent reads it, through `fence::Outside`: searches, the
-  overview, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
+  overview, `get_ticket`'s parent, parts, links and overlaps, the PM's briefing and daily update, watch messages and the watch tools, the edit tools' answers, and the
   Inbox items about it, `list_todos`, and a workflow step's first message (`workflow::agent::first_message`, with
   its own fence), and an external ticket's title and description in Start's first prompt
   (`start::outside_start_prompt`, cut inside its block), as are a part's external parent's (and external other parts'
