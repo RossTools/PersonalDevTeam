@@ -61,7 +61,8 @@ pub struct CommandConfig {
     #[serde(default)]
     pub program: String,
     /// The program's arguments. When they give a shell or interpreter code to run (`sh -c`, `python -c`, `cmd /C`),
-    /// they can't hold `{{…}}` references, as a `script` can't: put them in `env`.
+    /// they can't hold `{{…}}` references, as a `script` can't: put them in `env`. Nor can the value of a flag that runs a
+    /// command or reads settings (`git -c`, `rsync -e`, `tar --to-command`, `curl -K`, `sed -e`).
     #[serde(default)]
     pub args: Vec<String>,
     /// A script, run as `<shell> -c <script>` instead of `program`. It can't hold `{{…}}` references (only a
@@ -205,8 +206,9 @@ impl NodeKind for Command {
 /// PDT-412, PDT-824, PDT-886: outside text (an issue title, a webhook body) never becomes code or picks what runs. A
 /// `script`, the `program`, the `cwd`, the `args` of a shell or interpreter told to run code from them (`sh -c`), and
 /// the args a wrapper (`env`, `timeout`, `xargs`) reads before the program it starts refuse data references. In `env`
-/// they are only ever values; in a plain program's args they are values unless they come to something starting with
-/// `-`, which `option_from_ref` refuses as the step runs. A template's parameters are filled in when it is installed,
+/// they are only ever values. PDT-967: neither can the value of a flag that takes a command, settings or a script
+/// (`git -c`, `rsync -e`, `tar --to-command`, `sed -e`). In a plain program's other args they are values unless they
+/// come to something starting with `-`, which `option_from_ref` refuses as the step runs. A template's parameters are filled in when it is installed,
 /// by the user, so they may stay.
 fn refs_ok(c: &CommandConfig) -> Result<(), String> {
     if let Some(script) = &c.script
@@ -231,6 +233,11 @@ fn refs_ok(c: &CommandConfig) -> Result<(), String> {
     }
     if let Some((r, why)) = code_arg_ref(c) {
         return Err(format!("args can't use {{{{{r}}}}}: {why}, so it would be pasted in unquoted. {}", use_env(&r)));
+    }
+    if let Some((r, why)) = command_value_ref(c) {
+        return Err(format!(
+            "args can't use {{{{{r}}}}}: {why}, so outside text could run code. Write that value in the step itself"
+        ));
     }
     if let Some(r) = data_refs(&c.cwd).into_iter().next() {
         return Err(format!(
@@ -479,6 +486,119 @@ fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
         .flat_map(|a| data_refs(a))
         .next()
         .map(|r| (r, "a flag of a shell or interpreter can carry code".into()))
+}
+
+/// PDT-967: flags whose value a program (not a shell or interpreter) runs as a command, reads as settings that can
+/// name one (`git -c core.fsmonitor=…`, `ssh -o ProxyCommand=…`) or takes as a script, separate or joined on.
+fn command_value_flags(program: &str, names: &[String]) -> &'static [&'static str] {
+    let has = |words: &[&str]| names.iter().any(|n| words.contains(&n.as_str()));
+    match program {
+        // `rebase -x`, `difftool -x` run a command; `clone -u`, `ls-remote -u` name the upload-pack to run.
+        "git" if has(&["rebase", "difftool"]) => &[
+            "-c",
+            "--config-env",
+            "--exec-path",
+            "--upload-pack",
+            "--receive-pack",
+            "--exec",
+            "--extcmd",
+            "--template",
+            "-x",
+        ],
+        "git" if has(&["clone", "ls-remote"]) => &[
+            "-c",
+            "--config-env",
+            "--exec-path",
+            "--upload-pack",
+            "--receive-pack",
+            "--exec",
+            "--extcmd",
+            "--template",
+            "-u",
+        ],
+        "git" => &[
+            "-c",
+            "--config-env",
+            "--exec-path",
+            "--upload-pack",
+            "--receive-pack",
+            "--exec",
+            "--extcmd",
+            "--template",
+        ],
+        "rsync" => &["-e", "--rsh", "--rsync-path"],
+        "tar" | "gtar" | "bsdtar" => &[
+            "--to-command",
+            "-I",
+            "--use-compress-program",
+            "--checkpoint-action",
+            "--info-script",
+            "--new-volume-script",
+            "-F",
+            "--rsh-command",
+            "--rmt-command",
+        ],
+        "scp" | "sftp" => &["-o", "-S", "-F", "-D"],
+        "curl" => &["-K", "--config"],
+        "zip" => &["-TT", "--unzip-command"],
+        "sed" | "gsed" => &["-e", "--expression"],
+        "rg" => &["--pre"],
+        "script" => &["-c", "--command"],
+        "pandoc" => &["-F", "--filter", "-L", "--lua-filter"],
+        _ => &[],
+    }
+}
+
+/// A reference in the value of a flag from `command_value_flags` (`git -c {{r}}`, `--to-command={{r}}`, `-e{{r}}`,
+/// `rsync -avze {{r}}`) for the program or one a wrapper starts, or in `sed`'s script when no `-e` or `-f` gives one,
+/// and why.
+fn command_value_ref(c: &CommandConfig) -> Option<(String, String)> {
+    let names: Vec<String> = std::iter::once(&c.program).chain(&c.args).map(|a| base_name(a)).collect();
+    for program in names.iter().filter(|n| !command_value_flags(n, &names).is_empty()) {
+        let flags = command_value_flags(program, &names);
+        // The flag an arg is the value of, or has its value joined on.
+        let takes = |a: &str| -> Option<String> {
+            let a = a.trim();
+            if let Some(f) = flags.iter().find(|f| a == **f) {
+                return Some(f.to_string());
+            }
+            if let Some(f) = flags.iter().find(|f| f.starts_with("--") && a.starts_with(&format!("{f}="))) {
+                return Some(f.to_string());
+            }
+            // A short flag at the end of a cluster (`-avze`) or with its value joined on (`-essh`, `-avzessh`).
+            let cluster = a.strip_prefix('-').filter(|r| !r.starts_with('-'))?;
+            flags.iter().filter(|f| !f.starts_with("--")).find_map(|f| {
+                let at = cluster.find(&f[1..])?;
+                cluster[..at].chars().all(|c| c.is_ascii_alphanumeric()).then(|| f.to_string())
+            })
+        };
+        for (i, a) in c.args.iter().enumerate() {
+            let Some(r) = data_refs(a).into_iter().next() else { continue };
+            let flag = takes(a).or_else(|| i.checked_sub(1).and_then(|p| takes(&c.args[p])));
+            if let Some(flag) = flag {
+                return Some((r, format!("{program} {flag} runs its value as a command or reads it as settings")));
+            }
+        }
+        // sed's own args: all of them for the program, those after it when a wrapper starts it.
+        let from = if base_name(&c.program) == *program {
+            0
+        } else {
+            c.args.iter().position(|a| base_name(a) == *program).map_or(0, |i| i + 1)
+        };
+        let own = &c.args[from..];
+        let script_flag = |a: &String| {
+            let a = a.trim();
+            a.starts_with("--file") || takes(a).is_some() || a.strip_prefix('-').is_some_and(|r| r.starts_with('f'))
+        };
+        if matches!(program.as_str(), "sed" | "gsed")
+            && !own.iter().any(script_flag)
+            && let Some(r) =
+                own.iter().find(|a| !a.trim_start().starts_with('-')).and_then(|a| data_refs(a).into_iter().next())
+        {
+            return Some((r, "sed runs its first arg as a script unless -e or -f gives one".into()));
+        }
+    }
+    None
 }
 
 /// Shells, for which `-s` (alone or in a cluster) means "read the script from stdin".
@@ -926,6 +1046,41 @@ mod tests {
         }
         for a in ["script.sh", "/opt/stdin.sh", "/dev/null", "/dev/fd/1", "stdin", "--", "0"] {
             assert!(!stdin_arg(a), "{a}");
+        }
+    }
+
+    #[test]
+    fn a_reference_as_a_command_flags_value_is_refused() {
+        let cfg = |program: &str, args: &[&str]| CommandConfig {
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            script: None,
+            shell: Shell::Sh,
+            cwd: "scratch".into(),
+            input: Value::Null,
+            env: BTreeMap::new(),
+            parse: ParseAs::Json,
+        };
+        let r = "{{trigger.title}}";
+        let joined = format!("-e{r}");
+        let long = format!("--to-command={r}");
+        for (program, args) in [
+            ("git", vec!["-c", r, "status"]),
+            ("/usr/bin/rsync", vec!["-avze", r, "a", "b"]),
+            ("rsync", vec![joined.as_str(), "a", "b"]),
+            ("tar", vec![long.as_str(), "-xf", "a.tar"]),
+            ("env", vec!["sed", r, "file"]),
+        ] {
+            assert!(command_value_ref(&cfg(program, &args)).is_some(), "{program} {args:?}");
+        }
+        for (program, args) in [
+            ("git", vec!["commit", "-m", r]),
+            ("rsync", vec!["-avz", "a", r]),
+            ("sed", vec!["-n", "-e", "p", r]),
+            ("echo", vec!["-c", r]),
+            ("git", vec!["-c", "{{params.config}}", "status"]),
+        ] {
+            assert!(command_value_ref(&cfg(program, &args)).is_none(), "{program} {args:?}");
         }
     }
 

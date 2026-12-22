@@ -374,9 +374,13 @@ a script), `ssh`, `make`, `watch`, `parallel`, `npx -c`, `Rscript -e`, `julia -e
 them either when it reads its code from stdin, with no script file or code in its args (`sh`, `bash -s`, `python -`,
 `sh /dev/stdin`, `ssh host` with no command), or when `xargs` hands stdin to a shell or interpreter. A program that
 starts another (`env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `find -exec`) can't take them before the program
-it starts, where text could become an option or pick the program. The **program** and **cwd** can't use them at all.
-Any other program's **args** take them as values; a step whose value comes to something starting with `-` fails
-rather than hand the program an option it didn't ask for, unless `--` comes before it in the args.
+it starts, where text could become an option or pick the program. Nor can the value of a flag that makes a program run
+a command, read settings or take a script: `git -c` (and `--upload-pack`, `rebase -x`), `rsync -e`,
+`tar --to-command` (and `-I`), `scp -o`, `curl -K`, `sed -e` (and `sed`'s script when no `-e` or `-f` gives one),
+`rg --pre`; write those values in the step itself. The **program** and **cwd** can't use them at all. Any other
+program's **args** take them as values, but the program decides what a value means, so keep them to flags you know
+take plain text; a step whose value comes to something starting with `-` fails rather than hand the program an
+option it didn't ask for, unless `--` comes before it in the args.
 
 A step that can't run as set up (no project to work on, a repository that isn't `owner/name`) fails the run at once
 with that message.
