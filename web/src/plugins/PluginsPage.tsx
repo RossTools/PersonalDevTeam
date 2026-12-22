@@ -1,11 +1,11 @@
 // Settings → Plugins (PDT-228): the catalog of what this PDT works with. Search, All · On · Needs attention, and cards
 // or a list (remembered on this device; a phone always lists), grouped under category headings (PDT-695: no category
-// chips, which repeated the headings). A card opens the plugin's page;
+// chips, which repeated the headings). Both are a `List` (PDT-952): a card or row opens the plugin's page;
 // its switch turns it on or off. A turned-off plugin adds nothing (no connection kinds, workflow steps, PM tools or
 // checks); its connections, project settings and workflows are kept for when it is on again.
 import { useState } from 'react';
 import { LayoutGrid, List as ListIcon } from 'lucide-react';
-import { Alert, EmptyState, Input, Link, Page, SectionLabel, SegmentedControl, Skeleton, useStoredState, LoadError } from '@ui';
+import { Alert, EmptyState, List, ListRow, Page, SearchInput, SectionLabel, SegmentedControl, Skeleton, useStoredState, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import {
   CATEGORY_LABEL, NO_FILTER, filterPlugins, groupPlugins, LAYOUT_KEY, needsAttention,
@@ -14,45 +14,43 @@ import {
 import { PluginIcon, PluginStatusBadge, PluginSwitch, usePluginSwitch } from './parts';
 import { usePlugins } from './queries';
 
-interface ItemProps {
-  p: Plugin;
-  pending: boolean;
-  onOpen: () => void;
-  onToggle: (on: boolean) => void;
-}
-
-function Card({ p, pending, onOpen, onToggle }: ItemProps) {
+/** A plugin as a card (the grid) or a row (the list). The row opens its page; the switch only switches. */
+function item(p: Plugin, card: boolean, pending: boolean, onToggle: (on: boolean) => void) {
+  const status = <PluginStatusBadge p={p} />;
+  const toggle = <PluginSwitch p={p} pending={pending} onChange={onToggle} />;
+  if (card) {
+    return (
+      <ListRow
+        key={p.id}
+        id={p.id}
+        textValue={p.label}
+        leading={<PluginIcon p={p} />}
+        title={<span className="font-semibold">{p.label}</span>}
+        trailing={toggle}
+        details={
+          <>
+            <span>{p.description || 'This PDT was built without it.'}</span>
+            {status && <span className="mt-1.5">{status}</span>}
+          </>
+        }
+        className={cn(
+          'min-h-32 content-start gap-y-2 rounded-lg border border-border bg-card p-3.5 data-hovered:border-primary data-hovered:bg-card',
+          !p.built && 'border-dashed bg-transparent data-hovered:bg-transparent',
+        )}
+      />
+    );
+  }
   return (
-    <div
-      role="group"
-      aria-label={p.label}
-      onClick={onOpen}
-      className={cn('flex min-h-32 cursor-pointer flex-col gap-2 rounded-lg border border-border bg-card p-3.5 hover:border-primary', !p.built && 'border-dashed bg-transparent')}
-    >
-      <div className="flex items-center gap-2.5">
-        <PluginIcon p={p} />
-        <Link tone="quiet" className="min-w-0 flex-1 truncate text-sm font-semibold" onClick={onOpen}>
-          {p.label}
-        </Link>
-        <PluginSwitch p={p} pending={pending} onChange={onToggle} />
-      </div>
-      <p className="flex-1 text-xs text-muted-foreground">{p.description || 'This PDT was built without it.'}</p>
-      <div><PluginStatusBadge p={p} /></div>
-    </div>
-  );
-}
-
-function Row({ p, pending, onOpen, onToggle }: ItemProps) {
-  return (
-    <div role="group" aria-label={p.label} onClick={onOpen} className="flex cursor-pointer items-center gap-3 px-3.5 py-2.5 hover:bg-muted">
-      <PluginIcon p={p} size="sm" />
-      <Link tone="quiet" className="w-36 shrink-0 truncate text-sm font-semibold max-sm:flex-1" onClick={onOpen}>
-        {p.label}
-      </Link>
-      <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground max-sm:hidden">{p.description}</span>
-      <PluginStatusBadge p={p} />
-      <PluginSwitch p={p} pending={pending} onChange={onToggle} />
-    </div>
+    <ListRow
+      key={p.id}
+      id={p.id}
+      textValue={p.label}
+      leading={<PluginIcon p={p} size="sm" />}
+      title={<span className="font-semibold">{p.label}</span>}
+      secondary={p.description || undefined}
+      trailing={<>{status}{toggle}</>}
+      className="py-1.5"
+    />
   );
 }
 
@@ -73,10 +71,6 @@ export function PluginsPage({ onOpen, phone = false }: PluginsPageProps) {
   const attention = all.filter(needsAttention).length;
   const set = (f: Partial<PluginFilter>) => setFilter((x) => ({ ...x, ...f }));
   const asList = phone || layout === 'list';
-  const item = (p: Plugin) => {
-    const props = { p, pending: sw.pending, onOpen: () => onOpen(p.id), onToggle: (on: boolean) => sw.toggle(p, on) };
-    return asList ? <Row key={p.id} {...props} /> : <Card key={p.id} {...props} />;
-  };
   return (
     <Page
       crumb="Settings"
@@ -89,7 +83,7 @@ export function PluginsPage({ onOpen, phone = false }: PluginsPageProps) {
       {list.data && (
         <div className="flex flex-col gap-3">
           <div className="flex flex-wrap items-center gap-2">
-            <Input aria-label="Search plugins" placeholder="Search plugins" className="min-w-48 flex-1" value={filter.q} onChange={(e) => set({ q: e.target.value })} />
+            <SearchInput label="Search plugins" className="min-w-48 flex-1" value={filter.q} onChange={(q) => set({ q })} />
             <SegmentedControl<PluginTab>
               aria-label="Show"
               value={filter.tab}
@@ -116,9 +110,14 @@ export function PluginsPage({ onOpen, phone = false }: PluginsPageProps) {
           {groupPlugins(shown).map(([c, ps]) => (
             <section key={c} aria-label={CATEGORY_LABEL[c]} className="flex flex-col gap-2">
               <SectionLabel className="mt-2">{CATEGORY_LABEL[c]}</SectionLabel>
-              {asList
-                ? <div className="flex flex-col divide-y divide-border overflow-clip rounded-lg border border-border bg-card">{ps.map(item)}</div>
-                : <div className="grid grid-cols-[repeat(auto-fill,minmax(14rem,1fr))] gap-2.5">{ps.map(item)}</div>}
+              <List
+                aria-label={CATEGORY_LABEL[c]}
+                layout={asList ? 'stack' : 'grid'}
+                onAction={onOpen}
+                className={asList ? 'rounded-lg border border-border bg-card p-1' : 'grid-cols-[repeat(auto-fill,minmax(14rem,1fr))]'}
+              >
+                {ps.map((p) => item(p, !asList, sw.pending, (on) => sw.toggle(p, on)))}
+              </List>
             </section>
           ))}
           <p className="mt-4 rounded-lg border border-dashed border-border px-3.5 py-3 text-xs text-muted-foreground">

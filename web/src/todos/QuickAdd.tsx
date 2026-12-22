@@ -2,9 +2,9 @@
 // month") are picked out as you type (`parseTodo`), highlighted, and shown as tags under the text; × on a tag keeps its
 // words in the title. Dashed tags set what wasn't typed: Date and Repeat (the due picker), Project, Ticket. Enter adds.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { CalendarDays, CornerDownLeft, Hash, Plus, Repeat, Sun, Sunrise, Ticket, X } from 'lucide-react';
+import { CalendarDays, CornerDownLeft, Hash, Plus, Repeat, Sun, Sunrise, Ticket } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Dialog, Kbd, MenuButton } from '@ui';
+import { Button, Chip, Dialog, Kbd, MenuButton } from '@ui';
 import type { NewTodo } from '../api/gen/NewTodo';
 import type { Project } from '../api/gen/Project';
 import { useAction } from '../common/useAction';
@@ -163,29 +163,29 @@ export function QuickAdd({ now, projects, projectId, focusSeq, onAdd, onCustomRe
       {expanded && (
         <div className="flex flex-wrap items-center gap-1.5 pr-2.5 pb-2.5 pl-10">
           {due.dueOn ? (
-            <Tag
+            <Chip
               icon={whenIcon}
-              clearLabel={typedWhen ? 'Keep the date words in the title' : 'No date'}
-              onClear={clearing(() => (typedWhen ? dismiss('when') : setManual((m) => ({ ...m, dueOn: null, dueTime: null }))))}
+              removeLabel={typedWhen ? 'Keep the date words in the title' : 'No date'}
+              onRemove={clearing(() => (typedWhen ? dismiss('when') : setManual((m) => ({ ...m, dueOn: null, dueTime: null }))))}
             >
               {dayText(due.dueOn, now)}{due.dueTime ? ` ${due.dueTime}` : ''}
-            </Tag>
+            </Chip>
           ) : (
             <DashedTag icon={<CalendarDays aria-hidden />} onClick={(el) => openPicker('date', el)}>Date</DashedTag>
           )}
           {due.recurrence ? (
-            <Tag
+            <Chip
               icon={<Repeat aria-hidden />}
-              clearLabel={typedRepeat ? 'Keep the repeat words in the title' : 'Doesn’t repeat'}
-              onClear={clearing(() => (typedRepeat ? dismiss('repeat') : setManual((m) => ({ ...m, recurrence: null }))))}
+              removeLabel={typedRepeat ? 'Keep the repeat words in the title' : 'Doesn’t repeat'}
+              onRemove={clearing(() => (typedRepeat ? dismiss('repeat') : setManual((m) => ({ ...m, recurrence: null }))))}
             >
               {repeatText(due.recurrence)}
-            </Tag>
+            </Chip>
           ) : (
             <DashedTag icon={<Repeat aria-hidden />} onClick={(el) => openPicker('repeat', el)}>Repeat</DashedTag>
           )}
           {projectKey && project ? (
-            <Tag icon={<Hash aria-hidden />} clearLabel="No project" onClear={clearing(() => setProject(null))}>{projectKey}</Tag>
+            <Chip icon={<Hash aria-hidden />} removeLabel="No project" onRemove={clearing(() => setProject(null))}>{projectKey}</Chip>
           ) : (
             <MenuButton
               label="Project for the new todo"
@@ -193,14 +193,11 @@ export function QuickAdd({ now, projects, projectId, focusSeq, onAdd, onCustomRe
               onOpenChange={setMenuOpen}
               entries={() => projects.map((p) => ({ label: p.key || p.name, checked: p.id === chosenProject, onSelect: () => setProject(p.id) }))}
             >
-              <button type="button" className={dashed}>
-                <Hash aria-hidden />
-                {projectKey ?? 'Project'}
-              </button>
+              <DashedTag icon={<Hash aria-hidden />}>{projectKey ?? 'Project'}</DashedTag>
             </MenuButton>
           )}
           {ticket ? (
-            <Tag icon={<Ticket aria-hidden />} clearLabel="No ticket" onClear={clearing(() => setTicket(null))}><TicketKey ticketKey={ticket.key} /></Tag>
+            <Chip icon={<Ticket aria-hidden />} removeLabel="No ticket" onRemove={clearing(() => setTicket(null))}><TicketKey ticketKey={ticket.key} /></Chip>
           ) : (
             <DashedTag icon={<Ticket aria-hidden />} onClick={() => setLinking(true)}>Ticket</DashedTag>
           )}
@@ -282,32 +279,17 @@ function highlight(text: string, matches: readonly { start: number; end: number 
   return out;
 }
 
-const dashed =
-  'inline-flex h-6 items-center gap-1.5 rounded-md border border-dashed border-border px-2 text-xs text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-control-touch [&>svg]:size-3';
-
-function DashedTag({ icon, onClick, children }: { icon: ReactNode; onClick: (el: HTMLElement) => void; children: ReactNode }) {
+/** A tag to add (Date, Repeat, Project, Ticket): a dashed outline, like the keymap's + key. */
+function DashedTag({ icon, onClick, children }: { icon: ReactNode; onClick?: (el: HTMLElement) => void; children: ReactNode }) {
   return (
-    <button type="button" className={dashed} onClick={(e) => onClick(e.currentTarget)}>
+    <Button
+      size="xs"
+      variant="ghost"
+      onClick={onClick && ((e) => onClick(e.target as HTMLElement))}
+      className="border border-dashed border-border font-normal text-muted-foreground hover:text-foreground"
+    >
       {icon}
       {children}
-    </button>
-  );
-}
-
-function Tag({ icon, clearLabel, onClear, children }: { icon: ReactNode; clearLabel: string; onClear: () => void; children: ReactNode }) {
-  return (
-    <span className="inline-flex h-6 items-center gap-1.5 rounded-md bg-surface-2 pr-0.5 pl-2 text-xs pointer-coarse:min-h-control-touch [&>svg]:size-3">
-      {icon}
-      {children}
-      <button
-        type="button"
-        aria-label={clearLabel}
-        title={clearLabel}
-        onClick={onClear}
-        className="grid size-5 place-items-center rounded-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-control-touch"
-      >
-        <X aria-hidden className="size-3" />
-      </button>
-    </span>
+    </Button>
   );
 }

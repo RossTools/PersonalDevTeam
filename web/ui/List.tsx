@@ -71,6 +71,9 @@ export interface ListProps<T extends object> {
   acceptKinds?: string[];
   /** Makes the list a drop target. Payloads that aren't `pdt:<accepted kind>:<id>` are ignored. */
   onDrop?: (e: ListDropEvent) => void;
+  /** `stack` (default): rows one under another. `grid`: rows set out as cards in a grid (give `className` its
+   *  columns); arrows move in two dimensions and Tab reaches the controls inside a row. */
+  layout?: 'stack' | 'grid';
   className?: string;
   id?: string;
 }
@@ -89,6 +92,7 @@ export function List<T extends object>({
   dragKind,
   acceptKinds,
   onDrop,
+  layout = 'stack',
   className,
   ...rest
 }: ListProps<T>) {
@@ -148,7 +152,8 @@ export function List<T extends object>({
           onAction={onAction ? (key: Key) => onAction(String(key)) : undefined}
           renderEmptyState={renderEmpty ? () => renderEmpty() : undefined}
           dragAndDropHooks={dragKind || onDrop ? dragAndDropHooks : undefined}
-          className={cn('flex flex-col gap-0.5 outline-none', className)}
+          layout={layout}
+          className={cn(layout === 'grid' ? 'grid gap-2.5 outline-none' : 'flex flex-col gap-0.5 outline-none', className)}
         >
           {children}
         </GridList>

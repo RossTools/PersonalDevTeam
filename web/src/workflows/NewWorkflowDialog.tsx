@@ -3,7 +3,7 @@
 // enabled. PDT's built-in workflows sit in their own collapsed group at the end, to add one back (or copy it).
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, ChoiceCard, Dialog, Disclosure, EmptyState, Field, Input, Link, List, ListRow, SectionLabel, Select, Sheet, Skeleton, Switch, Textarea, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
+import { Alert, Badge, Button, ChoiceCard, Dialog, Disclosure, EmptyState, Field, Input, Link, List, ListRow, SearchInput, SectionLabel, Select, Sheet, Skeleton, Switch, Textarea, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import { ConnectionPicker } from '../connections/ConnectionPicker';
@@ -251,7 +251,7 @@ export function NewWorkflowDialog({ projects, templateId, onClose, onCreated, on
       dismissable={false}
       size="gallery"
       title="New workflow"
-      headerActions={<Input aria-label="Search templates" placeholder="Search templates" value={q} onChange={(e) => setQ(e.target.value)} className="flex-1" />}
+      headerActions={<SearchInput label="Search templates" value={q} onChange={setQ} className="flex-1" />}
     >
       {phone ? (
         <div className="flex h-full flex-col">

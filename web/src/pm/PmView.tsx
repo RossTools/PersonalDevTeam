@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { buttonNamed } from '@ui/lib/focusLost';
 import { BriefcaseBusiness, FileStack } from 'lucide-react';
-import { Button, EmptyState, List, ListRow, MenuButton, PromptBox, RelativeTime, Skeleton, ViewHeader, absoluteTime, PHONE_QUERY, useMediaQuery } from '@ui';
+import { Button, List, ListRow, MenuButton, PromptBox, RelativeTime, Skeleton, ViewHeader, absoluteTime, PHONE_QUERY, useMediaQuery } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { Session } from '../api/gen/Session';
 import { useAction } from '../common/useAction';
@@ -17,6 +17,7 @@ import { firstPlainLine } from '../common/markdownText';
 import { NoAgentNotice, useNoAgent } from '../common/NoAgentNotice';
 import { useTopBarActions } from '../shell/PhoneTopBar';
 import { useSessionWatches } from '../common/Watch';
+import { EmptyPane } from '../common/EmptyPane';
 import { PmWatching } from './PmWatching';
 import { earlier, REASON_LABEL, resetting, showOlderEnded, shownConversation, usePm, usePmActions, usePmConversation, useRefreshPm, useShownRef, useViaLabel, type PmSelection } from './usePm';
 
@@ -205,7 +206,7 @@ function EarlierSessions({ onSelect, phone }: { onSelect: (s: PmSelection) => vo
       {!phone && <ViewHeader title="Ended PM conversations" leading={<BriefcaseBusiness aria-hidden className="size-4 text-muted-foreground" />} />}
       <div className="min-h-0 flex-1 overflow-auto px-1 py-1">
         {ended.length === 0 ? (
-          <EmptyState className="mt-16 border-0">No PM conversation has ended yet.</EmptyState>
+          <EmptyPane>No PM conversation has ended yet.</EmptyPane>
         ) : (
           <List aria-label="Ended PM conversations" onAction={(id) => onSelect(String(id))}>
             {ended.map((s) => (
@@ -240,11 +241,11 @@ function EarlierSessions({ onSelect, phone }: { onSelect: (s: PmSelection) => vo
  */
 function PmIntro() {
   return (
-    <EmptyState icon={<BriefcaseBusiness />} className="mt-16 border-0">
+    <EmptyPane icon={<BriefcaseBusiness />}>
       Ask about any project: what's in flight, why something is stuck, or have it draft a ticket or a workflow. It
       starts from a briefing of PDT's state, its notes and your other open conversations, and asks before it changes
       anything. Keep one conversation per topic: the others stay open.
-    </EmptyState>
+    </EmptyPane>
   );
 }
 

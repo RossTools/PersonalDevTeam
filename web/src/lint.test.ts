@@ -135,8 +135,6 @@ describe('design system rules', () => {
   it('fills hover with bg-accent, the soft hover fill', () => {
     expectOnly(offenders(/(?<![\w-])hover:bg-(muted|surface-2)(?![\w-])/, outsideUi), [
       'src/notes/NotePage.tsx',
-      'src/plugins/AllConnectionsPage.tsx',
-      'src/plugins/PluginsPage.tsx',
       'src/todos/TodoRow.tsx',
       'src/workspaces/WorkspaceBar.tsx',
     ]);
@@ -211,8 +209,15 @@ describe('design system rules', () => {
     expect(tagOffenders(/^<(Icon)?Button\b.*\bclassName=.*(?<![\w-]|\]:)(h|size)-[56](?![\w-])/)).toEqual([]);
   });
 
-  it('searches with SearchInput, not a Search icon placed over an Input', () => {
+  it('searches with SearchInput, not a Search icon placed over an Input, nor a plain Input named for searching', () => {
     expect(tagOffenders(/^<Search\b.*(?<![\w-])absolute(?![\w-])/, outsideUi)).toEqual([]);
+    // SearchInput gives every search box the magnifier, Clear, Escape and `/`. An Input labelled or prompting
+    // "Search …" or "Filter …" is one without them.
+    expect(tagOffenders(/^<Input\b.*\b(aria-label|placeholder)=\{?['"`](Search|Filter)\b/, outsideUi)).toEqual([]);
+  });
+
+  it('shows an empty pane with EmptyPane, not a restyled page-sized EmptyState', () => {
+    expect(tagOffenders(/^<EmptyState\b.*\bclassName=.*(?<![\w-])mt-16(?![\w-])/, (p) => outsideUi(p) && p !== 'src/common/EmptyPane.tsx')).toEqual([]);
   });
 
   it('shows keys with Kbd, not a raw <kbd>', () => {
@@ -250,12 +255,10 @@ describe('design system rules', () => {
       'src/files/FileSearch.tsx',
       'src/gallery/sections/overlays.tsx',
       'src/host/StorageSettings.tsx',
-      'src/plugins/AllConnectionsPage.tsx',
       'src/terminal/TerminalView.tsx',
       'src/tickets/Board.tsx',
       'src/tickets/PhoneTicket.tsx',
       'src/todos/DuePicker.tsx',
-      'src/todos/QuickAdd.tsx',
       'src/todos/TodoRow.tsx',
       'src/workspaces/WorkspaceBar.tsx',
     ]);

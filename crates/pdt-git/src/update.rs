@@ -2,7 +2,8 @@
 //! generated files, stage what a regeneration changed, commit the merge. Commits use the user's own git identity, as
 //! an agent's would. `git rerere` replays a resolution recorded earlier.
 
-use crate::{GitError, command_failed, git_with_env, is_ancestor, run};
+use crate::bounded::HANGING_MERGE;
+use crate::{GitError, MERGE_TIMEOUT, command_failed, git_with_env, is_ancestor, run};
 use std::path::Path;
 
 /// Turns on `git rerere` for the repository (shared by its worktrees), unless it is set either way already: a
@@ -28,6 +29,11 @@ pub enum BaseMerge {
 /// Merges `base` (a ref: `origin/main`) into the branch checked out in `worktree`, which must be clean. Conflicts
 /// leave the merge in progress; any other failure (untracked files in the way) aborts it.
 pub fn merge_base_in(worktree: &Path, base: &str) -> Result<BaseMerge, GitError> {
+    merge_base_in_within(worktree, base, MERGE_TIMEOUT)
+}
+
+/// [`merge_base_in`], stopped after `timeout` ([`GitError::TimedOut`]) with the merge aborted.
+fn merge_base_in_within(worktree: &Path, base: &str, timeout: std::time::Duration) -> Result<BaseMerge, GitError> {
     if is_ancestor(worktree, base, "HEAD") {
         return Ok(BaseMerge::Current);
     }
@@ -42,9 +48,12 @@ pub fn merge_base_in(worktree: &Path, base: &str) -> Result<BaseMerge, GitError>
         "--end-of-options",
         base,
     ];
-    let failed = match git_with_env(worktree, &args, &[])? {
-        Ok(_) => return Ok(BaseMerge::Merged { commit: run(worktree, &["rev-parse", "HEAD"])? }),
-        Err(f) => f,
+    // Merge drivers, the post-merge hook and signing run: stopped when they hang, with the merge taken back.
+    let failed = match crate::bounded::git_bounded(worktree, &args, timeout, HANGING_MERGE, &|| true) {
+        Ok(Ok(_)) => return Ok(BaseMerge::Merged { commit: run(worktree, &["rev-parse", "HEAD"])? }),
+        Ok(Err(f)) => f,
+        Err(e @ GitError::TimedOut(_)) => return Err(aborted(e, abort_merge(worktree))),
+        Err(e) => return Err(e),
     };
     if !merge_in_progress(worktree) {
         return Err(command_failed(failed.stderr));
@@ -56,12 +65,17 @@ pub fn merge_base_in(worktree: &Path, base: &str) -> Result<BaseMerge, GitError>
     // rerere resolved every conflict: commit the merge.
     match commit_merge(worktree) {
         Ok(commit) => Ok(BaseMerge::Merged { commit }),
-        Err(e) => Err(match abort_merge(worktree) {
-            Ok(()) => e,
-            Err(a) => {
-                GitError::Command(format!("{e}; and the merge couldn't be aborted, so it is still in progress: {a}"))
-            }
-        }),
+        Err(e) => Err(aborted(e, abort_merge(worktree))),
+    }
+}
+
+/// A failed merge's error, saying so when aborting it failed too (it is still in progress).
+fn aborted(e: GitError, abort: Result<(), GitError>) -> GitError {
+    let Err(a) = abort else { return e };
+    let more = format!("; and the merge couldn't be aborted, so it is still in progress: {a}");
+    match e {
+        GitError::TimedOut(why) => GitError::TimedOut(format!("{why}{more}")),
+        e => GitError::Command(format!("{e}{more}")),
     }
 }
 
@@ -105,9 +119,10 @@ pub fn stage_globs(worktree: &Path, globs: &[String]) -> Result<(), GitError> {
     Ok(())
 }
 
-/// Commits the merge in progress with git's own message; the new head.
+/// Commits the merge in progress with git's own message; the new head. Signing may wait on a passphrase: stopped
+/// after [`MERGE_TIMEOUT`].
 pub fn commit_merge(worktree: &Path) -> Result<String, GitError> {
-    run(worktree, &["commit", "--no-edit", "--no-verify"])?;
+    crate::bounded::run_bounded(worktree, &["commit", "--no-edit", "--no-verify"], MERGE_TIMEOUT, HANGING_MERGE)?;
     run(worktree, &["rev-parse", "HEAD"])
 }
 
@@ -211,6 +226,30 @@ mod tests {
         assert_eq!(unmerged_files(&wt).unwrap(), ["a.txt"]);
         abort_merge(&wt).unwrap();
         assert!(!merge_in_progress(&wt));
+        assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "branch\n");
+    }
+
+    /// A merge driver that hangs stops the merge at its deadline, and leaves the worktree as it was (PDT-965).
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_merge_driver_stops_the_merge_and_leaves_the_worktree_as_it_was() {
+        use std::time::{Duration, Instant};
+        let tmp = tempfile::tempdir().unwrap();
+        let (repo, wt) = setup(tmp.path());
+        write(&wt, "a.txt", "branch\n");
+        write(&repo, "a.txt", "main\n");
+        let head = git(&wt, &["rev-parse", "HEAD"]);
+        std::fs::write(repo.join(".git/info/attributes"), "* merge=slow\n").unwrap();
+        git(&repo, &["config", "merge.slow.driver", "sleep 5"]);
+        crate::allow_repo_commands(&repo, crate::repo_commands(&repo));
+
+        let started = Instant::now();
+        let r = merge_base_in_within(&wt, "main", Duration::from_secs(1));
+        assert!(started.elapsed() < Duration::from_secs(4), "stopped at the deadline: {:?}", started.elapsed());
+        let Err(GitError::TimedOut(why)) = r else { panic!("{r:?}") };
+        assert!(why.contains("merge driver"), "{why}");
+        assert!(!merge_in_progress(&wt));
+        assert_eq!(git(&wt, &["rev-parse", "HEAD"]), head);
         assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "branch\n");
     }
 

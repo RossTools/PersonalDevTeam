@@ -324,10 +324,10 @@ export function FileViewer({ state, readOnly = false }: { state: FolderViewState
   if (q.isPending || isFolder || (missing && siblings.isPending)) return <Skeleton lines={8} label="Loading the file" className="p-4" />;
   if (missing) {
     return (
-      <EmptyState icon={<FileQuestion />} className="mt-16 border-0"
+      <EmptyPane icon={<FileQuestion />}
         action={<Button size="sm" variant="secondary" onClick={() => (parent ? openFolder(parent) : state.setFile(null))}>Back to the folder</Button>}>
         This file isn’t in {placeName.projectName} › {placeName.where} any more.
-      </EmptyState>
+      </EmptyPane>
     );
   }
   if (q.isError) return <div className="p-4"><LoadError what="The file" error={q.error} onRetry={() => void q.refetch()} /></div>;

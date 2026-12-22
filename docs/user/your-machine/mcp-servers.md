@@ -12,14 +12,19 @@ server once, sign in once, and decide which tools agents may use without asking.
 1. Open **Settings › MCP servers** and click **Add server**.
 2. Give it a **Name**. Agents see a short form of it (Slack's tools become `mcp__slack__search` in Claude Code).
 3. Under **Runs as**, pick how it runs:
-   - **A program**: a server that runs on this machine. Fill in the **Program** (`npx`, or a full path), its
+   - **A program**: a server that runs on this machine. Fill in the **Program** (such as `npx`, or a full path), its
      **Arguments** (one per line), its **Environment** and, if it needs one, a **Working folder**.
    - **An address**: a remote server. Fill in its **Address** and any **Headers** it needs.
    - **HTTP+SSE**: an older kind of remote server. Agents that can connect to it get it; PDT can't **Test** it.
-4. Under **Who gets it**, untick anyone who shouldn't have it: **The PM**, **Ticket and workflow agents**, **Sessions
-   you start**. **Only these personas**, **Only these projects** and **Turned off in** narrow it further.
-5. Pick what **Its tools** do by default: **Allow**, **Ask** or **Block**.
-6. **Save**.
+4. **Access** shows who gets the server in a line (**Every agent · all projects · Ask** to start with). Open it to
+   change any of:
+   - **Who gets it**: **Every agent**, **Workflows only**, or **Choose…** to pick from **The PM**, **Ticket and
+     workflow agents** and **Sessions you start**.
+   - **Projects**: **All projects**, **Only** the projects you tick, or **All except** the ones you tick. The PM works
+     across projects, so **Only** doesn't keep it out.
+   - **Personas**: **Any persona**, or **Only** the personas whose ticket and workflow agents you tick.
+   - **Its tools**: what they do by default, **Allow**, **Ask** or **Block**.
+5. **Save**.
 
 New sessions get the server; sessions already running don't until they restart.
 
@@ -93,6 +98,6 @@ theirs still load.
 
 ## Workflows
 
-Workflows can call the same servers' tools: each tool is an action in the workflow catalog. A server with **Agents**
-unticked under **Who gets it** is for workflows only, and its row says **Workflows only**: tick **Agents** to give it to
-your agents too. A server added under **Settings › Plugins** or **All connections** starts that way. See [Workflows](../automation/workflows.md).
+Workflows can call the same servers' tools: each tool is an action in the workflow catalog. A server set to
+**Workflows only** under **Access** is given to no agent, and its row says **Workflows only**: pick **Every agent** or
+**Choose…** to give it to your agents too. A server added under **Settings › Plugins** or **All connections** starts that way. See [Workflows](../automation/workflows.md).
