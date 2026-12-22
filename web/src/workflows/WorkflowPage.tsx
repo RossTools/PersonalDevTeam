@@ -43,6 +43,8 @@ export type WorkflowTab = 'graph' | 'outline' | 'text' | 'runs' | 'versions';
 
 /** Issue codes for what the workflow names that is not on this host (an imported workflow's, PDT-155). */
 const SETUP_CODES = ['missing_connection', 'connection_kind', 'hook_secret', 'missing_persona', 'missing_project'];
+/** Warnings that the workflow doesn't match its repository (a label it adds that the repository lacks). */
+const REPO_CODES = ['unknown_label'];
 
 /** The workflow's own settings, opened beside the builder with Details (they are rarely changed, PDT-849). */
 function DetailsPanel({ doc, onChange, onClose, readOnly }: { doc: WorkflowDoc; onChange: (d: WorkflowDoc) => void; onClose?: () => void; readOnly: boolean }) {
@@ -237,6 +239,7 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
   );
   const issueCount = (check?.issues ?? []).filter((i) => i.severity === 'error').length;
   const setup = w.issues.filter((i) => SETUP_CODES.includes(i.code));
+  const repo = w.issues.filter((i) => REPO_CODES.includes(i.code));
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -269,6 +272,14 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
           <span className="flex flex-col">
             <span>Not set up on this host yet:</span>
             {setup.map((i) => <span key={`${i.node}:${i.code}`}>{i.message}</span>)}
+          </span>
+        </Banner>
+      )}
+      {repo.length > 0 && (
+        <Banner tone="waiting">
+          <span className="flex flex-col">
+            <span>Doesn't match the repository:</span>
+            {repo.map((i) => <span key={`${i.node}:${i.code}`}>{i.message}</span>)}
           </span>
         </Banner>
       )}

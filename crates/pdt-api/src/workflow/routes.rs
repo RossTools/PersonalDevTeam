@@ -61,7 +61,8 @@ pub(crate) async fn doc_issues(st: &AppState, doc: &WorkflowDoc) -> Vec<Issue> {
 
 pub(crate) async fn detail(st: &AppState, w: Workflow) -> Result<WorkflowDetail, ApiError> {
     let doc = st.store.workflow_doc(&w.id, w.version).await?.or_404("workflow version")?;
-    let issues = doc_issues(st, &doc).await;
+    let mut issues = doc_issues(st, &doc).await;
+    issues.extend(super::nodes::outside_pr::label_issues(st, w.project_id.as_deref(), &doc).await);
     let needs_project = w.project_id.is_none() && super::catalog::doc_needs_project(st.registry().catalog(), &doc);
     Ok(WorkflowDetail { workflow: w, doc, issues, needs_project })
 }
