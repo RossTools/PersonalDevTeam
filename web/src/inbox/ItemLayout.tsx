@@ -49,11 +49,11 @@ export function ItemHeader({ item, spec, className }: { item: InboxItem; spec: I
     <header className={cn('flex flex-col gap-1.5 border-b border-border', className)}>
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
         <KindChip item={item} />
-        {/* Each separator goes with the part after it, so a wrapped line never starts with one. */}
-        {parts.map((p, n) => n === 0 ? p : (
+        {/* Each separator ends the part before it, so a wrapped line never starts with one. */}
+        {parts.map((p, n) => n === parts.length - 1 ? p : (
           <span key={n} className="flex min-w-0 items-center gap-2 whitespace-nowrap">
-            <span aria-hidden>·</span>
             {p}
+            <span aria-hidden className="shrink-0">·</span>
           </span>
         ))}
         <span className="ml-auto">{item.snooze ? <UnsnoozeButton item={item} /> : <SnoozeMenu item={item} />}</span>

@@ -1066,10 +1066,14 @@ describe('inbox rows (PDT-686)', () => {
     renderWithQuery(<InboxView items={[proposal]} selectedId="tp" onSelect={() => {}} />);
     const header = screen.getByRole('heading', { level: 2, name: 'Keep the token' }).closest('header')!;
     expect(within(header).getAllByText('Keep the token')).toHaveLength(1);
-    // Each separator goes with the part after it, so a wrapped line never starts with one.
-    const sep = within(header).getAllByText('·')[0];
-    expect(sep.nextSibling).not.toBeNull();
-    expect(sep.parentElement).toHaveTextContent(/^·.*Coder$/);
+    // Each separator ends the part before it, so a wrapped line never starts with one.
+    const seps = within(header).getAllByText('·');
+    expect(seps.length).toBeGreaterThan(0);
+    for (const sep of seps) {
+      expect(sep.nextSibling).toBeNull();
+      expect(sep.previousSibling).not.toBeNull();
+    }
+    expect(seps[seps.length - 1].parentElement).toHaveTextContent(/Coder·$/);
   });
 
   it('opens a snoozed item read-only, with Unsnooze where Snooze sits', async () => {
