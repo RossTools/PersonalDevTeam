@@ -21,6 +21,13 @@ impl KeyedLocks {
     pub(crate) fn try_lock(&self, key: &str) -> Option<tokio::sync::OwnedMutexGuard<()>> {
         self.get(key).try_lock_owned().ok()
     }
+
+    /// Whether `key` has an entry someone holds or waits for (the rest are dropped first).
+    pub(crate) fn keeps(&self, key: &str) -> bool {
+        let mut m = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        m.retain(|_, l| Arc::strong_count(l) > 1);
+        m.contains_key(key)
+    }
 }
 
 #[cfg(test)]
@@ -33,7 +40,9 @@ mod tests {
         let held = locks.lock("a").await;
         assert!(locks.try_lock("a").is_none());
         assert!(locks.try_lock("b").is_some());
+        assert!(locks.keeps("a") && !locks.keeps("b"), "b's lock went with its guard");
         drop(held);
         assert!(locks.try_lock("a").is_some());
+        assert!(!locks.keeps("a"));
     }
 }

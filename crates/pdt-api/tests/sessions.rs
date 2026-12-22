@@ -90,6 +90,29 @@ async fn shell_session_lifecycle() {
     state.ptys.shutdown().await;
 }
 
+/// A session whose process exits on its own keeps nothing in pdtd's memory once its exit is recorded, though its row
+/// stays (PDT-946).
+#[tokio::test]
+async fn an_ended_session_keeps_no_entries() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, state, pid, _) = setup(tmp.path()).await;
+    let (_, sess) =
+        call(&app, "POST", "/api/sessions", Some(json!({"projectId": pid, "kind": "shell", "cols": 80, "rows": 24})))
+            .await;
+    let id = sess["id"].as_str().unwrap().to_string();
+    assert!(state.keeps_session_entries(&id), "its exit task");
+    state.ptys.write(&id, b"exit\r").unwrap();
+    wait_status(&app, &id, "finished").await;
+    for _ in 0..200 {
+        if !state.keeps_session_entries(&id) {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(!state.keeps_session_entries(&id));
+    state.ptys.shutdown().await;
+}
+
 #[tokio::test]
 async fn removing_a_running_session_stops_it() {
     let tmp = tempfile::tempdir().unwrap();

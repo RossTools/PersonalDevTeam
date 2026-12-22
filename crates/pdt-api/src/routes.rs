@@ -363,30 +363,14 @@ impl AppState {
         self.owner_cache.read().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Takes the session's lock. The map's std mutex is only held to look the lock up, never across an await.
+    /// Takes the session's lock.
     pub(crate) async fn lock_session(&self, id: &str) -> tokio::sync::OwnedMutexGuard<()> {
-        let lock = self
-            .sessions
-            .session_locks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(id.to_string())
-            .or_default()
-            .clone();
-        lock.lock_owned().await
+        self.sessions.session_locks.lock(id).await
     }
 
     /// The session's lock if nobody holds it now.
     pub(crate) fn try_lock_session(&self, id: &str) -> Option<tokio::sync::OwnedMutexGuard<()>> {
-        let lock = self
-            .sessions
-            .session_locks
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .entry(id.to_string())
-            .or_default()
-            .clone();
-        lock.try_lock_owned().ok()
+        self.sessions.session_locks.try_lock(id)
     }
 
     pub(crate) fn resume_pending(&self, id: &str) -> bool {
@@ -428,10 +412,6 @@ impl AppState {
         }
         let (ptys, id) = (self.ptys.clone(), id.to_string());
         let _ = tokio::task::spawn_blocking(move || ptys.remove(&id)).await;
-    }
-
-    pub(crate) fn forget_session_lock(&self, id: &str) {
-        self.sessions.session_locks.lock().unwrap_or_else(|e| e.into_inner()).remove(id);
     }
 }
 

@@ -314,6 +314,30 @@ impl Store {
         }
     }
 
+    /// The documents of a provider's files, by reference (those PDT has), with their links: a few queries per chunk of
+    /// references, however many (the import search's list, PDT-946).
+    pub async fn documents_by_refs(
+        &self,
+        provider: &str,
+        references: &[String],
+    ) -> Result<std::collections::HashMap<String, Document>, StoreError> {
+        let mut docs = Vec::new();
+        for chunk in references.chunks(LINKS_CHUNK) {
+            let mut qb = sqlx::QueryBuilder::<sqlx::Sqlite>::new(SELECT);
+            qb.push(" WHERE d.provider = ").push_bind(provider).push(" AND d.provider_ref IN (");
+            let mut refs = qb.separated(", ");
+            for r in chunk {
+                refs.push_bind(r);
+            }
+            qb.push(")");
+            for row in qb.build().fetch_all(&self.pool).await? {
+                docs.push(to_document(&row)?);
+            }
+        }
+        self.fill_links(&mut docs).await?;
+        Ok(docs.into_iter().map(|d| (d.provider_ref.clone(), d)).collect())
+    }
+
     /// Keeps a comment, or a reply to one (false when the document, or the comment replied to, is gone).
     pub async fn add_document_comment(&self, c: &NewDocumentComment) -> Result<bool, StoreError> {
         if let Some(parent) = &c.parent_id {
@@ -859,6 +883,11 @@ mod tests {
         assert_eq!(d1.tickets.len(), 1);
         assert!(d1.tickets[0].key.ends_with("-1"), "{:?}", d1.tickets);
         assert_eq!(d1.updated_at, 5);
+        // The import search's batch lookup: only the provider's own files PDT has, with their links.
+        let refs = ["ref-d1", "ref-d2", "ref-none"].map(String::from);
+        let found = store.documents_by_refs("local", &refs).await.unwrap();
+        assert_eq!(found.keys().collect::<Vec<_>>(), ["ref-d1"]);
+        assert_eq!((found["ref-d1"].id.as_str(), found["ref-d1"].tickets.len()), ("d1", 1));
 
         let all = store.list_documents(&DocumentFilter::default()).await.unwrap();
         assert_eq!(all.iter().map(|d| d.id.as_str()).collect::<Vec<_>>(), ["d1", "d2"]);

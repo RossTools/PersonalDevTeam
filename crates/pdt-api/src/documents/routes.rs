@@ -152,25 +152,38 @@ pub(crate) struct SearchQuery {
     kind: Option<DocumentKind>,
 }
 
+/// How many files the import search lists, at most.
+const FOUND_FILES: usize = 200;
+
 /// `GET /api/documents/providers/{id}/files?q=&kind=`: the provider's files to import (its picker), each with PDT's
 /// document for it and that document's tickets, when PDT has one; `cutShort` when the provider stopped looking before
-/// the end.
+/// the end, or found more than [`FOUND_FILES`].
 pub(crate) async fn search(
     State(st): State<AppState>,
     ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<SearchQuery>,
 ) -> Result<Json<FoundFiles>, ApiError> {
     let p = need(&provider(&st, &id), &id)?;
-    let searched = p.search(q.q.trim(), q.kind).await?;
-    let mut found = Vec::new();
-    for file in searched.files {
-        let d = st.store.document_by_ref(&id, &file.reference).await?;
-        found.push(FoundFile {
-            file,
-            ticket_ids: d.as_ref().map(|d| d.tickets.iter().map(|t| t.id.clone()).collect()).unwrap_or_default(),
-            document_id: d.map(|d| d.id),
-        });
+    let mut searched = p.search(q.q.trim(), q.kind).await?;
+    // The first in the provider's order (the local folder's newest first): the rest wait for a narrower search (PDT-946).
+    if searched.files.len() > FOUND_FILES {
+        searched.files.truncate(FOUND_FILES);
+        searched.cut_short = true;
     }
+    let refs: Vec<String> = searched.files.iter().map(|f| f.reference.clone()).collect();
+    let mut docs = st.store.documents_by_refs(&id, &refs).await?;
+    let found = searched
+        .files
+        .into_iter()
+        .map(|file| {
+            let d = docs.remove(&file.reference);
+            FoundFile {
+                file,
+                ticket_ids: d.as_ref().map(|d| d.tickets.iter().map(|t| t.id.clone()).collect()).unwrap_or_default(),
+                document_id: d.map(|d| d.id),
+            }
+        })
+        .collect();
     Ok(Json(FoundFiles { files: found, cut_short: searched.cut_short }))
 }
 
