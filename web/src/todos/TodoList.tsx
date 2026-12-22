@@ -6,7 +6,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { CalendarDays, ChevronDown, CircleAlert, CircleArrowRight, Inbox, Sun, Sunrise } from 'lucide-react';
 import { useKeepFocus } from '@ui/lib/focusLost';
 import { cn } from '@ui/lib/utils';
-import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton, readStored, useLatest, writeStored } from '@ui';
+import { Button, Checkbox, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, MenuButton, SegmentedControl, Select, Skeleton, readStored, useLatest, writeStored, LoadError } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Recurrence } from '../api/gen/Recurrence';
 import type { RepeatFrom } from '../api/gen/RepeatFrom';
@@ -19,7 +19,6 @@ import { QuickAdd } from './QuickAdd';
 import { TodoRow } from './TodoRow';
 import { TodoView } from './TodoView';
 import { useTodoActions, useTodos } from './useTodos';
-import { LoadError } from '../common/QueryStatus';
 
 const TODO_FILTER_KEY = 'pdt.todos.filter';
 /** How long a todo opened from a notification keeps its ring. */

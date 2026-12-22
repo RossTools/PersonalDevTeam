@@ -1,10 +1,9 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { Alert, Button, Select } from '@ui';
+import { Alert, Button, Select, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
 import { branchOptions } from '../common/branchOptions';
-import { LoadError } from '../common/QueryStatus';
 import { parseChoice, RunMenu, useRunChoices } from './RunMenu';
 import { useStartRun } from './useStartRun';
 import { projectKeys } from '../projects/queries';

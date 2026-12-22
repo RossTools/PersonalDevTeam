@@ -1,14 +1,13 @@
 import { useId, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Section, Select, SettingsRow } from '@ui';
+import { Section, Select, SettingsRow, LoadError, SaveStatus } from '@ui';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
 import type { ProjectDocumentSettings } from '../api/gen/ProjectDocumentSettings';
-import { SaveStatus, useSaveState } from '../common/AutoSave';
+import { useSaveState } from '../common/AutoSave';
 import { FolderField } from '../common/FolderField';
 import { ProjectDocumentsBody } from './LinkedDocuments';
 import { documentKeys, useDocumentProviders } from './queries';
-import { LoadError } from '../common/QueryStatus';
 
 /** "Follow the host" in a provider picker. */
 const HOST = 'host';

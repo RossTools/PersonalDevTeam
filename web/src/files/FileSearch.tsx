@@ -1,14 +1,13 @@
 import { useState, type ReactNode } from 'react';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { CaseSensitive, Regex, WholeWord } from 'lucide-react';
-import { Badge, Disclosure, EmptyState, IconButton, Input, SearchInput, Spinner } from '@ui';
+import { Badge, Disclosure, EmptyState, IconButton, Input, SearchInput, Spinner, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { FileSearchQuery } from '../api/files';
 import type { SearchFile } from '../api/gen/SearchFile';
 import type { SearchLine } from '../api/gen/SearchLine';
 import type { Place } from '../common/PlacePicker';
 import { useDebounced } from '../common/useDebounced';
-import { LoadError } from '../common/QueryStatus';
 import type { FolderViewState } from './useFolderView';
 import { fileKeys } from './queries';
 

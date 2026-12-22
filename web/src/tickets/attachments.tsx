@@ -1,14 +1,13 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, Paperclip, Trash2, X } from 'lucide-react';
-import { Button, EmptyState, IconButton, ImageThumb, ProgressBar, useConfirm, useFilePicker } from '@ui';
+import { Button, EmptyState, IconButton, ImageThumb, ProgressBar, useConfirm, useFilePicker, errorMessage, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { TicketAttachment } from '../api/gen/TicketAttachment';
 import { AttachmentLink, ImageViewer } from '../common/AttachmentViews';
 import { downloadUrl } from '../common/download';
-import { actionError, runAction } from '../common/useAction';
+import { runAction } from '../common/useAction';
 import { POLL } from '../common/poll';
-import { LoadError } from '../common/QueryStatus';
 import { formatBytes } from '../common/text';
 import { OverviewSection } from './TicketParts';
 import { ticketKeys } from './queries';
@@ -67,7 +66,7 @@ export function useAttachmentUploads(ticketId: string) {
         setUploads((u) => u.filter((x) => x.key !== key));
         return a;
       } catch (e) {
-        setUploads((u) => u.map((x) => (x.key === key ? { ...x, error: actionError(e) } : x)));
+        setUploads((u) => u.map((x) => (x.key === key ? { ...x, error: errorMessage(e) } : x)));
         return null;
       }
     }));

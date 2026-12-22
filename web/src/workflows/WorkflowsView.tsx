@@ -2,7 +2,7 @@
 // as template or the gallery's Edit this template), or a start.
 import { useQuery } from '@tanstack/react-query';
 import { Workflow } from 'lucide-react';
-import { Skeleton } from '@ui';
+import { Skeleton, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
 import { NewWorkflowDialog } from './NewWorkflowDialog';
@@ -10,7 +10,6 @@ import { TemplatePage } from './TemplatePage';
 import { WorkflowPage } from './WorkflowPage';
 import type { WorkflowTarget } from './WorkflowsList';
 import { workflowKeys } from './queries';
-import { LoadError } from '../common/QueryStatus';
 import { EmptyPane } from '../common/EmptyPane';
 
 export function WorkflowsView({ target, onOpen, projects, projectInView, creating, onCreate }: {

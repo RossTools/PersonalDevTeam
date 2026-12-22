@@ -1,12 +1,10 @@
 import { useContext, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Dialog, DialogActions, Field, Input, Link, Skeleton, Textarea } from '@ui';
+import { Alert, Button, Checkbox, Dialog, DialogActions, Field, Input, Link, Skeleton, Textarea, errorMessage, LoadError } from '@ui';
 import { ApiError, api } from '../api/client';
 import type { BugReportFiled } from '../api/gen/BugReportFiled';
 import type { BugReportPreview } from '../api/gen/BugReportPreview';
 import { copyToClipboard } from '../common/clipboard';
-import { LoadError } from '../common/QueryStatus';
-import { actionError } from '../common/useAction';
 import { OpenTicketContext, openExternal, openPlugin } from '../common/open';
 import { bugFormUrl } from './bugForm';
 import { hostKeys } from './queries';
@@ -82,7 +80,7 @@ export function BugReportDialog({ onClose, onOpenSettings }: BugReportDialogProp
     try {
       setFiled(await api.reportBug({ title: title.trim(), description, expected, steps, includeDiagnostics: diagnostics, nonce: nonce.current }));
     } catch (e) {
-      setError({ message: actionError(e), settings: e instanceof ApiError && SETTINGS_CODES.includes(e.code) });
+      setError({ message: errorMessage(e), settings: e instanceof ApiError && SETTINGS_CODES.includes(e.code) });
       requestAnimationFrame(() => document.getElementById('bug-report-error')?.focus());
     } finally {
       setPending(false);

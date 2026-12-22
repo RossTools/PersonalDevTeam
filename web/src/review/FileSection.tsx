@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight } from 'lucide-react';
 import {
   Badge, Button, Checkbox, CommentComposer, CommentThread, DiffStat, EmptyState, IconButton, MenuButton, RelativeTime, SectionLabel, SegmentedControl, Sheet, Skeleton, toast, type MenuEntry,
+  LoadError,
 } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
@@ -11,7 +12,6 @@ import type { CommentSide } from '../api/gen/CommentSide';
 import type { ReviewComment } from '../api/gen/ReviewComment';
 import { Markdown } from '../common/Markdown';
 import { isMarkdownPath } from '../common/markdownPath';
-import { LoadError } from '../common/QueryStatus';
 import { runAction } from '../common/useAction';
 import { readViewState, useViewKey, useViewState, writeViewState } from '../common/viewState';
 

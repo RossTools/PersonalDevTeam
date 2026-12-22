@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ArrowLeft, GitBranch, Play, Server, TestTube, Ticket } from 'lucide-react';
-import { Alert, Button, CommandList, Dialog, Popover, Sheet, Switch, type CommandItem } from '@ui';
+import { Alert, Button, CommandList, Dialog, Popover, Sheet, Switch, type CommandItem, useMediaQuery } from '@ui';
 import { api } from '../api/client';
 import type { PermissionMode } from '../api/gen/PermissionMode';
 import type { TabPlacement } from '../api/gen/TabPlacement';
@@ -12,7 +12,6 @@ import { agentIcon } from '../common/SessionKindIcon';
 import { runAction } from '../common/useAction';
 import { useAgentAvailability } from '../common/useAgentAvailability';
 import { useAgentDefaults } from '../common/useAgentDefaults';
-import { useMediaQuery } from '../common/useMediaQuery';
 import { PermissionModeSelect } from '../conversation/ConversationComposer';
 import { useRemoteInstances } from '../projects/queries';
 import { RunBranchForm } from '../runs/RunBranchForm';

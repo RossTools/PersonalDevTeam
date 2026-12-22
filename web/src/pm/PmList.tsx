@@ -1,15 +1,13 @@
 import { useState } from 'react';
 import { listRows } from '@ui/lib/focusLost';
-import { List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, UnseenDot, WatchMark, useMenuAt } from '@ui';
+import { List, ListHeading, ListRow, RelativeTime, Skeleton, Spinner, UnseenDot, WatchMark, useMenuAt, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
 import { ListColumnHeader } from '../common/ListColumnHeader';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { useAllWatches } from '../common/Watch';
 import { plural } from '../common/text';
 import { InlineRename } from '../common/InlineRename';
 import { firstPlainLine } from '../common/markdownText';
-import { RowField } from '../common/RowField';
+import { RowStop } from '../common/RowStop';
 import { earlier, isUnread, openConversations, REASON_LABEL, resetting, shownConversation, usePm, usePmActions, useShownRef, useViaLabel, type PmSelection } from './usePm';
-import { LoadError } from '../common/QueryStatus';
 
 /** Ended conversations the list shows; the rest are under "All ended conversations". */
 const RECENT_ENDED = 5;
@@ -59,7 +57,7 @@ export function PmList({ selection, onSelect, onNew }: {
             id={info.session.id}
             textValue={info.title}
             title={renaming === info.session.id ? (
-              <RowField>
+              <RowStop>
                 <InlineRename
                   label="Conversation name"
                   initial={info.title}
@@ -67,7 +65,7 @@ export function PmList({ selection, onSelect, onNew }: {
                   onCancel={() => setRenaming(null)}
                   returnFocus={() => listRows(document.querySelector('[aria-label="PM conversations"]')).find((r) => r.dataset.key === info.session.id)}
                 />
-              </RowField>
+              </RowStop>
             ) : info.title}
             current={shown === info.session.id}
             bold={unread}

@@ -1,13 +1,12 @@
 // Settings → All connections (PDT-228): every connection from every plugin in one searchable list (and GitHub's
 // login). A row opens its plugin's page, where connections are added and edited.
 import { useState } from 'react';
-import { Badge, Button, EmptyState, List, ListRow, Page, SearchInput, Skeleton } from '@ui';
+import { Badge, Button, EmptyState, List, ListRow, Page, SearchInput, Skeleton, LoadError } from '@ui';
 import { useConnections } from '../connections/queries';
 import { connectionDetails } from '../connections/ConnectionRow';
 import { useConnectionKinds } from '../connections/kinds';
 import { pluginOf } from './model';
 import { useForgeLogin, usePlugins } from './queries';
-import { LoadError } from '../common/QueryStatus';
 
 interface Line {
   id: string;

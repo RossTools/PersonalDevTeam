@@ -3,14 +3,13 @@
 // wraps rather than widening the pane (PDT-320).
 import { useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { Alert, Badge, Button, DiffViewer, EmptyState, List, ListRow, RelativeTime, Skeleton } from '@ui';
+import { Alert, Badge, Button, DiffViewer, EmptyState, List, ListRow, RelativeTime, Skeleton, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { Author } from '../api/gen/Author';
 import type { DocDiff } from '../api/gen/DocDiff';
 import type { WorkflowDetail } from '../api/gen/WorkflowDetail';
 import type { WorkflowVersion } from '../api/gen/WorkflowVersion';
-import { LoadError } from '../common/QueryStatus';
 import { useProposal } from './useProposal';
 import { workflowKeys } from './queries';
 

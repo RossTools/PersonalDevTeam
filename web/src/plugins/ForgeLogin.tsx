@@ -1,11 +1,10 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type FormEvent } from 'react';
-import { Alert, Badge, Button, Input, Link, Section, SettingsRow, Skeleton, absoluteTime, useConfirm } from '@ui';
+import { Alert, Badge, Button, Input, Link, Section, SettingsRow, Skeleton, absoluteTime, useConfirm, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { ForgeAccountView } from '../api/gen/ForgeAccountView';
 import type { ForgeLoginView } from '../api/gen/ForgeLoginView';
 import type { ForgeTokenCheck } from '../api/gen/ForgeTokenCheck';
-import { LoadError } from '../common/QueryStatus';
 import { forgeLoginKey, useForgeLogin } from './queries';
 
 /**

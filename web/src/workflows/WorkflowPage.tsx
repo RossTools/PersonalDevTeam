@@ -9,6 +9,8 @@ import { Redo2, Undo2, X } from 'lucide-react';
 import {
   ActionBar, Alert, Badge, Banner, Button, Dialog, DialogActions, Field, IconButton, Input, MenuButton, SegmentedControl, Sheet, Skeleton, StatusDot, Textarea,
   ViewHeader, toast, useConfirm, type MenuEntry,
+  PHONE_QUERY, useMediaQuery,
+  LoadError,
 } from '@ui';
 import { api } from '../api/client';
 import type { Project } from '../api/gen/Project';
@@ -16,7 +18,6 @@ import type { WorkflowDetail } from '../api/gen/WorkflowDetail';
 import type { WorkflowDoc } from '../api/gen/WorkflowDoc';
 import { runAction } from '../common/useAction';
 import { useViewState } from '../common/viewState';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { useTopBarActions } from '../shell/PhoneTopBar';
 import { DryRunDialog } from './DryRunDialog';
 import { EnableDialog, EnableSwitch, useEnable } from './EnableSwitch';
@@ -37,7 +38,6 @@ import { VersionsView } from './VersionsView';
 import { BuiltinSettingsBanner } from './BuiltinSettingsBanner';
 import { invalidateWorkflows, savedWorkflow, workflowKeys } from './queries';
 import { POLL } from '../common/poll';
-import { LoadError } from '../common/QueryStatus';
 
 export type WorkflowTab = 'graph' | 'outline' | 'text' | 'runs' | 'versions';
 

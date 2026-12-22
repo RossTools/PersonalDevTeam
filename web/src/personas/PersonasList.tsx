@@ -1,8 +1,6 @@
-import { Badge, EmptyState, List, ListRow, Skeleton } from '@ui';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
+import { Badge, EmptyState, List, ListRow, Skeleton, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
 import { useAgents } from '../common/agents';
 import { agentLine, sortPersonas, usePersonas } from './model';
-import { LoadError } from '../common/QueryStatus';
 import { ListColumnHeader } from '../common/ListColumnHeader';
 
 /**

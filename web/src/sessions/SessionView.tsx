@@ -1,6 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, EmptyState, MenuButton, SegmentedControl, toast, useConfirm, useStoredState, ViewHeader, type MenuEntry } from '@ui';
+import { Button, EmptyState, MenuButton, SegmentedControl, toast, useConfirm, useStoredState, ViewHeader, type MenuEntry, PHONE_QUERY, useMediaQuery, errorMessage } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { Session } from '../api/gen/Session';
 import type { SessionMode } from '../api/gen/SessionMode';
@@ -9,8 +9,7 @@ import { BranchChip, ProjectKey } from '../common/BranchChip';
 import { copyToClipboard } from '../common/clipboard';
 import { KIND_LABEL, SessionKindIcon } from '../common/SessionKindIcon';
 import { isAcp } from '../common/agents';
-import { actionError, useAction } from '../common/useAction';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
+import { useAction } from '../common/useAction';
 import { ConversationPane } from '../conversation/ConversationView';
 import type { EventsSocketLike } from '../conversation/eventsSocket';
 import { useConversation, type ConversationData } from '../conversation/useConversation';
@@ -184,7 +183,7 @@ function SessionBody({ session, onRemoved, branchLink, branch, forge, baseBranch
       }
       await refresh();
     } catch (err) {
-      toast.error(actionError(err));
+      toast.error(errorMessage(err));
     } finally {
       setSwitching(null);
     }

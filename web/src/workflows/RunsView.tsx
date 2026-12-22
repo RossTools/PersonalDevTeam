@@ -6,7 +6,7 @@
 // output, with nothing to act on.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Callout, EmptyState, List, ListRow, RelativeTime, Skeleton, Switch, formatDuration } from '@ui';
+import { Alert, Badge, Button, Callout, EmptyState, List, ListRow, RelativeTime, Skeleton, Switch, formatDuration, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import { WatchButton, Watchers } from '../common/Watch';
@@ -21,7 +21,6 @@ import { RUN_STATUS, pathOf, runSteps } from './runs';
 import { StepList, type StepRow } from './StepList';
 import { useWorkflowRun, workflowKeys } from './queries';
 import { POLL } from '../common/poll';
-import { LoadError } from '../common/QueryStatus';
 
 const STEP_STATUS: Record<WorkflowStep['status'], StepRow['status']> = {
   pending: { tone: 'neutral', text: 'Pending' },

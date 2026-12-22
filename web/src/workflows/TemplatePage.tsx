@@ -5,6 +5,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Plus, Trash2 } from 'lucide-react';
 import {
   Alert, Badge, Button, Checkbox, EmptyState, Field, IconButton, Input, MenuButton, SectionLabel, SegmentedControl, Select, Skeleton, Textarea, toast, useConfirm, ViewHeader,
+  PHONE_QUERY, useMediaQuery,
+  LoadError,
 } from '@ui';
 import { api } from '../api/client';
 import type { ParamType } from '../api/gen/ParamType';
@@ -12,12 +14,10 @@ import type { TemplateParam } from '../api/gen/TemplateParam';
 import type { WorkflowDoc } from '../api/gen/WorkflowDoc';
 import type { WorkflowTemplate } from '../api/gen/WorkflowTemplate';
 import { runAction } from '../common/useAction';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { GraphView } from './GraphView';
 import type { Catalog } from './model';
 import { TextView } from './TextView';
 import { workflowKeys } from './queries';
-import { LoadError } from '../common/QueryStatus';
 
 const TYPES: { value: ParamType; label: string }[] = [
   { value: 'string', label: 'Text' }, { value: 'text', label: 'Long text' }, { value: 'number', label: 'Number' },

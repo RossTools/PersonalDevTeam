@@ -1,6 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { memo, useState } from 'react';
-import { Alert, Button, Link, MenuButton, SegmentedControl, useConfirm, ViewHeader, type MenuEntry } from '@ui';
+import { Alert, Button, Link, MenuButton, SegmentedControl, useConfirm, ViewHeader, type MenuEntry, PHONE_QUERY, useMediaQuery } from '@ui';
 import { api } from '../api/client';
 import type { Run } from '../api/gen/Run';
 import { agentState, AgentDot } from '../common/AgentState';
@@ -9,7 +9,6 @@ import { InstanceChip } from '../common/InstanceChip';
 import { copyToClipboard } from '../common/clipboard';
 import { usePolledAt } from '../common/usePolledAt';
 import { useAction } from '../common/useAction';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import { TerminalView } from '../terminal/TerminalView';
 import { runPtyUrl } from '../terminal/ptySocket';
 import { isActive, runLabel } from './runState';

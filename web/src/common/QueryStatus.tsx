@@ -1,31 +1,11 @@
 import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
-import { Alert, Button, Skeleton } from '@ui';
-import { actionError } from './useAction';
+import { LoadError, Skeleton } from '@ui';
 
 /** "Loading secrets" from "Secrets"; "MCP servers" keeps its capitals. */
 function loadingLabel(what: string) {
   const lower = /^[A-Z][a-z]/.test(what) ? what[0].toLowerCase() + what.slice(1) : what;
   return `Loading ${lower}`;
-}
-
-/**
- * "<What> could not be loaded: <why>", as an error Alert, with a Retry button when `onRetry` is given. Renders nothing
- * without an error, so it can sit unconditionally above what the query fills in.
- */
-export function LoadError({ what, error, onRetry, className }: {
-  /** What failed to load, as the start of a sentence: "Secrets", "The run". */
-  what: string;
-  error: unknown;
-  onRetry?: () => void;
-  className?: string;
-}) {
-  if (!error) return null;
-  return (
-    <Alert tone="error" className={className} action={onRetry && <Button size="sm" onClick={onRetry}>Retry</Button>}>
-      {what} could not be loaded: {actionError(error)}
-    </Alert>
-  );
 }
 
 /**

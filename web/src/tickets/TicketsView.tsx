@@ -5,6 +5,9 @@ import { cn } from '@ui/lib/utils';
 import {
   Badge, BulkActionBar, Button, Checkbox, DataList, DataListRow, EmptyState, FilterBar, Input, MenuButton, Popover,
   RelativeTime, SegmentedControl, Sheet, Skeleton, useConfirm, useMenuAt, ViewHeader, type MenuEntry,
+  PHONE_QUERY, useMediaQuery,
+  errorMessage,
+  LoadError,
 } from '@ui';
 import { api } from '../api/client';
 import type { Priority } from '../api/gen/Priority';
@@ -14,14 +17,12 @@ import type { TicketSort } from '../api/gen/TicketSort';
 import type { TicketStage } from '../api/gen/TicketStage';
 import type { Ticket } from '../api/gen/Ticket';
 import type { TicketSummary } from '../api/gen/TicketSummary';
-import { LoadError } from '../common/QueryStatus';
 import { PriorityIcon, PRIORITIES, PRIORITY_LABEL } from '../common/PriorityIcon';
 import { STAGE_LABEL, StageStepper } from '../common/StageStepper';
 import { TicketKey } from '../common/TicketKey';
 import { TicketWatchMark } from '../common/Watch';
-import { actionError, runAction } from '../common/useAction';
+import { runAction } from '../common/useAction';
 import { readViewState, useViewKey, useViewState, writeViewState } from '../common/viewState';
-import { PHONE_QUERY, useMediaQuery } from '../common/useMediaQuery';
 import {
   acceptGate, canStart, isBeforeWork, refineTicket, startNextPart, ticketActions, ticketMenu, useOpenTicket, useStartTicket,
 } from './actions';
@@ -196,7 +197,7 @@ async function rankMove(qc: QueryClient, key: QueryKey, ids: string[], target: s
   } catch (e) {
     if (previous) qc.setQueryData(key, previous);
     // One request per ticket: say when some moved (the refetch below shows where they are).
-    if (moved > 0) throw new Error(`Moved ${moved} of ${ids.length} tickets: ${actionError(e)}`);
+    if (moved > 0) throw new Error(`Moved ${moved} of ${ids.length} tickets: ${errorMessage(e)}`);
     throw e;
   } finally {
     invalidateTickets(qc);

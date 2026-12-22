@@ -1,13 +1,12 @@
 import { useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Pause, Play, Trash2 } from 'lucide-react';
-import { Alert, Badge, Button, EmptyState, Input, Page, RelativeTime, Section, SectionItem, SectionList, Skeleton, Switch, toast, useConfirm } from '@ui';
+import { Alert, Badge, Button, EmptyState, Input, Page, RelativeTime, Section, SectionItem, SectionList, Skeleton, Switch, toast, useConfirm, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { RemoteProjectView } from '../api/gen/RemoteProjectView';
 import type { Secret } from '../api/gen/Secret';
 import { itemInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { openExternal } from '../common/open';
-import { LoadError } from '../common/QueryStatus';
 import { useAction } from '../common/useAction';
 import { secretKeys, useSecrets } from '../secrets/queries';
 import { JoinRemoteProjectForm } from './JoinRemoteProjectForm';

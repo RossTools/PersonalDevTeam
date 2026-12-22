@@ -1,11 +1,10 @@
 import type { ApprovalAnswer } from '@ui';
-import { toast } from '@ui';
+import { toast, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { InboxItem } from '../api/gen/InboxItem';
 import { answerRequest } from '../common/answerRequest';
 import { beginAnswer, endAnswer } from '../common/answerGuard';
 import { answerSource } from '../common/answerSource';
-import { actionError } from '../common/useAction';
 import { holdAnswer, undoToast } from './held';
 
 /** What an approval's answer says in its Undo toast. */
@@ -65,7 +64,7 @@ export function approveCommand(item: InboxItem, projectId: string, fingerprint: 
         try {
           await api.trustCommands(projectId, [fingerprint]);
         } catch (err) {
-          toast.error(actionError(err));
+          toast.error(errorMessage(err));
         }
         await opts.then?.();
       },

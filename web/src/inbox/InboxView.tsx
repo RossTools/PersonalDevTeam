@@ -1,11 +1,10 @@
 import { useEffect, useRef } from 'react';
 import { Inbox } from 'lucide-react';
-import { Button, EmptyState, Link, RelativeTime, Skeleton, useLatest, ViewHeader } from '@ui';
+import { Button, EmptyState, Link, RelativeTime, Skeleton, useLatest, ViewHeader, LoadError } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import type { NotificationTarget } from '../api/gen/NotificationTarget';
 import { EmptyPane } from '../common/EmptyPane';
-import { LoadError } from '../common/QueryStatus';
 import { useOpenTicket } from '../common/open';
 import { after, selectedUpdate, step } from './model';
 import { useClearUpdate, useReadItemNotifications, useReadNotification } from '../notifications/queries';

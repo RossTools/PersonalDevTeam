@@ -8,6 +8,7 @@ import { ChevronDown, ChevronRight, GitBranch } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import {
   Badge, Button, ContextMenu, dragData, EmptyState, IconButton, MenuButton, parseDragData, Skeleton, useCoarsePointer, useConfirm, useStoredState, type MenuEntry,
+  LoadError,
 } from '@ui';
 import type { Session } from '../api/gen/Session';
 import type { TicketQuery } from '../api/gen/TicketQuery';
@@ -21,7 +22,6 @@ import { PriorityIcon } from '../common/PriorityIcon';
 import { TicketKey } from '../common/TicketKey';
 import { TicketWatchMark } from '../common/Watch';
 import { agentLine } from '../common/ticketAgent';
-import { LoadError } from '../common/QueryStatus';
 import { runAction } from '../common/useAction';
 import { canStart, moveTicket, startNextPart, ticketMenu, useOpenTicket, useStartTicket } from './actions';
 import { buildLanes, COLLAPSED_KEY, laneIds, parseCollapsed, type Lane } from './BoardLanes';

@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, FolderGit2, Globe, Pin, Ticket } from 'lucide-react';
-import { Button, EmptyState, IconButton, Input, MenuButton, shortDate, Skeleton, useConfirm, type MenuEntry } from '@ui';
+import { Button, EmptyState, IconButton, Input, MenuButton, shortDate, Skeleton, useConfirm, type MenuEntry, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { PmNote } from '../api/gen/PmNote';
@@ -10,7 +10,6 @@ import { EndOfText } from '../common/EndOfText';
 import { PreviewEdit } from '../common/PreviewEdit';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../common/LazyMarkdownEditor';
 import { Markdown } from '../common/Markdown';
-import { LoadError } from '../common/QueryStatus';
 import { useAction } from '../common/useAction';
 import { useRefreshPm } from '../pm/usePm';
 import { useTopBarActions } from '../shell/PhoneTopBar';

@@ -1,9 +1,8 @@
 import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
-import { Badge, Button, CodeCard, EmptyState, SectionLabel, Skeleton, type ConfirmOptions, type ConfirmResult } from '@ui';
+import { Badge, Button, CodeCard, EmptyState, SectionLabel, Skeleton, type ConfirmOptions, type ConfirmResult, LoadError } from '@ui';
 import { api, ApiError } from '../api/client';
 import { useRef } from 'react';
 import { useKeepFocus } from '@ui/lib/focusLost';
-import { LoadError } from '../common/QueryStatus';
 import { useAction } from '../common/useAction';
 import type { ConfigCommand } from '../api/gen/ConfigCommand';
 import { POLL } from '../common/poll';

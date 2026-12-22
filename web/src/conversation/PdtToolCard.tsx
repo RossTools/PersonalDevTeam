@@ -6,7 +6,7 @@ import {
   ArrowRight, Bug, CircleDot, CircleStop, Eye, FileText, GitFork, Inbox, Link2, Mail, MessageSquare, PanelRight, Pencil, Pin, Play, Plus, Sheet,
   StickyNote, Trash2,
 } from 'lucide-react';
-import { Badge, Button, Chip, Disclosure, DiffStat, diffStats, EmptyState, Link, Spinner, ToolCard } from '@ui';
+import { Badge, Button, Chip, Disclosure, DiffStat, diffStats, EmptyState, Link, Spinner, ToolCard, errorMessage } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { DecideRow } from '../api/gen/DecideRow';
@@ -19,7 +19,7 @@ import { priorityLabel } from '../common/PriorityIcon';
 import { StageBadge } from '../common/StageBadge';
 import { stageLabel } from '../common/StageStepper';
 import { TicketPill } from '../common/TicketPill';
-import { actionError, useAction } from '../common/useAction';
+import { useAction } from '../common/useAction';
 import { MarkdownRefsContext } from '../common/markdownRefs';
 import { routePath } from '../shell/route';
 import { RUN_STATUS } from '../workflows/runs';
@@ -294,7 +294,7 @@ function WatchCard({ call }: { call: PdtCall }) {
         </Button>
       ))}
     >
-      {stop.isError && <Failure text={actionError(stop.error)} />}
+      {stop.isError && <Failure text={errorMessage(stop.error)} />}
       {state?.error && <Failure text={state.error} />}
     </Card>
   );
