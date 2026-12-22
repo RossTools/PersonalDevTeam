@@ -62,10 +62,11 @@ export function useCleanWorktree(id: string) {
   });
 }
 
-export function CleanButton({ id, label = 'Clean build output' }: { id: string; label?: string }) {
+/** `name`: the accessible name, when a row of them needs its branch in it (`Clean <branch>`). */
+export function CleanButton({ id, label = 'Clean build output', name }: { id: string; label?: string; name?: string }) {
   const [clean, cleaning] = useCleanWorktree(id);
   return (
-    <Button size="sm" pending={cleaning} onClick={() => void clean()}>
+    <Button size="sm" aria-label={name} pending={cleaning} onClick={() => void clean()}>
       <Eraser aria-hidden /> {label}
     </Button>
   );
@@ -130,7 +131,7 @@ export function useRemoveWorktree(wt: { id: string; branch: string }, size: Work
 export function RemoveButton({ wt, size }: { wt: { id: string; branch: string }; size: WorktreeSize | null }) {
   const [remove, removing] = useRemoveWorktree(wt, size);
   return (
-    <Button size="sm" pending={removing} onClick={() => void remove()}>
+    <Button size="sm" aria-label={`Remove ${wt.branch}…`} pending={removing} onClick={() => void remove()}>
       <Trash2 aria-hidden /> Remove…
     </Button>
   );

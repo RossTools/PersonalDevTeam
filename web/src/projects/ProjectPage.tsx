@@ -133,7 +133,7 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
       actions={wt.missing ? (
         <Button size="sm" pending={forgetting} onClick={() => void forget()}>Forget</Button>
       ) : <>
-        <Button size="sm" variant="ghost" onClick={() => openChanges({ id: wt.id, projectId: project.id })}>Review changes</Button>
+        <Button size="sm" variant="ghost" aria-label={`Review changes on ${wt.branch}`} onClick={() => openChanges({ id: wt.id, projectId: project.id })}>Review changes</Button>
         <MenuButton label={`More actions for ${wt.branch}`} size="sm" entries={menu} />
       </>}
     />
