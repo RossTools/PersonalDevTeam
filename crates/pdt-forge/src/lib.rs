@@ -312,6 +312,14 @@ pub struct ReviewThread {
     pub comments: Vec<ChangeComment>,
 }
 
+/// A change request's review threads, as far as they are read ([`Forge::review_threads`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ReviewThreads {
+    pub threads: Vec<ReviewThread>,
+    /// The forge had more than is read (PDT-968): some threads, or some comments of one, are left out.
+    pub truncated: bool,
+}
+
 /// Closing or reopening an issue ([`IssueEdit::state`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum IssueStateChange {
@@ -569,14 +577,39 @@ pub trait Forge: Send + Sync {
     fn repo_labels(&self, _repo: &str) -> Result<Vec<String>, ForgeError> {
         unsupported(self.name(), "labels")
     }
+    /// `repo`'s label `name` as it spells it, looked up by name; None when the lookup finds none (it may match the exact
+    /// case only), or the forge has no such lookup: [`Forge::known_labels`] then reads [`Forge::repo_labels`].
+    fn repo_label(&self, _repo: &str, _name: &str) -> Result<Option<String>, ForgeError> {
+        Ok(None)
+    }
     /// `labels` as `repo` spells them (PDT-916: GitHub and GitLab make a label that is missing, so a typo would make a
-    /// stray one), refused when it lacks any of them, naming its labels close to each. None to add asks the forge
-    /// nothing.
+    /// stray one), refused when it lacks any of them, naming its labels close to each. Each is looked up by name
+    /// ([`Forge::repo_label`]); only one that isn't found reads the list of all of them, which may be cut short
+    /// (PDT-968), to match it in any case and name the close ones. None to add asks the forge nothing.
     fn known_labels(&self, repo: &str, labels: &[String]) -> Result<Vec<String>, ForgeError> {
         if labels.is_empty() {
             return Ok(vec![]);
         }
-        let have = self.repo_labels(repo)?;
+        let mut have: Vec<String> = vec![];
+        let mut missed = false;
+        for l in labels {
+            if have.iter().any(|h| h.to_lowercase() == l.to_lowercase()) {
+                continue;
+            }
+            // A path of dots alone would name another resource than a label: such a name is only matched in the list.
+            if l.chars().all(|c| c == '.') {
+                missed = true;
+                continue;
+            }
+            // GitLab's lookup takes an id too: an answer of another name is no match.
+            match self.repo_label(repo, l)? {
+                Some(h) if h.to_lowercase() == l.to_lowercase() => have.push(h),
+                _ => missed = true,
+            }
+        }
+        if missed {
+            have.extend(self.repo_labels(repo)?);
+        }
         pdt_core::repo_labels::resolve(&have, labels)
             .map_err(|unknown| ForgeError::Refused(pdt_core::repo_labels::refusal(repo, &unknown)))
     }
@@ -601,9 +634,14 @@ pub trait Forge: Send + Sync {
     ) -> Result<(), ForgeError> {
         unsupported(self.name(), "reviewers to request")
     }
-    /// Change request `number`'s review threads ([`Capabilities::reviews`]).
-    fn review_threads(&self, _repo: &str, _number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
+    /// Change request `number`'s review threads ([`Capabilities::reviews`]), as many as the forge reads.
+    fn review_threads(&self, _repo: &str, _number: u32) -> Result<ReviewThreads, ForgeError> {
         unsupported(self.name(), "review threads")
+    }
+    /// Whether review thread `thread` is change request `number`'s, asked of the forge directly: for one not among
+    /// [`Forge::review_threads`] when they were cut short. None when the forge can't tell.
+    fn has_review_thread(&self, _repo: &str, _number: u32, _thread: &str) -> Result<Option<bool>, ForgeError> {
+        Ok(None)
     }
     /// Resolves (or unresolves) review thread `thread` ([`ReviewThread::id`]) of change request `number`. GitHub finds
     /// the thread by id alone, on any pull request: callers check it is one of [`Forge::review_threads`] first.

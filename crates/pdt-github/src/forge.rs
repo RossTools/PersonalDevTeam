@@ -271,10 +271,10 @@ impl Forge for GithubApi {
         Ok(())
     }
     /// Every thread with every comment, a page of 100 at a time, up to [`THREAD_PAGES`] pages of each: past 2,000
-    /// threads, or 2,000 comments in one thread, the rest is left out (the tool's description says so).
-    fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
+    /// threads, or 2,000 comments in one thread, the rest is left out and the answer says so.
+    fn review_threads(&self, repo: &str, number: u32) -> Result<ReviewThreads, ForgeError> {
         let (owner, name) = owner_name(repo)?;
-        let mut out = vec![];
+        let mut out = ReviewThreads::default();
         let mut after: Option<String> = None;
         for _ in 0..THREAD_PAGES {
             let vars = json!({"owner": owner, "name": name, "number": number, "after": after});
@@ -287,13 +287,15 @@ impl Forge for GithubApi {
                     thread.comments.extend(parse_thread_comments(comments, thread.path.as_deref(), thread.line));
                     more = next_page(comments);
                 }
-                out.push(thread);
+                out.truncated |= more.is_some();
+                out.threads.push(thread);
             }
-            match next {
-                Some(c) => after = Some(c),
-                None => break,
+            after = next;
+            if after.is_none() {
+                break;
             }
         }
+        out.truncated |= after.is_some();
         Ok(out)
     }
     fn resolve_review_thread(&self, _repo: &str, _number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
@@ -346,6 +348,14 @@ impl Forge for GithubApi {
             Ok(())
         };
         steps().map_err(|e| already(e.into(), &done))
+    }
+    /// GitHub finds a label by name in any case.
+    fn repo_label(&self, repo: &str, name: &str) -> Result<Option<String>, ForgeError> {
+        match self.get(&format!("repos/{repo}/labels/{}", encode(name))) {
+            Ok(v) => Ok(v["name"].as_str().map(String::from)),
+            Err(GhError::Status(404, _)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
     fn repo_labels(&self, repo: &str) -> Result<Vec<String>, ForgeError> {
         let all = self.get_pages(&format!("repos/{repo}/labels?per_page=100"))?;

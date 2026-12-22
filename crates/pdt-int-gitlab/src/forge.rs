@@ -12,7 +12,7 @@ use pdt_forge::{
     Capabilities, ChangeComment, ChangeFile, ChangeRequest, ChangeRequestEdit, ChangeReview, ChangeStats, CloseReason,
     Forge, ForgeError, ForgeNotes, Issue, IssueDetail, IssueEdit, IssueStateChange, MergeSettings, MergeStrategy,
     NewChangeRequest, NewIssue, OpenedChangeRequest, Release, ReleaseAsset, RepoChangeRequest, ReviewThread,
-    ReviewVerdict, Reviewer, comment_body,
+    ReviewThreads, ReviewVerdict, Reviewer, comment_body,
 };
 use serde_json::{Value, json};
 
@@ -796,10 +796,20 @@ impl Forge for GitlabApi {
         self.send_json("PUT", &mr, json!({"reviewer_ids": ids}))?;
         Ok(())
     }
-    /// The discussions with resolvable notes.
-    fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
-        let d = self.get_pages(&format!("{}/discussions?per_page=100", Self::mr_path(repo, number)))?;
-        Ok(parse_threads(&d, |one| self.discussion_comments(repo, number, std::slice::from_ref(one))))
+    /// The discussions with resolvable notes, of the first [`pdt_forge::rest::MAX_PAGES`] pages of discussions: general
+    /// comments and system notes count towards them too.
+    fn review_threads(&self, repo: &str, number: u32) -> Result<ReviewThreads, ForgeError> {
+        let (d, whole) = self.pages(&format!("{}/discussions?per_page=100", Self::mr_path(repo, number)))?;
+        let threads = parse_threads(&d, |one| self.discussion_comments(repo, number, std::slice::from_ref(one)));
+        Ok(ReviewThreads { threads, truncated: !whole })
+    }
+    /// The discussion, found by id on this merge request, with a resolvable note.
+    fn has_review_thread(&self, repo: &str, number: u32, thread: &str) -> Result<Option<bool>, ForgeError> {
+        match self.get(&format!("{}/discussions/{}", Self::mr_path(repo, number), encode(thread))) {
+            Ok(d) => Ok(Some(!parse_threads(std::slice::from_ref(&d), |_| vec![]).is_empty())),
+            Err(GlError::Status(404, _)) => Ok(Some(false)),
+            Err(e) => Err(e.into()),
+        }
     }
     fn resolve_review_thread(&self, repo: &str, number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
         let path = format!("{}/discussions/{}", Self::mr_path(repo, number), encode(thread));
@@ -844,6 +854,14 @@ impl Forge for GitlabApi {
             self.send_json("PUT", &path, body)?;
         }
         Ok(())
+    }
+    /// The project's label or its groups'.
+    fn repo_label(&self, repo: &str, name: &str) -> Result<Option<String>, ForgeError> {
+        match self.get(&format!("{}/labels/{}?include_ancestor_groups=true", project_path(repo), encode(name))) {
+            Ok(v) => Ok(v["name"].as_str().map(String::from)),
+            Err(GlError::Status(404, _)) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
     }
     /// The project's labels and its groups'.
     fn repo_labels(&self, repo: &str) -> Result<Vec<String>, ForgeError> {

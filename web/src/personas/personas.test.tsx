@@ -340,9 +340,29 @@ describe('on a phone', () => {
     renderWithQuery(<PersonaPage personaId="a" onSelect={() => {}} />);
     expect(await screen.findByRole('heading', { name: 'Build it' })).toBeInTheDocument();
     expect(screen.getByText('opus')).toBeInTheDocument();
-    expect(within(screen.getByRole('list', { name: 'Tools' })).queryAllByRole('listitem')).toEqual([]);
     expect(screen.getByText('None.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Show tools' })).not.toBeInTheDocument();
     expect(screen.queryAllByRole('textbox')).toEqual([]);
     for (const name of [/Save/, 'Archive', 'Delete persona…']) expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+  });
+
+  it('sums up the tools, groups them under Show tools, and says a blank model is the default in plain text', async () => {
+    stubPhone();
+    stubApi({
+      ...TOOLS_ROUTE,
+      'GET /api/personas': [persona('a', { name: 'Coder', tools: [...DEFAULTS, 'create_ticket', 'old_tool'] })],
+      'GET /api/personas/a/versions': [version(1)],
+    });
+    renderWithQuery(<PersonaPage personaId="a" onSelect={() => {}} />);
+    expect(await screen.findByRole('status', { name: 'Tools on' })).toHaveTextContent("6 of 12 on · 1 this PDT doesn't have");
+    const model = screen.getByText("Agent's default");
+    expect(model).not.toHaveClass('font-mono');
+    expect(screen.queryByText('get_ticket')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Show tools' }));
+    const tickets = screen.getByRole('region', { name: 'Tickets' });
+    expect(within(tickets).getAllByRole('listitem')).toHaveLength(6);
+    expect(within(tickets).getByText('get_ticket')).toHaveClass('font-mono');
+    expect(within(tickets).getByText(/Does create_ticket \(asks you first\)/)).toBeInTheDocument();
+    expect(within(screen.getByRole('region', { name: 'Not in this PDT' })).getByText('old_tool')).toBeInTheDocument();
   });
 });

@@ -442,6 +442,9 @@ pub struct ThreadsOutput {
     pub number: u32,
     /// Its review threads, after the changes asked for.
     pub threads: Vec<ThreadOut>,
+    /// It has more than are read: some threads, or some comments of one, are left out.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub truncated: bool,
     /// Comments by people who aren't collaborators on the repository, left out.
     #[serde(skip_serializing_if = "is_zero")]
     pub left_out: u32,
@@ -473,7 +476,7 @@ impl Action for ChangeRequestThreads {
             "Lists the review threads of the session's pull request (or one by number), resolved or not, with their \
              comments by collaborators and bots (others' are left out, bots' fenced as outside input). `resolve` and \
              `unresolve` change threads by id first: resolve the ones you answered (`change_request_comment` with \
-             `replyTo`). A thread that can't be changed doesn't stop the others; the error says which were. At most 2,000 threads, and 2,000 comments in each, are read. Listing asks nothing; changing someone else's pull request asks the user first.",
+             `replyTo`). A thread that can't be changed doesn't stop the others; the error says which were. At most 2,000 threads, and 2,000 comments in each, are read on GitHub; on GitLab, the first 1,000 discussions, general comments included. `truncated` says some were left out. Listing asks nothing; changing someone else's pull request asks the user first.",
         )
     }
 
@@ -512,8 +515,27 @@ impl Action for ChangeRequestThreads {
                 // GitHub resolves a thread by id on any pull request, so the approval (asked for this one) holds
                 // only for its own threads (PDT-915).
                 let own = h.call(move |f, r| f.review_threads(r, n)).await?;
-                if let Some(id) = changes.iter().flat_map(|(ids, _)| ids).find(|id| !own.iter().any(|t| &t.id == *id)) {
-                    return Err(format!("#{n} has no review thread {id}: name one from its list"));
+                for id in changes.iter().flat_map(|(ids, _)| ids) {
+                    if own.threads.iter().any(|t| &t.id == id) {
+                        continue;
+                    }
+                    // One past the list read is asked about directly, where the forge can (PDT-968).
+                    let tid = id.clone();
+                    let found = if own.truncated {
+                        h.call(move |f, r| f.has_review_thread(r, n, &tid)).await?
+                    } else {
+                        Some(false)
+                    };
+                    match found {
+                        Some(true) => {}
+                        Some(false) => return Err(format!("#{n} has no review thread {id}: name one from its list")),
+                        None => {
+                            return Err(format!(
+                                "#{n} has more review threads than are read, and {id} isn't among them: it can't be \
+                                 checked to be this pull request's"
+                            ));
+                        }
+                    }
                 }
             }
             // Each thread on its own: one that fails doesn't stop the rest, and the answer says which did what
@@ -533,7 +555,8 @@ impl Action for ChangeRequestThreads {
                 let done = if done.is_empty() { String::new() } else { format!("; {}", done.join(", ")) };
                 return Err(format!("#{n}: {}{done}", failed.join("; ")));
             }
-            let threads = h.call(move |f, r| f.review_threads(r, n)).await?;
+            let all = h.call(move |f, r| f.review_threads(r, n)).await?;
+            let (threads, truncated) = (all.threads, all.truncated);
             // As `change_request_view` (PDT-202, PDT-415): outsiders' comments left out, bots' fenced.
             let fence = pdt_core::fence::Fence::random();
             let mut left_out = 0u32;
@@ -563,7 +586,7 @@ impl Action for ChangeRequestThreads {
                         .collect(),
                 })
                 .collect();
-            Ok(ThreadsOutput { number: n, threads, left_out, outside_text: fence.note() })
+            Ok(ThreadsOutput { number: n, threads, truncated, left_out, outside_text: fence.note() })
         })
     }
 }

@@ -97,13 +97,15 @@ pub const CONNECT_TIMEOUT: std::time::Duration = pdt_core::outbound::CONNECT_TIM
 
 /// The HTTP client of workflows' nodes, the sensors and MCP servers. It bounds connecting only: MCP keeps streams open
 /// for as long as a server lives, so each caller bounds its own requests (nodes by the step timeout, sensors by
-/// `AppState::sensor_timeout`).
+/// `AppState::sensor_timeout`). Neither client sends a `Referer`: on a redirect it would carry the first URL, query
+/// and all, to the next host (PDT-942).
 pub fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
         reqwest::Client::builder()
             .user_agent(pdt_core::brand::user_agent("workflows"))
             .connect_timeout(CONNECT_TIMEOUT)
+            .referer(false)
             .build()
             .expect("an HTTP client")
     })
@@ -119,6 +121,7 @@ pub fn keyed_client() -> &'static reqwest::Client {
         reqwest::Client::builder()
             .user_agent(pdt_core::brand::user_agent("workflows"))
             .connect_timeout(CONNECT_TIMEOUT)
+            .referer(false)
             .redirect(reqwest::redirect::Policy::custom(|attempt| {
                 if attempt.previous().len() >= 10 {
                     return attempt.error("too many redirects");
@@ -175,6 +178,13 @@ fn os_error(e: &(dyn std::error::Error + 'static)) -> Option<i32> {
         cause = c.source();
     }
     None
+}
+
+/// Whether a node's written config names a secret anywhere (`{{secret.*}}` or `{"$secret": …}`): its request then
+/// carries a key wherever it went, so it follows no redirect to another origin.
+fn names_a_secret(config: &Value) -> bool {
+    let named = pdt_core::secret::names_in(config);
+    !named.templates.is_empty() || !named.refs.is_empty()
 }
 
 /// Adds a connection's secret to a request, the way its config says.
@@ -413,10 +423,11 @@ impl NodeKind for Http {
             }
             let method =
                 reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| format!("{method} is not a method"))?;
-            // The secret only goes to the connection's own address, and a request with a key (the connection's, or
-            // a header, which may hold a `{{secret.*}}`) follows no redirect to another one.
+            // The secret only goes to the connection's own address, and a request with a key (the connection's, a
+            // header, or a secret its written config names anywhere: the URL, query or body, PDT-942) follows no
+            // redirect to another one.
             let secret = conn.as_ref().filter(|(conn, s)| s.is_some() && under(&conn.url, &url));
-            let keyed = secret.is_some() || !c.headers.is_empty();
+            let keyed = secret.is_some() || !c.headers.is_empty() || names_a_secret(&cx.node.config);
             let mut req = if keyed { keyed_client() } else { client() }.request(method.clone(), &url);
             if let Some((conn, secret)) = secret {
                 req = authorize(req, conn, secret.as_deref())?;
@@ -506,6 +517,14 @@ mod tests {
         assert!(under("http://h/", "http://h?x=1"));
         assert!(!under("http://h", "http://h.evil.com/x"));
         assert!(!under("", "http://h"));
+    }
+
+    #[test]
+    fn a_secret_anywhere_in_the_config_makes_the_request_keyed() {
+        assert!(names_a_secret(&json!({"url": "https://h/hook/{{secret.HOOK}}"})));
+        assert!(names_a_secret(&json!({"url": "https://h", "query": {"key": {"$secret": "API"}}})));
+        assert!(names_a_secret(&json!({"url": "https://h", "body": {"token": "{{secret.T}}"}})));
+        assert!(!names_a_secret(&json!({"url": "https://h/{{trigger.path}}", "body": {"a": 1}})));
     }
 
     #[test]
