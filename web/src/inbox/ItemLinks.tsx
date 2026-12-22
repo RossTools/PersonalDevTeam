@@ -21,10 +21,9 @@ export interface ItemLink {
   onClick: () => void;
 }
 
-const link = 'h-6 gap-1.5 px-2 text-xs font-normal text-muted-foreground hover:text-foreground';
-
+/** A quiet `sm` button: 24px (44px on touch), its text muted until hovered. */
 function LinkButton({ children, onClick, title, 'aria-label': ariaLabel }: { children: ReactNode; onClick: () => void; title?: string; 'aria-label'?: string }) {
-  return <Button size="sm" variant="secondary" className={link} title={title} aria-label={ariaLabel} onClick={onClick}>{children}</Button>;
+  return <Button size="sm" variant="secondary" className="gap-1.5 font-normal text-muted-foreground hover:text-foreground" title={title} aria-label={ariaLabel} onClick={onClick}>{children}</Button>;
 }
 
 /**

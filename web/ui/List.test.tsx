@@ -57,6 +57,23 @@ describe('List and ListRow', () => {
     expect(screen.getByRole('row', { name: 'Alpha' })).not.toHaveAttribute('data-current');
   });
 
+  it('lays rows out as a grid of cards: Right moves to the next one, Tab reaches a control inside', async () => {
+    render(
+      <List aria-label="Plugins" layout="grid">
+        <ListRow id="a" title="Alpha" trailing={<button type="button">Use Alpha</button>} />
+        <ListRow id="b" title="Beta" />
+      </List>,
+    );
+    expect(screen.getByRole('grid', { name: 'Plugins' }).className).toContain('grid');
+    await userEvent.tab();
+    expect(screen.getByRole('row', { name: 'Alpha' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowRight}');
+    expect(screen.getByRole('row', { name: 'Beta' })).toHaveFocus();
+    await userEvent.keyboard('{ArrowLeft}');
+    await userEvent.tab();
+    expect(screen.getByRole('button', { name: 'Use Alpha' })).toHaveFocus();
+  });
+
   it('fires onAction on click and on Enter', async () => {
     const onAction = vi.fn();
     render(<Three onAction={onAction} />);

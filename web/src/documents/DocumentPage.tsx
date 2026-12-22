@@ -1,7 +1,7 @@
 import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus } from 'lucide-react';
-import { Button, Chip, Dialog, download, EmptyState, Link, MenuButton, RelativeTime, Skeleton, toast, useConfirm, type MenuEntry } from '@ui';
+import { Button, Chip, Dialog, download, Link, MenuButton, RelativeTime, Skeleton, toast, useConfirm, type MenuEntry } from '@ui';
 import { api } from '../api/client';
 import type { Document } from '../api/gen/Document';
 import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
@@ -23,6 +23,7 @@ import { DocumentComments, headingsOf } from './DocumentComments';
 import { KIND_LABEL, documentKeys, invalidateDocuments, providerLabel, useDocument, useDocumentContent, useDocumentProviders } from './queries';
 import { useProjects } from '../projects/queries';
 import { LoadError } from '../common/QueryStatus';
+import { EmptyPane } from '../common/EmptyPane';
 
 /** The ids of the tickets a document is linked to (their conversations are where it can open beside). */
 const linkedTickets = (d: Document | null | undefined) => d?.tickets.map((t) => t.id) ?? [];
@@ -105,7 +106,7 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
 
   if (doc.isPending) return <Skeleton lines={8} className="p-4" />;
   if (doc.error) return <LoadError what="The document" error={doc.error} className="m-4" />;
-  if (!d) return <EmptyState className="mt-16 border-0">This document is gone.</EmptyState>;
+  if (!d) return <EmptyPane>This document is gone.</EmptyPane>;
 
   // Unlinked at once, with Undo on its toast: it links the same project or ticket again.
   const unlink = (to: DocumentLinkInput, name: string) => void runAction(async () => {
