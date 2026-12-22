@@ -88,7 +88,7 @@ export function Why({ children }: { children: ReactNode }) {
   );
 }
 
-function ActionButton({ a, enter }: { a: ItemAction; enter: boolean }) {
+export function ActionButton({ a, enter }: { a: ItemAction; enter: boolean }) {
   const key = a.kbd ?? (a.primary && enter ? '↵' : null);
   return (
     <Button

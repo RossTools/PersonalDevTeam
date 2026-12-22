@@ -26,4 +26,8 @@ proposal?: ProposalAnswer,
  * A batch call's Allow (the PM's `inbox_decide`, PDT-475): the rows the user left ticked (0-based); every row
  * when absent.
  */
-rows?: Array<number>, };
+rows?: Array<number>, 
+/**
+ * The user confirmed a choice that asks twice ([`check_confirmed`], PDT-962).
+ */
+confirmed?: boolean, };

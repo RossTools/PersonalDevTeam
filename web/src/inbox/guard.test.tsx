@@ -134,7 +134,7 @@ describe('answers that act outside PDT ask for a second press', () => {
     await new Promise((r) => setTimeout(r, 350));
     expect(answers(calls)).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'Confirm request changes' }));
-    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'request_changes' }]));
+    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'request_changes', confirmed: true }]));
   });
 
   it('never approves a waiting command on Enter, and asks twice, showing the command (PDT-705)', async () => {
@@ -194,7 +194,7 @@ describe('answers that act outside PDT ask for a second press', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Close' }));
     expect(answers(calls)).toEqual([]);
     await userEvent.click(screen.getByRole('button', { name: 'Confirm close' }));
-    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'close' }]));
+    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'close', confirmed: true }]));
   });
 
   it('asks again for Always allow on a conversation’s card, not within a double-click', async () => {
@@ -242,7 +242,7 @@ describe('a gate’s recommendation', () => {
     expect(answers(calls)).toEqual([]);
     expect(screen.getByText('Press again to confirm: Reviewer recommends Close.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm approve merge' }));
-    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'approve_merge' }]));
+    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'approve_merge', confirmed: true }]));
   });
 });
 
@@ -264,7 +264,7 @@ describe('a choice that always asks again (PDT-884)', () => {
     expect(answers(calls)).toEqual([]);
     expect(await screen.findByText('Press again to confirm: Its Coder may build and test its code on this computer, as you.')).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Confirm hand to a Coder' }));
-    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'hand_to_coder' }]));
+    await waitFor(() => expect(answers(calls).map((c) => c.body)).toEqual([{ choice: 'hand_to_coder', confirmed: true }]));
   });
 });
 
