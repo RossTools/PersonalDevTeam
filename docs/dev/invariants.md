@@ -629,7 +629,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   token as if it kept a local process out, and don't weaken the real boundaries.
 - **The Host guard and owner-only checks cover every route** (pdt-api `host_guard.rs`, `identity_guard.rs`): only
   loopback hosts and the allowed hosts; remote requests carry the owner's Tailscale identity. Hooks
-  (`/api/hooks/*`) authenticate with their own secret instead. Don't add a route outside the guards.
+  (`/api/hooks/*`) authenticate with their own secret instead; their failure limit (`hooks.rs` `HookFailures`) is
+  keyed by caller (the last `X-Forwarded-For`), never by hook name, so one tailnet device can't lock out the genuine
+  sender, and a full map drops its least-refused caller rather than everyone's counts. Don't add a route outside the
+  guards.
 - **A tailnet connection closes when its caller loses access.** The owner check runs once per request, so a
   WebSocket or event stream would outlive a change of owner or remote access turned off. The identity guard ends a
   tailnet caller's `text/event-stream` body itself; a WebSocket handler takes `identity_guard::Revoke` and runs its
