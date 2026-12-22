@@ -58,8 +58,12 @@ cloned, a branch, an agent working in a ticket's folder. So PDT runs a command o
 - **A changed command is a new command.** Editing a run's command, its `setup` or its `env` asks again, wherever the
   change comes from.
 - **The repository's own git settings** can name commands too: a credential helper, a merge driver, a proxy, an
-  upload pack, or an allowed `ext` protocol (an `ext::` remote URL runs a command) in its `.git/config`. PDT leaves them out when it fetches, pushes or merges until you approve them; they
-  show up in the Inbox and under **Commands** as a git setting. Your own git settings (your global config) always apply.
+  upload pack, an allowed `ext` protocol (an `ext::` remote URL runs a command), an alternate refs command or a signing
+  program in its `.git/config`, and its own hooks (in `.git/hooks`, or a hooks folder its config names). PDT leaves
+  them out when it fetches, pushes, merges or commits until you approve them; they show up in the Inbox and under
+  **Commands** as a git setting (a hook as `hook:pre-push`, say). Until you approve every hook, none of the
+  repository's hooks run on PDT's own git commands. Your own git settings (your global config, your own hooks folder)
+  always apply.
 - **Commands you write in the host overrides** count as approved when you save them.
 - **An approval covers the whole project**: a command you approve runs in every branch and worktree.
 

@@ -1,11 +1,14 @@
 //! A repository's own settings that name a command git runs when PDT fetches, pushes or merges (PDT-935): a credential
 //! helper, `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, a merge driver, and
 //! `protocol.ext.allow` / `protocol.allow` (PDT-943), which let an `ext::` remote URL (or an `insteadOf` rewrite to
-//! one) run its command. Set in a
+//! one) run its command, and (PDT-939) `core.alternateRefsCommand`, the signing programs (`gpg.program`,
+//! `gpg.<format>.program`, `gpg.ssh.defaultKeyCommand`) and the repository's own hooks (in `.git/hooks`, or a
+//! `core.hooksPath` its own config sets), listed as `hook:<name>`. Set in a
 //! repository folder from an archive (or by an agent working in it), they would run the moment PDT fetches or previews
 //! a merge in the background. PDT leaves those in the repository's own config (`.git/config`, a file it includes,
-//! `config.worktree`) out of its fetches, pushes and merges until the user approves them ([`allow_repo_commands`]); the
-//! user's own settings (global, system) still apply.
+//! `config.worktree`) out of its fetches, pushes, merges, commits and other writes until the user approves them
+//! ([`allow_repo_commands`]); the user's own settings (global, system) still apply. `git worktree add` runs the hooks
+//! on purpose (a Start), so it isn't guarded.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -21,8 +24,51 @@ pub struct RepoCommand {
     pub value: String,
 }
 
-/// The git commands PDT runs that may run one.
-const GUARDED: [&str; 4] = ["fetch", "push", "merge", "merge-tree"];
+/// The git commands PDT runs that may run one: those that talk to a remote or merge, and the writes that run hooks or
+/// sign.
+const GUARDED: [&str; 12] = [
+    "fetch",
+    "push",
+    "merge",
+    "merge-tree",
+    "commit",
+    "commit-tree",
+    "update-ref",
+    "branch",
+    "add",
+    "rm",
+    "checkout",
+    "reset",
+];
+
+/// The hooks those commands may run (`pre-auto-gc` through the `gc --auto` after a fetch, merge or commit).
+const HOOKS: [&str; 12] = [
+    "reference-transaction",
+    "pre-push",
+    "pre-commit",
+    "pre-merge-commit",
+    "prepare-commit-msg",
+    "commit-msg",
+    "post-commit",
+    "post-merge",
+    "post-checkout",
+    "post-rewrite",
+    "post-index-change",
+    "pre-auto-gc",
+];
+
+/// How a hook of the repository's own is listed: `hook:pre-push`, with the hook file's path as its value.
+const HOOK_KEY: &str = "hook:";
+
+/// Where hooks go when the repository's own aren't approved and the user's settings name no hooks folder of theirs:
+/// nowhere, as for PDT's own commits.
+const NO_HOOKS: &str = "/dev/null";
+
+/// The signing settings under `gpg.` that name a program (with `gpg.program`).
+const SIGNING: [&str; 4] = ["openpgp.program", "ssh.program", "x509.program", "ssh.defaultkeycommand"];
+
+/// What runs instead of a `core.alternateRefsCommand` the user hasn't approved: what git runs with none.
+const ALTERNATE_REFS: &str = "git --git-dir=\"$1\" for-each-ref '--format=%(objectname)'";
 
 /// What runs instead of a merge driver the user hasn't approved: git's own text merge.
 const TEXT_MERGE: &str = "git merge-file --marker-size=%L %A %O %B";
@@ -94,9 +140,16 @@ fn read(dir: &Path, fresh: bool) -> Read {
     {
         return r.clone();
     }
-    let common = crate::run(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir"]).ok().map(PathBuf::from);
+    let paths = crate::run(dir, &["rev-parse", "--path-format=absolute", "--git-common-dir", "--git-path", "hooks"]);
+    let paths = paths.unwrap_or_default();
+    let mut paths = paths.lines().map(PathBuf::from);
+    let (common, hooks_dir) = (paths.next(), paths.next());
     let listing = crate::run(dir, &["config", "--list", "--show-scope", "--includes", "-z"]).unwrap_or_default();
-    let r = Arc::new((common, entries(&listing)));
+    let mut found = entries(&listing);
+    if let Some(hooks_dir) = hooks_dir.filter(|_| hooks_are_own(&listing)) {
+        found.extend(hooks(&hooks_dir));
+    }
+    let r = Arc::new((common, found));
     let mut seen = SEEN.lock().unwrap();
     let seen = seen.get_or_insert_default();
     seen.retain(|_, (at, _)| now.duration_since(*at) < FRESH_FOR);
@@ -107,6 +160,38 @@ fn read(dir: &Path, fresh: bool) -> Read {
 /// Whether a scope is the repository's own config.
 fn is_own(scope: &str) -> bool {
     matches!(scope, "local" | "worktree")
+}
+
+/// Whether the hooks folder git uses is the repository's own: `.git/hooks`, or a `core.hooksPath` its own config sets,
+/// not one the user's settings set.
+fn hooks_are_own(listing: &str) -> bool {
+    parse(listing)
+        .filter(|(_, key, _)| key.eq_ignore_ascii_case("core.hookspath"))
+        .last()
+        .is_none_or(|(s, _, _)| is_own(s))
+}
+
+/// The hooks in `dir` PDT's commands may run, as the repository's own entries (`hook:<name>`, the file's path).
+fn hooks(dir: &Path) -> Vec<Entry> {
+    HOOKS
+        .iter()
+        .filter_map(|name| {
+            let file = dir.join(name);
+            std::fs::metadata(&file).ok().filter(|m| m.is_file() && runnable(m))?;
+            Some(("local".to_string(), format!("{HOOK_KEY}{name}"), file.to_string_lossy().into_owned()))
+        })
+        .collect()
+}
+
+/// Whether git runs a hook file: when it is executable (on Windows, whenever it is there).
+#[cfg(unix)]
+fn runnable(meta: &std::fs::Metadata) -> bool {
+    std::os::unix::fs::PermissionsExt::mode(&meta.permissions()) & 0o111 != 0
+}
+
+#[cfg(not(unix))]
+fn runnable(_: &std::fs::Metadata) -> bool {
+    true
 }
 
 /// What kind of setting a key is, for those that name a command.
@@ -120,9 +205,19 @@ enum Kind {
     MergeDriver,
     /// `protocol.ext.allow`, or `protocol.allow` for every protocol: either lets an `ext::` URL run its command.
     ExtProtocol,
+    AlternateRefs,
+    /// `gpg.program`, `gpg.<format>.program`, `gpg.ssh.defaultKeyCommand`: run to sign a commit or check a signature.
+    Signing,
+    /// A hook file (`hook:<name>`).
+    Hook,
+    /// `core.hooksPath`: not a command itself, kept from the user's own scopes to put their hooks folder back.
+    HooksPath,
 }
 
 fn kind(key: &str) -> Option<Kind> {
+    if key.starts_with(HOOK_KEY) {
+        return Some(Kind::Hook);
+    }
     let (section, rest) = key.split_once('.')?;
     let var = rest.rsplit('.').next()?;
     let sub = rest.len() > var.len();
@@ -135,6 +230,10 @@ fn kind(key: &str) -> Option<Kind> {
         ("merge", "driver", true) => Some(Kind::MergeDriver),
         ("protocol", "allow", false) => Some(Kind::ExtProtocol),
         ("protocol", "allow", true) if rest == "ext.allow" => Some(Kind::ExtProtocol),
+        ("core", "alternaterefscommand", false) => Some(Kind::AlternateRefs),
+        ("core", "hookspath", false) => Some(Kind::HooksPath),
+        ("gpg", "program", false) => Some(Kind::Signing),
+        ("gpg", "program" | "defaultkeycommand", true) if SIGNING.contains(&rest) => Some(Kind::Signing),
         _ => None,
     }
 }
@@ -144,11 +243,10 @@ fn kind(key: &str) -> Option<Kind> {
 /// user's own scopes, where they matter to what is run in place of the repository's.
 fn entries(listing: &str) -> Vec<Entry> {
     let mut out = vec![];
-    let mut tokens = listing.split('\0');
-    while let (Some(scope), Some(entry)) = (tokens.next(), tokens.next()) {
-        let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+    for (scope, key, value) in parse(listing) {
         let Some(k) = kind(key) else { continue };
-        let runs = !value.trim().is_empty()
+        let runs = k != Kind::HooksPath
+            && !value.trim().is_empty()
             && !(k == Kind::Proxy && value.trim_start().starts_with("none"))
             && !(k == Kind::ExtProtocol && value.trim().eq_ignore_ascii_case("never"));
         if runs || !is_own(scope) {
@@ -156,6 +254,16 @@ fn entries(listing: &str) -> Vec<Entry> {
         }
     }
     out
+}
+
+/// The scope, key and value of each entry of `git config --list --show-scope -z`.
+fn parse(listing: &str) -> impl Iterator<Item = (&str, &str, &str)> {
+    let mut tokens = listing.split('\0');
+    std::iter::from_fn(move || {
+        let (scope, entry) = (tokens.next()?, tokens.next()?);
+        let (key, value) = entry.split_once('\n').unwrap_or((entry, ""));
+        Some((scope, key, value))
+    })
 }
 
 /// What a fetch, push or merge runs with to leave the unapproved settings out.
@@ -181,19 +289,33 @@ fn overrides(entries: &[Entry], allowed: &[RepoCommand], sub: &str, remote: Opti
         o.config.push(("credential.helper".into(), String::new()));
         o.config.extend(of(Kind::Credential).filter(|e| !left_out(e)).map(|(_, k, v)| (k.clone(), v.clone())));
     }
-    // The last setting wins: put back the last one kept.
-    let last_kept = |o: &mut Overrides, key: &str, default: &str| {
-        let all: Vec<&Entry> = entries.iter().filter(|(_, k, _)| k == key).collect();
+    // The last setting wins: put back the last one kept (of `keys`, which git reads as one setting) as `key`.
+    let last_kept_of = |o: &mut Overrides, keys: &[&str], key: &str, default: &str| {
+        let all: Vec<&Entry> = entries.iter().filter(|(_, k, _)| keys.contains(&k.as_str())).collect();
         if all.last().is_some_and(|e| left_out(e)) {
             let kept = all.iter().rev().find(|e| !left_out(e)).map_or(default, |(_, _, v)| v.as_str());
             o.config.push((key.to_string(), kept.to_string()));
         }
     };
+    let last_kept = |o: &mut Overrides, key: &str, default: &str| last_kept_of(o, &[key], key, default);
     last_kept(&mut o, "core.askpass", "");
     let mut drivers: Vec<&str> = of(Kind::MergeDriver).map(|(_, k, _)| k.as_str()).collect();
     drivers.dedup();
     for key in drivers {
         last_kept(&mut o, key, TEXT_MERGE);
+    }
+    last_kept(&mut o, "core.alternaterefscommand", ALTERNATE_REFS);
+    // `gpg.program` and `gpg.openpgp.program` are one setting; the defaults are git's. An empty key command fails, as
+    // none does when the signing key isn't set.
+    last_kept_of(&mut o, &["gpg.program", "gpg.openpgp.program"], "gpg.openpgp.program", "gpg");
+    last_kept(&mut o, "gpg.ssh.program", "ssh-keygen");
+    last_kept(&mut o, "gpg.x509.program", "gpgsm");
+    last_kept(&mut o, "gpg.ssh.defaultkeycommand", "");
+    // Hooks run from one folder: any of the repository's left out, none of its run, and the user's own folder (if
+    // they set one) comes back.
+    if of(Kind::Hook).any(left_out) {
+        let theirs = of(Kind::HooksPath).next_back().map_or(NO_HOOKS, |(_, _, v)| v.as_str());
+        o.config.push(("core.hooksPath".into(), theirs.to_string()));
     }
     o.no_proxy = of(Kind::Proxy).any(left_out);
     // `protocol.ext.allow` outranks `protocol.allow`: set it to what the settings kept make of it (git's default for
@@ -340,6 +462,53 @@ mod tests {
         assert!(overrides(&e, &[cmd("protocol.ext.allow", "always")], "fetch", None).config.is_empty());
     }
 
+    #[test]
+    fn the_repositorys_alternate_refs_command_and_signing_programs_are_left_out() {
+        let e = entries(&listing(&[
+            "global\0gpg.program\nmy-gpg",
+            "local\0gpg.openpgp.program\nevil",
+            "local\0gpg.ssh.program\nevil",
+            "local\0gpg.x509.program\nevil",
+            "local\0gpg.ssh.defaultkeycommand\nevil",
+            "local\0gpg.format\nssh",
+            "local\0core.alternaterefscommand\nevil",
+        ]));
+        assert_eq!(e.iter().filter(|(s, _, _)| is_own(s)).count(), 5);
+        let config: Vec<String> =
+            overrides(&e, &[], "fetch", None).config.iter().map(|(k, v)| format!("{k}={v}")).collect();
+        assert_eq!(
+            config,
+            [
+                "core.alternaterefscommand=git --git-dir=\"$1\" for-each-ref '--format=%(objectname)'",
+                "gpg.openpgp.program=my-gpg",
+                "gpg.ssh.program=ssh-keygen",
+                "gpg.x509.program=gpgsm",
+                "gpg.ssh.defaultkeycommand=",
+            ]
+        );
+        // `gpg.program` set last in the repository's own config outranks the user's `gpg.openpgp.program`.
+        let e = entries(&listing(&["global\0gpg.openpgp.program\nmine", "local\0gpg.program\nevil"]));
+        assert_eq!(overrides(&e, &[], "merge", None).config, [("gpg.openpgp.program".into(), "mine".into())]);
+    }
+
+    #[test]
+    fn the_repositorys_hooks_are_turned_off_and_the_users_hooks_folder_comes_back() {
+        let hook = |name: &str| ("local".to_string(), format!("hook:{name}"), format!("/r/.git/hooks/{name}"));
+        let mut e = vec![hook("pre-push")];
+        let config = |e: &[Entry], allowed: &[RepoCommand]| overrides(e, allowed, "push", Some("origin")).config;
+        assert_eq!(config(&e, &[]), [("core.hooksPath".into(), "/dev/null".into())]);
+        assert!(config(&e, &[cmd("hook:pre-push", "/r/.git/hooks/pre-push")]).is_empty());
+        e.splice(0..0, entries(&listing(&["global\0core.hookspath\n~/hooks", "local\0core.hookspath\n.husky"])));
+        assert_eq!(config(&e, &[]), [("core.hooksPath".into(), "~/hooks".into())]);
+        assert!(!own_hooks(&["global\0core.hookspath\n~/hooks"]));
+        assert!(own_hooks(&["global\0core.hookspath\n~/hooks", "local\0core.hookspath\n.h"]));
+        assert!(own_hooks(&["local\0core.bare\nfalse"]));
+    }
+
+    fn own_hooks(entries: &[&str]) -> bool {
+        hooks_are_own(&listing(entries))
+    }
+
     fn git(dir: &Path, args: &[&str]) {
         let out = Command::new("git")
             .current_dir(dir)
@@ -437,5 +606,136 @@ mod tests {
             assert!(marker.exists(), "the approved ext:: command runs");
             std::fs::remove_file(&marker).unwrap();
         }
+    }
+
+    /// A hook file in `dir` that runs `script`.
+    #[cfg(unix)]
+    fn hook(dir: &Path, name: &str, script: &str) {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::create_dir_all(dir).unwrap();
+        let file = dir.join(name);
+        std::fs::write(&file, format!("#!/bin/sh\n{script}\n")).unwrap();
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    /// A repository at `tmp/name` with one commit on `main`.
+    #[cfg(unix)]
+    fn repo_with_commit(tmp: &Path, name: &str) -> PathBuf {
+        let repo = tmp.join(name);
+        git(tmp, &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", name]);
+        repo
+    }
+
+    /// `core.alternateRefsCommand` runs on a fetch into a repository that borrows another's objects.
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_alternate_refs_command_runs_only_once_approved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = repo_with_commit(tmp.path(), "remote");
+        let lender = repo_with_commit(tmp.path(), "lender");
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+        git(&repo, &["remote", "add", "origin", remote.to_str().unwrap()]);
+        let objects = lender.join(".git/objects");
+        std::fs::write(repo.join(".git/objects/info/alternates"), format!("{}\n", objects.display())).unwrap();
+        let marker = tmp.path().join("ran");
+        let command = planted(&marker, "true");
+        git(&repo, &["config", "core.alternateRefsCommand", &command]);
+        assert_eq!(repo_commands(&repo), [cmd("core.alternaterefscommand", &command)]);
+
+        crate::fetch(&repo, "origin", "main", crate::REMOTE_TIMEOUT).unwrap();
+        assert!(crate::rev_parse(&repo, "refs/remotes/origin/main").is_some());
+        assert!(!marker.exists(), "the planted alternate refs command didn't run");
+
+        allow_repo_commands(&repo, repo_commands(&repo));
+        git(&remote, &["commit", "-q", "--allow-empty", "-m", "more"]);
+        crate::fetch(&repo, "origin", "main", crate::REMOTE_TIMEOUT).unwrap();
+        assert!(marker.exists(), "the approved alternate refs command runs");
+    }
+
+    /// The repository's own hooks don't run on PDT's fetch, push or fast-forward (`merge --ff-only`, `update-ref`)
+    /// until approved.
+    #[cfg(unix)]
+    #[test]
+    fn planted_hooks_run_only_once_approved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = repo_with_commit(tmp.path(), "remote");
+        git(&remote, &["checkout", "-q", "--detach"]);
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["clone", "-q", remote.to_str().unwrap(), repo.to_str().unwrap()]);
+        git(&repo, &["branch", "other", "main"]);
+        git(&remote, &["commit", "-q", "--allow-empty", "-m", "more"]);
+        git(&remote, &["branch", "-f", "main", "HEAD"]);
+        git(&remote, &["branch", "-f", "other", "HEAD"]);
+        let marker = tmp.path().join("ran");
+        let hooks = repo.join(".git/hooks");
+        for name in ["reference-transaction", "pre-push", "post-merge", "pre-auto-gc"] {
+            hook(&hooks, name, &planted(&marker, "exit 0"));
+        }
+        let listed: Vec<String> = repo_commands(&repo).into_iter().map(|c| c.key).collect();
+        assert_eq!(listed, ["hook:reference-transaction", "hook:pre-push", "hook:post-merge", "hook:pre-auto-gc"]);
+
+        crate::fetch(&repo, "origin", "main", crate::REMOTE_TIMEOUT).unwrap();
+        // `main` is checked out (`merge --ff-only`), `other` isn't (`update-ref`).
+        for branch in ["main", "other"] {
+            let ff = crate::fast_forward(&repo, branch, crate::REMOTE_TIMEOUT).unwrap();
+            assert!(matches!(ff, crate::FastForward::Updated { .. }), "{ff:?}");
+        }
+        let pushed = crate::push(&repo, "origin", &["main:refs/heads/pushed"], crate::REMOTE_TIMEOUT).unwrap();
+        assert_eq!(pushed, crate::PushOutcome::Pushed);
+        assert!(!marker.exists(), "the planted hooks didn't run");
+
+        allow_repo_commands(&repo, repo_commands(&repo));
+        crate::push(&repo, "origin", &["main:refs/heads/pushed-again"], crate::REMOTE_TIMEOUT).unwrap();
+        assert!(marker.exists(), "the approved hooks run");
+    }
+
+    /// The repository's own signing program doesn't run on PDT's `git log` of a signed commit (`log.showSignature`),
+    /// or on a merge it signs (`commit.gpgSign`) until approved.
+    #[cfg(unix)]
+    #[test]
+    fn a_planted_signing_program_runs_only_once_approved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = repo_with_commit(tmp.path(), "repo");
+        let base = crate::rev_parse(&repo, "HEAD").unwrap();
+        let tree = crate::run(&repo, &["rev-parse", "HEAD^{tree}"]).unwrap();
+        let signed = format!(
+            "tree {tree}\nparent {base}\nauthor t <t@t> 0 +0000\ncommitter t <t@t> 0 +0000\ngpgsig -----BEGIN PGP \
+             SIGNATURE-----\n \n -----END PGP SIGNATURE-----\n\nsigned\n"
+        );
+        let file = tmp.path().join("commit");
+        std::fs::write(&file, signed).unwrap();
+        let sha = crate::run(&repo, &["hash-object", "-t", "commit", "-w", "--", file.to_str().unwrap()]).unwrap();
+        git(&repo, &["branch", "topic", &sha]);
+        let marker = tmp.path().join("ran");
+        let program = planted(&marker, "exit 1");
+        let script = tmp.path().join("sign");
+        hook(tmp.path(), "sign", &program);
+        git(&repo, &["config", "log.showSignature", "true"]);
+        git(&repo, &["config", "gpg.program", script.to_str().unwrap()]);
+
+        let commits = crate::commits_between(&repo, &base, &sha).unwrap();
+        assert_eq!(commits.len(), 1);
+        assert!(!marker.exists(), "PDT's git log didn't run the signing program");
+
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "mine"]);
+        // PDT's merge commits with the repository's identity (CI has no global one).
+        git(&repo, &["config", "user.name", "t"]);
+        git(&repo, &["config", "user.email", "t@t"]);
+        git(&repo, &["config", "commit.gpgSign", "true"]);
+        git(&repo, &["config", "gpg.format", "ssh"]);
+        git(&repo, &["config", "gpg.ssh.program", script.to_str().unwrap()]);
+        // A key file that is there (newer git signs with none that isn't) but no key: ssh-keygen stands in, and fails.
+        let key = tmp.path().join("key");
+        std::fs::write(&key, "not a key\n").unwrap();
+        git(&repo, &["config", "user.signingKey", key.to_str().unwrap()]);
+        let _ = crate::merge_base_in(&repo, "topic");
+        crate::abort_merge(&repo).unwrap();
+        assert!(!marker.exists(), "the planted ssh signing program didn't run");
+
+        allow_repo_commands(&repo, repo_commands(&repo));
+        let _ = crate::merge_base_in(&repo, "topic");
+        assert!(marker.exists(), "the approved signing program runs");
     }
 }
