@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery, stubApi } from '../test-utils';
 import type { McpServerView } from '../api/gen/McpServerView';
-import { McpServersPage, audience, pairsOf, pairsValue, signInUrlOk } from './McpServersPage';
+import { McpServersPage, accessProblem, accessSummary, audience, oneProjectRule, pairsOf, pairsValue, signInUrlOk } from './McpServersPage';
 
 const access = { enabled: true, pm: true, tickets: true, personas: [], user: true, projects: [], offIn: [], tools: { default: 'ask' as const, overrides: {} } };
 
@@ -98,5 +98,77 @@ describe('MCP servers', () => {
     expect(pairsValue(pairs)).toEqual({ A: 'x', B: { $secret: 'KEY' }, C: { $secret: 'OTHER' } });
     expect(audience({ ...access, enabled: false })).toBe('Workflows only');
     expect(audience({ ...access, pm: false, user: false, projects: ['p'] })).toBe('For ticket agents in 1 project');
+  });
+
+  it('sets who gets a server in one Access section, with one project rule', async () => {
+    const calls = stubApi({
+      ...base,
+      'GET /api/projects': [{ id: 'p1', name: 'Sample App', kind: 'repo' }, { id: 'p2', name: 'Sample Library', kind: 'repo' }],
+      'GET /api/mcp-servers': { servers: [], onlyPdt: false },
+      'POST /api/connections': slack.connection,
+    });
+    renderWithQuery(<McpServersPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Add server' }));
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Notes');
+    expect(within(dialog).getByRole('textbox', { name: 'Program' })).toHaveAttribute('placeholder', 'e.g. npx');
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Program' }), 'notes-mcp');
+    await userEvent.click(within(dialog).getByRole('button', { name: /Access/ }));
+    expect(within(dialog).getByText('Every agent · all projects · Ask')).toBeInTheDocument();
+
+    // The three kinds of agent show only under Choose….
+    expect(within(dialog).queryByRole('checkbox', { name: 'The PM' })).toBeNull();
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Choose…' }));
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'The PM' }));
+
+    // Only, with nothing picked, can't be saved: it would mean every project.
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'Only' }));
+    expect(within(dialog).getByText(/Pick at least one project/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Sample App' }));
+    // All except keeps the picked projects, as the projects turned off.
+    await userEvent.click(within(dialog).getByRole('radio', { name: 'All except' }));
+    expect(within(dialog).getByRole('checkbox', { name: 'Sample App' })).toBeChecked();
+    expect(within(dialog).getByText('Ticket agents, your sessions · all projects but 1 project · Ask')).toBeInTheDocument();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'POST')).toBe(true));
+    const agents = (calls.find((c) => c.method === 'POST')!.body as { config: { agents: typeof access } }).config.agents;
+    expect(agents).toMatchObject({ enabled: true, pm: false, tickets: true, user: true, projects: [], offIn: ['p1'] });
+  });
+
+  it('sums up access, and keeps one project rule', () => {
+    expect(accessSummary({ ...access, enabled: false })).toBe('Workflows only · Ask');
+    expect(accessSummary({ ...access, projects: ['a', 'b'], personas: ['coder'], tools: { default: 'allow', overrides: {} } }))
+      .toBe('Every agent · only 2 projects · 1 persona · Allow');
+    expect(oneProjectRule({ ...access, projects: ['a', 'b'], offIn: ['b', 'c'] })).toMatchObject({ projects: ['a'], offIn: [] });
+    expect(accessProblem({ ...access }, { who: 'every', where: 'only', personas: 'any' })).toMatch(/project/);
+    expect(accessProblem({ ...access, enabled: false }, { who: 'workflows', where: 'only', personas: 'only' })).toBeNull();
+  });
+
+  it('opens a server whose two project lists left no project open as an empty Only, so it never widens', async () => {
+    const closed = { ...slack, access: { ...access, projects: ['p1'], offIn: ['p1'] } };
+    const calls = stubApi({
+      ...base,
+      'GET /api/projects': [{ id: 'p1', name: 'Sample App', kind: 'repo' }, { id: 'p2', name: 'Sample Library', kind: 'repo' }],
+      'GET /api/mcp-servers': { servers: [closed], onlyPdt: false },
+      'PATCH /api/connections/c1': slack.connection,
+    });
+    renderWithQuery(<McpServersPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Pick at least one project/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('button', { name: /Access/ }));
+    expect(within(dialog).getByRole('radio', { name: 'Only' })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Sample Library' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    const agents = (calls.find((c) => c.method === 'PATCH')!.body as { config: { agents: typeof access } }).config.agents;
+    expect(agents).toMatchObject({ projects: ['p2'], offIn: [] });
+  });
+
+  it('blocks Choose… with no kind of agent ticked', () => {
+    expect(accessProblem({ ...access, pm: false, tickets: false, user: false }, { who: 'choose', where: 'all', personas: 'any' })).toMatch(/kind of agent/);
+    expect(accessProblem({ ...access, pm: false }, { who: 'choose', where: 'all', personas: 'any' })).toBeNull();
   });
 });
