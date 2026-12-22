@@ -607,6 +607,38 @@ pub struct StartResult {
     pub attempt: AttemptSummary,
     /// The agent session working on it; none for a start with `noSession`.
     pub session: Option<Session>,
+    /// Start couldn't fetch the base branch first, so the branch begins where the base was in the checkout.
+    #[serde(default)]
+    pub fetch_failed: Option<FetchFailed>,
+}
+
+/// Start couldn't fetch the base branch before branching from it (offline, a key or credential git couldn't use
+/// without asking): the branch begins from the base as the checkout last fetched it, which may be behind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FetchFailed {
+    /// The base branch it couldn't fetch.
+    pub base: String,
+    /// What git said, shortened ([`short_git_error`]).
+    pub error: String,
+    /// Some of the repository's own git settings (a credential helper, say) wait on the user's approval in the
+    /// Inbox: fetches leave them out until then, which may be why this one failed.
+    pub settings_waiting: bool,
+}
+
+/// The longest [`FetchFailed::error`], in characters.
+pub const MAX_GIT_ERROR: usize = 300;
+
+/// What git said on one line: its non-blank lines joined, cut to [`MAX_GIT_ERROR`] characters.
+pub fn short_git_error(stderr: &str) -> String {
+    let line = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join(" ");
+    if line.chars().count() <= MAX_GIT_ERROR {
+        return line;
+    }
+    let mut cut: String = line.chars().take(MAX_GIT_ERROR - 1).collect();
+    cut.push('…');
+    cut
 }
 
 /// The ticket title, within the session title limit (the sidebar and tabs show the ticket key and the agent's icon
@@ -625,6 +657,20 @@ pub fn started_session_title(ticket_title: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_git_error_is_one_short_line() {
+        let e = "fatal: could not read Username for 'https://github.com':\n\n  terminal prompts disabled\n";
+        assert_eq!(
+            short_git_error(e),
+            "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+        );
+        let long = "é".repeat(MAX_GIT_ERROR + 10);
+        let cut = short_git_error(&long);
+        assert_eq!(cut.chars().count(), MAX_GIT_ERROR);
+        assert!(cut.ends_with('…'));
+        assert_eq!(short_git_error(" \n "), "");
+    }
 
     #[test]
     fn an_attempt_agent_is_a_conversation_unless_asked_and_checks_its_size() {

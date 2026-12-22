@@ -8,6 +8,7 @@ import {
 } from '@ui';
 import { api } from '../api/client';
 import type { AgentBy } from '../api/gen/AgentBy';
+import type { FetchFailed } from '../api/gen/FetchFailed';
 import type { LinkedTicket } from '../api/gen/LinkedTicket';
 import type { Priority } from '../api/gen/Priority';
 import type { Ticket } from '../api/gen/Ticket';
@@ -26,7 +27,7 @@ import { useWatches, Watchers } from '../common/Watch';
 import { actionError, runAction, useAction, useFormAction } from '../common/useAction';
 import { moveTicket, patchTicket, useOpenSession, useOpenTicket } from './actions';
 import { ParentField } from './PartsSection';
-import { eventTitle, LINK_ROLE_LABEL, linkCall, linkRole, STAGES, type LinkRole, type TrackerLabel } from './model';
+import { eventTitle, fetchFailedNote, LINK_ROLE_LABEL, linkCall, linkRole, STAGES, type LinkRole, type TrackerLabel } from './model';
 import { usePluginList } from './ExternalKeys';
 import { invalidateTickets, ticketKeys, useLabels, useProjectAreas } from './queries';
 import { AreaChips, AreasEditor } from './Areas';
@@ -521,6 +522,7 @@ function outcomeBody(e: TicketEvent) {
 function toItem(e: TicketEvent, trackerLabel: TrackerLabel): TimelineItem {
   const icon = iconFor(e);
   const outcome = e.kind === 'outcome' ? outcomeBody(e) : undefined;
+  const fetchFailed = e.kind === 'started' ? (e.data as { fetchFailed?: FetchFailed } | null)?.fetchFailed : undefined;
   return {
     id: e.id,
     actor: actorOf(e),
@@ -534,6 +536,8 @@ function toItem(e: TicketEvent, trackerLabel: TrackerLabel): TimelineItem {
     ...(icon ? { icon } : {}),
     ...(e.kind === 'comment' && e.body ? { body: <Markdown>{e.body}</Markdown> } : {}),
     ...(outcome ? { body: outcome } : {}),
+    // Start couldn't fetch the base first (PDT-972).
+    ...(fetchFailed ? { body: <span className="text-sm text-muted-foreground">{fetchFailedNote(fetchFailed)}</span> } : {}),
     // What an outsider wrote, held back from the agent (PDT-202): shown here only.
     ...(e.kind === 'outside_input' && e.body
       ? {
