@@ -75,7 +75,7 @@ function InstanceRow({ project, i, onGone }: { project: Project; i: RemoteInstan
       ref={row}
       title={i.name}
       badges={<><Badge tone={state.tone}>{state.label}</Badge><span className="text-meta text-muted-foreground">v{i.version}</span></>}
-      actions={<Button size="sm" pending={removing} onClick={() => void remove()}><Trash2 aria-hidden /> Remove…</Button>}
+      actions={<Button size="sm" aria-label={`Remove ${i.name}…`} pending={removing} onClick={() => void remove()}><Trash2 aria-hidden /> Remove…</Button>}
       notice={i.problem && <Alert tone="error">{i.problem}</Alert>}
       meta={<>
         {f && <span>{OS[f.os] ?? f.os} · {f.cpus} CPUs</span>}

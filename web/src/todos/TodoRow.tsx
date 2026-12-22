@@ -178,7 +178,7 @@ export function TodoRow({ todo: t, now, group, showProject, projects, highlighte
                 ref={dueRef}
                 type="button"
                 title={when}
-                aria-label={`${when}: change`}
+                aria-label={`${due.text}${due.tone === 'overdue' ? ', overdue' : ''}, ${when}: change`}
                 onClick={() => pick(dueRef.current)}
                 className={cn(
                   'inline-flex items-center gap-1 rounded-sm outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring',
@@ -238,7 +238,7 @@ export function TodoRow({ todo: t, now, group, showProject, projects, highlighte
 
 function Meta({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
   return (
-    <span title={title} aria-label={title} className="inline-flex items-center gap-1">
+    <span role="img" title={title} aria-label={title} className="inline-flex items-center gap-1">
       {icon}
       {children}
     </span>

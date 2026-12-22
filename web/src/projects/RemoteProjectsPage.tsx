@@ -99,7 +99,7 @@ function ProjectSecrets({ r }: { r: RemoteProjectView }) {
             <li key={s.id} className="flex flex-wrap items-center gap-2">
               <code>{s.name}</code>
               <span className="text-muted-foreground">{s.lastUsedAt !== null ? <>used <RelativeTime time={s.lastUsedAt} /></> : 'not used yet'}</span>
-              <Button size="sm" pending={removing} onClick={(e) => void remove(s, e.target)}>Remove…</Button>
+              <Button size="sm" aria-label={`Remove ${s.name}…`} pending={removing} onClick={(e) => void remove(s, e.target)}>Remove…</Button>
             </li>
           ))}
         </ul>
@@ -192,10 +192,10 @@ function RemoteProjectRow({ r, onGone }: { r: RemoteProjectView; onGone: (row: E
       badges={<><span className="text-muted-foreground">· remote project of {owner}</span><Badge tone={state.tone}>{state.label}</Badge></>}
       actions={<>
         <Button size="sm" onClick={() => openExternal(r.openUrl)}><ExternalLink aria-hidden /> Open on {owner}</Button>
-        <Button size="sm" pending={pausing} onClick={() => void pause()}>
+        <Button size="sm" aria-label={`${r.link.paused ? 'Resume' : 'Pause'} ${r.project.name}`} pending={pausing} onClick={() => void pause()}>
           {r.link.paused ? <><Play aria-hidden /> Resume</> : <><Pause aria-hidden /> Pause</>}
         </Button>
-        <Button size="sm" pending={removing} onClick={() => void remove()}><Trash2 aria-hidden /> Leave…</Button>
+        <Button size="sm" aria-label={`Leave ${r.project.name}…`} pending={removing} onClick={() => void remove()}><Trash2 aria-hidden /> Leave…</Button>
       </>}
       notice={r.state === 'removed' && (
         <Alert tone="warning">{owner} removed this instance from {r.project.name}, or removed the project. Leave it to finish here.</Alert>

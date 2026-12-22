@@ -94,7 +94,7 @@ function WorktreeLine({ wt }: { wt: WorktreeStorage }) {
       badges={wt.ticket && <><TicketKey ticketKey={wt.ticket.key} /><StageBadge stage={wt.ticket.stage} /></>}
       actions={<>
         <span className="text-xs text-muted-foreground">{sizeText(wt.size, wt.missing)}</span>
-        {!wt.missing && <CleanButton id={wt.id} label="Clean" />}
+        {!wt.missing && <CleanButton id={wt.id} label="Clean" name={`Clean ${wt.branch}`} />}
         {!wt.missing && (!wt.ticket || wt.ticket.finished) && <RemoveButton wt={wt} size={wt.size} />}
       </>}
       meta={wt.ticket && <span className="min-w-0 truncate" title={wt.ticket.title}>{wt.ticket.title}</span>}

@@ -307,12 +307,15 @@ describe('phone', () => {
     await act(() => window.history.back());
     await waitFor(() => expect(screen.queryByRole('region', { name: 'Tab overview' })).not.toBeInTheDocument());
     expect(here()).toBe('/sessions/wa/ta');
+    // Focus goes to the tab shown, not the top of the page.
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Claude A/ })).toHaveFocus());
     // A tap opens a tab.
     await userEvent.click(screen.getByRole('button', { name: 'Tab overview' }));
     await userEvent.click(within(await screen.findByRole('region', { name: 'Tab overview' })).getByRole('button', { name: /Codex B/ }));
     await waitFor(() => expect(here()).toBe('/sessions/wa/tb'));
     expect(screen.queryByRole('region', { name: 'Tab overview' })).not.toBeInTheDocument();
     expect(screen.getByRole('tab', { name: /Codex B/ })).toHaveAttribute('aria-selected', 'true');
+    await waitFor(() => expect(screen.getByRole('tab', { name: /Codex B/ })).toHaveFocus());
   });
 
   it('goes up from a detail screen opened from a link, and drills into Settings from its list', async () => {

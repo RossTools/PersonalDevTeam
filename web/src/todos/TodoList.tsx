@@ -256,7 +256,7 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
         <>
         <div className="flex shrink-0 items-center gap-2 pt-3 pr-2 pb-2 pl-4">
           <h2 className="text-sm font-semibold tracking-tight">Todos</h2>
-          {openCount > 0 && <span className="text-xs text-muted-foreground tabular-nums" aria-label={`${openCount} open`}>{openCount}</span>}
+          {openCount > 0 && <span className="text-xs text-muted-foreground tabular-nums">{openCount}<span className="sr-only"> open</span></span>}
           <MenuButton
             label="Scope"
             entries={() => [

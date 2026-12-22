@@ -66,7 +66,7 @@ describe('backlog', () => {
     expect(lastList(calls)).toEqual({ limit: '100', stage: 'draft,ready' });
     expect(screen.getByText(/All projects · 3 tickets/)).toBeInTheDocument();
     // The list column: projects with their open-ticket count.
-    expect(await screen.findByLabelText('7 open')).toBeInTheDocument();
+    expect((await screen.findAllByText('open')).map((n) => n.parentElement!.textContent)).toContain('7 open');
   });
 
   it('keeps a row title readable when a side panel narrows the list: chips hide by the list width and clip first', async () => {

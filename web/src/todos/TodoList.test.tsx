@@ -326,7 +326,7 @@ describe('TodoList with due dates', () => {
   ];
   const group = (name: string) => screen.getByRole('list', { name: `${name} todos` });
   const names = (name: string) => within(group(name)).getAllByRole('listitem').map((li) => li.getAttribute('aria-label'));
-  const chip = (title: string) => within(screen.getByRole('listitem', { name: title })).queryByLabelText(/^Due (?!date)/);
+  const chip = (title: string) => within(screen.getByRole('listitem', { name: title })).queryByLabelText(/, Due .*: change$/);
 
   function stubDated() {
     calls = stubApi({
@@ -360,9 +360,12 @@ describe('TodoList with due dates', () => {
     await screen.findByText('Todo late');
     expect(chip('Todo late')).toHaveTextContent(/20/);
     expect(chip('Todo late')?.className).toMatch(/destructive/);
+    // Its name starts with what it shows, and says what the red says.
+    expect(chip('Todo late')).toHaveAccessibleName(`${chip('Todo late')!.textContent}, overdue, ${chip('Todo late')!.title}: change`);
     expect(within(screen.getByRole('listitem', { name: 'Todo late' })).getByRole('checkbox').closest('label')!.querySelector('.border-destructive')).not.toBeNull();
     expect(chip('Todo today')).toHaveTextContent('17:00');
     expect(chip('Todo today')?.className).toMatch(/waiting/);
+    expect(chip('Todo today')).toHaveAccessibleName(`17:00, ${chip('Todo today')!.title}: change`);
     expect(chip('Todo tmrw'), 'the heading says Tomorrow').toBeNull();
     expect(chip('Todo later')).toHaveTextContent(/3/);
     expect(chip('Todo none')).toBeNull();
