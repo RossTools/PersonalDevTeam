@@ -723,8 +723,10 @@ mod tests {
         git(&repo, &["config", "commit.gpgSign", "true"]);
         git(&repo, &["config", "gpg.format", "ssh"]);
         git(&repo, &["config", "gpg.ssh.program", script.to_str().unwrap()]);
-        git(&repo, &["config", "user.signingKey", tmp.path().join("no-such-key").to_str().unwrap()]);
-        // ssh-keygen stands in, and fails on the missing key.
+        // A key file that is there (newer git signs with none that isn't) but no key: ssh-keygen stands in, and fails.
+        let key = tmp.path().join("key");
+        std::fs::write(&key, "not a key\n").unwrap();
+        git(&repo, &["config", "user.signingKey", key.to_str().unwrap()]);
         let _ = crate::merge_base_in(&repo, "topic");
         crate::abort_merge(&repo).unwrap();
         assert!(!marker.exists(), "the planted ssh signing program didn't run");
