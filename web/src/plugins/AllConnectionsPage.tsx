@@ -1,7 +1,7 @@
-// Settings → All connections (PDT-228): every connection from every plugin in one searchable table (and GitHub's
+// Settings → All connections (PDT-228): every connection from every plugin in one searchable list (and GitHub's
 // login). A row opens its plugin's page, where connections are added and edited.
 import { useState } from 'react';
-import { Badge, Button, EmptyState, Input, Page, Skeleton } from '@ui';
+import { Badge, Button, EmptyState, List, ListRow, Page, SearchInput, Skeleton } from '@ui';
 import { useConnections } from '../connections/queries';
 import { connectionDetails } from '../connections/ConnectionRow';
 import { useConnectionKinds } from '../connections/kinds';
@@ -48,40 +48,27 @@ export function AllConnectionsPage({ onOpen, onPlugins }: { onOpen: (pluginId: s
       )}
       {connections.data && plugins.data && lines.length > 0 && (
         <div className="flex flex-col gap-3">
-          <Input aria-label="Search connections" placeholder="Search connections" value={q} onChange={(e) => setQ(e.target.value)} />
+          <SearchInput label="Search connections" value={q} onChange={setQ} />
           {shown.length === 0 ? (
             <EmptyState size="inline">No connections match.</EmptyState>
           ) : (
-            <div className="overflow-x-auto rounded-lg border border-border bg-card">
-              <table className="w-full text-sm">
-                <thead>
-                  <tr className="text-left text-xs text-muted-foreground">
-                    <th className="px-3 py-2 font-medium">Name</th>
-                    <th className="px-3 py-2 font-medium">Plugin</th>
-                    <th className="px-3 py-2 font-medium max-sm:hidden">Details</th>
-                    <th className="px-3 py-2 font-medium">Status</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {shown.map((l) => (
-                    <tr
-                      key={l.id}
-                      className={l.plugin ? 'cursor-pointer border-t border-border hover:bg-muted' : 'border-t border-border'}
-                      onClick={l.plugin ? () => onOpen(l.plugin!) : undefined}
-                    >
-                      <td className="px-3 py-2 font-medium">
-                        {l.plugin
-                          ? <button type="button" className="text-left outline-none focus-visible:underline" onClick={(e) => { e.stopPropagation(); onOpen(l.plugin!); }}>{l.name}</button>
-                          : l.name}
-                      </td>
-                      <td className="px-3 py-2">{l.pluginLabel}</td>
-                      <td className="max-w-64 truncate px-3 py-2 text-xs text-muted-foreground max-sm:hidden">{l.details}</td>
-                      <td className="px-3 py-2">{l.failing ? <Badge tone="failed">Failing</Badge> : <Badge tone="running">OK</Badge>}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <List
+              aria-label="Connections"
+              // A connection of a kind no plugin declares has no page to open.
+              onAction={(id) => { const plugin = shown.find((l) => l.id === id)?.plugin; if (plugin) onOpen(plugin); }}
+              className="rounded-lg border border-border bg-card p-1"
+            >
+              {shown.map((l) => (
+                <ListRow
+                  key={l.id}
+                  id={l.id}
+                  textValue={l.name}
+                  title={<span className="font-medium">{l.name}</span>}
+                  secondary={l.details ? `${l.pluginLabel} · ${l.details}` : l.pluginLabel}
+                  trailing={l.failing ? <Badge tone="failed">Failing</Badge> : <Badge tone="running">OK</Badge>}
+                />
+              ))}
+            </List>
           )}
         </div>
       )}

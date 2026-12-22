@@ -3,10 +3,9 @@
 //! credential helper, askpass, proxy and upload or receive pack run once the user approves them (`repo_commands`).
 
 use crate::{GitError, PDT_GIT_CONFIG};
-use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// How long a fetch may take when a failure just means using the local refs and someone waits on it (Start).
 pub const QUICK_FETCH_TIMEOUT: Duration = Duration::from_secs(10);
@@ -22,42 +21,18 @@ pub(crate) struct RemoteOutput {
     pub stderr: String,
 }
 
-/// Runs `git -C repo args…` with no prompts (`GIT_TERMINAL_PROMPT=0`, ssh in batch mode), killed after `timeout`.
+/// Runs `git -C repo args…` with no prompts (`GIT_TERMINAL_PROMPT=0`, ssh in batch mode, no credential window), killed
+/// with what it started (ssh, a credential helper) after `timeout`: then [`GitError::TimedOut`].
 pub(crate) fn run_remote(repo: &Path, args: &[&str], timeout: Duration) -> Result<RemoteOutput, GitError> {
     let mut cmd = remote_command(repo, args, &crate::ssh::ssh_command(Some(repo)));
-    let mut child = cmd.spawn().map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
-    })?;
-    // Read each pipe on its own thread so a chatty command can never fill one and stall the wait below.
-    let read = |pipe: Option<Box<dyn Read + Send>>| {
-        std::thread::spawn(move || {
-            let mut s = String::new();
-            if let Some(mut p) = pipe {
-                let _ = p.read_to_string(&mut s);
-            }
-            s
-        })
-    };
-    let stdout = read(child.stdout.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let stderr = read(child.stderr.take().map(|p| Box::new(p) as Box<dyn Read + Send>));
-    let deadline = Instant::now() + timeout;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break status,
-            Ok(None) if Instant::now() >= deadline => {
-                let _ = child.kill();
-                let _ = child.wait();
-                let what = args.iter().take_while(|a| **a != "--end-of-options").copied().collect::<Vec<_>>().join(" ");
-                return Err(GitError::Command(format!("git {what} timed out after {timeout:?}")));
-            }
-            Ok(None) => std::thread::sleep(Duration::from_millis(50)),
-            Err(e) => return Err(GitError::Command(e.to_string())),
-        }
+    let Some(done) = crate::bounded::wait_bounded(&mut cmd, timeout)? else {
+        let args: Vec<&str> = args.iter().take_while(|a| **a != "--end-of-options").copied().collect();
+        return Err(crate::bounded::timed_out(&args, timeout, "the remote or a credential helper isn't answering"));
     };
     Ok(RemoteOutput {
-        ok: status.success(),
-        stdout: stdout.join().unwrap_or_default(),
-        stderr: stderr.join().unwrap_or_default(),
+        ok: done.status.success(),
+        stdout: String::from_utf8_lossy(&done.stdout).into_owned(),
+        stderr: String::from_utf8_lossy(&done.stderr).into_owned(),
     })
 }
 
@@ -67,6 +42,8 @@ fn remote_command(repo: &Path, args: &[&str], ssh: &str) -> Command {
     cmd.env("LC_ALL", "C")
         .env("LANGUAGE", "C")
         .env("GIT_TERMINAL_PROMPT", "0")
+        // Git Credential Manager shows its own window, which `GIT_TERMINAL_PROMPT=0` doesn't stop (as a clone).
+        .env("GCM_INTERACTIVE", "never")
         .env("GIT_OPTIONAL_LOCKS", "0")
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
@@ -77,7 +54,7 @@ fn remote_command(repo: &Path, args: &[&str], ssh: &str) -> Command {
         cmd.env_remove(var);
     }
     let guarded = crate::repo_commands::guard(&mut cmd, repo, args);
-    cmd.args(PDT_GIT_CONFIG).arg("-C").arg(repo).args(&guarded);
+    cmd.args(PDT_GIT_CONFIG).args(["-c", "credential.interactive=never"]).arg("-C").arg(repo).args(&guarded);
     cmd
 }
 
@@ -168,6 +145,34 @@ mod tests {
 
         assert!(push(&mine, "nowhere", &["refs/heads/main:refs/heads/main"], t).is_err(), "no such remote");
         assert!(push(&mine, "--upload-pack=x", &["main"], t).is_err(), "a remote is never an option");
+    }
+
+    /// An ssh that never answers stops the fetch at its deadline, with what git started (PDT-965).
+    #[cfg(unix)]
+    #[test]
+    fn a_hung_ssh_is_stopped_with_the_fetch() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Instant;
+        let tmp = tempfile::tempdir().unwrap();
+        let marker = tmp.path().join("ssh-finished");
+        let ssh = tmp.path().join("ssh");
+        std::fs::write(&ssh, format!("#!/bin/sh\nsleep 2\ntouch '{}'\nexit 1\n", marker.display())).unwrap();
+        std::fs::set_permissions(&ssh, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["init", "-q", repo.to_str().unwrap()]);
+        git(&repo, &["remote", "add", "origin", "ssh://git@example.invalid/o/r.git"]);
+
+        let mut cmd = remote_command(&repo, &["fetch", "origin"], ssh.to_str().unwrap());
+        let started = Instant::now();
+        let done = crate::bounded::wait_bounded(&mut cmd, Duration::from_secs(1)).unwrap();
+        assert!(done.is_none(), "timed out");
+        assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
+        std::thread::sleep(Duration::from_secs(2));
+        assert!(!marker.exists(), "ssh was stopped with git");
+
+        let args = ["fetch", "--quiet"];
+        let e = crate::bounded::timed_out(&args, Duration::from_secs(1), "the remote isn't answering");
+        assert_eq!(e.to_string(), "git fetch took longer than a second, so PDT stopped it: the remote isn't answering");
     }
 
     /// A repository's own `core.sshCommand` is never run (PDT-919), with PDT's ssh or the user's `GIT_SSH`: one in a

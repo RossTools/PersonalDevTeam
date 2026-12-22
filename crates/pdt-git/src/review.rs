@@ -2,7 +2,7 @@
 //! merging the branch into its base locally. Everything but [`merge_local`] is read-only.
 
 use crate::{
-    GitError, command_failed, git_bytes, git_with_env, is_ancestor, is_dirty, list_worktrees, merge_base, rev_parse,
+    GitError, MERGE_TIMEOUT, command_failed, git_bytes, is_ancestor, is_dirty, list_worktrees, merge_base, rev_parse,
     run,
 };
 use std::collections::BTreeMap;
@@ -45,13 +45,20 @@ fn is_binary(bytes: &[u8]) -> bool {
 }
 
 /// A failed merge's error, saying so when undoing it failed too (the checkout is left mid-merge).
-fn undone(failed: String, undo: Result<String, GitError>) -> GitError {
-    match undo {
-        Ok(_) => command_failed(failed),
-        Err(e) => GitError::Command(format!(
-            "{failed}; and the merge couldn't be undone, so the checkout needs cleaning up: {e}"
-        )),
+fn undone(failed: GitError, undo: Result<String, GitError>) -> GitError {
+    let Err(e) = undo else { return failed };
+    let more = format!("; and the merge couldn't be undone, so the checkout needs cleaning up: {e}");
+    match failed {
+        GitError::TimedOut(why) => GitError::TimedOut(format!("{why}{more}")),
+        GitError::Command(why) => GitError::Command(format!("{why}{more}")),
+        other => GitError::Command(format!("{other}{more}")),
     }
+}
+
+/// Runs a merge, a commit or a fast-forward of a checkout, which run hooks, merge drivers and signing: its output, or
+/// Err with git's stderr when it fails, stopped after [`MERGE_TIMEOUT`].
+fn merging(dir: &Path, args: &[&str]) -> Result<String, GitError> {
+    crate::bounded::run_bounded(dir, args, MERGE_TIMEOUT, crate::bounded::HANGING_MERGE)
 }
 
 fn run_bytes(dir: &Path, args: &[&str], stdin: Option<&[u8]>) -> Result<Vec<u8>, GitError> {
@@ -315,22 +322,20 @@ pub struct MergePreview {
 /// The tree a merge of `branch` into `base` makes, and the files that conflict (`git merge-tree --write-tree`: exit 0
 /// is clean, 1 has conflicts; stdout is the tree, then the conflicted files, either way).
 fn merge_tree(repo: &Path, base: &str, branch: &str) -> Result<(String, Vec<String>), GitError> {
+    use crate::bounded::{HANGING_MERGE, MERGE_PREVIEW_TIMEOUT, timed_out, wait_bounded};
     use std::process::Command;
     let mut cmd = Command::new("git");
-    cmd.env("LC_ALL", "C").env("LANGUAGE", "C").env("GIT_OPTIONAL_LOCKS", "0");
+    cmd.env("LC_ALL", "C").env("LANGUAGE", "C").env("GIT_TERMINAL_PROMPT", "0").env("GIT_OPTIONAL_LOCKS", "0");
     for var in ["GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR"] {
         cmd.env_remove(var);
     }
     let args = ["-c", "core.quotepath=off", "merge-tree", "--write-tree", "--name-only", "--no-messages", base, branch];
-    // The repository's own merge drivers run once the user approves them (PDT-935).
-    let args = crate::repo_commands::guard(&mut cmd, repo, &args);
-    let out = cmd
-        .args(crate::PDT_GIT_CONFIG)
-        .arg("-C")
-        .arg(repo)
-        .args(&args)
-        .output()
-        .map_err(|e| GitError::Command(e.to_string()))?;
+    // The repository's own merge drivers run once the user approves them (PDT-935), and are stopped when they hang.
+    let guarded = crate::repo_commands::guard(&mut cmd, repo, &args);
+    cmd.args(crate::PDT_GIT_CONFIG).arg("-C").arg(repo).args(&guarded);
+    let Some(out) = wait_bounded(&mut cmd, MERGE_PREVIEW_TIMEOUT)? else {
+        return Err(timed_out(&args, MERGE_PREVIEW_TIMEOUT, HANGING_MERGE));
+    };
     let code = out.status.code();
     if !matches!(code, Some(0) | Some(1)) {
         return Err(GitError::Command(String::from_utf8_lossy(&out.stderr).trim().to_string()));
@@ -410,20 +415,17 @@ pub fn merge_local(
         let branch_ref = head_ref(branch);
         if squash {
             // `--squash` only stages the changes (no MERGE_HEAD to abort); the checkout was clean, so a failure resets.
-            let done = match git_with_env(&dir, &["merge", "--squash", &branch_ref], &[])? {
-                Ok(_) => git_with_env(&dir, &["commit", "-m", message], &[])?,
-                Err(f) => Err(f),
-            };
-            if let Err(f) = done {
-                return Err(undone(f.stderr, run(&dir, &["reset", "--merge"])));
+            let done = merging(&dir, &["merge", "--squash", &branch_ref])
+                .and_then(|_| merging(&dir, &["commit", "-m", message]));
+            if let Err(e) = done {
+                return Err(undone(e, run(&dir, &["reset", "--merge"])));
             }
-        } else if let Err(f) = git_with_env(&dir, &["merge", "--no-ff", "--no-edit", "-m", message, &branch_ref], &[])?
-        {
+        } else if let Err(e) = merging(&dir, &["merge", "--no-ff", "--no-edit", "-m", message, &branch_ref]) {
             // A merge git refused before starting it (no identity) has nothing to abort: the checkout is as it was.
             if !crate::merge_in_progress(&dir) {
-                return Err(command_failed(f.stderr));
+                return Err(e);
             }
-            return Err(undone(f.stderr, run(&dir, &["merge", "--abort"])));
+            return Err(undone(e, run(&dir, &["merge", "--abort"])));
         }
         let commit = run(&dir, &["rev-parse", "HEAD"])?;
         return Ok(MergeOutcome::Merged { commit });
@@ -436,9 +438,9 @@ pub fn merge_local(
         return Ok(MergeOutcome::Conflict { files: conflicts });
     }
     let commit = if squash {
-        run(repo, &["commit-tree", &tree, "-p", &old, "-m", message])?
+        merging(repo, &["commit-tree", &tree, "-p", &old, "-m", message])?
     } else {
-        run(repo, &["commit-tree", &tree, "-p", &old, "-p", &theirs, "-m", message])?
+        merging(repo, &["commit-tree", &tree, "-p", &old, "-p", &theirs, "-m", message])?
     };
     run(repo, &["update-ref", "-m", message, &base_ref, &commit, &old])?;
     Ok(MergeOutcome::Merged { commit })
@@ -458,9 +460,7 @@ pub fn merge_fast_forward(repo: &Path, branch: &str, base: &str, message: &str) 
     match preview.base_checkout.filter(|d| d.is_dir()) {
         Some(dir) if preview.base_dirty => Ok(MergeOutcome::BaseDirty { checkout: dir }),
         Some(dir) => {
-            if let Err(f) = git_with_env(&dir, &["merge", "--ff-only", &branch_ref], &[])? {
-                return Err(command_failed(f.stderr));
-            }
+            merging(&dir, &["merge", "--ff-only", &branch_ref])?;
             Ok(MergeOutcome::Merged { commit: run(&dir, &["rev-parse", "HEAD"])? })
         }
         None => {
@@ -511,7 +511,7 @@ pub fn prepare_merge(repo: &Path, branch: &str, base: &str, message: &str) -> Re
     if !conflicts.is_empty() {
         return Ok(PreparedMerge::Conflict { files: conflicts });
     }
-    let commit = run(repo, &["commit-tree", &tree, "-p", &old, "-p", &theirs, "-m", message])?;
+    let commit = merging(repo, &["commit-tree", &tree, "-p", &old, "-p", &theirs, "-m", message])?;
     Ok(PreparedMerge::Ready { old, commit })
 }
 
@@ -528,7 +528,7 @@ pub fn advance_branch(repo: &Path, branch: &str, old: &str, commit: &str) -> Res
             if is_dirty(&dir)? {
                 return Err(GitError::Command(format!("{} has uncommitted changes", dir.display())));
             }
-            run(&dir, &["merge", "--ff-only", "--quiet", commit]).map(|_| ())
+            merging(&dir, &["merge", "--ff-only", "--quiet", commit]).map(|_| ())
         }
         None => run(repo, &["update-ref", &branch_ref, commit, old]).map(|_| ()),
     }
