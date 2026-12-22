@@ -3,7 +3,6 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast, errorMessage } from '@ui';
 import { api } from '../api/client';
 import type { PmNote } from '../api/gen/PmNote';
-import { useRefreshPm } from '../pm/usePm';
 import { titleFor, type Whose } from './model';
 import { useNote } from './useNotes';
 import { pmKeys } from '../pm/queries';
@@ -37,7 +36,6 @@ interface Text {
  */
 export function useNoteDraft(initialId: string | null, newNote: NewNoteOptions) {
   const qc = useQueryClient();
-  const refresh = useRefreshPm();
   const [noteId, setNoteId] = useState(initialId);
   const one = useNote(noteId);
   const server = one.data;
@@ -120,7 +118,8 @@ export function useNoteDraft(initialId: string | null, newNote: NewNoteOptions) 
         }
         setState(dirty() ? 'pending' : 'saved');
       }
-      void refresh();
+      // Only the lists show it otherwise: the note's own query has it now, and the PM's conversations didn't change.
+      void qc.invalidateQueries({ queryKey: pmKeys.notesLists });
     } catch (e) {
       if (mounted.current) setState('error');
       toast.error(`The note could not be saved: ${errorMessage(e)}`);
