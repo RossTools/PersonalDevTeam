@@ -101,18 +101,19 @@ export function useClearAllUpdates() {
   });
 }
 
-const RULES = ['notifications', 'rules'];
+/** The Notification rules, a built-in workflow's settings. */
+export const NOTIFICATION_RULES = ['notifications', 'rules'] as const;
 
 /** The Notification rules: every kind's level and the other rules (Settings → Notifications). */
 export function useNotificationRules() {
-  return useQuery({ queryKey: RULES, queryFn: api.notificationRules });
+  return useQuery({ queryKey: NOTIFICATION_RULES, queryFn: api.notificationRules });
 }
 
 /** Changes, resets or turns the Notification rules on or off; each answers with the rules as they are now. */
 export function useNotificationRulesActions() {
   const qc = useQueryClient();
   const done = (v: NotificationRulesView) => {
-    qc.setQueryData(RULES, v);
+    qc.setQueryData(NOTIFICATION_RULES, v);
     void qc.invalidateQueries({ queryKey: workflowKeys.one(v.workflowId) });
   };
   const save = useMutation({ meta: { errorShown: true }, mutationFn: api.saveNotificationRules, onSuccess: done });

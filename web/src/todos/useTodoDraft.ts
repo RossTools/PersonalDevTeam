@@ -5,7 +5,7 @@ import { api } from '../api/client';
 import type { Todo } from '../api/gen/Todo';
 import { actionError } from '../common/useAction';
 import { AUTOSAVE_MS, type SaveState } from '../notes/useNoteDraft';
-import { TODOS_KEY } from './useTodos';
+import { todoKeys } from './queries';
 
 interface Text {
   title: string;
@@ -74,7 +74,7 @@ export function useTodoDraft(todo: Todo | undefined) {
       const saved = await api.todos.patch(todoId, patch);
       baseline.current = { title: title.trim() ? title : baseline.current.title, body };
       sent.current = { title: saved.title, body: saved.body };
-      qc.setQueryData<Todo[]>(TODOS_KEY, (old) => old?.map((t) => (t.id === saved.id ? saved : t)));
+      qc.setQueryData<Todo[]>(todoKeys.all, (old) => old?.map((t) => (t.id === saved.id ? saved : t)));
       if (mounted.current) setState(dirty() ? 'pending' : 'saved');
     } catch (e) {
       if (mounted.current) setState('error');

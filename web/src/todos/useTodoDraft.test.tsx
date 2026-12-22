@@ -7,7 +7,7 @@ import type { Todo } from '../api/gen/Todo';
 import { createQueryClient } from '../common/queryClient';
 import { AUTOSAVE_MS } from '../notes/useNoteDraft';
 import { Reply, stubApi, type Call } from '../test-utils';
-import { TODOS_KEY } from './useTodos';
+import { todoKeys } from './queries';
 import { useTodoDraft } from './useTodoDraft';
 
 const todo = (more: Partial<Todo> = {}): Todo => ({
@@ -23,7 +23,7 @@ afterEach(() => {
 /** The hook over a todo the test changes (as the list's poll would), with the query client it writes to. */
 function setup(initial: Todo = todo()) {
   const qc = createQueryClient({ defaultOptions: { queries: { retry: false } } });
-  qc.setQueryData(TODOS_KEY, [initial]);
+  qc.setQueryData(todoKeys.all, [initial]);
   const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
   const hook = renderHook(({ t }: { t: Todo | undefined }) => useTodoDraft(t), { wrapper, initialProps: { t: initial } });
   return { ...hook, qc };
@@ -44,7 +44,7 @@ describe('useTodoDraft', () => {
     await act(async () => vi.advanceTimersByTime(100));
     expect(patches(calls)).toEqual([{ body: '2 litres' }]);
     await waitFor(() => expect(result.current.state).toBe('saved'));
-    expect(qc.getQueryData<Todo[]>(TODOS_KEY)?.[0].body).toBe('2 litres');
+    expect(qc.getQueryData<Todo[]>(todoKeys.all)?.[0].body).toBe('2 litres');
   });
 
   it('never saves an empty title: the last one stays until a title is typed', async () => {

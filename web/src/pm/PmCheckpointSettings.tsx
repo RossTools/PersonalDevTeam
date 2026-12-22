@@ -3,8 +3,7 @@ import { api } from '../api/client';
 import type { BuiltinSettingsView } from '../api/gen/BuiltinSettingsView';
 import { AutoSaveRow, AutoSaveText } from '../common/AutoSave';
 import { BuiltinSettingsSection, ChatChannelRow, type PutInputs } from '../common/BuiltinSettings';
-
-const PM_CHECKPOINT_KEY = ['pm-checkpoint'];
+import { pmKeys } from './queries';
 
 const DAYS = [
   { id: 'mon', label: 'Mon' }, { id: 'tue', label: 'Tue' }, { id: 'wed', label: 'Wed' }, { id: 'thu', label: 'Thu' },
@@ -29,7 +28,7 @@ export function PmCheckpointSettings() {
   return (
     <BuiltinSettingsSection
       calls={api.pmCheckpoint}
-      queryKey={PM_CHECKPOINT_KEY}
+      queryKey={pmKeys.checkpoint}
       label="Daily checkpoint"
       description="Each PM conversation you use gets what happened since its last update once a day, and writes a journal checkpoint."
       follows="The daily checkpoint follows"

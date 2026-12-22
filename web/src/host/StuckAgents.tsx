@@ -7,8 +7,7 @@ import { CustomizedNotice, type PutInputs } from '../common/BuiltinSettings';
 import { openWorkflow } from '../common/open';
 import { LoadError } from '../common/QueryStatus';
 import { invalidateWorkflow, workflowKeys } from '../workflows/queries';
-
-const KEY = ['stuck-agents'];
+import { hostKeys } from './queries';
 
 const text = (v: unknown) => (typeof v === 'string' ? v : '');
 const num = (v: unknown) => (typeof v === 'number' ? v : 0);
@@ -32,9 +31,9 @@ const idleChoices = (now: number) =>
  */
 export function StuckAgents() {
   const qc = useQueryClient();
-  const view = useQuery({ queryKey: KEY, queryFn: api.stuckAgents.get });
+  const view = useQuery({ queryKey: hostKeys.stuckAgents, queryFn: api.stuckAgents.get });
   const done = (v: BuiltinSettingsView) => {
-    qc.setQueryData(KEY, v);
+    qc.setQueryData(hostKeys.stuckAgents, v);
     void qc.invalidateQueries({ queryKey: workflowKeys.one(v.workflowId) });
   };
   const save = useMutation({ meta: { errorShown: true }, mutationFn: api.stuckAgents.save, onSuccess: done });

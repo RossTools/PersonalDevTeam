@@ -7,8 +7,7 @@ import type { TodoPatch } from '../api/gen/TodoPatch';
 import { runAction } from '../common/useAction';
 import { POLL } from '../common/poll';
 import { holdAnswer, undoToast, useHeldTodoIds } from '../inbox/held';
-
-export const TODOS_KEY = ['todos'] as const;
+import { todoKeys } from './queries';
 
 /** How many done todos the list holds, the latest done (they pile up: a repeating todo adds one each time). */
 const RECENT_DONE = 200;
@@ -19,7 +18,7 @@ const RECENT_DONE = 200;
  */
 export function useTodos(poll: number = POLL.live) {
   const held = useHeldTodoIds();
-  const q = useQuery({ queryKey: TODOS_KEY, queryFn: () => api.todos.list({ recentDone: RECENT_DONE }), refetchInterval: poll, staleTime: POLL.live });
+  const q = useQuery({ queryKey: todoKeys.all, queryFn: () => api.todos.list({ recentDone: RECENT_DONE }), refetchInterval: poll, staleTime: POLL.live });
   const data = useMemo(() => (held.size && q.data ? q.data.filter((t) => !held.has(t.id)) : q.data), [q.data, held]);
   return { ...q, data };
 }
@@ -33,7 +32,7 @@ export function useOpenTodoCount(): number {
 }
 
 function refresh(qc: QueryClient) {
-  void qc.invalidateQueries({ queryKey: TODOS_KEY });
+  void qc.invalidateQueries({ queryKey: todoKeys.all });
 }
 
 /** The list's changes: each shows at once, then the server's answer replaces it (errors toast and refetch). */
@@ -42,8 +41,8 @@ export function useTodoActions() {
   // A poll already on its way would land after the edit and put the old list back (a ticked todo unticks) until the
   // server answers: cancel it first.
   const edit = async (fn: (list: Todo[]) => Todo[]) => {
-    await qc.cancelQueries({ queryKey: TODOS_KEY });
-    qc.setQueryData<Todo[]>(TODOS_KEY, (old) => (old ? fn(old) : old));
+    await qc.cancelQueries({ queryKey: todoKeys.all });
+    qc.setQueryData<Todo[]>(todoKeys.all, (old) => (old ? fn(old) : old));
   };
   return {
     add: (t: NewTodo) =>
@@ -71,7 +70,7 @@ export function useTodoActions() {
      */
     remove: (ids: string[], label: string, series?: 'only' | 'series') => {
       if (ids.length === 0) return;
-      const title = ids.length === 1 ? (qc.getQueryData<Todo[]>(TODOS_KEY)?.find((t) => t.id === ids[0])?.title ?? '') : `${ids.length} todos`;
+      const title = ids.length === 1 ? (qc.getQueryData<Todo[]>(todoKeys.all)?.find((t) => t.id === ids[0])?.title ?? '') : `${ids.length} todos`;
       const key = `todos:${ids.join(',')}`;
       holdAnswer({
         itemId: key, title, label, scope: 'todos', hides: ids,

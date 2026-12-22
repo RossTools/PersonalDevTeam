@@ -33,6 +33,8 @@ export const ticketKeys = {
   labels: (projectId: string) => ['labels', projectId] as const,
   areas: (projectId: string) => ['areas', projectId] as const,
   forge: (projectId: string) => ['forge', projectId] as const,
+  /** A project's board settings (its Done window), or the board across all projects' (null). */
+  boardSettings: (projectId: string | null) => ['board-settings', projectId] as const,
 };
 
 /** After a write: every list, and the tickets it touched (their view, timeline). Labels may have changed too. */
