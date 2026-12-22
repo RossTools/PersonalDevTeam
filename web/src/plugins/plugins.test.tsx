@@ -91,7 +91,7 @@ describe('plugins: Settings → Plugins', () => {
   it('a list row’s switch takes a tap just beside it on a phone, rather than the row opening the plugin', async () => {
     stubApi({ 'GET /api/integrations': mixed() });
     renderWithQuery(<PluginsPage onOpen={() => {}} phone />);
-    const sw = within(await screen.findByRole('group', { name: 'Discord' })).getByRole('switch', { name: 'Use Discord' });
+    const sw = within(await screen.findByRole('row', { name: 'Discord' })).getByRole('switch', { name: 'Use Discord' });
     expect(sw.closest('label')!.className).toContain('touch-hit');
   });
 
