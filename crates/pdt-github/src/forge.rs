@@ -228,11 +228,16 @@ impl Forge for GithubApi {
     ) -> Result<Vec<String>, ForgeError> {
         let add = self.known_labels(repo, add)?;
         let path = format!("repos/{repo}/issues/{number}/labels");
-        if !add.is_empty() {
-            self.send_json("POST", &path, json!({"labels": add}))?;
-        }
-        remove_labels(self, &path, remove)?;
-        let now = self.get_pages(&format!("{path}?per_page=100"))?;
+        let mut done = vec![];
+        let mut steps = || -> Result<Vec<Value>, GhError> {
+            if !add.is_empty() {
+                self.send_json("POST", &path, json!({"labels": add}))?;
+                done.push(format!("labels added: {}", add.join(", ")));
+            }
+            remove_labels(self, &path, remove, &mut done)?;
+            self.get_pages(&format!("{path}?per_page=100"))
+        };
+        let now = steps().map_err(|e| already(e.into(), &done))?;
         Ok(now.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
     }
     /// 422 for someone who can't review (not a collaborator, the author).
@@ -244,16 +249,23 @@ impl Forge for GithubApi {
         remove: &[Reviewer],
     ) -> Result<(), ForgeError> {
         let path = format!("repos/{repo}/pulls/{number}/requested_reviewers");
-        for (method, who) in [("POST", add), ("DELETE", remove)] {
+        let mut done = vec![];
+        for (method, who, what) in
+            [("POST", add, "reviews requested"), ("DELETE", remove, "review requests taken back")]
+        {
             if who.is_empty() {
                 continue;
             }
             match self.send_json(method, &path, reviewers_body(who)) {
-                Ok(_) => {}
-                Err(GhError::Status(422, m)) => {
-                    return Err(ForgeError::Refused(format!("GitHub refused the reviewers of #{number}: {m}")));
+                Ok(_) => {
+                    let names: Vec<&str> = who.iter().map(|r| r.name.as_str()).collect();
+                    done.push(format!("{what}: {}", names.join(", ")));
                 }
-                Err(e) => return Err(e.into()),
+                Err(GhError::Status(422, m)) => {
+                    let e = ForgeError::Refused(format!("GitHub refused the reviewers of #{number}: {m}"));
+                    return Err(already(e, &done));
+                }
+                Err(e) => return Err(already(e.into(), &done)),
             }
         }
         Ok(())
@@ -312,23 +324,20 @@ impl Forge for GithubApi {
             None => {}
         }
         let issue = format!("repos/{repo}/issues/{number}");
-        let mut done: Vec<&str> = vec![];
+        let mut done: Vec<String> = vec![];
         let steps = || -> Result<(), GhError> {
             if !add.is_empty() {
                 self.send_json("POST", &format!("{issue}/labels"), json!({"labels": add}))?;
-                done.push("labels added");
+                done.push(format!("labels added: {}", add.join(", ")));
             }
-            remove_labels(self, &format!("{issue}/labels"), &edit.remove_labels)?;
-            if !edit.remove_labels.is_empty() {
-                done.push("labels removed");
-            }
+            remove_labels(self, &format!("{issue}/labels"), &edit.remove_labels, &mut done)?;
             for (method, who, what) in [
                 ("POST", &edit.add_assignees, "assignees added"),
                 ("DELETE", &edit.remove_assignees, "assignees removed"),
             ] {
                 if !who.is_empty() {
                     self.send_json(method, &format!("{issue}/assignees"), json!({"assignees": who}))?;
-                    done.push(what);
+                    done.push(what.into());
                 }
             }
             if body.as_object().is_some_and(|o| !o.is_empty()) {
@@ -336,11 +345,7 @@ impl Forge for GithubApi {
             }
             Ok(())
         };
-        let res = steps();
-        res.map_err(|e| {
-            let e = ForgeError::from(e);
-            if done.is_empty() { e } else { e.map_message(|m| format!("{m} (already done: {})", done.join(", "))) }
-        })
+        steps().map_err(|e| already(e.into(), &done))
     }
     fn repo_labels(&self, repo: &str) -> Result<Vec<String>, ForgeError> {
         let all = self.get_pages(&format!("repos/{repo}/labels?per_page=100"))?;
@@ -480,13 +485,21 @@ impl Forge for GithubApi {
     }
 }
 
-/// Takes each of `labels` off at `path` (an issue's labels); one it doesn't have is a 404, and fine.
-fn remove_labels(gh: &GithubApi, path: &str, labels: &[String]) -> Result<(), GhError> {
+/// Takes each of `labels` off at `path` (an issue's labels), adding to `done` each it took off; one it doesn't have is
+/// a 404, and fine.
+fn remove_labels(gh: &GithubApi, path: &str, labels: &[String], done: &mut Vec<String>) -> Result<(), GhError> {
     for l in labels {
         match gh.delete(&format!("{path}/{}", encode(l))) {
-            Ok(_) | Err(GhError::Status(404, _)) => {}
+            Ok(_) => done.push(format!("label removed: {l}")),
+            Err(GhError::Status(404, _)) => {}
             Err(e) => return Err(e),
         }
     }
     Ok(())
+}
+
+/// `e`, saying what had already changed when a call fails after the first change (PDT-922, PDT-969): the caller then
+/// knows what not to do again.
+fn already(e: ForgeError, done: &[String]) -> ForgeError {
+    if done.is_empty() { e } else { e.map_message(|m| format!("{m} (already done: {})", done.join(", "))) }
 }

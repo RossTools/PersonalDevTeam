@@ -1392,8 +1392,20 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
         ("DELETE", json!({"reviewers": ["bo"], "team_reviewers": []}))
     );
     t.on("POST", &reviewers, Response::new(422, r#"{"message":"Reviews may only be requested from collaborators."}"#));
-    let e = g.request_reviewers("o/r", 7, &[al], &[]);
+    let e = g.request_reviewers("o/r", 7, std::slice::from_ref(&al), &[]);
     assert!(matches!(&e, Err(ForgeError::Refused(m)) if m.contains("collaborators")), "{e:?}");
+    assert!(!format!("{e:?}").contains("already done"), "nothing had changed");
+    // A call that fails after another changed something says what had (PDT-969).
+    t.ok("POST", &reviewers, "{}");
+    t.on("DELETE", &reviewers, Response::new(502, "Bad Gateway"));
+    let e = g.request_reviewers("o/r", 7, &[al], &[Reviewer { name: "bo".into(), team: false }]).unwrap_err();
+    assert!(e.to_string().contains("(already done: reviews requested: @al)"), "{e}");
+    t.ok("GET", &format!("{API}/repos/o/r/labels?per_page=100"), r#"[{"name":"bug"},{"name":"Ready"}]"#);
+    t.ok("POST", &labels, "[]");
+    t.ok("DELETE", &format!("{labels}/needs%20work"), "[]");
+    t.on("DELETE", &format!("{labels}/gone"), Response::new(502, "Bad Gateway"));
+    let e = g.label_change_request("o/r", 7, &["ready".into()], &["needs work".into(), "gone".into()]).unwrap_err();
+    assert!(e.to_string().contains("(already done: labels added: Ready, label removed: needs work)"), "{e}");
 
     t.ok(
         "POST",
