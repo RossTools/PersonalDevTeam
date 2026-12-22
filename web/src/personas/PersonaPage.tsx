@@ -7,12 +7,14 @@ import {
   Button,
   Checkbox,
   DiffViewer,
+  Disclosure,
   EmptyState,
   Input,
   Page,
   RelativeTime,
   Section,
   SectionItem,
+  SectionLabel,
   SectionList,
   Select,
   SettingsRow,
@@ -23,6 +25,7 @@ import {
 } from '@ui';
 import { api } from '../api/client';
 import type { Persona } from '../api/gen/Persona';
+import type { PersonaTool } from '../api/gen/PersonaTool';
 import type { PersonaSetup } from '../api/gen/PersonaSetup';
 import type { PersonaVersion } from '../api/gen/PersonaVersion';
 import { Markdown } from '../common/Markdown';
@@ -43,6 +46,8 @@ import {
   sameSetup,
   setupOf,
   sortPersonas,
+  TOOL_GROUPS,
+  toolGroup,
   toolSummary,
   usePersonaTools,
   usePersonas,
@@ -89,8 +94,8 @@ function SetupFields({ value, onChange }: { value: PersonaSetup; onChange: (s: P
           id={modelId}
           aria-label="Model"
           mono
-          className="w-64 max-w-full"
-          placeholder="the agent's default"
+          className="w-64 max-w-full placeholder:font-sans"
+          placeholder="Agent's default"
           value={value.model ?? ''}
           onChange={(e) => set({ model: e.target.value })}
         />
@@ -464,6 +469,34 @@ function PersonaDetail({ persona, onSelect, others }: { persona: Persona; onSele
   );
 }
 
+/** The tools a persona has, grouped as Choose tools… groups them: what each does, then its name. */
+function ToolList({ tools, known }: { tools: string[]; known: PersonaTool[] }) {
+  const rows = tools.map((name) => {
+    const t = known.find((k) => k.name === name);
+    return { name, listed: !!t, does: t ? `${t.does}${t.asks ? ' (asks you first)' : ''}` : 'Not a tool this PDT has' };
+  });
+  const groups = [
+    ...TOOL_GROUPS.map((label) => ({ label, rows: rows.filter((r) => r.listed && toolGroup(r.name) === label) })),
+    { label: 'Not in this PDT', rows: rows.filter((r) => !r.listed) },
+  ].filter((g) => g.rows.length > 0);
+  return (
+    <div className="flex flex-col gap-3">
+      {groups.map((g) => (
+        <section key={g.label} aria-label={g.label} className="flex flex-col gap-1">
+          <SectionLabel>{g.label}</SectionLabel>
+          <ul className="flex flex-col gap-1">
+            {g.rows.map((r) => (
+              <li key={r.name} className="text-xs">
+                {r.does} <span className="font-mono text-meta text-muted-foreground break-all">{r.name}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      ))}
+    </div>
+  );
+}
+
 /** A persona to read (phones, PDT-120: personas are edited on a computer): who it is, its setup and its versions. */
 function PersonaReadOnly({ persona }: { persona: Persona }) {
   const known = usePersonaTools().data;
@@ -483,21 +516,24 @@ function PersonaReadOnly({ persona }: { persona: Persona }) {
       <Section label={`Setup · version ${persona.version}`}>
         <SettingsRow label="Role">{persona.role || <span className="text-muted-foreground">None</span>}</SettingsRow>
         <SettingsRow label="Agent">{agents.label(persona.agent)}</SettingsRow>
-        <SettingsRow label="Model"><span className="font-mono break-all">{persona.model || "the agent's default"}</span></SettingsRow>
+        <SettingsRow label="Model">
+          {persona.model ? <span className="font-mono break-all">{persona.model}</span>
+            : <span className="text-muted-foreground">Agent's default</span>}
+        </SettingsRow>
         <SettingsRow label="Permission mode">{persona.permissionMode ? PERMISSION_LABEL[persona.permissionMode] : 'Project or host default'}</SettingsRow>
         <SettingsRow stacked label="Tools">
-          {tools.length === 0 && <EmptyState size="inline">None.</EmptyState>}
-          <ul aria-label="Tools" className="flex flex-col gap-1">
-            {tools.map((name) => {
-              const does = known?.find((t) => t.name === name)?.does;
-              return (
-                <li key={name} className="text-xs">
-                  <span className="font-mono">{name}</span>
-                  {does && <span className="text-muted-foreground"> · {does}</span>}
-                </li>
-              );
-            })}
-          </ul>
+          {tools.length === 0 ? (
+            <EmptyState size="inline">None.</EmptyState>
+          ) : known ? (
+            <>
+              <span role="status" aria-label="Tools on" className="text-xs tabular-nums text-muted-foreground">{toolSummary(tools, known)}</span>
+              <Disclosure title="Show tools" triggerClassName="pointer-coarse:min-h-control-touch">
+                <ToolList tools={tools} known={known} />
+              </Disclosure>
+            </>
+          ) : (
+            <Skeleton lines={1} label="Loading the tools" className="w-40" />
+          )}
         </SettingsRow>
         <SettingsRow stacked label="Instructions">
           {persona.instructions.trim() ? <Markdown className="min-w-0 break-words">{persona.instructions}</Markdown>
