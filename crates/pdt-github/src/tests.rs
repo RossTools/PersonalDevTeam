@@ -855,6 +855,42 @@ fn issues_are_read_commented_labelled_and_closed() {
     assert_eq!(t.sent().last().unwrap().method, "GET", "nothing is added");
 }
 
+/// PDT-968: a label is looked up by name, so one past the list's last page read (1,000 labels) is still found; only one
+/// the lookup misses reads the list, for the close ones.
+#[test]
+fn labels_are_looked_up_by_name_past_the_lists_pages() {
+    let (g, t) = forge();
+    let list = format!("{API}/repos/o/r/labels?per_page=100");
+    for n in 1..=pdt_forge::rest::MAX_PAGES + 1 {
+        let next = format!("<{API}/repos/o/r/labels?per_page=100&page={}>; rel=\"next\"", n + 1);
+        let page = format!(r#"[{{"name":"label-{n}"}}]"#);
+        let res = Response::new(200, page);
+        t.on("GET", &list, if n <= pdt_forge::rest::MAX_PAGES { res.with_header("Link", &next) } else { res });
+    }
+    t.ok("GET", &format!("{API}/repos/o/r/labels/area%3A%20ui"), r#"{"name":"Area: UI"}"#);
+    t.ok("POST", &format!("{API}/repos/o/r/issues/12/labels"), "[]");
+    g.add_labels("o/r", 12, &["area: ui".into(), "AREA: UI".into()]).unwrap();
+    assert_eq!(
+        t.urls(),
+        [format!("GET {API}/repos/o/r/labels/area%3A%20ui"), format!("POST {API}/repos/o/r/issues/12/labels")],
+        "one lookup for both spellings, and no list"
+    );
+    assert_eq!(body_of(t.sent().last().unwrap()), json!({"labels": ["Area: UI"]}));
+
+    // Not found by name: the list is read (as far as it goes) to name the close ones.
+    let e = g.add_labels("o/r", 12, &["label-12".into()]);
+    assert!(
+        matches!(&e, Err(ForgeError::Refused(m)) if m.starts_with("label `label-12` doesn't exist on o/r (close: `label-1`")),
+        "{e:?}"
+    );
+    assert_eq!(t.sent().last().unwrap().method, "GET", "nothing is added");
+
+    // A name of dots alone would be another path: it is matched in the list only.
+    let before = t.sent().len();
+    assert!(g.add_labels("o/r", 12, &["..".into()]).is_err());
+    assert!(t.urls()[before..].iter().all(|u| !u.contains("/labels/")), "{:?}", t.urls());
+}
+
 #[test]
 fn reads_releases_and_starts_workflows() {
     let (g, t) = forge();
@@ -1416,6 +1452,8 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
               {"databaseId":56,"url":"u2","body":"ok","authorAssociation":"NONE","author":{"__typename":"Bot","login":"ci"}}]}}]}}}}}"#,
     );
     let threads = g.review_threads("o/r", 7).unwrap();
+    assert!(!threads.truncated);
+    let threads = threads.threads;
     assert_eq!(threads.len(), 1);
     let th = &threads[0];
     assert_eq!(
@@ -1448,13 +1486,20 @@ fn edits_a_pull_request_and_its_threads_and_an_issue() {
     t.ok("POST", GQL, &page(json!([thread("RT_2", json!([comment(3)]), None)]), None));
     let before = t.sent().len();
     let threads = g.review_threads("o/r", 7).unwrap();
+    assert!(!threads.truncated, "every one was read");
     let ids: Vec<_> =
-        threads.iter().map(|t| (t.id.as_str(), t.comments.iter().map(|c| c.id).collect::<Vec<_>>())).collect();
+        threads.threads.iter().map(|t| (t.id.as_str(), t.comments.iter().map(|c| c.id).collect::<Vec<_>>())).collect();
     assert_eq!(ids, [("RT_1", vec![1, 2]), ("RT_2", vec![3])]);
     let sent = t.sent();
     assert_eq!(sent.len(), before + 3);
     assert_eq!(body_of(&sent[before + 1])["variables"], json!({"id": "RT_1", "after": "c1"}));
     assert_eq!(body_of(&sent[before + 2])["variables"]["after"], "t1");
+    // PDT-968: past the pages read, the rest is left out, and the answer says so.
+    for n in 0..THREAD_PAGES {
+        t.ok("POST", GQL, &page(json!([thread(&format!("RT_{n}"), json!([comment(1)]), None)]), Some("more")));
+    }
+    let threads = g.review_threads("o/r", 7).unwrap();
+    assert_eq!((threads.threads.len(), threads.truncated), (THREAD_PAGES, true));
 
     // Update-branch: GitHub's 422 (a conflict, or a head that moved) is the forge saying no.
     let update = format!("{API}/repos/o/r/pulls/7/update-branch");

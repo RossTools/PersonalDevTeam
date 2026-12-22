@@ -550,6 +550,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   event and run report (run output decoded first) before it is buffered; a new way to send output goes through them.
 - **Tokens are never returned by the API or logged**, and follow a redirect only to the same host. The forges'
   `get_pages` follows a `Link: next` page only on the API's own host, since `call` sends the token to any whole URL.
+- **A forge's list read is cut at `MAX_PAGES` pages, so it never stands in for the whole list.** What must be
+  complete reads `get_whole_pages` (None when cut) or `pages` (and its `whole` flag, passed on as `truncated`, as
+  `Forge::review_threads` does); a check that something exists looks it up by name or id (`Forge::repo_label`,
+  `Forge::has_review_thread`) before calling it missing.
 - **An MCP server's sign-in addresses are https (or loopback http) before PDT uses them**: its authorization
   server and every endpoint in that server's metadata pass `pdt_core::mcp_servers::endpoint_ok`, and the metadata's
   `issuer` matches (`AuthServer::check`, in pdt-api `mcp_oauth.rs` `discover`), because the browser opens the sign-in

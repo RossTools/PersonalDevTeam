@@ -93,6 +93,10 @@ pub struct FakeForge {
     /// Review threads by change request number ([`Forge::resolve_review_thread`] changes them; like GitHub's, it finds a
     /// thread by id on any change request).
     pub threads: Mutex<HashMap<u32, Vec<ReviewThread>>>,
+    /// The most threads one read of [`FakeForge::threads`] gives (as a real forge's page limit); all when unset.
+    pub threads_read: Mutex<Option<usize>>,
+    /// [`Forge::has_review_thread`] answers (as GitLab's does); else it can't tell (as GitHub's).
+    pub threads_looked_up: Mutex<bool>,
     /// Edits of issues, in order: repo, number and the edit (also applied to [`FakeForge::issues`] and
     /// [`FakeForge::closed`]).
     pub issue_edits: Mutex<Vec<(String, u64, IssueEdit)>>,
@@ -148,6 +152,8 @@ impl Default for FakeForge {
             pr_labels: Default::default(),
             reviewers: Default::default(),
             threads: Default::default(),
+            threads_read: Default::default(),
+            threads_looked_up: Default::default(),
             issue_edits: Default::default(),
             calls: Default::default(),
             call_errors: Default::default(),
@@ -554,11 +560,25 @@ impl Forge for FakeForge {
         }
         Ok(())
     }
-    fn review_threads(&self, repo: &str, number: u32) -> Result<Vec<ReviewThread>, ForgeError> {
+    /// Its threads past [`FakeForge::threads_read`] are left out, but found by [`Forge::has_review_thread`].
+    fn review_threads(&self, repo: &str, number: u32) -> Result<ReviewThreads, ForgeError> {
         self.call(format!("threads {repo} {number}"));
         self.can(|c| c.reviews, "review threads")?;
         self.failing()?;
-        Ok(self.threads.lock().unwrap().get(&number).cloned().unwrap_or_default())
+        let mut threads = self.threads.lock().unwrap().get(&number).cloned().unwrap_or_default();
+        let read = self.threads_read.lock().unwrap().unwrap_or(usize::MAX);
+        let truncated = threads.len() > read;
+        threads.truncate(read);
+        Ok(ReviewThreads { threads, truncated })
+    }
+    fn has_review_thread(&self, repo: &str, number: u32, thread: &str) -> Result<Option<bool>, ForgeError> {
+        self.call(format!("thread {repo} {number} {thread}"));
+        self.failing()?;
+        if !*self.threads_looked_up.lock().unwrap() {
+            return Ok(None);
+        }
+        let all = self.threads.lock().unwrap();
+        Ok(Some(all.get(&number).is_some_and(|t| t.iter().any(|t| t.id == thread))))
     }
     fn resolve_review_thread(&self, repo: &str, number: u32, thread: &str, resolved: bool) -> Result<(), ForgeError> {
         self.call_or_fail(format!("resolve {repo} {number} {thread} {resolved}"))?;
