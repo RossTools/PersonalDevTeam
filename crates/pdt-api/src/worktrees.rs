@@ -144,6 +144,8 @@ pub(crate) struct RemoveQuery {
     force: bool,
     /// Also delete the branch.
     delete_branch: bool,
+    /// Delete the branch even when it holds commits nothing else has (the user confirmed).
+    force_branch: bool,
 }
 
 /// Removes a worktree's folder (git worktree remove) and forgets it. A worktree whose folder is already gone is
@@ -153,14 +155,21 @@ pub(crate) async fn remove(
     ApiPath(id): ApiPath<String>,
     ApiQuery(q): ApiQuery<RemoveQuery>,
 ) -> Result<StatusCode, ApiError> {
-    remove_worktree(&st, &id, q.force, q.delete_branch).await?;
+    remove_worktree(&st, &id, q.force, q.delete_branch, q.force_branch).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
 /// Removes a worktree (see `remove`): 409 `worktree_busy` while a session or run uses it, `worktree_attempt` while a
-/// ticket's active attempt works in it, `worktree_dirty` with uncommitted changes unless `force`,
-/// `branch_not_deleted` when only the branch stayed. One on a remote instance that is gone is only forgotten.
-pub(crate) async fn remove_worktree(st: &AppState, id: &str, force: bool, delete_branch: bool) -> Result<(), ApiError> {
+/// ticket's active attempt works in it, `worktree_dirty` with uncommitted changes unless `force`, `branch_unpushed`
+/// when `delete_branch` would lose commits nothing else holds unless `force_branch`, `branch_not_deleted` when only
+/// the branch stayed. One on a remote instance that is gone is only forgotten.
+pub(crate) async fn remove_worktree(
+    st: &AppState,
+    id: &str,
+    force: bool,
+    delete_branch: bool,
+    force_branch: bool,
+) -> Result<(), ApiError> {
     let id = id.to_string();
     let wt = st.store.get_worktree(&id).await?.or_404("worktree")?;
     let attempts = st.store.list_active_attempts().await?;
@@ -184,7 +193,7 @@ pub(crate) async fn remove_worktree(st: &AppState, id: &str, force: bool, delete
         return Err(ApiError::conflict(codes::WORKTREE_BUSY, "stop this branch's runs first"));
     }
     let branch_error = match crate::exec::worktree_instance(st, &wt).await {
-        Ok(Some(i)) => crate::exec::remove_worktree(st, &i, &wt.branch, force, delete_branch).await?,
+        Ok(Some(i)) => crate::exec::remove_worktree(st, &i, &wt.branch, force, delete_branch, force_branch).await?,
         // Its instance was removed or left (and dropped the project there): only the owner's row is left to go.
         Err(e) if e.code() == codes::REMOTE_PROJECT => {
             tracing::info!(worktree = %id, error = %e.message(), "forgetting a worktree on an instance that is gone");
@@ -193,7 +202,8 @@ pub(crate) async fn remove_worktree(st: &AppState, id: &str, force: bool, delete
         Err(e) => return Err(e),
         Ok(None) => {
             let (repo, path, branch) = (PathBuf::from(&project.repo_path), PathBuf::from(&wt.path), wt.branch.clone());
-            crate::routes::blocking(move || remove_on_disk(&repo, &path, &branch, force, delete_branch)).await??
+            crate::routes::blocking(move || remove_on_disk(&repo, &path, &branch, force, delete_branch, force_branch))
+                .await??
         }
     };
     for s in sessions {
@@ -210,6 +220,8 @@ pub(crate) async fn remove_worktree(st: &AppState, id: &str, force: bool, delete
 }
 
 /// Removes the worktree `path` of `repo` (and with `delete_branch` its branch): why the branch stayed, if it did.
+/// Refuses, before touching anything, uncommitted changes unless `force` and a branch holding commits no other branch,
+/// remote-tracking branch or tag has unless `force_branch`: the check is made now, never trusted to a measured size.
 /// Blocking; also a remote instance's.
 pub(crate) fn remove_on_disk(
     repo: &FsPath,
@@ -217,6 +229,7 @@ pub(crate) fn remove_on_disk(
     branch: &str,
     force: bool,
     delete_branch: bool,
+    force_branch: bool,
 ) -> Result<Option<String>, ApiError> {
     let there = path.is_dir();
     if there && !force && pdt_git::is_dirty(path)? {
@@ -224,6 +237,18 @@ pub(crate) fn remove_on_disk(
             codes::WORKTREE_DIRTY,
             "this worktree has uncommitted changes; remove it anyway to discard them",
         ));
+    }
+    if delete_branch && !force_branch && pdt_git::branch_exists(repo, branch) {
+        let only = pdt_git::commits_only_on(repo, branch)?;
+        if only > 0 {
+            let s = if only == 1 { "" } else { "s" };
+            return Err(ApiError::conflict(
+                codes::BRANCH_UNPUSHED,
+                format!(
+                    "the branch {branch} has {only} commit{s} no other branch or remote has; delete it anyway to lose them"
+                ),
+            ));
+        }
     }
     // Removals asked for at once (PDT-873) go one at a time: `git branch -D` takes the repository's `packed-refs.lock`
     // and fails when another holds it longer than git waits, and `git worktree remove` fails reading

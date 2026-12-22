@@ -248,7 +248,8 @@ pub(crate) async fn start_ticket(
                         // goes, so the next Start makes it again under the same name.
                         Err(e) => {
                             if !folder_there {
-                                let removed = crate::worktrees::remove_worktree(&st, &wt.id, true, !branch_there).await;
+                                let removed =
+                                    crate::worktrees::remove_worktree(&st, &wt.id, true, !branch_there, true).await;
                                 removed.log_warn("remove the worktree of a refused Start");
                             }
                             return Err(e);
