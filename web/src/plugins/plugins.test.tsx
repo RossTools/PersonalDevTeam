@@ -70,7 +70,7 @@ describe('plugins: Settings → Plugins', () => {
   it('shows each plugin’s status, groups them, and one not built in can’t be turned on', async () => {
     stubApi({ 'GET /api/integrations': mixed() });
     renderWithQuery(<PluginsPage onOpen={() => {}} />);
-    const card = async (name: string) => screen.findByRole('group', { name });
+    const card = async (name: string) => screen.findByRole('row', { name });
     // On and Off are the switch's to say, with no badge beside it (PDT-695).
     expect(within(await card('Discord')).getByRole('switch', { name: 'Use Discord' })).toBeChecked();
     expect(within(await card('Discord')).queryByText('On')).toBeNull();
@@ -91,36 +91,36 @@ describe('plugins: Settings → Plugins', () => {
   it('says why a forge’s switch is stuck on to screen readers, not only in its tooltip', async () => {
     stubApi({ 'GET /api/integrations': catalog({ github: { forgeProjects: [{ id: 'p1', key: 'PDT', name: 'Personal Dev Team' }] } }) });
     renderWithQuery(<PluginsPage onOpen={() => {}} />);
-    const sw = within(await screen.findByRole('group', { name: 'GitHub' })).getByRole('switch', { name: 'Use GitHub' });
+    const sw = within(await screen.findByRole('row', { name: 'GitHub' })).getByRole('switch', { name: 'Use GitHub' });
     expect(sw).toBeDisabled();
     expect(sw).toHaveAccessibleDescription(/^GitHub is the forge of Personal Dev Team\./);
-    expect(within(screen.getByRole('group', { name: 'Discord' })).getByRole('switch')).not.toHaveAttribute('aria-describedby');
+    expect(within(screen.getByRole('row', { name: 'Discord' })).getByRole('switch')).not.toHaveAttribute('aria-describedby');
   });
 
   it('filters by search and tab, with no category chips over the headings', async () => {
     stubApi({ 'GET /api/integrations': mixed() });
     renderWithQuery(<PluginsPage onOpen={() => {}} />);
-    await screen.findByRole('group', { name: 'Discord' });
+    await screen.findByRole('row', { name: 'Discord' });
     await userEvent.click(screen.getByRole('radio', { name: 'Needs attention · 2' }));
-    expect(screen.queryByRole('group', { name: 'Discord' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Scryer' })).toBeInTheDocument();
+    expect(screen.queryByRole('row', { name: 'Discord' })).toBeNull();
+    expect(screen.getByRole('row', { name: 'Scryer' })).toBeInTheDocument();
     await userEvent.click(screen.getByRole('radio', { name: 'All' }));
     expect(screen.queryByRole('group', { name: 'Categories' })).toBeNull();
-    expect(screen.getByRole('group', { name: 'Discord' })).toBeInTheDocument();
-    await userEvent.type(screen.getByRole('textbox', { name: 'Search plugins' }), 'nothing like this');
+    expect(screen.getByRole('row', { name: 'Discord' })).toBeInTheDocument();
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search plugins' }), 'nothing like this');
     expect(screen.getByText('No plugins match.')).toBeInTheDocument();
   });
 
   it('remembers Cards or List on this device', async () => {
     stubApi({ 'GET /api/integrations': mixed() });
     const { unmount } = renderWithQuery(<PluginsPage onOpen={() => {}} />);
-    await screen.findByRole('group', { name: 'Discord' });
+    await screen.findByRole('row', { name: 'Discord' });
     expect(localStorage.getItem(LAYOUT_KEY)).toBeNull();
     await userEvent.click(screen.getByRole('radio', { name: 'List' }));
     expect(localStorage.getItem(LAYOUT_KEY)).toBe('list');
     unmount();
     renderWithQuery(<PluginsPage onOpen={() => {}} />);
-    await screen.findByRole('group', { name: 'Discord' });
+    await screen.findByRole('row', { name: 'Discord' });
     expect(screen.getByRole('radio', { name: 'List' })).toBeChecked();
   });
 
@@ -128,7 +128,7 @@ describe('plugins: Settings → Plugins', () => {
     const calls = stubApi({ 'GET /api/integrations': mixed(), 'PUT /api/integrations': mixed() });
     const onOpen = vi.fn();
     renderWithQuery(<PluginsPage onOpen={onOpen} />);
-    await userEvent.click(await screen.findByRole('link', { name: 'Discord' }));
+    await userEvent.click(within(await screen.findByRole('row', { name: 'Discord' })).getByText('Discord'));
     expect(onOpen).toHaveBeenCalledTimes(1);
     expect(onOpen).toHaveBeenCalledWith('discord');
     onOpen.mockClear();
@@ -152,7 +152,7 @@ describe('plugins: Settings → Plugins', () => {
     expect(calls.find((c) => c.method === 'PUT')?.body).toEqual({ enabled: ['discord', 'jira', 'arr', 'scryer'], off: [] });
     await userEvent.click(within(dialog).getByRole('button', { name: 'Later' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
-    expect(within(screen.getByRole('group', { name: 'Jira' })).getByText('Needs setup')).toBeInTheDocument();
+    expect(within(screen.getByRole('row', { name: 'Jira' })).getByText('Needs setup')).toBeInTheDocument();
   });
 
   it('turning on one that has its connection already asks for nothing', async () => {
@@ -293,13 +293,17 @@ describe('plugins: All connections', () => {
     const onOpen = vi.fn();
     renderWithQuery(<AllConnectionsPage onOpen={onOpen} onPlugins={() => {}} />);
     const row = (name: string) => screen.getByRole('row', { name: new RegExp(`^${name}`) });
-    expect(await screen.findByRole('row', { name: /^alerts Discord/ })).toHaveTextContent('OK');
+    expect(await screen.findByRole('row', { name: 'alerts' })).toHaveTextContent('Discord');
+    expect(row('alerts')).toHaveTextContent('OK');
     expect(row('media')).toHaveTextContent('Scryer');
     expect(row('media')).toHaveTextContent('Failing');
     expect(row('GitHub login')).toHaveTextContent('me');
-    await userEvent.type(screen.getByRole('textbox', { name: 'Search connections' }), 'nas');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search connections' }), 'nas');
     expect(screen.queryByRole('row', { name: /^alerts/ })).toBeNull();
-    await userEvent.click(within(row('media')).getByRole('button', { name: 'media' }));
+    await userEvent.click(within(row('media')).getByText('media'));
+    expect(onOpen).toHaveBeenCalledWith('scryer');
+    onOpen.mockClear();
+    await userEvent.keyboard('{Enter}');
     expect(onOpen).toHaveBeenCalledWith('scryer');
   });
 
@@ -310,6 +314,6 @@ describe('plugins: All connections', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Open Plugins' }));
     expect(onPlugins).toHaveBeenCalled();
     expect(screen.getByText('No connections yet. Add them on a plugin’s page.')).toBeInTheDocument();
-    expect(screen.queryByRole('textbox', { name: 'Search connections' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Search connections' })).toBeNull();
   });
 });

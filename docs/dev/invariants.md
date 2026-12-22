@@ -369,6 +369,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **`git worktree add` has a deadline.** It runs the repository's `post-checkout` hook and LFS filters, so pdt-git
   runs it with no prompts, kills it with its process group (process tree on Windows) after
   `WORKTREE_ADD_TIMEOUT`, and removes the half-made worktree (and the branch it was making).
+- **So do merges, commits, fetches and pushes** (`bounded::wait_bounded`): merges, commits, `commit-tree` and
+  fast-forwards of a checkout, and merging the base into a worktree (`update.rs`, aborted on a timeout), run hooks,
+  merge drivers and signing (`MERGE_TIMEOUT`; `merge-tree` in previews, `MERGE_PREVIEW_TIMEOUT`), and fetches and pushes run ssh and credential helpers (their caller's timeout, never
+  prompting, `GCM_INTERACTIVE=never` and `credential.interactive=never` as a clone). Each runs in its own process group,
+  killed with it at the deadline. Its output is read on threads into a channel and waited for at most a second once git
+  exits: a hook's background process (a dev server) holding the pipes open never holds up the answer.
 - **Worktrees of one repository are made and removed at once, not one at a time**, so a slow hook holds up no other
   Start. git processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails
   at once, and a command that lists the worktrees (`worktree add`, `worktree remove`, `branch -D`) fails on one another
@@ -404,7 +410,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   reads its code from stdin (no script file or code flag: `sh`, `bash -s`, `python -`, `sh /dev/stdin`,
   `pwsh -Command -`, `ssh host`, `awk -f -`, or `xargs` starting an interpreter). `ssh`, `make`, `watch` and
   `parallel` refuse them in every arg, `awk` unless `-f` names a script. A wrapper (`env`, `timeout`, `nice`,
-  `xargs`, `sudo`, `find -exec`) refuses them in the args before the program it starts. They go through `env`. In a
+  `xargs`, `sudo`, `find -exec`) refuses them in the args before the program it starts. They go through `env`. The
+  value of a flag that runs a command or reads settings (`command_value_flags`: `git -c`, `rsync -e`,
+  `tar --to-command`, `scp -o`, `curl -K`, `sed -e`, separate, joined or ending a cluster) refuses them too, as does
+  `sed`'s script arg without `-e`/`-f`; add a program there when one turns up. In a
   plain program's args a reference is a value, and `run` refuses one (written as an arg, not a flag, before any `--`)
   that came to something starting with `-`. `check` refuses them on save, and
   `NodeKind::check_at_run` (pdt-api `workflow/catalog.rs`, called by the engine before it resolves a step's input)

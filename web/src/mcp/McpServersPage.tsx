@@ -4,7 +4,7 @@
 // workflows call the same ones.
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { absoluteTime, Alert, Badge, Button, Checkbox, CheckboxPicks, Dialog, DialogActions, EmptyState, Field, Input, Page, Section, SegmentedControl, Select, Switch, Textarea } from '@ui';
+import { absoluteTime, Alert, Badge, Button, Checkbox, CheckboxPicks, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, Page, Section, SegmentedControl, Select, Switch, Textarea } from '@ui';
 import { api } from '../api/client';
 import type { AgentAccess } from '../api/gen/AgentAccess';
 import type { McpProbe } from '../api/gen/McpProbe';
@@ -12,7 +12,7 @@ import type { McpServerView } from '../api/gen/McpServerView';
 import type { OAuthSettings } from '../api/gen/OAuthSettings';
 import type { ToolMode } from '../api/gen/ToolMode';
 import { isWebUrl } from '../common/webUrl';
-import { plural } from '../common/text';
+import { capitalize, plural } from '../common/text';
 import { hostKeys } from '../host/queries';
 import { QueryStatus } from '../common/QueryStatus';
 import { useConfirmDelete } from '../common/useConfirmDelete';
@@ -113,7 +113,11 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
   const [clientId, setClientId] = useState(oauth0?.clientId ?? '');
   const [clientSecret, setClientSecret] = useState(oauth0?.clientSecret ?? '');
   const [scopes, setScopes] = useState(oauth0?.scopes ?? '');
-  const [access, setAccess] = useState<AgentAccess>(server?.access ?? DEFAULT_ACCESS);
+  const [access, setAccess] = useState<AgentAccess>(() => oneProjectRule(server?.access ?? DEFAULT_ACCESS));
+  // Kept apart from the lists: "Choose…" with every kind ticked, or "Only" before anything is picked, stays chosen.
+  // Read from the access as saved, so a server whose two project lists left no project open opens as an empty Only
+  // (which can't be saved), never as All projects.
+  const [choices, setChoices] = useState<AccessChoices>(() => choicesOf(server?.access ?? DEFAULT_ACCESS));
   const remote = transport !== 'stdio';
   const save = useMutation({
     meta: { errorShown: true },
@@ -132,7 +136,8 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
     },
   });
   const secretNames = (secrets.data ?? []).map((s) => s.name);
-  const ok = name.trim() !== '' && (remote ? /^https?:\/\/\S+$/.test(url.trim()) : command.trim() !== '');
+  const problem = accessProblem(access, choices);
+  const ok = name.trim() !== '' && !problem && (remote ? /^https?:\/\/\S+$/.test(url.trim()) : command.trim() !== '');
   const set = (p: Partial<AgentAccess>) => setAccess((a) => ({ ...a, ...p }));
   return (
     <Dialog
@@ -157,7 +162,7 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
         {!remote && (
           <>
             <Field label="Program" hint="Found on PATH, or a full path. Each agent session starts its own.">
-              <Input aria-label="Program" placeholder="npx" value={command} onChange={(e) => setCommand(e.target.value)} />
+              <Input aria-label="Program" placeholder="e.g. npx" value={command} onChange={(e) => setCommand(e.target.value)} />
             </Field>
             <Field label="Arguments" hint="One per line.">
               <Textarea aria-label="Arguments" rows={3} value={args} onChange={(e) => setArgs(e.target.value)} />
@@ -190,24 +195,146 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
             )}
           </>
         )}
-        <Field label="Who gets it">
-          <div className="flex flex-col gap-1">
-            <Checkbox checked={access.enabled} onChange={(v) => set({ enabled: v })}>Agents (off: only workflows use it)</Checkbox>
-            <Checkbox checked={access.pm} disabled={!access.enabled} onChange={(v) => set({ pm: v })}>The PM</Checkbox>
-            <Checkbox checked={access.tickets} disabled={!access.enabled} onChange={(v) => set({ tickets: v })}>Ticket and workflow agents</Checkbox>
-            <Checkbox checked={access.user} disabled={!access.enabled} onChange={(v) => set({ user: v })}>Sessions you start</Checkbox>
-          </div>
-        </Field>
-        <CheckboxPicks label="Only these personas" hint="Workflow steps of every persona when none is ticked." options={personaOptions} value={access.personas} onChange={(personas) => set({ personas })} />
-        <CheckboxPicks label="Only these projects" hint="Every project when none is ticked." options={projectOptions} value={access.projects} onChange={(projects) => set({ projects })} />
-        <CheckboxPicks label="Turned off in" hint="Projects whose sessions don't get it." options={projectOptions} value={access.offIn} onChange={(offIn) => set({ offIn })} />
-        <Field label="Its tools" hint="Allow runs without asking, Ask uses the agent's own prompt, Block makes a tool unavailable where the agent can. Set single tools after Test.">
-          <SegmentedControl aria-label="Its tools" options={MODES} value={access.tools.default} onChange={(d) => set({ tools: { ...access.tools, default: d } })} />
-        </Field>
-        <p className="text-xs text-muted-foreground">Locked-down sessions (triage, reviews of outside pull requests) never get it.</p>
+        <Access access={access} set={set} choices={choices} setChoices={setChoices} projectOptions={projectOptions} personaOptions={personaOptions} />
+        {problem && <Alert tone="error">{problem}</Alert>}
         {save.error && <Alert tone="error">{save.error.message}</Alert>}
       </div>
     </Dialog>
+  );
+}
+
+type Who = 'every' | 'workflows' | 'choose';
+type Where = 'all' | 'only' | 'except';
+type Personas = 'any' | 'only';
+/** The Access section's choices; the lists they fill are in `AgentAccess`. */
+interface AccessChoices { who: Who; where: Where; personas: Personas }
+
+function whoOf(a: AgentAccess): Who {
+  if (!a.enabled) return 'workflows';
+  return a.pm && a.tickets && a.user ? 'every' : 'choose';
+}
+
+const whereOf = (a: AgentAccess): Where => (a.projects.length ? 'only' : a.offIn.length ? 'except' : 'all');
+
+function choicesOf(a: AgentAccess): AccessChoices {
+  return { who: whoOf(a), where: whereOf(a), personas: a.personas.length ? 'only' : 'any' };
+}
+
+/** One project rule: a server saved with both an "only" list and an "off in" list keeps the projects the first lets
+ * in and the second doesn't turn off, as an "only" list (empty when it turns them all off: the dialog still opens it
+ * as Only, so it asks for a project rather than widening to every one). */
+export function oneProjectRule(a: AgentAccess): AgentAccess {
+  if (!a.projects.length || !a.offIn.length) return a;
+  return { ...a, projects: a.projects.filter((p) => !a.offIn.includes(p)), offIn: [] };
+}
+
+/** What keeps the access from saving: an "Only" with nothing picked would mean everyone. */
+export function accessProblem(a: AgentAccess, c: AccessChoices): string | null {
+  if (!a.enabled) return null;
+  if (c.who === 'choose' && !a.pm && !a.tickets && !a.user) return 'Tick at least one kind of agent, or choose Workflows only.';
+  if (c.where === 'only' && !a.projects.length) return 'Pick at least one project, or choose All projects.';
+  if (a.tickets && c.personas === 'only' && !a.personas.length) return 'Pick at least one persona, or choose Any persona.';
+  return null;
+}
+
+/** The access settings in a line: who, where, and what its tools do ("Every agent · all projects · Ask"). */
+export function accessSummary(a: AgentAccess): string {
+  const who = whoOf(a) === 'every' ? 'Every agent' : whoOf(a) === 'workflows' ? 'Workflows only'
+    : [a.pm && 'the PM', a.tickets && 'ticket agents', a.user && 'your sessions'].filter(Boolean).join(', ') || 'No agents';
+  const where = a.projects.length ? `only ${plural(a.projects.length, 'project')}`
+    : a.offIn.length ? `all projects but ${plural(a.offIn.length, 'project')}` : 'all projects';
+  const personas = a.personas.length ? [plural(a.personas.length, 'persona')] : [];
+  const tools = MODES.find((m) => m.value === a.tools.default)?.label ?? a.tools.default;
+  const parts = [capitalize(who), ...(a.enabled ? [where, ...personas] : []), tools];
+  return parts.join(' · ');
+}
+
+/** Who gets a server, which projects and personas, and its tools' default: one folded section, its summary showing. */
+function Access({ access, set, choices, setChoices, projectOptions, personaOptions }: {
+  access: AgentAccess;
+  set: (p: Partial<AgentAccess>) => void;
+  choices: AccessChoices;
+  setChoices: (c: AccessChoices) => void;
+  projectOptions: { id: string; name: string }[];
+  personaOptions: { id: string; name: string }[];
+}) {
+  const { who, where, personas } = choices;
+  const pickWho = (w: Who) => {
+    setChoices({ ...choices, who: w });
+    if (w === 'every') set({ enabled: true, pm: true, tickets: true, user: true });
+    else set({ enabled: w === 'choose' });
+  };
+  // One project list, kept in `projects` (Only) or `offIn` (All except).
+  const picked = where === 'only' ? access.projects : access.offIn;
+  const pickWhere = (w: Where) => {
+    setChoices({ ...choices, where: w });
+    const keep = where === 'all' ? [] : picked;
+    set(w === 'only' ? { projects: keep, offIn: [] } : w === 'except' ? { projects: [], offIn: keep } : { projects: [], offIn: [] });
+  };
+  const pickPersonas = (p: Personas) => {
+    setChoices({ ...choices, personas: p });
+    if (p === 'any') set({ personas: [] });
+  };
+  const nested = 'ml-3 border-l border-border pl-3';
+  return (
+    <Disclosure variant="card" title="Access" summary={accessSummary(access)} panelClassName="flex flex-col gap-3">
+      <div className="flex flex-col gap-1.5">
+        <Field label="Who gets it">
+          <SegmentedControl
+            options={[{ value: 'every', label: 'Every agent' }, { value: 'workflows', label: 'Workflows only' }, { value: 'choose', label: 'Choose…' }]}
+            value={who}
+            onChange={pickWho}
+          />
+        </Field>
+        {who === 'choose' && (
+          <div role="group" aria-label="Agents that get it" className={`flex flex-col gap-1 ${nested}`}>
+            <Checkbox checked={access.pm} onChange={(v) => set({ pm: v })}>The PM</Checkbox>
+            <Checkbox checked={access.tickets} onChange={(v) => set({ tickets: v })}>Ticket and workflow agents</Checkbox>
+            <Checkbox checked={access.user} onChange={(v) => set({ user: v })}>Sessions you start</Checkbox>
+          </div>
+        )}
+        {who === 'workflows' && <p className="text-xs text-muted-foreground">No agent session gets it; workflows call its tools.</p>}
+      </div>
+      {who !== 'workflows' && projectOptions.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <Field label="Projects">
+            <SegmentedControl
+              options={[{ value: 'all', label: 'All projects' }, { value: 'only', label: 'Only' }, { value: 'except', label: 'All except' }]}
+              value={where}
+              onChange={pickWhere}
+            />
+          </Field>
+          {where !== 'all' && (
+            <CheckboxPicks
+              className={nested}
+              label={where === 'only' ? 'Only these projects' : 'Not these projects'}
+              hint={where === 'only' ? 'Sessions in other projects don\'t get it. The PM works across projects and still does.' : 'Sessions in these projects don\'t get it.'}
+              options={projectOptions}
+              value={picked}
+              onChange={(ids) => set(where === 'only' ? { projects: ids } : { offIn: ids })}
+            />
+          )}
+        </div>
+      )}
+      {who !== 'workflows' && access.tickets && personaOptions.length > 0 && (
+        <div className="flex flex-col gap-1.5">
+          <Field label="Personas" hint="Which personas' ticket and workflow agents get it.">
+            <SegmentedControl
+              options={[{ value: 'any', label: 'Any persona' }, { value: 'only', label: 'Only' }]}
+              value={personas}
+              onChange={pickPersonas}
+            />
+          </Field>
+          {personas === 'only' && (
+            <CheckboxPicks className={nested} label="Only these personas" options={personaOptions} value={access.personas} onChange={(ids) => set({ personas: ids })} />
+          )}
+        </div>
+      )}
+      <Field label="Its tools" hint="Allow runs without asking, Ask uses the agent's own prompt, Block makes a tool unavailable where the agent can. Set single tools after Test.">
+        <SegmentedControl aria-label="Its tools" options={MODES} value={access.tools.default} onChange={(d) => set({ tools: { ...access.tools, default: d } })} />
+      </Field>
+      <p className="text-xs text-muted-foreground">Locked-down sessions (triage, reviews of outside pull requests) never get it.</p>
+    </Disclosure>
   );
 }
 

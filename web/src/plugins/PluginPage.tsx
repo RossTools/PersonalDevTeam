@@ -10,6 +10,7 @@ import { connectionsKey, useConnections } from '../connections/queries';
 import { ConnectionRow } from '../connections/ConnectionRow';
 import { QueryStatus } from '../common/QueryStatus';
 import { useConfirmDelete } from '../common/useConfirmDelete';
+import { EmptyPane } from '../common/EmptyPane';
 import { AccountSignIn } from './AccountSignIn';
 import { ForgeLogin } from './ForgeLogin';
 import { CATEGORY_LABEL, connectionsOf, stuckOn, type Plugin } from './model';
@@ -85,7 +86,7 @@ export function PluginPage({ id, onBack, phone = false }: PluginPageProps) {
     );
   }
   const p = plugins.data.find((x) => x.id === id);
-  if (!p) return <EmptyState className="mt-16 border-0" action={<Button size="sm" onClick={onBack}>All plugins</Button>}>No plugin is called {id}.</EmptyState>;
+  if (!p) return <EmptyPane action={<Button size="sm" onClick={onBack}>All plugins</Button>}>No plugin is called {id}.</EmptyPane>;
 
   const mine = connectionsOf(p, connections.data ?? []);
   const failing = (connections.data ?? []).find((c) => c.id === p.errorConnection);

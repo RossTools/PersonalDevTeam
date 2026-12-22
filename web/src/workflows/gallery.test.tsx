@@ -114,10 +114,10 @@ describe('new workflow gallery', () => {
     expect(screen.getByRole('button', { name: /Tell the agent when CI fails/ })).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Triage new GitHub issues/ })).toBeNull();
     await userEvent.click(within(nav).getByRole('row', { name: /^All/ }));
-    await userEvent.type(screen.getByRole('textbox', { name: 'Search templates' }), 'zzz');
+    await userEvent.type(screen.getByRole('searchbox', { name: 'Search templates' }), 'zzz');
     expect(screen.getByText(/No templates match/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('link', { name: 'Start from scratch' }));
-    expect(screen.getByRole('textbox', { name: 'Search templates' })).toHaveValue('');
+    expect(screen.getByRole('searchbox', { name: 'Search templates' })).toHaveValue('');
     expect(screen.getByRole('region', { name: 'Preview: Blank' })).toBeInTheDocument();
   });
 
