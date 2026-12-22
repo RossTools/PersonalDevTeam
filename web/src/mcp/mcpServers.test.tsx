@@ -144,4 +144,31 @@ describe('MCP servers', () => {
     expect(accessProblem({ ...access }, { who: 'every', where: 'only', personas: 'any' })).toMatch(/project/);
     expect(accessProblem({ ...access, enabled: false }, { who: 'workflows', where: 'only', personas: 'only' })).toBeNull();
   });
+
+  it('opens a server whose two project lists left no project open as an empty Only, so it never widens', async () => {
+    const closed = { ...slack, access: { ...access, projects: ['p1'], offIn: ['p1'] } };
+    const calls = stubApi({
+      ...base,
+      'GET /api/projects': [{ id: 'p1', name: 'Sample App', kind: 'repo' }, { id: 'p2', name: 'Sample Library', kind: 'repo' }],
+      'GET /api/mcp-servers': { servers: [closed], onlyPdt: false },
+      'PATCH /api/connections/c1': slack.connection,
+    });
+    renderWithQuery(<McpServersPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText(/Pick at least one project/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('button', { name: /Access/ }));
+    expect(within(dialog).getByRole('radio', { name: 'Only' })).toBeChecked();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Sample Library' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    const agents = (calls.find((c) => c.method === 'PATCH')!.body as { config: { agents: typeof access } }).config.agents;
+    expect(agents).toMatchObject({ projects: ['p2'], offIn: [] });
+  });
+
+  it('blocks Choose… with no kind of agent ticked', () => {
+    expect(accessProblem({ ...access, pm: false, tickets: false, user: false }, { who: 'choose', where: 'all', personas: 'any' })).toMatch(/kind of agent/);
+    expect(accessProblem({ ...access, pm: false }, { who: 'choose', where: 'all', personas: 'any' })).toBeNull();
+  });
 });

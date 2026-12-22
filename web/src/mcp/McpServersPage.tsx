@@ -115,7 +115,9 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
   const [scopes, setScopes] = useState(oauth0?.scopes ?? '');
   const [access, setAccess] = useState<AgentAccess>(() => oneProjectRule(server?.access ?? DEFAULT_ACCESS));
   // Kept apart from the lists: "Choose…" with every kind ticked, or "Only" before anything is picked, stays chosen.
-  const [choices, setChoices] = useState<AccessChoices>(() => choicesOf(access));
+  // Read from the access as saved, so a server whose two project lists left no project open opens as an empty Only
+  // (which can't be saved), never as All projects.
+  const [choices, setChoices] = useState<AccessChoices>(() => choicesOf(server?.access ?? DEFAULT_ACCESS));
   const remote = transport !== 'stdio';
   const save = useMutation({
     meta: { errorShown: true },
@@ -219,7 +221,8 @@ function choicesOf(a: AgentAccess): AccessChoices {
 }
 
 /** One project rule: a server saved with both an "only" list and an "off in" list keeps the projects the first lets
- * in and the second doesn't turn off, as an "only" list. */
+ * in and the second doesn't turn off, as an "only" list (empty when it turns them all off: the dialog still opens it
+ * as Only, so it asks for a project rather than widening to every one). */
 export function oneProjectRule(a: AgentAccess): AgentAccess {
   if (!a.projects.length || !a.offIn.length) return a;
   return { ...a, projects: a.projects.filter((p) => !a.offIn.includes(p)), offIn: [] };
@@ -228,6 +231,7 @@ export function oneProjectRule(a: AgentAccess): AgentAccess {
 /** What keeps the access from saving: an "Only" with nothing picked would mean everyone. */
 export function accessProblem(a: AgentAccess, c: AccessChoices): string | null {
   if (!a.enabled) return null;
+  if (c.who === 'choose' && !a.pm && !a.tickets && !a.user) return 'Tick at least one kind of agent, or choose Workflows only.';
   if (c.where === 'only' && !a.projects.length) return 'Pick at least one project, or choose All projects.';
   if (a.tickets && c.personas === 'only' && !a.personas.length) return 'Pick at least one persona, or choose Any persona.';
   return null;
