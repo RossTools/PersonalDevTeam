@@ -61,8 +61,8 @@ pub struct CommandConfig {
     #[serde(default)]
     pub program: String,
     /// The program's arguments. When they give a shell or interpreter code to run (`sh -c`, `python -c`, `cmd /C`),
-    /// they can't hold `{{…}}` references, as a `script` can't: put them in `env`. Nor can the value of a flag that runs a
-    /// command or reads settings (`git -c`, `rsync -e`, `tar --to-command`, `curl -K`, `sed -e`).
+    /// they can't hold `{{…}}` references, as a `script` can't: put them in `env`. Nor can the value of a flag that
+    /// runs a command or reads settings (`git -c`, `rsync -e`, `tar --to-command`, `curl -K`, `sed -e`).
     #[serde(default)]
     pub args: Vec<String>,
     /// A script, run as `<shell> -c <script>` instead of `program`. It can't hold `{{…}}` references (only a
@@ -208,8 +208,8 @@ impl NodeKind for Command {
 /// the args a wrapper (`env`, `timeout`, `xargs`) reads before the program it starts refuse data references. In `env`
 /// they are only ever values. PDT-967: neither can the value of a flag that takes a command, settings or a script
 /// (`git -c`, `rsync -e`, `tar --to-command`, `sed -e`). In a plain program's other args they are values unless they
-/// come to something starting with `-`, which `option_from_ref` refuses as the step runs. A template's parameters are filled in when it is installed,
-/// by the user, so they may stay.
+/// come to something starting with `-`, which `option_from_ref` refuses as the step runs. A template's parameters are
+/// filled in when it is installed, by the user, so they may stay.
 fn refs_ok(c: &CommandConfig) -> Result<(), String> {
     if let Some(script) = &c.script
         && let Some(r) = data_refs(script).into_iter().next()
@@ -493,10 +493,12 @@ fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
 fn command_value_flags(program: &str, names: &[String]) -> &'static [&'static str] {
     let has = |words: &[&str]| names.iter().any(|n| words.contains(&n.as_str()));
     match program {
-        // `rebase -x`, `difftool -x` run a command; `clone -u`, `ls-remote -u` name the upload-pack to run.
+        // `rebase -x`, `difftool -x` run a command; `clone -u`, `ls-remote -u` name the upload-pack to run;
+        // `clone --config` is clone's `-c`.
         "git" if has(&["rebase", "difftool"]) => &[
             "-c",
             "--config-env",
+            "--config",
             "--exec-path",
             "--upload-pack",
             "--receive-pack",
@@ -508,6 +510,7 @@ fn command_value_flags(program: &str, names: &[String]) -> &'static [&'static st
         "git" if has(&["clone", "ls-remote"]) => &[
             "-c",
             "--config-env",
+            "--config",
             "--exec-path",
             "--upload-pack",
             "--receive-pack",
@@ -519,6 +522,7 @@ fn command_value_flags(program: &str, names: &[String]) -> &'static [&'static st
         "git" => &[
             "-c",
             "--config-env",
+            "--config",
             "--exec-path",
             "--upload-pack",
             "--receive-pack",

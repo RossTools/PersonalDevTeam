@@ -386,6 +386,8 @@ async fn more_ways_outside_text_becomes_code_are_refused() {
         ("git", json!(["fetch", "--upload-pack={{trigger.title}}", "origin"])),
         ("git", json!(["rebase", "-x", "{{trigger.title}}", "main"])),
         ("git", json!(["clone", "-u", "{{trigger.title}}", "url"])),
+        ("git", json!(["clone", "--config={{trigger.title}}", "url"])),
+        ("git", json!(["clone", "--config", "{{trigger.title}}", "url"])),
         ("rsync", json!(["-e", "{{trigger.title}}", "a", "host:b"])),
         ("rsync", json!(["-avze", "{{trigger.title}}", "a", "host:b"])),
         ("rsync", json!(["--rsh={{trigger.title}}", "a", "host:b"])),

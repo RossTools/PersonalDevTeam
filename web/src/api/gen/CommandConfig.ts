@@ -10,8 +10,8 @@ export type CommandConfig = {
 program: string, 
 /**
  * The program's arguments. When they give a shell or interpreter code to run (`sh -c`, `python -c`, `cmd /C`),
- * they can't hold `{{…}}` references, as a `script` can't: put them in `env`. Nor can the value of a flag that runs a
- * command or reads settings (`git -c`, `rsync -e`, `tar --to-command`, `curl -K`, `sed -e`).
+ * they can't hold `{{…}}` references, as a `script` can't: put them in `env`. Nor can the value of a flag that
+ * runs a command or reads settings (`git -c`, `rsync -e`, `tar --to-command`, `curl -K`, `sed -e`).
  */
 args: Array<string>, 
 /**
