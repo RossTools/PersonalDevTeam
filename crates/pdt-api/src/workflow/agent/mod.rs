@@ -961,16 +961,16 @@ fn checked_outcome(a: &AgentStep, input: &crate::mcp::tools::SubmitOutcome) -> R
 
 /// `submitted` hands the work on (PDT-161): refused while the attempt's worktree has uncommitted changes to tracked
 /// files or commits its upstream doesn't have, since the next step (and CI) sees only what is pushed. A worktree git
-/// can't read is let through.
+/// can't read is let through, and so is one on a remote instance: its path is that instance's, not a folder here
+/// (PDT-941).
 async fn handed_in(st: &AppState, a: &AgentStep, outcome: &str) -> R<()> {
     if outcome != SUBMITTED {
         return Ok(());
     }
     let Some(attempt) = &a.attempt_id else { return Ok(()) };
-    let Some(path) = st.store.get_attempt(attempt).await.map_err(err)?.and_then(|i| i.worktree_path) else {
+    let Some(path) = st.store.get_attempt(attempt).await.map_err(err)?.and_then(|i| i.local_worktree()) else {
         return Ok(());
     };
-    let path = std::path::PathBuf::from(path);
     if !path.is_dir() {
         return Ok(());
     }

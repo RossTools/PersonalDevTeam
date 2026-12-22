@@ -615,10 +615,10 @@ pub(crate) async fn clean_worktree(st: &AppState, id: &str) -> Result<CleanResul
         return Err(ApiError::conflict(codes::WORKTREE_BUSY, format!("{why}; stop it first")));
     }
     let patterns = build_output(st, &project).await.patterns();
-    let path = PathBuf::from(&wt.path);
-    if !path.is_dir() {
+    // A remote worktree's path is that instance's, not a folder here (PDT-941).
+    let Some(path) = wt.local_path().filter(|p| p.is_dir()) else {
         return Ok(CleanResult::default());
-    }
+    };
     let r = crate::routes::blocking(move || clean_checkout(&path, &patterns)).await??;
     if !r.removed.is_empty() {
         tracing::info!(branch = %wt.branch, freed = r.freed, removed = ?r.removed, "cleaned a worktree's build output");
