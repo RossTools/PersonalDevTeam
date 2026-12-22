@@ -73,9 +73,11 @@
   trigger, outside it, such as a Clear button), never `<details>` or a
   hand-made chevron button. A list of things to open (notes, documents, versions, runs, sessions) is a `List` of
   `ListRow`s, never raw buttons: `current` marks the one on screen (the accent fill and a bar on its left edge),
-  `details` adds wrapping lines under the title. Anything that navigates (opens a page, a ticket, a session) is a
+  `details` adds wrapping lines under the title; `layout="grid"` sets the rows out as cards (a plugin catalog), never
+  a clickable `<div>` or table row. Anything that navigates (opens a page, a ticket, a session) is a
   `Link`; `tone="quiet"` for a name or key inside a line of text. An empty list in a section or card is
-  `EmptyState size="inline"` ("None yet."; `tone="error"` when it is empty because something failed), the page-sized `EmptyState` for an empty view. A menu inside a popover's
+  `EmptyState size="inline"` ("None yet."; `tone="error"` when it is empty because something failed), the page-sized `EmptyState` for an empty view, and a pane with nothing to show (nothing picked, the item gone) an
+  `EmptyPane` (web/src/common). A menu inside a popover's
   panel is a `MenuList` (the same entries as `MenuButton`'s; `checked` ticks the option in force, `detail` adds
   muted text), never a column of buttons. A raw `<button>` outside `ui/` is on a shrinking list in `src/lint.test.ts`: build new controls
   from these pieces, `Button` or `IconButton` (sized by `size`, never an `h-5`/`size-5` class). A card to pick is
