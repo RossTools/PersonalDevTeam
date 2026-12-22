@@ -89,7 +89,6 @@ pub fn push(repo: &Path, remote: &str, refspecs: &[&str], timeout: Duration) -> 
 mod tests {
     use super::*;
     use std::path::PathBuf;
-    use std::time::Instant;
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("git")
@@ -153,6 +152,7 @@ mod tests {
     #[test]
     fn a_hung_ssh_is_stopped_with_the_fetch() {
         use std::os::unix::fs::PermissionsExt;
+        use std::time::Instant;
         let tmp = tempfile::tempdir().unwrap();
         let marker = tmp.path().join("ssh-finished");
         let ssh = tmp.path().join("ssh");
