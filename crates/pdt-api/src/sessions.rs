@@ -21,12 +21,13 @@ use std::path::{Path as FsPath, PathBuf};
 /// activity trackers. A new piece of session state goes here, not in `AppState`.
 #[derive(Clone, Default)]
 pub(crate) struct SessionState {
-    /// Exit-recorder task per session, so a restart can wait for the previous run's exit write to land first.
+    /// Exit-recorder task per session, so a restart can wait for the previous run's exit write to land first. A task
+    /// removes its own entry once the exit is recorded (PDT-946).
     pub(crate) exit_tasks:
         std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, tokio::task::JoinHandle<()>>>>,
-    /// Per-session lock serializing kill, restart and remove, so concurrent requests cannot interleave.
-    pub(crate) session_locks:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>>,
+    /// Per-session lock serializing kill, restart and remove, so concurrent requests cannot interleave. Kept only
+    /// while held or waited for.
+    pub(crate) session_locks: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
     /// When the last fresh Codex launch in each folder (see `folder_key`) happened, in ms.
     pub(crate) codex_spawns: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, i64>>>,
     /// Sessions the startup auto-resume has yet to finish with (restarted, skipped or failed). A terminal that
@@ -43,9 +44,8 @@ pub(crate) struct SessionState {
     pub(crate) claude_ask_rules: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Vec<String>>>>,
     /// The activity tracker of each agent session running in this daemon run.
     pub(crate) activity: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, crate::activity::Tracker>>>,
-    /// Per-session ordering point for activity transitions and their store writes.
-    pub(crate) activity_order:
-        std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<tokio::sync::Mutex<()>>>>>,
+    /// Per-session ordering point for activity transitions and their store writes. Kept only while held or waited for.
+    pub(crate) activity_order: std::sync::Arc<crate::keyed_locks::KeyedLocks>,
 }
 
 /// `?ended=N` on a project's sessions or runs: the running (or active) ones, those a tab holds, and only the `N` most
@@ -559,6 +559,9 @@ async fn start_pty(
     let (store, id, st2) = (st.store.clone(), s.id.clone(), st.clone());
     let codex_home = is_codex(s).then(|| st.platform.codex_home.clone()).flatten();
     let spacing = st.codex_spawn_spacing;
+    // Spawned under the map's lock, so the task can't remove its entry before it is in.
+    let mut tasks = st.sessions.exit_tasks.lock().unwrap_or_else(|e| e.into_inner());
+    let exit_tasks = st.sessions.exit_tasks.clone();
     let handle = tokio::spawn(async move {
         if let Ok(code) = exit.await {
             if let Err(e) = store.end_session(&id, SessionStatus::Finished, Some(code), now_ms()).await {
@@ -572,8 +575,13 @@ async fn start_pty(
                 bind_codex_with(&store, codex_home.as_deref(), spacing, &id).await;
             }
         }
+        // Recorded: an ended session that is never deleted keeps nothing here (a restart's settle finds no entry).
+        let mut tasks = exit_tasks.lock().unwrap_or_else(|e| e.into_inner());
+        if tasks.get(&id).is_some_and(|h| h.id() == tokio::task::id()) {
+            tasks.remove(&id);
+        }
     });
-    st.sessions.exit_tasks.lock().unwrap_or_else(|e| e.into_inner()).insert(s.id.clone(), handle);
+    tasks.insert(s.id.clone(), handle);
     Ok(())
 }
 
@@ -757,6 +765,17 @@ pub(crate) fn devin_config(st: &AppState, id: &str, instructions: Option<&FsPath
 /// PDT's own files for one session (the Claude hook settings, a shell's kept output).
 pub(crate) fn session_data_dir(st: &AppState, id: &str) -> PathBuf {
     st.data_dir.join("sessions").join(id)
+}
+
+impl AppState {
+    /// Whether pdtd keeps a session's exit task, lock or activity ordering point in memory (tests: an ended session
+    /// keeps none of them, PDT-946).
+    #[doc(hidden)]
+    pub fn keeps_session_entries(&self, id: &str) -> bool {
+        self.sessions.exit_tasks.lock().unwrap_or_else(|e| e.into_inner()).contains_key(id)
+            || self.sessions.session_locks.keeps(id)
+            || self.sessions.activity_order.keeps(id)
+    }
 }
 
 /// Waits for the previous run's exit write (the process has already exited, so this is prompt).
@@ -1093,8 +1112,6 @@ pub(crate) async fn discard(st: &AppState, id: &str) {
     }
     remove_data_dir(st, id).await;
     forget_runtime(st, id);
-    drop(_guard);
-    st.forget_session_lock(id);
 }
 
 /// Deletes a session's folder (its hook settings, instructions, logs), best-effort, on the blocking pool: removing a
@@ -1120,14 +1137,12 @@ async fn remove_locked(st: &AppState, id: &str) -> Result<(), ApiError> {
     // Best-effort: the session's hook settings.
     remove_data_dir(st, id).await;
     forget_runtime(st, id);
-    st.forget_session_lock(id);
     Ok(())
 }
 
-/// Forgets what pdtd keeps in memory per session (its activity, pdt-mcp's records, the user's pending yeses, its
+/// Forgets what pdtd keeps in memory per session (pdt-mcp's records, the user's pending yeses, its
 /// conversation's gap check and "always allow" choices) once the session is deleted.
 fn forget_runtime(st: &AppState, id: &str) {
-    crate::activity::forget(st, id);
     crate::mcp::forget(st, id);
     st.grants.forget(id);
     st.conversations.forget_session(id);
@@ -1141,7 +1156,6 @@ const STOP_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 pub(crate) async fn stop_and_remove(st: &AppState, id: &str) -> Result<(), ApiError> {
     let _guard = st.lock_session(id).await;
     if st.store.get_session(id).await?.is_none() {
-        st.forget_session_lock(id);
         return Ok(());
     }
     stop_remote_terminal(st, id).await;

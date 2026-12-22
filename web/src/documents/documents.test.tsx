@@ -438,6 +438,37 @@ describe('documents', () => {
     await waitFor(() => expect(screen.queryByText('This document changed while you were writing')).not.toBeInTheDocument());
   });
 
+  it('a local doc open in its editor is not read again when it changes: its events say so (PDT-948)', async () => {
+    const local = { id: 'local', label: 'Local', capabilities: { ...all, rename: false, live: true } };
+    let updatedAt = 1;
+    const calls = stubApi({
+      'GET /api/documents/d5': () => doc('d5', 'Notes', { provider: 'local', updatedAt }),
+      'GET /api/documents/d5/content': { content: { kind: 'doc', markdown: 'Local text', version: 'v1' }, embedUrl: null },
+      'GET /api/documents/d5/comments': [],
+      'GET /api/documents/d6': () => doc('d6', 'Elsewhere', { updatedAt }),
+      'GET /api/documents/d6/content': { content: { kind: 'doc', markdown: 'Fake text', version: '1' }, embedUrl: null },
+      'GET /api/documents/d6/comments': [],
+      'GET /api/documents/providers': { ...providers, providers: [local, providers.providers[0]!] },
+      'GET /api/projects': [project],
+    });
+    const reads = (id: string) => calls.filter((c) => c.path === `/api/documents/${id}/content`).length;
+    const { qc, unmount } = renderWithQuery(<DocumentPage id="d5" phone={false} onGone={() => {}} />);
+    expect(await screen.findByText('Local text')).toBeInTheDocument();
+    const before = reads('d5');
+    updatedAt = 2;
+    await act(() => qc.refetchQueries({ queryKey: documentKeys.one('d5') }));
+    expect(reads('d5')).toBe(before);
+    unmount();
+    // A provider PDT doesn't edit live is read again.
+    updatedAt = 1;
+    const other = renderWithQuery(<DocumentPage id="d6" phone={false} onGone={() => {}} />);
+    expect(await screen.findByText('Fake text')).toBeInTheDocument();
+    const was = reads('d6');
+    updatedAt = 2;
+    await act(() => other.qc.refetchQueries({ queryKey: documentKeys.one('d6') }));
+    await waitFor(() => expect(reads('d6')).toBe(was + 1));
+  });
+
   it('typing while a save is on its way is saved next, not lost', async () => {
     const local = { id: 'local', label: 'Local', capabilities: { ...all, rename: false, charts: true, live: true } };
     let release: (() => void) | null = null;

@@ -300,15 +300,14 @@ impl Store {
 
     /// Deletes rows made before `before`, except live Needs-you rows (their cause still waits). Returns how many went.
     pub async fn prune_notifications(&self, before: i64) -> Result<u64, StoreError> {
-        let r = sqlx::query(
-            "DELETE FROM notifications WHERE created_at < ? AND NOT (needs_you = 1 AND cleared_at IS NULL)",
-        )
-        .bind(before)
-        .execute(&self.pool)
-        .await?;
+        let r = sqlx::query(PRUNE_NOTIFICATIONS).bind(before).execute(&self.pool).await?;
         Ok(r.rows_affected())
     }
 }
+
+/// `prune_notifications`: `needs_you IN (0, 1)` lets it search `notifications_feed` instead of scanning the table.
+pub(crate) const PRUNE_NOTIFICATIONS: &str = "DELETE FROM notifications \
+     WHERE needs_you IN (0, 1) AND created_at < ? AND NOT (needs_you = 1 AND cleared_at IS NULL)";
 
 #[cfg(test)]
 mod tests {
