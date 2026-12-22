@@ -217,7 +217,7 @@ fn pull_request(head: &str) -> ChangeRequest {
 }
 
 /// The Pipeline for the project, every agent step's prompt the pdt-mcp call its fake persona makes, and enabled.
-async fn pipeline(p: &Pair, outcomes: &[(&str, &str)]) {
+pub(crate) async fn pipeline(p: &Pair, outcomes: &[(&str, &str)]) {
     let app = &p.owner.app;
     let params = json!({"autoAcceptLabels": ["agentic"]});
     let body = json!({"params": params, "scope": "project", "projectId": p.project});

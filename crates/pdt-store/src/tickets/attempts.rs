@@ -34,6 +34,14 @@ pub struct AttemptInfo {
     pub instance_id: Option<String>,
 }
 
+impl AttemptInfo {
+    /// Its worktree's folder on this instance. None when the worktree is gone or on a remote instance, whose path is
+    /// the one that instance reported, never a folder to read or run in here (PDT-941).
+    pub fn local_worktree(&self) -> Option<std::path::PathBuf> {
+        self.worktree_path.as_ref().filter(|_| self.instance_id.is_none()).map(std::path::PathBuf::from)
+    }
+}
+
 const ATTEMPT_SELECT: &str = "SELECT a.id, a.ticket_id, a.branch, a.base_branch, a.worktree_id, a.state, a.created_at, \
                               a.ended_at, a.last_head, a.workspace_id FROM attempts a";
 const ATTEMPT_INFO_SELECT: &str = "SELECT a.id, a.ticket_id, a.branch, a.base_branch, a.worktree_id, a.state, \

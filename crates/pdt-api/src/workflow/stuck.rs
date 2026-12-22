@@ -383,7 +383,7 @@ pub(crate) async fn fresh_session_message(
 /// The attempt's branch: what is uncommitted or unpushed, and its latest commits.
 async fn branch_state(t: &Target) -> Option<BranchState> {
     let a = t.attempt.as_ref()?;
-    let path = std::path::PathBuf::from(a.worktree_path.as_deref()?);
+    let path = a.local_worktree()?;
     if !path.is_dir() {
         return None;
     }

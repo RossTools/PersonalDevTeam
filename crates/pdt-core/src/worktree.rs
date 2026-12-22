@@ -25,6 +25,14 @@ pub struct Worktree {
     pub instance: Option<crate::placement::InstanceRef>,
 }
 
+impl Worktree {
+    /// Its folder on this instance. None for one on a remote instance: its `path` is the one that instance reported,
+    /// never a folder to read, run in or clean here (PDT-941).
+    pub fn local_path(&self) -> Option<PathBuf> {
+        self.instance.is_none().then(|| PathBuf::from(&self.path))
+    }
+}
+
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -122,6 +130,24 @@ mod tests {
         }
         let long = "a".repeat(crate::branch_name::MAX_BRANCH + 1);
         assert!(matches!(nw(&long, None).validate(), Err(WorktreeValidationError::InvalidBranch(_))));
+    }
+
+    #[test]
+    fn a_remote_worktree_has_no_folder_here() {
+        let mut wt = Worktree {
+            id: "w".into(),
+            project_id: "p".into(),
+            branch: "b".into(),
+            path: std::env::temp_dir().to_string_lossy().into_owned(),
+            base_commit: String::new(),
+            created_at: 0,
+            missing: false,
+            instance: None,
+        };
+        assert_eq!(wt.local_path(), Some(std::env::temp_dir()));
+        wt.instance =
+            Some(crate::placement::InstanceRef { id: "i".into(), name: "win-box".into(), last_seen_at: None });
+        assert_eq!(wt.local_path(), None);
     }
 
     #[test]
