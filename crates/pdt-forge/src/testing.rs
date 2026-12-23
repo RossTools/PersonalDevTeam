@@ -41,6 +41,8 @@ pub struct FakeForge {
     /// Comments and reviews by change request number.
     pub comments: Mutex<HashMap<u32, Vec<ChangeComment>>>,
     pub reviews: Mutex<HashMap<u32, Vec<ChangeReview>>>,
+    /// [`Forge::change_comments`] says older comments were left out.
+    pub comments_truncated: Mutex<bool>,
     /// Issues closed by `close_issue`: by repo and number, the reason and the duplicate's canonical issue id.
     pub closed: Mutex<HashMap<(String, u64), Closed>>,
     /// Comments added to change requests: number, the review comment replied to, body.
@@ -127,6 +129,7 @@ impl Default for FakeForge {
             issues: Default::default(),
             comments: Default::default(),
             reviews: Default::default(),
+            comments_truncated: Default::default(),
             closed: Default::default(),
             change_comments_added: Default::default(),
             issue_comments: Default::default(),
@@ -418,10 +421,11 @@ impl Forge for FakeForge {
         self.failing()?;
         Ok(self.stats.lock().unwrap().get(&number).copied().unwrap_or_default())
     }
-    fn change_comments(&self, repo: &str, number: u32) -> Result<Vec<ChangeComment>, ForgeError> {
+    fn change_comments(&self, repo: &str, number: u32) -> Result<ChangeComments, ForgeError> {
         self.call(format!("comments {repo} {number}"));
         self.can(|c| c.reviews, "reviews")?;
-        Ok(self.comments.lock().unwrap().get(&number).cloned().unwrap_or_default())
+        let comments = self.comments.lock().unwrap().get(&number).cloned().unwrap_or_default();
+        Ok(ChangeComments { comments, truncated: *self.comments_truncated.lock().unwrap() })
     }
     fn change_reviews(&self, repo: &str, number: u32) -> Result<Vec<ChangeReview>, ForgeError> {
         self.call(format!("reviews {repo} {number}"));

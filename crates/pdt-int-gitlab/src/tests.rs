@@ -278,7 +278,7 @@ fn discussions_are_comments_and_replies_go_into_them() {
         .ok("GET", &format!("{P}/members/all/8"), r#"{"id":8,"access_level":20}"#)
         .on("GET", &format!("{P}/members/all/99"), Response::new(404, r#"{"message":"404 Not found"}"#));
     let g = api(&t);
-    let c = g.change_comments("team/app", 12).unwrap();
+    let c = g.change_comments("team/app", 12).unwrap().comments;
     let ids: Vec<u64> = c.iter().map(|c| c.id).collect();
     assert_eq!(ids, [501, 502, 503, 505], "system notes left out");
     assert_eq!(c[0].url, "https://gitlab.com/team/app/-/merge_requests/12#note_501");
@@ -334,6 +334,30 @@ fn discussions_are_comments_and_replies_go_into_them() {
     t.on("POST", &format!("{P}/merge_requests/12/notes"), Response::new(201, r#"{"id":601}"#));
     let url = g.comment_change_request("team/app", 12, "Hello").unwrap();
     assert!(url.ends_with("#note_601"), "{url}");
+}
+
+#[test]
+fn a_long_merge_requests_newest_discussions_are_read() {
+    let t = Arc::new(Recorded::new());
+    let g = api(&t);
+    let d = format!("{P}/merge_requests/12/discussions");
+    let last = pdt_forge::rest::MAX_PAGES + 2;
+    let link = |n: usize| {
+        let to = |p: usize| format!("<{d}?per_page=100&page={p}>");
+        let to_last = format!("{}; rel=\"last\"", to(last));
+        if n < last { format!("{}; rel=\"next\", {to_last}", to(n + 1)) } else { to_last }
+    };
+    let note =
+        |n: usize| json!([{"id": format!("d{n}"), "notes": [{"id": n, "body": "x", "author": {"username": "bot"}}]}]);
+    t.on("GET", &d, Response::new(200, note(1).to_string()).with_header("Link", &link(1)));
+    for n in 3..=last {
+        t.on("GET", &d, Response::new(200, note(n).to_string()).with_header("Link", &link(n)));
+    }
+    let read = g.change_comments("team/app", 12).unwrap();
+    let ids: Vec<u64> = read.comments.iter().map(|c| c.id).collect();
+    assert_eq!(ids, (3..=last as u64).collect::<Vec<_>>(), "the first two pages are left out");
+    assert!(read.truncated);
+    assert!(t.sent()[1].url.ends_with("page=3"), "{:?}", t.sent()[1].url);
 }
 
 #[test]

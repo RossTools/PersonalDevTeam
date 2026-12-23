@@ -9,10 +9,10 @@ use pdt_core::pr::{Mergeable, PrState, QueueRemoval, QueueRemovalReason};
 pub use pdt_forge::MAX_COMMENT;
 use pdt_forge::transport::encode;
 use pdt_forge::{
-    Capabilities, ChangeComment, ChangeFile, ChangeRequest, ChangeRequestEdit, ChangeReview, ChangeStats, CloseReason,
-    Forge, ForgeError, ForgeNotes, Issue, IssueDetail, IssueEdit, IssueStateChange, MergeSettings, MergeStrategy,
-    NewChangeRequest, NewIssue, OpenedChangeRequest, Release, ReleaseAsset, RepoChangeRequest, ReviewThread,
-    ReviewThreads, ReviewVerdict, Reviewer, comment_body,
+    Capabilities, ChangeComment, ChangeComments, ChangeFile, ChangeRequest, ChangeRequestEdit, ChangeReview,
+    ChangeStats, CloseReason, Forge, ForgeError, ForgeNotes, Issue, IssueDetail, IssueEdit, IssueStateChange,
+    MergeSettings, MergeStrategy, NewChangeRequest, NewIssue, OpenedChangeRequest, Release, ReleaseAsset,
+    RepoChangeRequest, ReviewThread, ReviewThreads, ReviewVerdict, Reviewer, comment_body,
 };
 use serde_json::{Value, json};
 
@@ -541,9 +541,9 @@ impl Forge for GitlabApi {
         let login = s(&self.get("user")?, "username");
         if login.is_empty() { Err(GlError::BadAnswer("no username".into()).into()) } else { Ok(login) }
     }
-    fn change_comments(&self, repo: &str, number: u32) -> Result<Vec<ChangeComment>, ForgeError> {
-        let d = self.get_pages(&format!("{}/discussions?per_page=100", Self::mr_path(repo, number)))?;
-        Ok(self.discussion_comments(repo, number, &d))
+    fn change_comments(&self, repo: &str, number: u32) -> Result<ChangeComments, ForgeError> {
+        let (d, whole) = self.newest_pages(&format!("{}/discussions?per_page=100", Self::mr_path(repo, number)))?;
+        Ok(ChangeComments { comments: self.discussion_comments(repo, number, &d), truncated: !whole })
     }
     fn comment_change_request(&self, repo: &str, number: u32, body: &str) -> Result<String, ForgeError> {
         Ok(self.post_note(repo, "merge_requests", number.into(), body)?)

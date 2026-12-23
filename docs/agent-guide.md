@@ -216,7 +216,8 @@ Use PDT's forge tools rather than a forge CLI; they act as the person's forge lo
   without a pull request).
 - `change_request_open`: opens the pull request for your pushed branch (`title`, `body`, `base?`, `draft?`). A
   `base` other than your ticket attempt's asks the person first, in a workflow step too.
-  `change_request_view`: it, with comments and reviews. `change_request_comment`: answers on it (`replyTo` answers a
+  `change_request_view`: it, with comments and reviews (a long-lived one's newest comments; `truncated` says older
+  ones were left out). `change_request_comment`: answers on it (`replyTo` answers a
   review comment in its thread). `change_request_diff`: a pull request's diff by number.
 - `ci_jobs`: the jobs of the newest runs on your ticket attempt's head commit (the pull request's head, else the
   pushed branch's): each job's `id`, name, step key, state, whether it is `retryable`, how many `retries` it had on

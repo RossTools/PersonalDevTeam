@@ -18,10 +18,10 @@ use pdt_forge::oauth::OAuthApp;
 pub use pdt_forge::rest::{CallRecord, LoginCheck, RenewedHook, next_link};
 use pdt_forge::rest::{Flavor, RestClient, RestError};
 pub use pdt_forge::{
-    Capabilities, ChangeComment, ChangeFile, ChangeRequest, ChangeRequestEdit, ChangeReview, ChangeStats, CloseReason,
-    FileWrite, Forge, ForgeError, ForgeNotes, Issue, IssueDetail, IssueEdit, IssueStateChange, MAX_COMMENT,
-    MergeSettings, MergeStrategy, NewChangeRequest, NewIssue, OpenedChangeRequest, Release, ReleaseAsset,
-    RepoChangeRequest, RepoFile, ReviewThread, ReviewThreads, ReviewVerdict, Reviewer,
+    Capabilities, ChangeComment, ChangeComments, ChangeFile, ChangeRequest, ChangeRequestEdit, ChangeReview,
+    ChangeStats, CloseReason, FileWrite, Forge, ForgeError, ForgeNotes, Issue, IssueDetail, IssueEdit,
+    IssueStateChange, MAX_COMMENT, MergeSettings, MergeStrategy, NewChangeRequest, NewIssue, OpenedChangeRequest,
+    Release, ReleaseAsset, RepoChangeRequest, RepoFile, ReviewThread, ReviewThreads, ReviewVerdict, Reviewer,
 };
 use serde_json::{Value, json};
 use std::sync::Arc;
