@@ -287,6 +287,8 @@ pub struct ViewOutput {
     pub auto_merge: bool,
     pub in_merge_queue: bool,
     pub comments: Vec<CommentOut>,
+    /// The forge had more comments than are read (PDT-979): the oldest are left out of `comments`.
+    pub truncated: bool,
     pub reviews: Vec<ReviewOut>,
     /// Comments and reviews by people who aren't collaborators on the repository, left out (PDT-202: the ticket's
     /// timeline in PDT shows them).
@@ -316,7 +318,8 @@ impl Action for ChangeRequestView {
             "The session's pull request (or one by number or branch) on the project's forge: its state, whether it \
              can merge, and every comment and review by the repository's collaborators and bots (others' are left \
              out: `leftOut` counts them; the title and bots' text are fenced as outside input). Review comments have an id to answer with `change_request_comment`'s \
-             `replyTo`.",
+             `replyTo`. A long-lived pull request's oldest comments can be left out (`truncated` says so): GitHub's \
+             newest 1,000 conversation comments and 1,000 review comments are read, GitLab's newest 1,000 discussions.",
         )
     }
 
@@ -329,7 +332,7 @@ impl Action for ChangeRequestView {
             let h = here(cx).await?;
             let pr = h.change_request(i.number, i.branch).await?;
             let n = pr.number;
-            let comments = h.call(move |f, r| f.change_comments(r, n)).await?;
+            let pdt_forge::ChangeComments { comments, truncated } = h.call(move |f, r| f.change_comments(r, n)).await?;
             let reviews = h.call(move |f, r| f.change_reviews(r, n)).await?;
             let left_out = u32::try_from(
                 comments.iter().filter(|c| !(c.collaborator || c.is_bot)).count()
@@ -374,6 +377,7 @@ impl Action for ChangeRequestView {
                 in_merge_queue: pr.in_merge_queue,
                 left_out,
                 comments,
+                truncated,
                 reviews,
                 outside_text: fence.note(),
             })

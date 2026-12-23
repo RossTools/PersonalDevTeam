@@ -616,6 +616,34 @@ impl<F: Flavor> RestClient<F> {
         Ok((out, whole))
     }
 
+    /// The items of a list's last [`MAX_PAGES`] pages (its newest, in a list kept oldest first), and whether that was
+    /// all of them (PDT-979: a long-lived change request's newest comments are past a list read's cut). It jumps there by
+    /// the first page's `rel="last"` link; a list without one is read from its start, as [`Self::pages`].
+    pub fn newest_pages(&self, path: &str) -> Result<(Vec<Value>, bool), RestError<F>> {
+        let first = self.call("GET", path, None, true)?;
+        let link = first.header("link").unwrap_or_default().to_string();
+        let mut out = vec![];
+        if let Some(from) = last_link(&link).and_then(|l| page_back(&l, MAX_PAGES - 1)) {
+            self.own_link(&from)?;
+            self.walk_pages(&from, MAX_PAGES, |items| {
+                out.extend(items);
+                false
+            })?;
+            return Ok((out, false));
+        }
+        match json(&first.body)? {
+            Value::Array(items) => out.extend(items),
+            _ => return Err(RestError::BadAnswer("a list is not an array".into())),
+        }
+        let Some(next) = next_link(&link) else { return Ok((out, true)) };
+        self.own_link(&next)?;
+        let whole = self.walk_pages(&next, MAX_PAGES - 1, |items| {
+            out.extend(items);
+            false
+        })?;
+        Ok((out, whole))
+    }
+
     /// The first item `found` picks, of up to `max_pages` pages read one at a time until it turns up; when it doesn't,
     /// whether the pages read were the whole list (PDT-978: a search can go further than a list read).
     pub fn find_in_pages(
@@ -651,15 +679,21 @@ impl<F: Flavor> RestClient<F> {
             if stop {
                 break;
             }
-            // `call` sends the token to any whole URL it is given: a next page off the API's host is refused (PDT-543).
-            if let Some(n) = &next
-                && (n.starts_with("https://") || n.starts_with("http://"))
-                && !self.account().is_some_and(|a| same_host(n, &F::api_url(&a.api_url)))
-            {
-                return Err(RestError::BadAnswer(format!("the next page is on another host: {}", bare_url(n))));
+            if let Some(n) = &next {
+                self.own_link(n)?;
             }
         }
         Ok(next.is_none())
+    }
+
+    /// `call` sends the token to any whole URL it is given: a page link off the API's host is refused (PDT-543).
+    fn own_link(&self, link: &str) -> Result<(), RestError<F>> {
+        if (link.starts_with("https://") || link.starts_with("http://"))
+            && !self.account().is_some_and(|a| same_host(link, &F::api_url(&a.api_url)))
+        {
+            return Err(RestError::BadAnswer(format!("the next page is on another host: {}", bare_url(link))));
+        }
+        Ok(())
     }
 }
 
@@ -683,6 +717,26 @@ pub fn next_link(link: &str) -> Option<String> {
         let (url, rest) = part.split_once(';')?;
         rest.contains("rel=\"next\"").then(|| url.trim().trim_start_matches('<').trim_end_matches('>').to_string())
     })
+}
+
+/// The `rel="last"` URL of a `Link` header.
+fn last_link(link: &str) -> Option<String> {
+    link.split(',').find_map(|part| {
+        let (url, rest) = part.split_once(';')?;
+        rest.contains("rel=\"last\"").then(|| url.trim().trim_start_matches('<').trim_end_matches('>').to_string())
+    })
+}
+
+/// Page URL `url`, `back` pages earlier; None when that is the first page or before it, or `url` has no `page`.
+fn page_back(url: &str, back: usize) -> Option<String> {
+    let (base, query) = url.split_once('?')?;
+    let params: Vec<&str> = query.split('&').collect();
+    let at = params.iter().position(|p| p.starts_with("page="))?;
+    let last: usize = params[at]["page=".len()..].parse().ok()?;
+    let from = last.checked_sub(back).filter(|&f| f > 1)?;
+    let page = format!("page={from}");
+    let params: Vec<&str> = params.iter().enumerate().map(|(i, p)| if i == at { page.as_str() } else { p }).collect();
+    Some(format!("{base}?{}", params.join("&")))
 }
 
 /// Unix seconds.
@@ -856,6 +910,35 @@ mod tests {
         assert_eq!(list(MAX_PAGES + 1).0.get_pages("a").unwrap().len(), MAX_PAGES);
         assert_eq!(list(MAX_PAGES + 1).0.get_whole_pages("a").unwrap(), None);
         assert_eq!(list(MAX_PAGES).0.get_whole_pages("a").unwrap().map(|v| v.len()), Some(MAX_PAGES));
+    }
+
+    #[test]
+    fn the_newest_pages_are_read_past_the_cut() {
+        // A client whose list `a` has `pages` pages, page n holding item n, linking to the next and the last page.
+        let list = |pages: usize| {
+            let (c, t) = client();
+            let url = |n: usize| format!("https://f.example/api/a?per_page=1&page={n}");
+            for n in 1..=pages {
+                let mut link = format!("<{}>; rel=\"last\"", url(pages));
+                if n < pages {
+                    link = format!("<{}>; rel=\"next\", {link}", url(n + 1));
+                }
+                t.on("GET", &url(n), Response::new(200, format!("[{n}]")).with_header("Link", &link));
+            }
+            (c, t)
+        };
+        let items = |v: Vec<Value>| v.into_iter().map(|v| v.as_u64().unwrap() as usize).collect::<Vec<_>>();
+        let (c, t) = list(MAX_PAGES + 3);
+        let (got, whole) = c.newest_pages("a?per_page=1&page=1").unwrap();
+        assert_eq!((items(got), whole), ((4..=MAX_PAGES + 3).collect(), false), "the first three are left out");
+        assert_eq!(t.sent().len(), MAX_PAGES + 1, "the first page, then the newest");
+        let (c, t) = list(MAX_PAGES);
+        let (got, whole) = c.newest_pages("a?per_page=1&page=1").unwrap();
+        assert_eq!((items(got), whole), ((1..=MAX_PAGES).collect(), true));
+        assert_eq!(t.sent().len(), MAX_PAGES, "no page read twice");
+        assert_eq!(page_back("https://x/a?per_page=5&page=12", 9).as_deref(), Some("https://x/a?per_page=5&page=3"));
+        assert_eq!(page_back("https://x/a?page=10", 9), None);
+        assert_eq!(page_back("https://x/a?cursor=abc", 9), None);
     }
 
     #[test]

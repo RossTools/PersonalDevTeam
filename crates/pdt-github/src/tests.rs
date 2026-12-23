@@ -574,7 +574,9 @@ fn comments_and_reviews_follow_their_pages() {
         r#"[{"id":11,"user":{"login":"x","type":"User"},"body":"nit","html_url":"u","path":"src/a.rs","line":40,
             "author_association":"CONTRIBUTOR"}]"#,
     );
-    let all = g.change_comments("o/r", 3).unwrap();
+    let read = g.change_comments("o/r", 3).unwrap();
+    assert!(!read.truncated);
+    let all = read.comments;
     assert_eq!(all.iter().map(|c| c.id).collect::<Vec<_>>(), [1, 2, 11]);
     assert!(!all[0].is_bot && all[1].is_bot);
     assert_eq!((all[2].path.as_deref(), all[2].line, all[2].in_review), (Some("src/a.rs"), Some(40), true));

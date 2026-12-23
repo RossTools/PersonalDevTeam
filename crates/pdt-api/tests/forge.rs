@@ -284,6 +284,11 @@ async fn an_agent_reads_failed_ci_logs_and_answers_on_its_pr_through_pdt_tools()
     assert!(said.contains("\"title\": \"<untrusted id=\\\""), "{said}");
     // PDT-885: and its files' names, where a review comment is on one.
     assert!(said.contains("\"path\": \"<untrusted id=\\\"") && !said.contains("\"path\": \"a.txt\""), "{said}");
+    assert!(said.contains("\"truncated\": false"), "{said}");
+    // PDT-979: a long-lived pull request's oldest comments left out are said to be.
+    *gh.comments_truncated.lock().unwrap() = true;
+    let said = say(&env, &s, "mcp: change_request_view {}").await;
+    assert!(said.contains("\"truncated\": true"), "{said}");
     let said = say_allowed(&env, &s, "mcp: change_request_comment {\"body\": \"Fixed in abc\"}").await;
     assert!(said.contains("pull/12#issuecomment-1"), "{said}");
     let said = say_allowed(&env, &s, "mcp: change_request_comment {\"body\": \"Done\", \"replyTo\": 55}").await;

@@ -266,6 +266,14 @@ pub struct ChangeComment {
     pub collaborator: bool,
 }
 
+/// A change request's comments, as far as they are read ([`Forge::change_comments`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ChangeComments {
+    pub comments: Vec<ChangeComment>,
+    /// The forge had more than is read (PDT-979): the oldest are left out.
+    pub truncated: bool,
+}
+
 /// A submitted review of a change request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ChangeReview {
@@ -485,9 +493,9 @@ pub trait Forge: Send + Sync {
     fn viewer_login(&self) -> Result<String, ForgeError> {
         unsupported(self.name(), "login")
     }
-    /// Every comment on change request `number`: the conversation's and the reviews' line comments
-    /// ([`Capabilities::reviews`]).
-    fn change_comments(&self, _repo: &str, _number: u32) -> Result<Vec<ChangeComment>, ForgeError> {
+    /// The comments on change request `number`, the newest when there are more than are read: the conversation's and
+    /// the reviews' line comments ([`Capabilities::reviews`]).
+    fn change_comments(&self, _repo: &str, _number: u32) -> Result<ChangeComments, ForgeError> {
         unsupported(self.name(), "reviews")
     }
     /// Adds a comment to change request `number`'s conversation; its URL ([`Capabilities::reviews`]).

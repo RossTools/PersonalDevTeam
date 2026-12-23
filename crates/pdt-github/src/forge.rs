@@ -131,14 +131,12 @@ impl Forge for GithubApi {
         let n = |k: &str| v[k].as_u64().unwrap_or(0);
         Ok(ChangeStats { changed_files: n("changed_files"), additions: n("additions"), deletions: n("deletions") })
     }
-    fn change_comments(&self, repo: &str, number: u32) -> Result<Vec<ChangeComment>, ForgeError> {
-        let mut all =
-            parse_comments(&self.get_pages(&format!("repos/{repo}/issues/{number}/comments?per_page=100"))?, false);
-        all.extend(parse_comments(
-            &self.get_pages(&format!("repos/{repo}/pulls/{number}/comments?per_page=100"))?,
-            true,
-        ));
-        Ok(all)
+    fn change_comments(&self, repo: &str, number: u32) -> Result<ChangeComments, ForgeError> {
+        let (talk, talk_whole) = self.newest_pages(&format!("repos/{repo}/issues/{number}/comments?per_page=100"))?;
+        let (lines, lines_whole) = self.newest_pages(&format!("repos/{repo}/pulls/{number}/comments?per_page=100"))?;
+        let mut comments = parse_comments(&talk, false);
+        comments.extend(parse_comments(&lines, true));
+        Ok(ChangeComments { comments, truncated: !(talk_whole && lines_whole) })
     }
     fn change_reviews(&self, repo: &str, number: u32) -> Result<Vec<ChangeReview>, ForgeError> {
         Ok(parse_reviews(&self.get_pages(&format!("repos/{repo}/pulls/{number}/reviews?per_page=100"))?))

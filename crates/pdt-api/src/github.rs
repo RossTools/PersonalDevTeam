@@ -293,7 +293,7 @@ async fn refresh_feedback(st: &AppState, info: &AttemptInfo, forge: &ProjectForg
                 Some(v) => Some(v),
                 None => gh.viewer_login().ok(),
             };
-            let comments = gh.change_comments(&repo_s, n)?;
+            let comments = gh.change_comments(&repo_s, n)?.comments;
             let reviews =
                 reviews.join().unwrap_or_else(|_| Err(ForgeError::Failed("the reviews read panicked".into())))?;
             Ok::<_, ForgeError>((viewer, comments, reviews))
