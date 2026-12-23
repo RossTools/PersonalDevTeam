@@ -367,7 +367,7 @@ describe('PDT tool cards: stopping work, issues, documents and notes', () => {
     const { rerender } = renderWithQuery(<PdtToolCard call={{ ...done('inbox_decide', decideInput, decideResult), rows: asked }} />);
     const card = screen.getByRole('group', { name: 'Decided an Inbox item' });
     expect(pills(card)).toEqual(['ALP-1', 'ALP-2', 'ALP-9', 'ALP-3']);
-    expect(card).toHaveTextContent('Proposal 1Accept to Todo · agentic');
+    expect(card).toHaveTextContent('Proposal 1Accept to To do · agentic');
     expect(card).toHaveTextContent('To do');
     expect(card).toHaveTextContent('Unticked');
     expect(within(card).getByText('Proposal 2')).toHaveClass('line-through');

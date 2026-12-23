@@ -2260,7 +2260,7 @@ async fn ticket_proposals_wait_for_the_user() {
     assert_eq!(s, StatusCode::CONFLICT, "{v}");
     assert!(v["message"].as_str().unwrap().contains("only the user"), "{v}");
 
-    // Accept to Todo with the user's edits and the agentic box: the agent hears it in its session.
+    // Accept to To do with the user's edits and the agentic box: the agent hears it in its session.
     let body = json!({"choice": "accept_todo", "proposal": {"title": "Fix the flaky test", "priority": "high", "agentic": true}});
     let (s, v) = call_as_ui(&env.app, "POST", &answer, Some(body)).await;
     assert_eq!(s, StatusCode::OK, "{v}");

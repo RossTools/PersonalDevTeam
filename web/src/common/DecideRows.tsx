@@ -9,7 +9,7 @@ import { TicketPill } from './TicketPill';
 import { isTicketKey } from '../tickets/model';
 
 export const DECISION_LABEL: Record<DecideChoice, string> = {
-  accept_todo: 'Accept to Todo',
+  accept_todo: 'Accept to To do',
   accept_backlog: 'Accept to backlog',
   duplicate: 'Duplicate',
   reject: 'Reject',

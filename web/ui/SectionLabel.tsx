@@ -4,6 +4,7 @@ import { cn } from '@ui/lib/utils';
 type HeadingTag = 'h2' | 'h3' | 'h4' | 'div' | 'span' | 'legend';
 
 const label = 'text-2xs font-medium tracking-wider text-muted-foreground uppercase';
+const groupLabel = 'text-xs font-semibold';
 
 export interface SectionLabelProps {
   children: ReactNode;
@@ -21,14 +22,16 @@ export function SectionLabel({ children, as: Tag = 'h3', id, className }: Sectio
 /**
  * A list's group heading in a side list (Inbox, Tickets, Notes): a `SectionLabel` inset to line up with the rows
  * (`px-3`; `className="px-2"` in a narrower rail). `trailing` controls (a ＋ button, Mark all read) sit at its right,
- * beside the heading rather than in it, so they stay out of its name.
+ * beside the heading rather than in it, so they stay out of its name. `group` heads a group of such sections (the Inbox's
+ * Needs you and Updates): sentence case and bolder, so it doesn't read as one more section heading over the first.
  */
-export function ListHeading({ children, trailing, as: Tag = 'h2', id, className }: SectionLabelProps & { trailing?: ReactNode }) {
+export function ListHeading({ children, trailing, group, as: Tag = 'h2', id, className }: SectionLabelProps & { trailing?: ReactNode; group?: boolean }) {
   const inset = 'flex items-center gap-1.5 px-3 pt-3 pb-1';
-  if (!trailing) return <Tag id={id} className={cn(inset, label, className)}>{children}</Tag>;
+  const style = group ? groupLabel : label;
+  if (!trailing) return <Tag id={id} className={cn(inset, style, className)}>{children}</Tag>;
   return (
     <div className={cn(inset, className)}>
-      <Tag id={id} className={cn('flex min-w-0 flex-1 items-center gap-1.5', label)}>{children}</Tag>
+      <Tag id={id} className={cn('flex min-w-0 flex-1 items-center gap-1.5', style)}>{children}</Tag>
       {trailing}
     </div>
   );
