@@ -267,7 +267,7 @@ function SettingsScreenSample() {
 }
 
 const PICKS = [
-  { id: 'a', name: 'Flaky checkout test', what: 'Accept to Todo', note: 'Fails one run in five.' },
+  { id: 'a', name: 'Flaky checkout test', what: 'Accept to To do', note: 'Fails one run in five.' },
   { id: 'b', name: 'Same flaky test', what: 'Duplicate', note: '' },
   { id: 'c', name: 'Rename everything', what: 'Reject', note: 'Not worth the churn.' },
 ];

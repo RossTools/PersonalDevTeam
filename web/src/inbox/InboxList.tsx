@@ -142,13 +142,13 @@ export function InboxList({ items, updates = [], selectedId, onSelect, onReadAll
   return (
     <nav aria-label="Inbox items" className="flex flex-col gap-0.5 pb-1">
       <ListColumnHeader title="Inbox" />
-      <ListHeading>Needs you</ListHeading>
+      <ListHeading group>Needs you</ListHeading>
       <NeedsYouGroups items={items} selectedId={selectedId} onSelect={onSelect} loading={loading} failed={failed} sayEmpty={false} />
       <Snoozed selectedId={selectedId} onSelect={onSelect} />
       <RecentlyAnswered />
       <section aria-label="Updates">
         <div className="flex items-center gap-1 pt-1 pr-2">
-          <ListHeading className="flex-1">Updates</ListHeading>
+          <ListHeading group className="flex-1">Updates</ListHeading>
           {onReadAll && unread && <Button size="xs" variant="ghost" onClick={onReadAll}>Mark all read</Button>}
           {onClearAll && updates.length > 0 && <Button size="xs" variant="ghost" onClick={onClearAll}>Clear all</Button>}
           {onSettings && <Button size="xs" variant="ghost" onClick={onSettings}>Settings</Button>}

@@ -6,7 +6,7 @@ import type { InboxItem } from '../api/gen/InboxItem';
 import { agentLabel, useAcpAgents } from '../common/agents';
 import { useProjects } from '../projects/queries';
 import { useAllSessions } from '../tickets/queries';
-import { KIND_LABEL, shownKind } from './model';
+import { KIND_LABEL, otherTicketTitle, shownKind } from './model';
 
 /** What a row's second line names besides the item: its session and the project's key. */
 export interface RowContext {
@@ -20,13 +20,14 @@ export interface RowContext {
 /**
  * What a row says under its title, so rows in one section tell apart: who asks (or which workflow), the agent, then
  * the ticket's title (its key is beside it) or else the session's title and the project's key. The kind's label only
- * when there is nothing else.
+ * when there is nothing else. The ticket's title is left out when it is the item's own (a ticket proposal's): the row
+ * says it above.
  */
 export function context(i: InboxItem, c: RowContext = {}): string {
   const who = i.personaName ?? (typeof i.body.workflow === 'string' ? i.body.workflow : null);
   const sessionTitle = c.sessionTitle ?? (typeof i.body.sessionTitle === 'string' ? i.body.sessionTitle : null);
   const parts = i.ticketKey
-    ? [who, c.agent, i.ticketTitle]
+    ? [who, c.agent, otherTicketTitle(i)]
     : [who, c.agent, sessionTitle, c.projectKey];
   const shown = [...new Set(parts.filter((p): p is string => !!p))];
   return shown.length > 0 ? shown.join(' · ') : KIND_LABEL[shownKind(i)];

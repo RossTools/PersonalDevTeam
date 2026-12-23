@@ -157,7 +157,7 @@ your ticket proposals, they wait here and in the PM's conversation as one table:
 - **Ticket proposals**: an agent filed a ticket while it worked (a follow-up a Coder or QA found). It waits in
   **Draft**, off the board, until you decide. The item shows the ticket's title and description, which agent proposed
   it, the ticket it was working on (with a link) and the agent's reason. Choose:
-  - **Accept to Todo** or **Accept to backlog** (Ready). Tick **Label it agentic** first if agents may pick it up
+  - **Accept to To do** or **Accept to backlog** (Ready). Tick **Label it agentic** first if agents may pick it up
     (it's unticked to start with). **Edit** changes the title, description, priority and labels before you accept.
   - **Duplicate of…**: pick the ticket it repeats. It goes to **Won't do**, linked to that ticket.
   - **Reject**: it goes to **Won't do**.

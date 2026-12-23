@@ -593,7 +593,7 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
           ),
           note: { label: 'Reason (optional)', placeholder: 'Why (optional): the agent gets it with your decision' },
           actions: [
-            { id: 'accept_todo', title: 'Accept to Todo', short: 'To do', primary: true, pending: busy, disabled: busy || (editing && !draft.title.trim()), run: () => decide('accept_todo') },
+            { id: 'accept_todo', title: 'Accept to To do', short: 'To do', primary: true, pending: busy, disabled: busy || (editing && !draft.title.trim()), run: () => decide('accept_todo') },
             { id: 'accept_backlog', title: 'Accept to backlog', short: 'Backlog', disabled: busy || (editing && !draft.title.trim()), run: () => decide('accept_backlog') },
             { id: 'edit', title: 'Edit', expanded: editing, disabled: busy, run: () => setEditing((e) => !e) },
             { id: 'duplicate', title: 'Duplicate of…', short: 'Duplicate', expanded: duplicating, disabled: busy, run: () => setDuplicating((d) => !d) },

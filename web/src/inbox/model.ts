@@ -359,3 +359,9 @@ export function answerLabel(item: InboxItem, a: { choice?: string; answers?: str
   if (a.secret !== undefined) return 'Secret stored';
   return 'Answered';
 }
+
+/** The item's ticket title, unless it is the item's own title (a ticket proposal's), which shows already. */
+export function otherTicketTitle(i: InboxItem): string | null {
+  const t = i.ticketTitle?.trim();
+  return t && t !== i.title.trim() ? t : null;
+}

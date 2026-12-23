@@ -83,7 +83,8 @@
   from these pieces, `Button` or `IconButton` (sized by `size`, never an `h-5`/`size-5` class). A card to pick is
   a `ChoiceCard` (`selection="current"` for the card of what's on screen), one of a few options in a form a
   `ChoiceCardGroup`. The small uppercase label over a group is a `SectionLabel`, a side list's group heading a
-  `ListHeading` (its ＋ button in `trailing`). What an agent's tool did, in a conversation, is a `ToolCard` (a
+  `ListHeading` (its ＋ button in `trailing`; `group` for the bolder heading over several such sections, like the
+  Inbox's Needs you). What an agent's tool did, in a conversation, is a `ToolCard` (a
   `group`, never a `section`: a conversation holds many); what a request carries, inset in a card, a `PreviewBox`; an
   icon on a tinted square (a list row's kind) an `IconTile`; a kind over an item a `Badge pill`. Rows to keep or drop
   before an action are a `CheckTable`. An agent's question, wherever it shows, is a `QuestionCard` (`multiple` for
