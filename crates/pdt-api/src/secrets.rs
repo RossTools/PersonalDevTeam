@@ -83,7 +83,9 @@ impl SecretStore for MemorySecretStore {
     }
 }
 
-/// Windows Credential Manager / macOS login keychain, through `keyring` (v1 API).
+/// Windows Credential Manager / macOS login keychain / a Secret Service on Linux, through `keyring-core` and the
+/// platform's store (PDT-981: the stores `keyring`'s v1 API picked, with the zbus 6 Secret Service store on Linux).
+/// Same service and account names as before, so secrets saved by an older PDT still read.
 pub struct KeyringStore {
     service: String,
 }
@@ -93,16 +95,31 @@ impl KeyringStore {
         Self { service: service.into() }
     }
 
-    fn entry(&self, name: &str) -> Result<keyring::v1::Entry, SecretError> {
-        keyring::v1::Entry::new(&self.service, name).map_err(|e| SecretError(e.to_string()))
+    fn entry(&self, name: &str) -> Result<keyring_core::Entry, SecretError> {
+        if let Err(e) = &*DEFAULT_STORE {
+            return Err(SecretError(e.to_string()));
+        }
+        keyring_core::Entry::new(&self.service, name).map_err(|e| SecretError(e.to_string()))
     }
 }
+
+/// Sets the platform's store as keyring-core's default, once (the first entry made).
+static DEFAULT_STORE: std::sync::LazyLock<keyring_core::Result<()>> = std::sync::LazyLock::new(|| {
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new()?;
+    #[cfg(target_os = "windows")]
+    let store = windows_native_keyring_store::Store::new()?;
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let store = zbus_secret_service_keyring_store::Store::new()?;
+    keyring_core::set_default_store(store);
+    Ok(())
+});
 
 impl SecretStore for KeyringStore {
     fn get(&self, name: &str) -> Result<Option<String>, SecretError> {
         match self.entry(name)?.get_password() {
             Ok(v) => Ok(Some(v)),
-            Err(keyring::v1::Error::NoEntry) => Ok(None),
+            Err(keyring_core::Error::NoEntry) => Ok(None),
             Err(e) => Err(SecretError(e.to_string())),
         }
     }
@@ -111,7 +128,7 @@ impl SecretStore for KeyringStore {
     }
     fn delete(&self, name: &str) -> Result<(), SecretError> {
         match self.entry(name)?.delete_credential() {
-            Ok(()) | Err(keyring::v1::Error::NoEntry) => Ok(()),
+            Ok(()) | Err(keyring_core::Error::NoEntry) => Ok(()),
             Err(e) => Err(SecretError(e.to_string())),
         }
     }
