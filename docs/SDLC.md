@@ -312,7 +312,7 @@ advisory is about the dependencies, not the PR that meets it.
 - Run it locally with `cargo deny check advisories` (`cargo install --locked cargo-deny`) and
   `pnpm audit --audit-level high`.
 - A failed daily run is new work: update the crate (`cargo update -p <crate>`) or package, or, when there is no fix
-  (an unmaintained crate deep in tauri's or keyring's Linux stack), add its id to `[advisories] ignore` in
+  (an unmaintained crate deep in tauri's Linux stack), add its id to `[advisories] ignore` in
   `deny.toml` with the reason; for an npm package, add its GHSA id to `auditConfig.ignoreGhsas` in
   `pnpm-workspace.yaml` with a comment giving the reason. Either way, say when to remove it.
 
