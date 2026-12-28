@@ -422,8 +422,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   own send-and-check.
 - **A request that carries a key uses `http::keyed_client`**, which follows a redirect only to the same origin (or the
   same host moving to https). reqwest drops `Authorization` and `Cookie` on a cross-host redirect but keeps custom
-  headers (`X-Api-Key`). The `http.request` node uses it with a connection's secret, any header or a secret its written
-  config names anywhere (URL, query, body), `call_json_with` with auth or headers, and every HTTP MCP server (its
+  headers (`X-Api-Key`). The `http.request` node uses it unless its written config is all literal (a connection's secret,
+  any header, a secret or any other `{{…}}` reference anywhere in URL, query or body: a step's output can be a
+  token), `call_json_with` with auth or headers, and every HTTP MCP server (its
   headers, or a tool call's arguments, can carry a secret); a redirect it refuses is the 3xx answer itself. Neither
   `client` nor `keyed_client` sends a `Referer` (it would carry the first URL, query and all, to the next host).
 - **OAuth token and registration requests use `http::unredirected_client`** (MCP sign-in's code exchange, refresh and
