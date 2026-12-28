@@ -56,8 +56,9 @@ secrets this way; the agent uses its tools instead. Nor can steps that keep what
 
 An HTTP request that sends a key (a connection's secret, any header, or a secret written anywhere in the step: its
 URL, query or body) follows a redirect only on the same address. A redirect to another one fails the step instead, so
-the key never goes to a host you didn't name. Requests never send a `Referer` header, so a redirect that is followed
-doesn't pass on the address you called.
+the key never goes to a host you didn't name. The same goes for an MCP tool step, whose arguments can carry secrets:
+a remote MCP server is followed only on its own address. Requests never send a `Referer` header, so a redirect that
+is followed doesn't pass on the address you called.
 
 ## What's kept out
 

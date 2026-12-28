@@ -419,9 +419,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **A request that carries a key uses `http::keyed_client`**, which follows a redirect only to the same origin (or the
   same host moving to https). reqwest drops `Authorization` and `Cookie` on a cross-host redirect but keeps custom
   headers (`X-Api-Key`). The `http.request` node uses it with a connection's secret, any header or a secret its written
-  config names anywhere (URL, query, body), `call_json_with` with auth or headers, an MCP server with headers; a
-  redirect it refuses is the 3xx answer itself. Neither `client` nor `keyed_client` sends a `Referer` (it would carry
-  the first URL, query and all, to the next host).
+  config names anywhere (URL, query, body), `call_json_with` with auth or headers, and every HTTP MCP server (its
+  headers, or a tool call's arguments, can carry a secret); a redirect it refuses is the 3xx answer itself. Neither
+  `client` nor `keyed_client` sends a `Referer` (it would carry the first URL, query and all, to the next host).
+- **OAuth token and registration requests use `http::unredirected_client`** (MCP sign-in's code exchange, refresh and
+  registration): a 307/308 would post the form (code verifier, client secret, refresh token) again to wherever it
+  points, so any 3xx is the answer, and a redirected refresh counts as refused. The forges' `ReqwestTransport` follows
+  a 307/308 only on the same origin, for the same reason.
 - **Every HTTP client names itself with `brand::user_agent`** (the build's version) and connects within pdt-core
   `outbound::CONNECT_TIMEOUT`; downloads end within `outbound::DOWNLOAD_TIMEOUT`. Discord's bot calls keep the
   User-Agent Discord requires.

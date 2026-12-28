@@ -49,7 +49,8 @@ pub const MAX_REDIRECTS: usize = 3;
 
 /// The network, through reqwest on pdtd's runtime. Blocking: call from `spawn_blocking` (the forge's contract), never
 /// on an async worker. Redirects are followed, at most [`MAX_REDIRECTS`]: a renamed or moved repository's (GitHub
-/// answers 301 for GET and 307 for the rest, so a POST keeps its body), and job logs' storage links. reqwest keeps the
+/// answers 301 for GET and 307 for the rest, so a POST keeps its body), and job logs' storage links; a 307 or 308 only
+/// on the same origin, since it sends the body again. reqwest keeps the
 /// token on the API host only: it drops it at the first hop to another host, scheme or port (PDT-195).
 pub struct ReqwestTransport {
     handle: tokio::runtime::Handle,
@@ -118,6 +119,13 @@ fn redirect_policy() -> reqwest::redirect::Policy {
         // `previous` holds every URL asked so far, the first request's too.
         if attempt.previous().len() > MAX_REDIRECTS {
             return attempt.error(format!("the forge redirected more than {MAX_REDIRECTS} times"));
+        }
+        // A 307/308 posts the body again: to another host it would carry an OAuth form's refresh token or device
+        // code there (PDT-989). The 3xx is the answer.
+        if matches!(attempt.status().as_u16(), 307 | 308)
+            && attempt.previous().last().is_some_and(|from| from.origin() != attempt.url().origin())
+        {
+            return attempt.stop();
         }
         if let Some(from) = attempt.previous().last()
             && from.host_str() == attempt.url().host_str()
