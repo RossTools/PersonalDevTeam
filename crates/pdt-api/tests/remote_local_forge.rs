@@ -294,7 +294,7 @@ async fn a_stop_of_remote_ci_that_cant_be_delivered_is_sent_again_after_a_restar
     env.owner.state.link.set_offline(true);
     let (s, r) = call(&env.owner.app, "POST", &format!("/api/local-ci/runs/{run}/stop"), None).await;
     assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
-    wait_for(&env, &id, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+    // (The change request isn't read again while win-box can't be reached: its CI state is checked once it's back.)
     let keys = wait_until("the stop kept", async || {
         let keys = pending().await;
         if keys.is_empty() { Err(keys) } else { Ok(keys) }
@@ -322,4 +322,6 @@ async fn a_stop_of_remote_ci_that_cant_be_delivered_is_sent_again_after_a_restar
     })
     .await;
     assert!(env.owner.state.link.calls_to("/api/link/exec/run/stop") > stops, "sent");
+    pdt_api::refresh_prs(&env.owner.state).await;
+    wait_for(&env, &id, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
 }
