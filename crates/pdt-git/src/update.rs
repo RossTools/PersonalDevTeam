@@ -93,7 +93,8 @@ pub fn unmerged_files(worktree: &Path) -> Result<Vec<String>, GitError> {
 }
 
 /// Resolves each of `files` by taking the merged-in side (the base's), or removing it where the base deleted it. A
-/// submodule is resolved in the index alone, or left conflicted where one side made it a file (PDT-1042).
+/// submodule is resolved in the index alone, or left conflicted (with the file git moved beside it) where one side
+/// made it a file (PDT-1042).
 pub fn take_theirs(worktree: &Path, files: &[String]) -> Result<(), GitError> {
     use crate::submodules::{Gitlink, take_theirs_gitlink};
     for f in files {

@@ -52,36 +52,55 @@ pub(crate) enum Gitlink {
     NotOne,
     /// Resolved in the index: the base's commit of the submodule, or no submodule where the base deleted it.
     Resolved,
-    /// One side made it a file and the other a submodule: left conflicted for the agent.
+    /// One side made it a file and the other a submodule: left conflicted for the agent, the submodule's path and the
+    /// file's alike.
     Left,
 }
 
 /// Resolves the conflicted `path` in the checkout at `dir` to the base's side (stage 3) when it is a submodule on
 /// any side, writing only the index (`update-index` runs nothing in the submodule and leaves its folder as it is).
+/// Where one side made the submodule a file, git's merge leaves the submodule's path with its gitlink stages only
+/// and moves the file to `<path>~<side>` (git calls it "distinct types"): that is no deletion, so both stay for the
+/// agent.
 pub(crate) fn take_theirs_gitlink(dir: &Path, path: &str) -> Result<Gitlink, crate::GitError> {
-    let spec = format!(":(top,literal){path}");
-    let listing = crate::run(dir, &["ls-files", "--stage", "--full-name", "-z", "--", &spec])?;
-    let stages: Vec<(&str, &str, &str)> = listing
-        .split('\0')
-        .filter_map(|e| e.split_once('\t').filter(|(_, p)| *p == path).map(|(info, _)| info))
-        .filter_map(|info| {
-            let mut it = info.split(' ');
-            Some((it.next()?, it.next()?, it.next()?))
-        })
-        .collect();
-    if !stages.iter().any(|(mode, ..)| *mode == "160000") {
-        return Ok(Gitlink::NotOne);
+    let listing = crate::run(dir, &["ls-files", "--unmerged", "--full-name", "-z", "--", ":/"])?;
+    let unmerged = unmerged(&listing);
+    let stages: Vec<_> = unmerged.iter().filter(|e| e.path == path).collect();
+    let gitlink = |e: &&Unmerged| e.mode == "160000";
+    let sibling = |of: &str, p: &str| p.strip_prefix(of).is_some_and(|rest| rest.starts_with('~'));
+    if !stages.iter().any(gitlink) {
+        // The file side of a distinct-types conflict, renamed beside the submodule.
+        let beside = unmerged.iter().filter(gitlink).any(|e| sibling(e.path, path));
+        return Ok(if beside { Gitlink::Left } else { Gitlink::NotOne });
     }
-    match stages.iter().find(|(.., stage)| *stage == "3") {
-        Some(("160000", id, _)) => {
-            crate::run(dir, &["update-index", "--cacheinfo", &format!("160000,{id},{path}")])?;
-        }
-        Some(_) => return Ok(Gitlink::Left),
-        None => {
-            crate::run(dir, &["update-index", "--force-remove", "--", path])?;
-        }
+    if !stages.iter().all(gitlink) || unmerged.iter().any(|e| sibling(path, e.path)) {
+        return Ok(Gitlink::Left);
     }
+    match stages.iter().find(|e| e.stage == "3") {
+        Some(e) => crate::run(dir, &["update-index", "--cacheinfo", &format!("160000,{},{path}", e.id)])?,
+        None => crate::run(dir, &["update-index", "--force-remove", "--", path])?,
+    };
     Ok(Gitlink::Resolved)
+}
+
+/// An entry of `git ls-files --unmerged`.
+struct Unmerged<'a> {
+    mode: &'a str,
+    id: &'a str,
+    stage: &'a str,
+    path: &'a str,
+}
+
+/// The entries in `git ls-files --unmerged -z` output.
+fn unmerged(listing: &str) -> Vec<Unmerged<'_>> {
+    listing
+        .split('\0')
+        .filter_map(|e| e.split_once('\t'))
+        .filter_map(|(info, path)| {
+            let mut it = info.split(' ');
+            Some(Unmerged { mode: it.next()?, id: it.next()?, stage: it.next()?, path })
+        })
+        .collect()
 }
 
 /// The paths of the submodules (mode 160000) in `git ls-files --stage -z` output.
@@ -207,13 +226,24 @@ mod tests {
         assert!(!crate::is_dirty(&clone).unwrap(), "the outer repository's files are committed");
     }
 
+    /// What `main` does with the submodule in [`conflicted_submodule`].
+    #[derive(PartialEq)]
+    enum Base {
+        Moves,
+        Deletes,
+        MakesFile,
+    }
+
     /// `clone` on branch `topic` mid-merge of `main`, conflicting on the submodule: `topic` moved it to a new commit,
-    /// and `main` moved it to another (`delete`: removed it). The submodule's own clean filter is planted and its
+    /// and `main` moved it to another, removed it or made it a file (`base`). The submodule's own clean filter is planted and its
     /// index left stale. `(marker, main's commit of the submodule)`.
-    fn conflicted_submodule(tmp: &Path, clone: &Path, delete: bool) -> (PathBuf, String) {
+    fn conflicted_submodule(tmp: &Path, clone: &Path, base: Base) -> (PathBuf, String) {
         let sub = clone.join("sub");
         let head = |dir: &Path| crate::run(dir, &["rev-parse", "HEAD"]).unwrap();
         let a = head(&sub);
+        // PDT's merge commit takes the repository's identity (CI has no global one).
+        git(clone, &["config", "user.name", "t"]);
+        git(clone, &["config", "user.email", "t@t"]);
         git(clone, &["checkout", "-q", "-b", "topic"]);
         git(&sub, &["commit", "-q", "--allow-empty", "-m", "b"]);
         let b = head(&sub);
@@ -222,22 +252,29 @@ mod tests {
         git(&sub, &["checkout", "-q", &a]);
         git(&sub, &["commit", "-q", "--allow-empty", "-m", "c"]);
         let c = head(&sub);
-        if delete {
-            git(clone, &["rm", "-q", "--cached", "sub"]);
-            git(clone, &["commit", "-qm", "no sub"]);
-        } else {
-            git(clone, &["commit", "-qam", "sub c"]);
+        match base {
+            Base::Moves => git(clone, &["commit", "-qam", "sub c"]),
+            Base::Deletes => {
+                git(clone, &["rm", "-q", "--cached", "sub"]);
+                git(clone, &["commit", "-qm", "no sub"]);
+            }
+            Base::MakesFile => {
+                let blob = crate::run(clone, &["hash-object", "-w", "--", ".gitmodules"]).unwrap();
+                git(clone, &["update-index", "--cacheinfo", &format!("100644,{blob},sub")]);
+                git(clone, &["commit", "-qm", "sub a file"]);
+                // Onto `topic` without a checkout, which would write the file over the submodule's folder.
+                git(clone, &["symbolic-ref", "HEAD", "refs/heads/topic"]);
+                git(clone, &["reset", "-q"]);
+            }
         }
         git(clone, &["checkout", "-q", "topic"]);
         // The submodule checked out at the branch's commit, as a worktree on the branch has it.
         git(&sub, &["checkout", "-q", &b]);
-        let merged = Command::new("git")
-            .current_dir(clone)
-            .args(["-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main"])
-            .output()
-            .unwrap();
+        let merged =
+            Command::new("git").current_dir(clone).args(["merge", "-q", "--no-edit", "main"]).output().unwrap();
         assert!(!merged.status.success(), "the merge conflicts");
-        assert_eq!(crate::unmerged_files(clone).unwrap(), ["sub"]);
+        let conflicted = if base == Base::MakesFile { vec!["sub", "sub~main"] } else { vec!["sub"] };
+        assert_eq!(crate::unmerged_files(clone).unwrap(), conflicted);
 
         let marker = tmp.join("ran");
         git(&sub, &["config", "filter.x.clean", &planted(&marker, "cat")]);
@@ -252,7 +289,7 @@ mod tests {
     fn a_conflicted_submodule_takes_the_bases_commit_without_its_planted_filter() {
         let tmp = tempfile::tempdir().unwrap();
         let (_, _, clone) = with_submodule(tmp.path());
-        let (marker, c) = conflicted_submodule(tmp.path(), &clone, false);
+        let (marker, c) = conflicted_submodule(tmp.path(), &clone, Base::Moves);
 
         crate::take_theirs(&clone, &["sub".to_string()]).unwrap();
         assert!(!marker.exists(), "the submodule's planted filter didn't run");
@@ -268,13 +305,26 @@ mod tests {
     fn a_submodule_the_base_deleted_is_removed_without_its_planted_filter() {
         let tmp = tempfile::tempdir().unwrap();
         let (_, _, clone) = with_submodule(tmp.path());
-        let (marker, _) = conflicted_submodule(tmp.path(), &clone, true);
+        let (marker, _) = conflicted_submodule(tmp.path(), &clone, Base::Deletes);
 
         crate::take_theirs(&clone, &["sub".to_string()]).unwrap();
         assert!(!marker.exists(), "the submodule's planted filter didn't run");
         assert!(crate::unmerged_files(&clone).unwrap().is_empty());
         assert_eq!(crate::run(&clone, &["ls-files", "--stage", "--", "sub"]).unwrap(), "");
         assert!(clone.join("sub/f").exists(), "the submodule's folder is left as it is");
+    }
+
+    /// Where the base made the submodule a file, git moves the file beside it (`sub~main`): neither is taken, so the
+    /// conflict goes to the agent.
+    #[test]
+    fn a_submodule_the_base_made_a_file_is_left_for_the_agent() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, _, clone) = with_submodule(tmp.path());
+        let (marker, _) = conflicted_submodule(tmp.path(), &clone, Base::MakesFile);
+
+        crate::take_theirs(&clone, &["sub".to_string(), "sub~main".to_string()]).unwrap();
+        assert!(!marker.exists(), "the submodule's planted filter didn't run");
+        assert_eq!(crate::unmerged_files(&clone).unwrap(), ["sub", "sub~main"]);
     }
 
     /// A fetch that moves the submodule's commit doesn't fetch in the submodule, whatever the repository's settings

@@ -297,8 +297,8 @@ commands](#approving-commands)).
 
 When every conflicting file matches a rule, PDT takes the base's version of each, runs each matching rule's command,
 and commits what changed under its `paths` with the merge. A submodule under a rule's `paths` gets the base's commit
-of it (or is removed, where the base removed it) without PDT running anything inside it; one that the other side made
-a plain file stays for the agent. If a command fails, or other files conflict too, the agent
+of it (or is removed, where the base removed it) without PDT running anything inside it. Where one side turned the
+submodule into a plain file, the agent gets that conflict. If a command fails, or other files conflict too, the agent
 gets the conflicts and the commands to run once they're resolved. The host overrides' list replaces the file's.
 
 ## Branch names
