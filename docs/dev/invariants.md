@@ -303,7 +303,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `hook:<name>`, all turned off while any waits) until the user approves them (pdt-git `repo_commands`); a new git
   command PDT runs that can run one goes in `GUARDED`: pdt-api's `command_trust::sync_git_settings` hands pdt-git the approved ones (as
   run-configuration commands are approved) when a project is added, on an approval and every five minutes, so a
-  setting changed since is left out until then. PDT's own commits
+  setting changed since is left out until then. PDT's git never goes into a submodule, whose own config and hooks
+  (`.git/modules/<name>/`) none of this covers: every git has `submodule.recurse=false`,
+  `fetch.recurseSubmodules=false` and `push.recurseSubmodules=no`, and fetch and push add `--recurse-submodules=no`,
+  `status` and the `diff`s `--ignore-submodules=dirty` (they beat a submodule's own `fetchRecurseSubmodules` or
+  `ignore`). `git add` has no such option and runs `git status` in a submodule its pathspec covers, so every `add`
+  excludes the submodules the index lists (`:(exclude)<path>`): PDT never stages a submodule's new commit (pdt-git
+  `submodules`). PDT's own commits
   (`PDT_COMMIT_CONFIG`) run no hooks, and a branch, base or commit from a request or a forge goes after
   `--end-of-options`. Bases are checked before they are stored: a project's base names a branch of its repository
   (pdt-api `projects::valid_base`), a Start's base a commit, and a forge's head SHA is used only when it is a full
