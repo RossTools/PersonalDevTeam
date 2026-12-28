@@ -355,7 +355,131 @@ const WRAPPERS: &[&str] = &[
     "unbuffer",
     "flock",
     "chroot",
+    "npx",
+    "pnpx",
+    "bunx",
+    "uvx",
 ];
+
+/// PDT-992: package runners and the subcommands after which they start the program, package or script their next arg
+/// names (`pnpm dlx`, `uv run`, `go run`); `uv tool` is a runner too (`uv tool run`).
+fn runner_starts(runner: &str) -> &'static [&'static str] {
+    match runner {
+        "npm" => &["exec", "x", "run", "run-script"],
+        "pnpm" | "yarn" => &["exec", "dlx", "run"],
+        "bun" => &["x", "exec", "run"],
+        "uv" => &["run", "tool"],
+        "uv tool" => &["run"],
+        "pipx" => &["run"],
+        "go" => &["run"],
+        _ => &[],
+    }
+}
+
+/// A package runner (or one of its subcommands: `pnpm dlx`) that starts the program its args name.
+fn is_runner(wrapper: &str) -> bool {
+    let first = wrapper.split(' ').next().unwrap_or_default();
+    matches!(first, "npx" | "pnpx" | "bunx" | "uvx") || !runner_starts(first).is_empty()
+}
+
+/// A package runner's flag that takes no value (`npx --yes`, `go run -race`). Runners take far more flags with a value
+/// than could be listed (npm and pnpm any config key as `--key value`), so any other flag written without `=` may take
+/// the next arg, and that arg isn't the program or subcommand.
+fn runner_flag_alone(wrapper: &str, arg: &str) -> bool {
+    let first = wrapper.split(' ').next().unwrap_or_default();
+    if arg == "--" || arg.contains('=') {
+        return true;
+    }
+    // npm's and pnpm's `--no-<key>` sets a config key to false.
+    if matches!(first, "npm" | "npx" | "pnpm" | "pnpx") && arg.starts_with("--no-") {
+        return true;
+    }
+    let flags: &[&str] = match first {
+        "npm" | "npx" => &[
+            "-y",
+            "--yes",
+            "--no",
+            "-q",
+            "--quiet",
+            "-s",
+            "--silent",
+            "--offline",
+            "--prefer-offline",
+            "--prefer-online",
+            "--ignore-existing",
+            "--workspaces",
+            "-ws",
+            "--include-workspace-root",
+            "--if-present",
+            "--foreground-scripts",
+        ],
+        "pnpm" | "pnpx" => &[
+            "-r",
+            "--recursive",
+            "-w",
+            "--workspace-root",
+            "-c",
+            "--shell-mode",
+            "--parallel",
+            "-s",
+            "--silent",
+            "--if-present",
+            "--stream",
+            "--offline",
+            "--prefer-offline",
+            "--aggregate-output",
+        ],
+        "yarn" => &["-A", "--all", "-R", "--recursive", "-q", "--quiet", "-T", "--top-level", "--silent"],
+        "bun" | "bunx" => &["-b", "--bun", "--silent", "--watch", "--hot", "--smol", "--no-install", "--if-present"],
+        "uv" | "uvx" => &[
+            "-q",
+            "--quiet",
+            "-v",
+            "--verbose",
+            "-n",
+            "--no-cache",
+            "--offline",
+            "--isolated",
+            "--frozen",
+            "--locked",
+            "--no-sync",
+            "--no-project",
+            "--no-dev",
+            "--no-config",
+            "--all-extras",
+            "--all-packages",
+            "--active",
+            "--refresh",
+            "-s",
+            "--script",
+            "--exact",
+            "--preview",
+            "--native-tls",
+        ],
+        "pipx" => &["-v", "--verbose", "-q", "--quiet", "--no-cache", "--pypackages", "--system-site-packages"],
+        // Go's flags take one dash or two.
+        "go" => {
+            let a = if arg.starts_with("--") { &arg[1..] } else { arg };
+            return [
+                "-a",
+                "-n",
+                "-x",
+                "-v",
+                "-race",
+                "-msan",
+                "-asan",
+                "-cover",
+                "-trimpath",
+                "-work",
+                "-linkshared",
+                "-modcacherw",
+            ]
+            .contains(&a);
+        }
+        _ => &[],
+    };
+    flags.contains(&arg)
+}
 
 /// A wrapper's flag that takes the next arg as its value (`timeout -s KILL`, `nice -n 5`).
 fn wrapper_value_flag(wrapper: &str, arg: &str) -> bool {
@@ -396,19 +520,43 @@ fn wrapper_value_flag(wrapper: &str, arg: &str) -> bool {
 
 /// A reference among the args a wrapper (the program, or one another wrapper starts) reads before the program it
 /// starts, and that wrapper: there outside text could be an option (`-S sh -c …`) or the program itself. `find -exec`
-/// counts too.
+/// counts too, as do a package runner's args before and after its subcommand (`yarn {{r}}`, `pnpm dlx {{r}}`).
 fn wrapper_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
     let first = base_name(&c.program);
     let mut wrapper = WRAPPERS.contains(&first.as_str()).then_some(first.clone());
     // flock and chroot name a lock file or a folder before the program.
     let mut skip = usize::from(matches!(first.as_str(), "flock" | "chroot"));
     let mut find = first == "find";
+    let mut runner = (!runner_starts(&first).is_empty()).then_some(first.clone());
     let mut value_next = false;
     for a in &c.args {
         let t = a.trim();
         if find && wrapper.is_none() {
             if matches!(t, "-exec" | "-execdir" | "-ok" | "-okdir") {
                 wrapper = Some("find -exec".into());
+            }
+            continue;
+        }
+        if let Some(rn) = runner.clone().filter(|_| wrapper.is_none()) {
+            if let Some(r) = data_refs(a).into_iter().next() {
+                return Some((r, rn));
+            }
+            if std::mem::take(&mut value_next) {
+                continue;
+            }
+            if t.starts_with('-') {
+                value_next = !runner_flag_alone(&rn, t);
+                continue;
+            }
+            // Its subcommand: one that starts a program, another runner (`uv tool`), or one that ends the check.
+            runner = None;
+            if runner_starts(&rn).contains(&t) {
+                let sub = format!("{rn} {t}");
+                if runner_starts(&sub).is_empty() {
+                    wrapper = Some(sub);
+                } else {
+                    runner = Some(sub);
+                }
             }
             continue;
         }
@@ -423,6 +571,10 @@ fn wrapper_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
             value_next = true;
             continue;
         }
+        if is_runner(&w) && t.starts_with('-') {
+            value_next = !runner_flag_alone(&w, t);
+            continue;
+        }
         // Options, `NAME=value`, and durations, priorities and CPU masks (`10s`, `-5`, `0x3`).
         if t.starts_with(['-', '+']) || t.contains('=') || t.starts_with(|c: char| c.is_ascii_digit()) {
             continue;
@@ -435,6 +587,7 @@ fn wrapper_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
         let name = base_name(t);
         skip = usize::from(matches!(name.as_str(), "flock" | "chroot"));
         find = name == "find";
+        runner = (!runner_starts(&name).is_empty()).then_some(name.clone());
         wrapper = WRAPPERS.contains(&name.as_str()).then_some(name);
     }
     None
@@ -489,49 +642,46 @@ fn code_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
 }
 
 /// PDT-967: flags whose value a program (not a shell or interpreter) runs as a command, reads as settings that can
-/// name one (`git -c core.fsmonitor=…`, `ssh -o ProxyCommand=…`) or takes as a script, separate or joined on.
-fn command_value_flags(program: &str, names: &[String]) -> &'static [&'static str] {
+/// name one (`git -c core.fsmonitor=…`, `ssh -o ProxyCommand=…`), takes as a script, or (PDT-992) points it at a
+/// folder whose settings can (`git -C`, `--git-dir`: a bare repository committed as plain files can set
+/// `core.fsmonitor`), separate or joined on.
+fn command_value_flags(program: &str, names: &[String]) -> Vec<&'static str> {
     let has = |words: &[&str]| names.iter().any(|n| words.contains(&n.as_str()));
     match program {
-        // `rebase -x`, `difftool -x` run a command; `clone -u`, `ls-remote -u` name the upload-pack to run;
-        // `clone --config` is clone's `-c`.
-        "git" if has(&["rebase", "difftool"]) => &[
-            "-c",
-            "--config-env",
-            "--config",
-            "--exec-path",
-            "--upload-pack",
-            "--receive-pack",
-            "--exec",
-            "--extcmd",
-            "--template",
-            "-x",
-        ],
-        "git" if has(&["clone", "ls-remote"]) => &[
-            "-c",
-            "--config-env",
-            "--config",
-            "--exec-path",
-            "--upload-pack",
-            "--receive-pack",
-            "--exec",
-            "--extcmd",
-            "--template",
-            "-u",
-        ],
-        "git" => &[
-            "-c",
-            "--config-env",
-            "--config",
-            "--exec-path",
-            "--upload-pack",
-            "--receive-pack",
-            "--exec",
-            "--extcmd",
-            "--template",
-        ],
-        "rsync" => &["-e", "--rsh", "--rsync-path"],
-        "tar" | "gtar" | "bsdtar" => &[
+        "git" => {
+            let mut flags = vec![
+                "-c",
+                "--config-env",
+                "--config",
+                "-C",
+                "--git-dir",
+                "--work-tree",
+                "--exec-path",
+                "--upload-pack",
+                "--receive-pack",
+                "--exec",
+                "--extcmd",
+                "--template",
+            ];
+            // `rebase -x`, `difftool -x` run a command; `clone -u`, `ls-remote -u` name the upload-pack to run;
+            // `grep -O` opens the files in the program it names; `send-email` runs its `--*-cmd`s and a
+            // `--smtp-server` that is a path.
+            if has(&["rebase", "difftool"]) {
+                flags.push("-x");
+            }
+            if has(&["clone", "ls-remote"]) {
+                flags.push("-u");
+            }
+            if has(&["grep"]) {
+                flags.extend(["-O", "--open-files-in-pager"]);
+            }
+            if has(&["send-email"]) {
+                flags.extend(["--to-cmd", "--cc-cmd", "--header-cmd", "--sendmail-cmd", "--smtp-server"]);
+            }
+            flags
+        }
+        "rsync" => vec!["-e", "--rsh", "--rsync-path"],
+        "tar" | "gtar" | "bsdtar" => vec![
             "--to-command",
             "-I",
             "--use-compress-program",
@@ -542,14 +692,17 @@ fn command_value_flags(program: &str, names: &[String]) -> &'static [&'static st
             "--rsh-command",
             "--rmt-command",
         ],
-        "scp" | "sftp" => &["-o", "-S", "-F", "-D"],
-        "curl" => &["-K", "--config"],
-        "zip" => &["-TT", "--unzip-command"],
-        "sed" | "gsed" => &["-e", "--expression"],
-        "rg" => &["--pre"],
-        "script" => &["-c", "--command"],
-        "pandoc" => &["-F", "--filter", "-L", "--lua-filter"],
-        _ => &[],
+        "scp" | "sftp" => vec!["-o", "-S", "-F", "-D"],
+        "curl" => vec!["-K", "--config"],
+        "wget" => vec!["--use-askpass", "-e", "--execute", "--config"],
+        "zip" => vec!["-TT", "--unzip-command"],
+        "sed" | "gsed" => vec!["-e", "--expression"],
+        "rg" => vec!["--pre"],
+        "script" => vec!["-c", "--command"],
+        "pandoc" => vec!["-F", "--filter", "-L", "--lua-filter"],
+        // `go test -exec`, `go build -toolexec` run the program they name.
+        "go" => vec!["-exec", "-toolexec"],
+        _ => vec![],
     }
 }
 
@@ -1123,12 +1276,26 @@ mod tests {
         let r = "{{trigger.title}}";
         let joined = format!("-e{r}");
         let long = format!("--to-command={r}");
+        let git_dir = format!("--git-dir={r}");
+        let pager = format!("-O{r}");
+        let smtp = format!("--smtp-server={r}");
+        let askpass = format!("--use-askpass={r}");
         for (program, args) in [
             ("git", vec!["-c", r, "status"]),
             ("/usr/bin/rsync", vec!["-avze", r, "a", "b"]),
             ("rsync", vec![joined.as_str(), "a", "b"]),
             ("tar", vec![long.as_str(), "-xf", "a.tar"]),
             ("env", vec!["sed", r, "file"]),
+            ("git", vec!["-C", r, "status"]),
+            ("git", vec![git_dir.as_str(), "status"]),
+            ("git", vec!["--work-tree", r, "status"]),
+            ("git", vec!["grep", pager.as_str(), "x"]),
+            ("git", vec!["grep", "--open-files-in-pager", r, "x"]),
+            ("git", vec!["send-email", "--to-cmd", r, "a.patch"]),
+            ("git", vec!["send-email", smtp.as_str(), "a.patch"]),
+            ("wget", vec![askpass.as_str(), "https://example.com"]),
+            ("go", vec!["test", "-exec", r, "./..."]),
+            ("env", vec!["go", "build", "-toolexec", r]),
         ] {
             assert!(command_value_ref(&cfg(program, &args)).is_some(), "{program} {args:?}");
         }
@@ -1138,8 +1305,78 @@ mod tests {
             ("sed", vec!["-n", "-e", "p", r]),
             ("echo", vec!["-c", r]),
             ("git", vec!["-c", "{{params.config}}", "status"]),
+            ("git", vec!["log", "-O", r]),
+            ("git", vec!["grep", "-e", r]),
+            ("wget", vec!["-O", "out", r]),
+            ("go", vec!["test", "-run", r]),
         ] {
             assert!(command_value_ref(&cfg(program, &args)).is_none(), "{program} {args:?}");
+        }
+    }
+
+    #[test]
+    fn a_reference_a_package_runner_could_run_is_refused() {
+        let cfg = |program: &str, args: &[&str]| CommandConfig {
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            script: None,
+            shell: Shell::Sh,
+            cwd: "scratch".into(),
+            input: Value::Null,
+            env: BTreeMap::new(),
+            parse: ParseAs::Json,
+        };
+        let r = "{{trigger.title}}";
+        for (program, args) in [
+            ("pnpm", vec!["dlx", r]),
+            ("pnpm", vec!["--filter", "web", "exec", r]),
+            ("yarn", vec!["dlx", "-p", "x", r]),
+            ("yarn", vec![r]),
+            ("npm", vec!["exec", "--package", "x", "--", r]),
+            ("npx", vec![r]),
+            ("npx", vec!["-p", "x", r]),
+            ("bunx", vec![r]),
+            ("uvx", vec!["--from", "x", r]),
+            ("uv", vec!["run", "--with", "x", r]),
+            ("uv", vec!["tool", "run", r]),
+            ("pipx", vec!["run", "--spec", "x", r]),
+            ("go", vec!["run", r]),
+            ("go", vec!["-C", "dir", "run", "-tags", "x", r]),
+            ("env", vec!["pnpm", "dlx", r]),
+            ("timeout", vec!["10", "npx", r]),
+            // A flag with a value that isn't listed: the value isn't the program or subcommand.
+            ("npm", vec!["exec", "--registry", "https://r", r]),
+            ("npm", vec!["--registry", "x", "exec", r]),
+            ("npx", vec!["--cache", "/tmp", r]),
+            ("go", vec!["run", "-buildmode", "default", r]),
+            ("go", vec!["run", "--buildmode", "default", r]),
+            ("uv", vec!["run", "--extra-index-url", "u", r]),
+            ("pnpm", vec!["--reporter", "silent", "dlx", r]),
+            ("pnpm", vec!["--reporter", "dlx", "exec", r]),
+            ("yarn", vec!["--mode", "x", r]),
+        ] {
+            assert!(wrapper_arg_ref(&cfg(program, &args)).is_some(), "{program} {args:?}");
+        }
+        for (program, args) in [
+            ("pnpm", vec!["dlx", "prettier", r]),
+            ("pnpm", vec!["test", r]),
+            ("npx", vec!["eslint", r]),
+            ("uv", vec!["run", "pytest", r]),
+            ("uv", vec!["tool", "install", r]),
+            ("go", vec!["run", ".", r]),
+            ("go", vec!["test", "./...", "-run", r]),
+            ("env", vec!["pnpm", "dlx", "prettier", r]),
+            // Flags that take no value, or have it joined on.
+            ("npx", vec!["--yes", "eslint", r]),
+            ("npm", vec!["exec", "--no-update-notifier", "eslint", r]),
+            ("npm", vec!["exec", "--registry=https://r", "eslint", r]),
+            ("npx", vec!["--", "eslint", r]),
+            ("pnpm", vec!["-r", "exec", "eslint", r]),
+            ("go", vec!["run", "-race", ".", r]),
+            ("go", vec!["run", "-buildmode=default", ".", r]),
+            ("uv", vec!["run", "--frozen", "pytest", r]),
+        ] {
+            assert!(wrapper_arg_ref(&cfg(program, &args)).is_none(), "{program} {args:?}");
         }
     }
 

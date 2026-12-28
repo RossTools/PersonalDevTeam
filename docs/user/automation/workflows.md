@@ -396,10 +396,12 @@ flags (`--eval=…`). This covers programs that run their args as code or a comm
 a script), `ssh`, `make`, `watch`, `parallel`, `npx -c`, `Rscript -e`, `julia -e`, `tsx -e`. Its **input** can't use
 them either when it reads its code from stdin, with no script file or code in its args (`sh`, `bash -s`, `python -`,
 `sh /dev/stdin`, `ssh host` with no command), or when `xargs` hands stdin to a shell or interpreter. A program that
-starts another (`env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `find -exec`) can't take them before the program
-it starts, where text could become an option or pick the program. Nor can the value of a flag that makes a program run
-a command, read settings or take a script: `git -c` (and `--upload-pack`, `rebase -x`), `rsync -e`,
-`tar --to-command` (and `-I`), `scp -o`, `curl -K`, `sed -e` (and `sed`'s script when no `-e` or `-f` gives one),
+starts another (`env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `find -exec`, `npx`, `uvx`, `pnpm` or `yarn`
+`exec` and `dlx`, `npm exec`, `uv run`, `pipx run`, `go run`) can't take them before the program it starts, where text
+could become an option or pick the program, nor can a package runner's subcommand (`yarn {{trigger.title}}`). Nor
+can the value of a flag that makes a program run a command, read settings or take a script: `git -c` (and `-C`, `--git-dir`, `--upload-pack`, `rebase -x`,
+`grep -O`, `send-email --to-cmd`), `rsync -e`, `tar --to-command` (and `-I`), `scp -o`, `curl -K`,
+`wget --use-askpass`, `go test -exec`, `sed -e` (and `sed`'s script when no `-e` or `-f` gives one),
 `rg --pre`, and any arg of `git config` (which writes settings later git commands run), `git submodule foreach` or
 `git bisect run`; write those values in the step itself. The **program** and **cwd** can't use them at all. Any other
 program's **args** take them as values, but the program decides what a value means, so keep them to flags you know
