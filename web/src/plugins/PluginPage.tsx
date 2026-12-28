@@ -1,8 +1,8 @@
 // A plugin's page (PDT-228): its status and switch, a banner when it needs the user, its connections (GitHub's is the
 // login), what it adds (workflow steps, agent and PM tools, templates, project settings) and how to set it up.
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Chip, EmptyState, Link, Page, Section, SectionLabel } from '@ui';
+import { Alert, Button, Chip, EmptyState, Link, Page, Section, SectionLabel, SectionList } from '@ui';
 import { api } from '../api/client';
 import type { Connection } from '../api/gen/Connection';
 import { ConnectionDialog } from '../connections/ConnectionDialog';
@@ -68,7 +68,9 @@ export function PluginPage({ id, onBack, phone = false }: PluginPageProps) {
     qc.setQueryData(pluginsKey, next);
     void qc.invalidateQueries({ queryKey: connectionsKey });
   } });
+  const addButton = useRef<HTMLButtonElement>(null);
   const remove = useConfirmDelete({
+    fallback: () => addButton.current,
     remove: (c: Connection) => api.deleteConnection(c.id),
     invalidate: [connectionsKey, pluginsKey],
     confirm: (c) => ({
@@ -129,14 +131,18 @@ export function PluginPage({ id, onBack, phone = false }: PluginPageProps) {
         <Section
           label="Connections"
           description={p.enabled ? 'Secrets stay in this machine’s keychain.' : `Turn ${p.label} on to add connections. Those it has are kept while it is off.`}
-          actions={p.enabled && !p.signIn?.builtIn && p.connectionKinds.map((k) => (
-            <Button key={k.id} size="sm" variant="primary" onClick={() => setEditing({ kind: k.id })}>
+          actions={p.enabled && !p.signIn?.builtIn && p.connectionKinds.map((k, i) => (
+            <Button key={k.id} ref={i === 0 ? addButton : undefined} size="sm" variant="primary" onClick={() => setEditing({ kind: k.id })}>
               {p.connectionKinds.length > 1 ? `Add ${k.label}` : 'Add'}
             </Button>
           ))}
         >
           <QueryStatus query={connections} what="Connections" skeleton="h-8">{() => (mine.length
-            ? mine.map((c) => <ConnectionRow key={c.id} c={c} onEdit={() => setEditing({ connection: c })} onDelete={() => void remove.ask(c)} />)
+            ? (
+              <SectionList aria-label="Connections">
+                {mine.map((c) => <ConnectionRow key={c.id} c={c} onEdit={() => setEditing({ connection: c })} onDelete={(row) => void remove.ask(c, row)} />)}
+              </SectionList>
+            )
             : <EmptyState size="inline">None yet.</EmptyState>)}
           </QueryStatus>
         </Section>

@@ -33,7 +33,8 @@ describe('secrets', () => {
     expect(screen.getByText('Every project · every agent')).toBeInTheDocument();
     expect(screen.getByText(fullText(/^Used 1m ago by Coder · PDT-9$/))).toBeInTheDocument();
     expect(screen.getByText('Not used yet')).toBeInTheDocument();
-    await userEvent.click(screen.getAllByRole('button', { name: 'Uses' })[0]);
+    expect(within(screen.getByRole('list', { name: 'Secrets' })).getAllByRole('listitem')).toHaveLength(2);
+    await userEvent.click(screen.getByRole('button', { name: 'Uses of NPM_TOKEN' }));
     const uses = await screen.findByRole('list', { name: 'Uses' });
     expect(within(uses).getByText('run_with_secrets')).toBeInTheDocument();
   });
@@ -59,8 +60,27 @@ describe('secrets', () => {
     expect(list).toHaveTextContent('CERT');
     expect(list).toHaveTextContent('Used 1m ago by Coder · VAL-4');
     expect(list).toHaveTextContent('SIGNNot used yet');
-    await userEvent.click(screen.getByRole('button', { name: 'Uses' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Uses of NPM_TOKEN' }));
     expect(await screen.findByRole('list', { name: 'Uses' })).toHaveTextContent('on win-box');
+  });
+
+  it('deletes a secret after confirming, and focus goes on to the next secret', async () => {
+    let list = [secret('API'), secret('NPM_TOKEN')];
+    const calls = stubApi({
+      'GET /api/secrets': () => list,
+      'DELETE /api/secrets/s-API': () => { list = list.filter((s) => s.id !== 's-API'); return null; },
+      'GET /api/projects': [],
+      'GET /api/personas': [],
+      'GET /api/secrets/store': { backend: 'keychain', path: null, problem: null },
+      'GET /api/secrets/remote': [],
+    });
+    renderWithQuery(<SecretsPage />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Delete API…' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete secret' }));
+    await waitFor(() => expect(screen.queryByText('API')).toBeNull());
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/secrets/s-API')).toBe(true);
+    // The next secret's first button: its Edit.
+    await waitFor(() => expect(within(screen.getByRole('listitem')).getByRole('button', { name: 'Edit' })).toHaveFocus());
   });
 
   it('says when values are kept in a file in the data folder', async () => {

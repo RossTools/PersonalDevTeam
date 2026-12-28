@@ -1,6 +1,6 @@
 import { useContext, useRef, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Checkbox, Dialog, DialogActions, Field, Input, Link, Skeleton, Textarea, errorMessage, LoadError } from '@ui';
+import { Alert, Button, Checkbox, Dialog, DialogActions, Disclosure, Field, Input, Link, Skeleton, Textarea, errorMessage, LoadError } from '@ui';
 import { ApiError, api } from '../api/client';
 import type { BugReportFiled } from '../api/gen/BugReportFiled';
 import type { BugReportPreview } from '../api/gen/BugReportPreview';
@@ -49,7 +49,6 @@ export function BugReportDialog({ onClose, onOpenSettings }: BugReportDialogProp
   const [expected, setExpected] = useState('');
   const [steps, setSteps] = useState('');
   const [diagnostics, setDiagnostics] = useState(true);
-  const [showDiagnostics, setShowDiagnostics] = useState(false);
   const [error, setError] = useState<{ message: string; settings: boolean } | null>(null);
   const [pending, setPending] = useState(false);
   const [filed, setFiled] = useState<BugReportFiled | null>(null);
@@ -170,19 +169,14 @@ export function BugReportDialog({ onClose, onOpenSettings }: BugReportDialogProp
           />
         </Field>
         <div className="flex flex-col gap-1.5">
-          <div className="flex items-center gap-2">
-            <Checkbox className="flex-1" checked={diagnostics} onChange={setDiagnostics} label="Include diagnostics" />
-            {p && diagnostics && (
-              <Button size="sm" variant="ghost" aria-expanded={showDiagnostics} onClick={() => setShowDiagnostics((s) => !s)}>
-                {showDiagnostics ? 'Hide' : 'Show what is sent'}
-              </Button>
-            )}
-          </div>
+          <Checkbox checked={diagnostics} onChange={setDiagnostics} label="Include diagnostics" />
           <p className="text-xs text-muted-foreground">
             PDT's version, OS, update state and the end of its log, with tokens, home folders, this machine's names and the names of your projects, repositories, branches and worktrees taken out. Read it before you send: the log can still mention other things you work on.
           </p>
-          {p && diagnostics && showDiagnostics && (
-            <pre aria-label="Diagnostics" className="max-h-64 overflow-auto rounded-md border border-border bg-muted p-2 text-xs whitespace-pre-wrap">{p.diagnostics}</pre>
+          {p && diagnostics && (
+            <Disclosure title="Show what is sent">
+              <pre aria-label="Diagnostics" className="max-h-64 overflow-auto rounded-md border border-border bg-muted p-2 text-xs whitespace-pre-wrap">{p.diagnostics}</pre>
+            </Disclosure>
           )}
         </div>
         {error && (

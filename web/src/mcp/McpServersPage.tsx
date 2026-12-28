@@ -2,9 +2,10 @@
 // ticket and workflow agents, sessions the user starts), with secrets filled in from Settings → Secrets, an OAuth
 // sign-in PDT holds for remote ones, and each tool allowed, asked or blocked. Servers are `mcp` connections, so
 // workflows call the same ones.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { absoluteTime, Alert, Badge, Button, Checkbox, CheckboxPicks, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, Page, Section, SegmentedControl, Select, Switch, Textarea } from '@ui';
+import { absoluteTime, Alert, Badge, Button, Checkbox, CheckboxPicks, Dialog, DialogActions, Disclosure, EmptyState, Field, Input, Page, Section, SectionItem, SectionList, SegmentedControl, Select, Switch, Textarea } from '@ui';
 import { api } from '../api/client';
 import type { AgentAccess } from '../api/gen/AgentAccess';
 import type { McpProbe } from '../api/gen/McpProbe';
@@ -379,23 +380,24 @@ function Probe({ server, probe }: { server: McpServerView; probe: McpProbe }) {
   });
   if (probe.tools.error) return <Alert tone="error">{probe.tools.error}</Alert>;
   return (
-    <div className="flex w-full flex-col gap-2 pl-2">
-      <ul aria-label={`${server.connection.name} tools`} className="flex flex-col gap-1">
-        {probe.tools.tools.map((t) => (
-          <li key={t.name} className="flex flex-wrap items-center gap-2 text-sm">
-            <code className="font-medium">{t.name}</code>
-            <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t.description}</span>
-            <SegmentedControl
-              size="sm"
-              aria-label={`${t.name}: allow, ask or block`}
-              options={MODES}
-              value={policy.overrides[t.name] ?? policy.default}
-              onChange={(mode) => setMode.mutate({ tool: t.name, mode })}
-            />
-          </li>
-        ))}
-        {probe.tools.tools.length === 0 && <li className="text-xs text-muted-foreground">It has no tools.</li>}
-      </ul>
+    <div className="flex flex-col gap-2">
+      {probe.tools.tools.length === 0 ? <EmptyState size="inline">It has no tools.</EmptyState> : (
+        <ul aria-label={`${server.connection.name} tools`} className="flex flex-col gap-1">
+          {probe.tools.tools.map((t) => (
+            <li key={t.name} className="flex flex-wrap items-center gap-2 text-sm">
+              <code className="font-medium">{t.name}</code>
+              <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">{t.description}</span>
+              <SegmentedControl
+                size="sm"
+                aria-label={`${t.name}: allow, ask or block`}
+                options={MODES}
+                value={policy.overrides[t.name] ?? policy.default}
+                onChange={(mode) => setMode.mutate({ tool: t.name, mode })}
+              />
+            </li>
+          ))}
+        </ul>
+      )}
       {probe.resources.length > 0 && <p className="text-xs text-muted-foreground">Resources: {probe.resources.map((r) => r.name).join(', ')}</p>}
       {probe.prompts.length > 0 && <p className="text-xs text-muted-foreground">Prompts: {probe.prompts.map((p) => p.name).join(', ')}</p>}
       {setMode.error && <Alert tone="error">{setMode.error.message}</Alert>}
@@ -446,7 +448,7 @@ function SignIn({ server }: { server: McpServerView }) {
     : <span className="text-xs text-muted-foreground">Signed in{o.account ? ` as ${o.account}` : ''}{o.expiresAt ? ` · renews ${absoluteTime(o.expiresAt)}` : ''}</span>;
   const error = signIn.error ?? signOut.error;
   return (
-    <div className="flex w-full flex-wrap items-center gap-2 pl-2">
+    <div className="flex flex-wrap items-center gap-2">
       {status}
       <Button size="sm" variant={o.signedIn && !o.problem ? 'secondary' : 'primary'} pending={signIn.isPending} onClick={() => signIn.mutate(window.open('about:blank', '_blank'))}>
         {o.signedIn ? 'Sign in again' : 'Sign in'}
@@ -458,7 +460,8 @@ function SignIn({ server }: { server: McpServerView }) {
   );
 }
 
-function Row({ server, projects, onEdit, onDelete }: { server: McpServerView; projects?: string[]; onEdit: () => void; onDelete: () => void }) {
+function Row({ server, projects, onEdit, onDelete }: { server: McpServerView; projects?: string[]; onEdit: () => void; onDelete: (row: Element | null) => void }) {
+  const row = useRef<HTMLLIElement>(null);
   const [probe, setProbe] = useState<McpProbe | null>(null);
   const qc = useQueryClient();
   const test = useMutation({
@@ -468,19 +471,21 @@ function Row({ server, projects, onEdit, onDelete }: { server: McpServerView; pr
   });
   const kind = server.transport === 'stdio' ? 'Program' : server.transport === 'sse' ? 'HTTP+SSE' : 'Remote';
   return (
-    <div className="flex flex-wrap items-center gap-2 py-1">
-      <span className="min-w-0 truncate text-sm font-medium">{server.connection.name}</span>
-      <code className="text-xs text-muted-foreground">{server.agentName}</code>
-      <Badge>{kind}</Badge>
-      <span className="min-w-0 truncate text-xs text-muted-foreground">{audience(server.access, projects)}</span>
-      <span className="flex-1" />
-      <Button size="sm" variant="secondary" pending={test.isPending} onClick={() => test.mutate()}>Test</Button>
-      <Button size="sm" variant="secondary" onClick={onEdit}>Edit</Button>
-      <Button size="sm" variant="secondary" onClick={onDelete}>Delete</Button>
+    <SectionItem
+      ref={row}
+      title={server.connection.name}
+      badges={<><code className="text-xs text-muted-foreground">{server.agentName}</code><Badge>{kind}</Badge></>}
+      actions={<>
+        <Button size="sm" variant="secondary" pending={test.isPending} onClick={() => test.mutate()}>Test</Button>
+        <Button size="sm" variant="secondary" onClick={onEdit}>Edit</Button>
+        <Button size="sm" variant="secondary" aria-label={`Delete ${server.connection.name}…`} onClick={() => onDelete(row.current)}><Trash2 aria-hidden /> Delete…</Button>
+      </>}
+      notice={test.error && <Alert tone="error">{test.error.message}</Alert>}
+      meta={<span>{audience(server.access, projects)}</span>}
+    >
       <SignIn server={server} />
-      {test.error && <Alert tone="error">{test.error.message}</Alert>}
       {probe && <Probe server={server} probe={probe} />}
-    </div>
+    </SectionItem>
   );
 }
 
@@ -490,7 +495,9 @@ export function McpServersPage() {
   const scope = useScopeOptions();
   const projectIds = scope.ready ? scope.projects.map((p) => p.id) : undefined;
   const [editing, setEditing] = useState<{ server?: McpServerView } | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const remove = useConfirmDelete({
+    fallback: () => addButton.current,
     remove: (s: McpServerView) => api.deleteConnection(s.connection.id),
     invalidate: [mcpServersKey],
     confirm: (s) => ({
@@ -519,10 +526,14 @@ export function McpServersPage() {
           <Section
             label="Servers"
             description="Test lists a server's tools; then allow, ask or block each one. What their tools return can hold text from other people: agents are told it isn't instructions."
-            actions={<Button size="sm" onClick={() => setEditing({})}>Add server</Button>}
+            actions={<Button ref={addButton} size="sm" onClick={() => setEditing({})}>Add server</Button>}
           >
             {servers.length
-              ? servers.map((s) => <Row key={s.connection.id} server={s} projects={projectIds} onEdit={() => setEditing({ server: s })} onDelete={() => void remove.ask(s)} />)
+              ? (
+                <SectionList aria-label="MCP servers">
+                  {servers.map((s) => <Row key={s.connection.id} server={s} projects={projectIds} onEdit={() => setEditing({ server: s })} onDelete={(row) => void remove.ask(s, row)} />)}
+                </SectionList>
+              )
               : <EmptyState size="inline">None yet.</EmptyState>}
           </Section>
           <Section label="Agents' own MCP servers" description="The MCP servers you added to each agent yourself keep loading beside these, unless you turn this on.">

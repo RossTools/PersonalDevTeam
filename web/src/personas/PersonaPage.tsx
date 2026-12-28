@@ -260,7 +260,6 @@ function IdentityFieldsRows({ value, onChange }: { value: IdentityFields; onChan
  * loading the template into the form to review and save. */
 function TemplateNote({ persona, onLoad }: { persona: Persona; onLoad: (s: PersonaSetup) => void }) {
   const template = useQuery({ queryKey: personaKeys.template(persona.id, persona.version), queryFn: () => api.personaTemplate(persona.id) });
-  const [open, setOpen] = useState(false);
   const t = template.data;
   if (!t || t.diff.changed.length === 0) return null;
   return (
@@ -269,10 +268,11 @@ function TemplateNote({ persona, onLoad }: { persona: Persona; onLoad: (s: Perso
         PDT's template differs from this version in {t.diff.changed.map((f) => <Badge key={f}>{f}</Badge>)}
       </p>
       <div className="flex flex-wrap gap-2">
-        <Button size="sm" onClick={() => setOpen(!open)}>{open ? 'Hide the changes' : 'Show the changes'}</Button>
         <Button size="sm" onClick={() => onLoad(t.setup)}>Load PDT's template</Button>
       </div>
-      {open && <DiffViewer diff={t.diff.unified} className="max-h-96 overflow-auto" />}
+      <Disclosure title="Show the changes">
+        <DiffViewer diff={t.diff.unified} className="max-h-96 overflow-auto" />
+      </Disclosure>
     </div>
   );
 }

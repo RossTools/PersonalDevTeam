@@ -177,6 +177,23 @@ describe('design system rules', () => {
     expect(offenders(/<details[\s>]/, outsideUi)).toEqual([]);
   });
 
+  it('folds with Disclosure, never a Button that says Show or Hide', () => {
+    // A fold's trigger says aria-expanded and controls its panel; a hand-made one says neither.
+    expect(offenders(/<Button\b.*\?\s*['"`](Hide|Show)\b/, outsideUi)).toEqual([]);
+  });
+
+  it("lists a card's items as SectionList rows, never hand-built wrapping rows", () => {
+    // A SectionItem is an <li> of a counted list, at the other lists' height, with a meta line and a ref for focus.
+    expect(offenders(/<div\b[^>]*className="flex flex-wrap items-center gap-[\d.]+ py-1"/, outsideUi)).toEqual([]);
+    expect(offenders(/className="[^"]*\bw-full pl-2 text-xs\b/, outsideUi)).toEqual([]);
+  });
+
+  it('dims only disabled controls, also in a lookup table of state classes', () => {
+    // `merged: 'bg-primary opacity-60'`: a state shown by dimming. Hover reveals (`opacity-0 group-hover:opacity-100`)
+    // aren't states.
+    expect(offenders(/^\s*\w+: ['"`][^'"`]*(?<![\w:/-])opacity-[1-9]/)).toEqual([]);
+  });
+
   it('links with Link, never a raw <a>', () => {
     // Markdown renders its own links (a document's, a file's); IssueLinks' row truncates the URL itself.
     expectOnly(offenders(/<a[\s>]/, outsideUi), ['src/common/Markdown.tsx', 'src/tickets/IssueLinks.tsx']);
