@@ -238,6 +238,13 @@ pub(crate) fn remove_on_disk(
             "this worktree has uncommitted changes; remove it anyway to discard them",
         ));
     }
+    // Removals asked for at once (PDT-873) go one at a time: `git branch -D` takes the repository's `packed-refs.lock`
+    // and fails when another holds it longer than git waits, and `git worktree remove` fails reading
+    // `.git/worktrees/*` while another deletes its entry there. The branch check is in the same step (PDT-1038): read
+    // while another removal deletes its branch, `rev-list --branches` fails on it, and two branches holding the same
+    // commits would each count them as held by the other and both go.
+    let lock = repo_lock(repo);
+    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     if delete_branch && !force_branch && pdt_git::branch_exists(repo, branch) {
         let only = pdt_git::commits_only_on(repo, branch)?;
         if only > 0 {
@@ -250,11 +257,6 @@ pub(crate) fn remove_on_disk(
             ));
         }
     }
-    // Removals asked for at once (PDT-873) go one at a time: `git branch -D` takes the repository's `packed-refs.lock`
-    // and fails when another holds it longer than git waits, and `git worktree remove` fails reading
-    // `.git/worktrees/*` while another deletes its entry there.
-    let lock = repo_lock(repo);
-    let _one = lock.lock().unwrap_or_else(|e| e.into_inner());
     if there {
         pdt_git::remove_worktree(repo, path, force)?;
     } else {

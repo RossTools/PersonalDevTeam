@@ -168,6 +168,27 @@ async fn deleting_a_branch_with_commits_nowhere_else_needs_force_branch() {
     assert!(!has_branch(&repo, "merged"));
 }
 
+/// Two branches holding the same commit that nowhere else has, removed at once with their branches: the check and the
+/// delete are one step per repository, so the second sees the first gone and is refused (PDT-1038).
+#[tokio::test(flavor = "multi_thread")]
+async fn branches_sharing_commits_removed_at_once_do_not_both_go() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, pid, repo) = setup(tmp.path()).await;
+    let (a, _) = committed(&app, &pid, "a").await;
+    let (s, wt) = call(&app, "POST", &format!("/api/projects/{pid}/worktrees"), Some(json!({"branch": "b"}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{wt}");
+    git(Path::new(wt["path"].as_str().unwrap()), &["merge", "-q", "--ff-only", "a"]);
+    let b = wt["id"].as_str().unwrap().to_string();
+
+    let removed = futures_util::future::join_all(
+        [a, b].map(async |id| call(&app, "DELETE", &format!("/api/worktrees/{id}?deleteBranch=true"), None).await),
+    )
+    .await;
+    let refused = removed.iter().filter(|(s, v)| *s == StatusCode::CONFLICT && v["code"] == "branch_unpushed").count();
+    assert_eq!(refused, 1, "{removed:?}");
+    assert!(has_branch(&repo, "a") || has_branch(&repo, "b"), "the commit is still on a branch");
+}
+
 /// A branch that was never pushed to the project's remote is refused; once pushed it deletes without asking.
 #[tokio::test]
 async fn deleting_a_never_pushed_branch_needs_force_branch() {

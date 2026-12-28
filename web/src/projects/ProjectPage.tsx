@@ -11,7 +11,7 @@ import type { WontDoCleanup } from '../api/gen/WontDoCleanup';
 import type { WorktreeStorage } from '../api/gen/WorktreeStorage';
 import { TicketKey } from '../common/TicketKey';
 import { StageBadge } from '../common/StageBadge';
-import { sizeText, useCleanWorktree, useRemoveWorktree, useStorage } from './worktreeStorage';
+import { BusyText, sizeText, useStorage, useWorktreeActions } from './worktreeStorage';
 import { BranchChip, ProjectKey } from '../common/BranchChip';
 import { branchOptions } from '../common/branchOptions';
 import { useAction } from '../common/useAction';
@@ -91,7 +91,7 @@ function General({ project, onKeyChange }: { project: Project; onKeyChange?: (ke
 
 /**
  * One line per worktree (PDT-912): branch, ticket and stage, then size and path in what room is left, with Review
- * changes and a ⋯ menu (Clean, Remove…). On a phone, size and path wrap to a second line.
+ * changes and a ⋯ menu (Clean, Remove…), and "Cleaning…" or "Removing…" while one runs. On a phone, size and path wrap to a second line.
  */
 function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree; storage: WorktreeStorage | null }) {
   const qc = useQueryClient();
@@ -105,11 +105,11 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
       void invalidateStorage(qc);
     }
   });
-  const [clean] = useCleanWorktree(wt.id);
-  const [remove] = useRemoveWorktree(wt, size);
+  const { clean, remove, busy } = useWorktreeActions(wt, size);
+  // While one runs, neither can be started again (PDT-1031).
   const menu = (): MenuEntry[] => [
-    { label: 'Clean build output', icon: <Eraser aria-hidden />, onSelect: () => void clean() },
-    { label: 'Remove…', icon: <Trash2 aria-hidden />, danger: true, onSelect: () => void remove() },
+    { label: 'Clean build output', icon: <Eraser aria-hidden />, disabled: busy !== null, onSelect: () => void clean() },
+    { label: 'Remove…', icon: <Trash2 aria-hidden />, danger: true, disabled: busy !== null, onSelect: () => void remove() },
   ];
   return (
     <SectionItem
@@ -126,6 +126,7 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
         {storage?.ticket && <StageBadge stage={storage.ticket.stage} />}
         {wt.missing && <Badge tone="waiting">folder missing</Badge>}
         <span className="flex min-w-0 flex-1 basis-0 items-center gap-2 text-meta text-muted-foreground max-sm:order-last max-sm:basis-full">
+          <BusyText busy={busy} />
           {!wt.missing && <span className="shrink-0" title={sizeText(size)}>{size ? formatBytes(size.total) : 'Not measured yet'}</span>}
           <PathText path={wt.path} />
         </span>
