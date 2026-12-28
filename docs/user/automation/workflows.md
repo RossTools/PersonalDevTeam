@@ -321,7 +321,12 @@ Any trigger can be narrowed to some projects, or to when a condition holds (the 
 - **Actions** do the work. By what they do:
   - **Act on tickets**: **Comment on the ticket**, **Move the ticket**, **Create a ticket**, **Finish the ticket**
     (stop its runs, remove its worktree), **Update with the base**, **Merge the attempt**, and **Find tickets to
-    start** and **Start the ticket** (see [Pick up tickets](#pick-up-tickets)).
+    start** and **Start the ticket** (see [Pick up tickets](#pick-up-tickets)), and **Close or reopen the parent**
+    (a parent follows its parts: Done once the last one closes, back to In progress when one opens again).
+  - **Ask me about tickets in the Inbox**: **Propose a ticket in the Inbox** (a ticket an agent filed waits in
+    Draft for you to accept, mark as a duplicate or reject), **Wait for my approval in the Inbox** (a ticket triage
+    drafted waits for Approve or Reject) and **Report the idle ticket** (an item while nothing goes on with a ticket
+    whose workflow hasn't finished; it closes by itself once something does).
   - **Talk to agents**: **Tell the agent** messages the ticket's agent once it's between turns. For a stuck agent
     step: **Nudge the agent**, **Restart in a fresh session**, **Ask me in the Inbox** and **Stop the step**.
   - **Look after PDT**: **Install the update**. **Clean up worktrees** frees space in finished tickets' worktrees:
@@ -341,7 +346,23 @@ Any trigger can be narrowed to some projects, or to when a condition holds (the 
     you type starting with `=` is a formula; text filled in from the event (a ticket's title, say) is always written
     as text.
   - **Reach out**: **Run a command**, **HTTP request** (through a connection), **MCP tool**.
-  - Plugins (Jira, Buildkite, GitHub…) add their own while they're on.
+  - **Keep a brief**: **Archive a brief** adds an entry (a title, Markdown and the items it covered) to a brief's
+    archive, a file a day; **Read a brief's archive** reads its recent entries back, so a brief doesn't repeat itself.
+  - **Remember** stores a value in the workflow's state, read back as `{{state.<key>}}` in later runs, or counts (a
+    key per attempt counts tries per attempt).
+  - **GitHub** (with the GitHub plugin):
+    - Pull requests: **Read**, **Review**, **Merge**, **Close** and **Label a GitHub pull request**, **Bring a pull
+      request up to date**, **The pull request's ticket** (finds or makes it), **The user's approval of a pull
+      request** (records your approval, and whether it still holds after a rebase), **Failures from the base
+      branch?** (whether its failed checks fail on the base too), **Checks on a branch**, **Re-run the pull request
+      head's CI** and **Report the stalled pull request** (an Inbox item while its CI is cancelled).
+    - Issues: **Import a GitHub issue** (as a Draft ticket, never twice), **Create**, **Comment on** and **Close a
+      GitHub issue**.
+    - Actions: **Run a GitHub Actions workflow**, **Read a workflow's latest run**, **Report a failed workflow run**
+      (an Inbox item that closes once a later attempt passes) and **Re-run a workflow run's failed jobs**.
+    - Releases: **Read a GitHub release**, **Watch for a scheduled release** (a day's release whose tag matches a
+      pattern) and **Bump a Homebrew cask** (sets a cask in a tap to a release, through a pull request or a commit).
+  - Other plugins (Jira, Buildkite…) add their own while they're on.
 - **Agent steps**: an **Agent step** has a persona do a piece of work (see
   [Agent steps and outcomes](#agent-steps-and-outcomes)).
 - **Conditions** pick an exit: **If** (yes or no), **Switch** (one exit per value), **Choose tickets to start**,
