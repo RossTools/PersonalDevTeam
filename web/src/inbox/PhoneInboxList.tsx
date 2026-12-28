@@ -1,9 +1,9 @@
 // The Inbox's list on a phone (PDT-117): Needs you | Updates, and Review all in the thumb's reach.
 import { useState } from 'react';
-import { Button, ListHeading, SegmentedControl, UnseenDot } from '@ui';
+import { Button, SegmentedControl, UnseenDot } from '@ui';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
-import { NeedsYouGroups, UpdatesList } from './InboxList';
+import { NeedsYouGroups, UpdatesHeader, UpdatesList } from './InboxList';
 import { step } from './model';
 import { RecentlyAnswered } from './RecentlyAnswered';
 import { Snoozed } from './snooze';
@@ -70,12 +70,7 @@ export function PhoneInboxList({ items, updates, loading, failed, updatesFailed,
           </nav>
         ) : (
           <section aria-label="Updates" className="flex flex-col gap-0.5 py-1">
-            <div className="flex items-center gap-1 pr-2">
-              <ListHeading group className="flex-1">Updates</ListHeading>
-              {unread && <Button size="sm" variant="ghost" onClick={onReadAll}>Mark all read</Button>}
-              {updates.length > 0 && <Button size="sm" variant="ghost" onClick={onClearAll}>Clear all</Button>}
-              <Button size="sm" variant="ghost" onClick={onSettings}>Settings</Button>
-            </div>
+            <UpdatesHeader size="sm" unread={unread} any={updates.length > 0} onReadAll={onReadAll} onClearAll={onClearAll} onSettings={onSettings} />
             <UpdatesList updates={updates} selectedId={null} onSelect={onOpen} onClear={onClear} loading={loading} failed={updatesFailed} />
           </section>
         )}

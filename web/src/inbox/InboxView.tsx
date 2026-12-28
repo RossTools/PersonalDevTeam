@@ -1,12 +1,14 @@
 import { useEffect, useRef } from 'react';
 import { Inbox } from 'lucide-react';
 import { Button, EmptyState, Link, RelativeTime, Skeleton, useLatest, ViewHeader, LoadError } from '@ui';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import type { NotificationTarget } from '../api/gen/NotificationTarget';
 import { EmptyPane } from '../common/EmptyPane';
 import { useOpenTicket } from '../common/open';
 import { after, selectedUpdate, step } from './model';
+import { updateInPlaceOf } from './InboxList';
 import { useClearUpdate, useReadItemNotifications, useReadNotification } from '../notifications/queries';
 import { useAnswer } from './useAnswer';
 import { undoLast } from './held';
@@ -156,6 +158,7 @@ export function UpdateView({ update, onOpenTarget, onCleared }: {
 }) {
   const read = useReadNotification();
   const clear = useClearUpdate();
+  const keep = useKeepFocus();
   const unread = update.readAt === null;
   const { mutate } = read;
   useEffect(() => {
@@ -175,7 +178,12 @@ export function UpdateView({ update, onOpenTarget, onCleared }: {
         meta={meta}
         actions={<>
           {open && <Button variant="ghost" size="sm" onClick={open}>Open</Button>}
-          <Button variant="ghost" size="sm" onClick={() => { clear.mutate(update.id); onCleared?.(); }}>Clear</Button>
+          <Button variant="ghost" size="sm" onClick={(e) => {
+            // The view goes with it: focus goes on to the Updates row in its place, else the Updates header (PDT-1005).
+            keep(e.target as Element, updateInPlaceOf(update.id));
+            clear.mutate(update.id);
+            onCleared?.();
+          }}>Clear</Button>
         </>}
       />
       <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-auto p-gutter">
