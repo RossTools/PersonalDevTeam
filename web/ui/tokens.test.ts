@@ -240,3 +240,31 @@ describe('checkbox and progress bar contrast (PDT-902)', () => {
     });
   }
 });
+
+describe('muted text in Callouts (PDT-1010)', () => {
+  // A Callout is a card (surface) with its tone's soft fill laid over it; its secondary lines are muted text.
+  for (const [theme, marker] of [
+    ['light', ':root {'],
+    ['dark', ":root[data-theme='dark']"],
+  ] as const) {
+    const palette = block(marker);
+    const surface = palette.get('--pdt-surface')!;
+    it.each(['running', 'waiting', 'failed'])(`${theme}: muted text passes AA on the %s soft fill`, (status) => {
+      const m = palette.get(`--pdt-${status}-soft`)!.match(/^rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)$/);
+      expect(m, status).not.toBeNull();
+      const [r, g, b, a] = m!.slice(1).map(Number);
+      const under = (i: number) => parseInt(surface.slice(1 + 2 * i, 3 + 2 * i), 16);
+      const mix = [r, g, b].map((c, i) => Math.round(c * a + under(i) * (1 - a)));
+      const fill = `#${mix.map((v) => v.toString(16).padStart(2, '0')).join('')}`;
+      expect(contrast(palette.get('--pdt-muted')!, fill)).toBeGreaterThanOrEqual(4.5);
+    });
+  }
+});
+
+describe('calendar touch targets (PDT-1010)', () => {
+  it('sizes day cells and the month buttons to the 44 px touch control', () => {
+    const calendar = read('./primitives/calendar.tsx');
+    expect(calendar).not.toMatch(/pointer-coarse:size-(?!control-touch)/);
+    expect(calendar.match(/pointer-coarse:size-control-touch/g)?.length).toBeGreaterThanOrEqual(2);
+  });
+});

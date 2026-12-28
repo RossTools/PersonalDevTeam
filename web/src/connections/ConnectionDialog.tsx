@@ -9,6 +9,7 @@ import { pluginsKey } from '../plugins/queries';
 import {
   AUTH_MODES, fieldShown, fieldText, fieldValid, fieldsConfig, hookUrl, kindOf, linkUrl, randomSecret, useConnectionKinds, whenHolds, type ConnectionKind,
 } from './kinds';
+import { invalidateMcpServers } from '../mcp/queries';
 import { connectionsKey } from './queries';
 
 
@@ -93,6 +94,7 @@ function ConnectionForm({ connection, kind: fixedKind, onClose, onSaved, descrip
       void qc.invalidateQueries({ queryKey: connectionsKey });
       // A plugin's status follows its connections.
       void qc.invalidateQueries({ queryKey: pluginsKey });
+      if (kind === 'mcp') invalidateMcpServers(qc);
       onSaved?.(c);
       onClose();
     },

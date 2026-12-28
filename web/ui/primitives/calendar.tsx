@@ -52,7 +52,7 @@ function CalendarCell({ className, ...props }: Omit<CalendarCellProps, "classNam
     <CalendarCellPrimitive
       data-slot="calendar-cell"
       className={cn(
-        "relative mx-auto flex size-8 cursor-default items-center justify-center rounded-md text-sm tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-10",
+        "relative mx-auto flex size-8 cursor-default items-center justify-center rounded-md text-sm tabular-nums outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-control-touch",
         "data-outside-month:invisible data-unavailable:text-muted-foreground data-unavailable:opacity-60 data-unavailable:hover:bg-transparent data-disabled:text-muted-foreground data-disabled:opacity-60",
         "data-today:font-semibold data-today:text-waiting data-today:after:absolute data-today:after:bottom-0.5 data-today:after:size-1 data-today:after:rounded-full data-today:after:bg-waiting",
         "data-selected:bg-primary data-selected:font-semibold data-selected:text-primary-foreground data-selected:opacity-100 data-selected:after:bg-primary-foreground data-selected:hover:bg-primary",

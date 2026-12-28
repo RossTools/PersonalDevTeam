@@ -13,6 +13,7 @@ import { WatchMark } from '@ui/WatchMark';
 import { Alert } from '@ui/Alert';
 import { LoadError } from '@ui/LoadError';
 import { SaveStatus } from '@ui/SaveStatus';
+import { DraftSaveStatus } from '@ui/DraftSaveStatus';
 import { Banner } from '@ui/Banner';
 import { EmptyState } from '@ui/EmptyState';
 import { Toaster, toast } from '@ui/Toaster';
@@ -196,6 +197,13 @@ function render() {
         <Row label="SaveStatus (beside a control that saves as it changes)">
           <SaveStatus state={{ kind: 'saved' }} />
           <SaveStatus state={{ kind: 'error', message: 'Not a valid branch name' }} />
+        </Row>
+
+        <Row label="DraftSaveStatus (beside an editor that saves as you type: a note, a todo, a doc)">
+          <DraftSaveStatus state="saving" />
+          <DraftSaveStatus state="saved" savedAt={Date.now() - 5 * 60_000} />
+          <DraftSaveStatus state="saved" />
+          <DraftSaveStatus state="error" onRetry={() => {}} />
         </Row>
 
         <Row label="Banner (fixed h-8, never wraps)">
