@@ -65,31 +65,38 @@ pub(crate) struct Output {
     pub stderr: Vec<u8>,
 }
 
-/// Writes `input` to the stdin of `child` (from [`spawn_agent`] with [`Pipes::All`]), closes it and waits up to
-/// `timeout` for it to exit. On a timeout the whole process group is killed, not just the agent: what it started
-/// (MCP servers, tools) would otherwise keep running.
+/// Writes `input` to the stdin of `child` (from [`spawn_agent`] with [`Pipes::All`]), closes it, and collects its
+/// output until it exits and its pipes close. One `timeout` covers all of it: an agent that never reads its stdin, or
+/// something it started that keeps its stdout open after it exits (a stdio MCP server), can't hang the caller. On a
+/// timeout the whole process group is killed, not just the agent: what it started would otherwise keep running.
 pub(crate) async fn run_to_end(mut child: Child, input: &[u8], timeout: Duration) -> Result<Output, AdapterError> {
+    // Taken now: `id()` is gone once the child has been waited for, and the group can outlive it.
     let pid = child.id();
-    let stdout = tokio::spawn(read_all(child.stdout.take()));
-    let stderr = tokio::spawn(read_all(child.stderr.take()));
-    if let Some(mut stdin) = child.stdin.take() {
-        use tokio::io::AsyncWriteExt;
-        stdin.write_all(input).await.map_err(|e| AdapterError::Spawn(e.to_string()))?;
-        // Dropped here: stdin closes, so the agent reads the whole input.
-    }
-    let status = match tokio::time::timeout(timeout, child.wait()).await {
-        Ok(status) => status.map_err(|e| AdapterError::Spawn(e.to_string()))?,
+    let (stdin, stdout, stderr) = (child.stdin.take(), child.stdout.take(), child.stderr.take());
+    let write = async move {
+        if let Some(mut stdin) = stdin {
+            use tokio::io::AsyncWriteExt;
+            stdin.write_all(input).await?;
+            // Dropped here: stdin closes, so the agent reads the whole input.
+        }
+        Ok::<_, std::io::Error>(())
+    };
+    // All at once, so neither side waits on a full pipe.
+    let run = async { tokio::join!(write, read_all(stdout), read_all(stderr), child.wait()) };
+    match tokio::time::timeout(timeout, run).await {
+        Ok((written, stdout, stderr, status)) => {
+            written.map_err(|e| AdapterError::Spawn(e.to_string()))?;
+            let status = status.map_err(|e| AdapterError::Spawn(e.to_string()))?;
+            Ok(Output { status, stdout, stderr })
+        }
         Err(_) => {
             // While `child` is still held, so Windows' taskkill can find the tree under it.
             if let Some(pid) = pid {
                 let _ = tokio::task::spawn_blocking(move || crate::proc::kill_group_now(pid)).await;
             }
-            stdout.abort();
-            stderr.abort();
-            return Err(AdapterError::Timeout);
+            Err(AdapterError::Timeout)
         }
-    };
-    Ok(Output { status, stdout: stdout.await.unwrap_or_default(), stderr: stderr.await.unwrap_or_default() })
+    }
 }
 
 async fn read_all(from: Option<impl AsyncRead + Unpin>) -> Vec<u8> {
@@ -106,6 +113,16 @@ mod tests {
 
     fn sh<'a>(args: &'a [String], cwd: &'a Path) -> AgentProcess<'a> {
         AgentProcess { program: "/bin/sh", args, search_path: None, cwd, env: &[], env_remove: &[] }
+    }
+
+    /// Waits for the process whose id is in `pid_file` to end (signal 0 fails once it is reaped).
+    fn assert_gone(pid_file: &Path) {
+        let pid: libc::pid_t = std::fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+        let start = std::time::Instant::now();
+        while unsafe { libc::kill(pid, 0) } == 0 {
+            assert!(start.elapsed() < Duration::from_secs(5), "the agent's child outlived the timeout");
+            std::thread::sleep(Duration::from_millis(20));
+        }
     }
 
     #[tokio::test]
@@ -133,6 +150,37 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_pipe_held_open_after_the_agent_exits_still_times_out() {
+        let dir = std::env::temp_dir().join(format!("pdt-spawn-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let pid_file = dir.join("grandchild");
+        // The agent exits at once, but its background child keeps stdout open.
+        let script = format!("sleep 60 & echo $! > '{}'; exit 0", pid_file.display());
+        let args = vec!["-c".to_string(), script];
+        let child = spawn_agent(sh(&args, &dir), [], Pipes::All).await.unwrap();
+        let start = std::time::Instant::now();
+        let r = run_to_end(child, b"", Duration::from_millis(500)).await;
+        assert!(matches!(r, Err(AdapterError::Timeout)));
+        assert!(start.elapsed() < Duration::from_secs(5), "run_to_end waited past its timeout");
+        // The group outlived its leader, and is ended all the same.
+        assert_gone(&pid_file);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[tokio::test]
+    async fn an_agent_that_never_reads_its_input_still_times_out() {
+        let args = vec!["-c".to_string(), "sleep 60".to_string()];
+        let cwd = std::env::temp_dir();
+        let child = spawn_agent(sh(&args, &cwd), [], Pipes::All).await.unwrap();
+        // Far more than a pipe holds.
+        let input = vec![b'x'; 4 * 1024 * 1024];
+        let start = std::time::Instant::now();
+        let r = run_to_end(child, &input, Duration::from_millis(500)).await;
+        assert!(matches!(r, Err(AdapterError::Timeout)));
+        assert!(start.elapsed() < Duration::from_secs(5), "run_to_end waited past its timeout");
+    }
+
+    #[tokio::test]
     async fn a_timeout_ends_what_the_agent_started() {
         let dir = std::env::temp_dir().join(format!("pdt-spawn-{}", uuid::Uuid::new_v4()));
         std::fs::create_dir_all(&dir).unwrap();
@@ -143,13 +191,7 @@ mod tests {
         let child = spawn_agent(sh(&args, &dir), [], Pipes::All).await.unwrap();
         let r = run_to_end(child, b"", Duration::from_millis(500)).await;
         assert!(matches!(r, Err(AdapterError::Timeout)));
-        let grandchild: libc::pid_t = std::fs::read_to_string(&pid_file).unwrap().trim().parse().unwrap();
-        let start = std::time::Instant::now();
-        // Gone, or a zombie waiting for init to reap it: either way signal 0 fails once it is reaped.
-        while unsafe { libc::kill(grandchild, 0) } == 0 {
-            assert!(start.elapsed() < Duration::from_secs(5), "the agent's child outlived the timeout");
-            std::thread::sleep(Duration::from_millis(20));
-        }
+        assert_gone(&pid_file);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
