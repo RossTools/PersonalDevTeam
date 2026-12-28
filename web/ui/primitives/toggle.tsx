@@ -16,6 +16,8 @@ const toggleVariants = cva(
         outline: "border border-input bg-transparent hover:bg-muted data-selected:bg-accent",
         // A segment of a SegmentedControl: the selected one is a raised card on the muted track.
         segment: "data-selected:bg-card data-selected:shadow-popover",
+        // A pill of a PillStrip: rounded, the selected one filled with the accent.
+        pill: "rounded-full bg-secondary text-secondary-foreground hover:bg-accent hover:text-secondary-foreground data-selected:bg-primary data-selected:font-semibold data-selected:text-primary-foreground data-selected:hover:bg-primary data-selected:hover:brightness-110",
       },
       size: {
         default: "h-control-md min-w-control-md px-2.5 pointer-coarse:h-control-touch",

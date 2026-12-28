@@ -12,6 +12,7 @@ import { Checkbox } from '@ui/Checkbox';
 import { CheckboxPicks } from '@ui/CheckboxPicks';
 import { Switch } from '@ui/Switch';
 import { SegmentedControl } from '@ui/SegmentedControl';
+import { PillStrip } from '@ui/PillStrip';
 import { Kbd, KeyHints } from '@ui/Kbd';
 import { Link } from '@ui/Link';
 import { Spinner } from '@ui/Spinner';
@@ -66,6 +67,27 @@ function ToggleDemo() {
     <IconButton label={max ? 'Restore panel' : 'Maximize panel'} pressed={max} onClick={() => setMax((m) => !m)}>
       <Maximize2 />
     </IconButton>
+  );
+}
+
+function PillStripDemo() {
+  const [column, setColumn] = useState('todo');
+  return (
+    <div className="w-72">
+      <PillStrip
+        aria-label="Board column"
+        options={[
+          { value: 'draft', label: 'Draft', count: 3 },
+          { value: 'todo', label: 'To do', count: 12 },
+          { value: 'in_progress', label: 'In progress', count: 2 },
+          { value: 'review', label: 'Review', count: 0 },
+          { value: 'done', label: 'Done', count: 140 },
+          { value: 'all', label: 'Everything else' },
+        ]}
+        value={column}
+        onChange={setColumn}
+      />
+    </div>
   );
 }
 
@@ -282,6 +304,9 @@ function render() {
       </Row>
       <Row label="Field · Checkbox · Switch · SegmentedControl">
         <FormDemo />
+      </Row>
+      <Row label="PillStrip (a phone's pick-one row: arrow keys, optional counts, scrolls sideways, keeps the pick in view)">
+        <PillStripDemo />
       </Row>
       <Row label="Kbd">
         <Kbd>Esc</Kbd>
