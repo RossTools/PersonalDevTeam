@@ -196,11 +196,21 @@ fn os_error(e: &(dyn std::error::Error + 'static)) -> Option<i32> {
     None
 }
 
-/// Whether a node's written config names a secret anywhere (`{{secret.*}}` or `{"$secret": …}`): its request then
-/// carries a key wherever it went, so it follows no redirect to another origin.
-fn names_a_secret(config: &Value) -> bool {
+/// Whether a node's written config takes anything from outside itself anywhere: a secret (`{{secret.*}}` or
+/// `{"$secret": …}`) or any other `{{…}}` reference (an earlier step's output, the trigger's data), which can be a key
+/// too (`{{steps.login.output.token}}`, PDT-1021). Its request then follows no redirect to another origin; only an
+/// all-literal config does.
+fn takes_data(config: &Value) -> bool {
+    fn templated(v: &Value) -> bool {
+        match v {
+            Value::String(s) => s.contains("{{"),
+            Value::Array(a) => a.iter().any(templated),
+            Value::Object(m) => m.iter().any(|(k, v)| k.contains("{{") || templated(v)),
+            _ => false,
+        }
+    }
     let named = pdt_core::secret::names_in(config);
-    !named.templates.is_empty() || !named.refs.is_empty()
+    !named.templates.is_empty() || !named.refs.is_empty() || templated(config)
 }
 
 /// Adds a connection's secret to a request, the way its config says.
@@ -439,11 +449,11 @@ impl NodeKind for Http {
             }
             let method =
                 reqwest::Method::from_bytes(method.as_bytes()).map_err(|_| format!("{method} is not a method"))?;
-            // The secret only goes to the connection's own address, and a request with a key (the connection's, a
-            // header, or a secret its written config names anywhere: the URL, query or body, PDT-942) follows no
-            // redirect to another one.
+            // The secret only goes to the connection's own address, and a request that may carry a key (the
+            // connection's, a header, or a reference anywhere in its written config: the URL, query or body, PDT-942,
+            // PDT-1021) follows no redirect to another one.
             let secret = conn.as_ref().filter(|(conn, s)| s.is_some() && under(&conn.url, &url));
-            let keyed = secret.is_some() || !c.headers.is_empty() || names_a_secret(&cx.node.config);
+            let keyed = secret.is_some() || !c.headers.is_empty() || takes_data(&cx.node.config);
             let mut req = if keyed { keyed_client() } else { client() }.request(method.clone(), &url);
             if let Some((conn, secret)) = secret {
                 req = authorize(req, conn, secret.as_deref())?;
@@ -481,7 +491,7 @@ impl NodeKind for Http {
                 if keyed && (300..400).contains(&status) && headers.contains_key("location") {
                     return Err(format!(
                         "{method} {url} answered {status}: it redirects to another address, and a request with a \
-                         secret or headers follows redirects only on the same one"
+                         secret, headers or a reference ({{…}}) follows redirects only on the same one"
                     ));
                 }
                 return Err(format!("{method} {url} answered {status}: {start}"));
@@ -536,11 +546,14 @@ mod tests {
     }
 
     #[test]
-    fn a_secret_anywhere_in_the_config_makes_the_request_keyed() {
-        assert!(names_a_secret(&json!({"url": "https://h/hook/{{secret.HOOK}}"})));
-        assert!(names_a_secret(&json!({"url": "https://h", "query": {"key": {"$secret": "API"}}})));
-        assert!(names_a_secret(&json!({"url": "https://h", "body": {"token": "{{secret.T}}"}})));
-        assert!(!names_a_secret(&json!({"url": "https://h/{{trigger.path}}", "body": {"a": 1}})));
+    fn a_reference_anywhere_in_the_config_makes_the_request_keyed() {
+        assert!(takes_data(&json!({"url": "https://h/hook/{{secret.HOOK}}"})));
+        assert!(takes_data(&json!({"url": "https://h", "query": {"key": {"$secret": "API"}}})));
+        assert!(takes_data(&json!({"url": "https://h", "body": {"token": "{{secret.T}}"}})));
+        assert!(takes_data(&json!({"url": "https://h/{{trigger.path}}", "body": {"a": 1}})));
+        assert!(takes_data(&json!({"url": "https://h", "query": {"key": "{{steps.login.output.token}}"}})));
+        assert!(takes_data(&json!({"url": "https://h", "body": {"items": [{"t": "{{ trigger.data.key }}"}]}})));
+        assert!(!takes_data(&json!({"url": "https://h/x?q=1", "method": "POST", "body": {"a": 1, "b": ["c"]}})));
     }
 
     #[test]

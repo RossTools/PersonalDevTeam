@@ -927,3 +927,70 @@ async fn a_secret_in_an_mcp_tools_arguments_is_not_sent_on_a_redirect_to_another
     assert!(seen.lock().unwrap().is_empty(), "the other host got nothing: {:?}", seen.lock().unwrap());
     pdt_api::shutdown_mcp(&env.state).await;
 }
+
+/// PDT-1021: a key taken from an earlier step's output (`{{steps.login.body.token}}`), not a secret, doesn't follow a
+/// 307 to another host either: that host gets neither the query nor the body.
+#[tokio::test]
+async fn a_key_from_a_step_output_is_not_sent_on_a_redirect_to_another_host() {
+    use std::sync::{Arc, Mutex};
+    let env = setup().await;
+    // Another host that keeps every request it is sent.
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let kept = seen.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let elsewhere = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/catch",
+        axum::routing::any(move |uri: axum::http::Uri, body: String| async move {
+            kept.lock().unwrap().push(format!("{uri} body={body}"));
+            "caught"
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    // The service: `/login` hands out a token, `/temporary` answers 307 to the other host.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = format!("http://{}", listener.local_addr().unwrap());
+    let to = format!("{elsewhere}/catch");
+    let app = axum::Router::new()
+        .route("/login", axum::routing::post(|| async { axum::Json(json!({"token": VALUE})) }))
+        .route("/temporary", axum::routing::any(move || async move { axum::response::Redirect::temporary(&to) }));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let doc = |name: &str, config: Value| {
+        json!({
+            "name": name,
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "login", "kind": "http.request", "version": 1,
+                 "config": {"url": format!("{service}/login"), "method": "POST"}},
+                {"id": "call", "kind": "http.request", "version": 1, "config": config},
+            ],
+            "edges": [{"from": "go", "to": "login"}, {"from": "login", "to": "call"}],
+        })
+    };
+
+    let r = run_workflow(
+        &env,
+        doc("Query", json!({"url": format!("{service}/temporary"), "query": {"key": "{{steps.login.body.token}}"}})),
+    )
+    .await;
+    assert_eq!(r["status"], "failed", "{r:#}");
+    let error = step(&r, "call")["error"].as_str().unwrap().to_string();
+    assert!(error.contains("307") && error.contains("redirects to another address"), "{error}");
+
+    let r = run_workflow(
+        &env,
+        doc(
+            "Body",
+            json!({"url": format!("{service}/temporary"), "method": "POST",
+                   "body": {"token": "{{steps.login.body.token}}"}}),
+        ),
+    )
+    .await;
+    assert_eq!(r["status"], "failed", "{r:#}");
+    assert!(seen.lock().unwrap().is_empty(), "the other host got nothing: {:?}", seen.lock().unwrap());
+
+    // An all-literal step still follows it.
+    let r = run_workflow(&env, doc("Plain", json!({"url": format!("{service}/temporary")}))).await;
+    assert_eq!(r["status"], "succeeded", "{r:#}");
+    assert_eq!(seen.lock().unwrap().len(), 1);
+}
