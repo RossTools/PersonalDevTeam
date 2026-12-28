@@ -7,7 +7,7 @@ pub use pdt_forge::transport::*;
 mod tests {
     use super::*;
 
-    /// A local GitHub where `old/r` was renamed (to `/repositories/5`), `away` leads to another host, and `loop`
+    /// A local GitHub where `old/r` was renamed (to `/repositories/5`), `away` and `token` lead to another host, and `loop`
     /// redirects to itself. Answers say whether the token arrived.
     mod moved {
         use super::*;
@@ -46,6 +46,7 @@ mod tests {
                     .with_state(seen.clone()),
             )
             .await;
+            let token_to = format!("{other}/token");
             let app = axum::Router::new()
                 .route(
                     "/repos/old/r/{*rest}",
@@ -77,6 +78,12 @@ mod tests {
                     axum::routing::get(move || {
                         let to = format!("{other}/issues?sig=x");
                         async move { (StatusCode::MOVED_PERMANENTLY, [(header::LOCATION, to)]).into_response() }
+                    }),
+                )
+                .route(
+                    "/token",
+                    axum::routing::post(move || async move {
+                        (StatusCode::TEMPORARY_REDIRECT, [(header::LOCATION, token_to)]).into_response()
                     }),
                 )
                 .route(
@@ -126,6 +133,22 @@ mod tests {
             let res = tokio::task::spawn_blocking(move || send(&base, "repos/away/r/issues")).await.unwrap();
             assert_eq!(res.status, 200);
             assert_eq!(seen.other.lock().unwrap().as_deref(), Some("none"));
+        }
+
+        /// PDT-989: a 307 to another host would post the body (a refresh token) again there.
+        #[tokio::test(flavor = "multi_thread")]
+        async fn a_post_is_not_sent_on_to_another_host() {
+            let (base, seen) = github().await;
+            let url = format!("{base}/token");
+            let res = tokio::task::spawn_blocking(move || {
+                let body = Some("refresh_token=r".to_string());
+                ReqwestTransport::current().send(&Request { method: "POST", url, headers: vec![], body })
+            })
+            .await
+            .unwrap()
+            .unwrap();
+            assert_eq!(res.status, 307);
+            assert_eq!(*seen.other.lock().unwrap(), None, "the other host got nothing");
         }
 
         #[tokio::test(flavor = "multi_thread")]
