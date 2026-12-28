@@ -15,6 +15,7 @@ import { shortcutLabel, useKeymap } from '../keymap/keymap';
 import { SessionTicketChip } from './SessionTicketChip';
 import { useOpenTicket } from '../common/open';
 import { itemOf } from './model';
+import { tabTitle } from './tabTitle';
 import type { ItemInfo, WorkspacesApi } from './useWorkspaces';
 import { invalidateSessions, sessionKeys } from '../sessions/queries';
 
@@ -30,13 +31,20 @@ export async function applyDrop(ws: WorkspacesApi, d: Dropped, workspaceId: stri
   }
 }
 
+/** Scrolls the tab strip's selected tab into view. */
+function showCurrent(strip: HTMLElement | null) {
+  strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
+}
+
 /** The id of a workspace tab's button, which labels the tab's panel. */
 export const workspaceTabId = (tabId: string) => `workspace-tab-${tabId}`;
 
-function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, onDrop }: {
+function TabButton({ ws, tab, info, workspaceTicketId, selected, tabIndex, renaming, setRenaming, onDrop }: {
   ws: WorkspacesApi;
   tab: Tab;
   info: ItemInfo | null;
+  /** The workspace's ticket, whose key its name already shows. */
+  workspaceTicketId: string | undefined;
   selected: boolean;
   tabIndex: 0 | -1;
   renaming: boolean;
@@ -47,6 +55,7 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
   const coarse = useCoarsePointer();
   const openTicket = useOpenTicket();
   const title = info?.title ?? (tab.sessionId ? 'Session' : tab.ticketId ? 'Ticket' : tab.worktreeId ? 'Changes' : 'Run');
+  const shown = info ? tabTitle(info, workspaceTicketId) : { title, chip: true };
   const close = () => runAction(() => ws.closeTab(tab));
   const rename = (t: string) =>
     void runAction(async () => {
@@ -102,11 +111,11 @@ function TabButton({ ws, tab, info, selected, tabIndex, renaming, setRenaming, o
               info && <AgentDot state={itemState(info)} />
             )}
             <SessionKindIcon session={info?.session} />
-            <span className={cn('max-w-48 truncate', info?.unseen && 'font-semibold')}>{title}</span>
+            <span className={cn('max-w-48 truncate', info?.unseen && 'font-semibold')} title={shown.full}>{shown.title}</span>
           </button>
         </ContextMenu>
       )}
-      <SessionTicketChip session={info?.session} className="flex" pointerOnly />
+      {shown.chip && <SessionTicketChip session={info?.session} className="flex" pointerOnly />}
       <TabClose title={title} onClose={() => void close()} />
     </div>
   );
@@ -130,15 +139,14 @@ export const WorkspaceBar = memo(function WorkspaceBar({ ws, renamingTabId, setR
   const w = ws.workspace;
   const newTabKey = shortcutLabel('newTab', useKeymap());
   // Keep the current tab in view when it changes from elsewhere (sidebar, palette, keys): on a phone the strip
-  // shows about one tab.
+  // shows about one tab. Also when the tabs change size (below): on opening, the tabs before it widen as their titles
+  // load and would push it out of sight.
   const strip = useRef<HTMLDivElement>(null);
   const currentTabId = ws.tab?.id;
-  useEffect(() => {
-    strip.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [currentTabId]);
+  const tabCount = w?.tabs.length ?? 0;
+  useEffect(() => { showCurrent(strip.current); }, [currentTabId, tabCount]);
   // Fade the strip's right edge while more tabs lie past it, so it reads as scrollable.
   const [more, setMore] = useState(false);
-  const tabCount = w?.tabs.length ?? 0;
   useEffect(() => {
     const el = strip.current;
     if (!el) return;
@@ -146,7 +154,7 @@ export const WorkspaceBar = memo(function WorkspaceBar({ ws, renamingTabId, setR
     measure();
     el.addEventListener('scroll', measure, { passive: true });
     // The strip's box and each tab's: a tab widens when its title loads, which leaves the strip's own box alone.
-    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
+    const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => { measure(); showCurrent(el); });
     ro?.observe(el);
     for (const child of Array.from(el.children)) ro?.observe(child);
     return () => { el.removeEventListener('scroll', measure); ro?.disconnect(); };
@@ -194,6 +202,7 @@ export const WorkspaceBar = memo(function WorkspaceBar({ ws, renamingTabId, setR
             ws={ws}
             tab={t}
             info={ws.info(itemOf(t))}
+            workspaceTicketId={w.ticket?.id}
             selected={t.id === ws.tab?.id}
             tabIndex={tabIndexOf(t.id === ws.tab?.id, i, !!ws.tab)}
             renaming={renamingTabId === t.id}

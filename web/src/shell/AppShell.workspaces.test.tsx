@@ -83,6 +83,31 @@ describe('workspaces', () => {
       Element.prototype.scrollIntoView = original;
     }
   });
+  it('scrolls the current tab back into view when the tabs before it widen', async () => {
+    const observed: { cb: ResizeObserverCallback; targets: Element[] }[] = [];
+    vi.stubGlobal('ResizeObserver', class {
+      entry: { cb: ResizeObserverCallback; targets: Element[] };
+      constructor(cb: ResizeObserverCallback) { this.entry = { cb, targets: [] }; observed.push(this.entry); }
+      observe(t: Element) { this.entry.targets.push(t); }
+      unobserve() {}
+      disconnect() { this.entry.targets = []; }
+    });
+    const scroll = vi.fn();
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = scroll;
+    try {
+      stubWorkspaces();
+      renderWithQuery(<AppShell />);
+      const tabs = await screen.findByRole('tablist', { name: 'Tabs' });
+      const button = await within(tabs).findByRole('tab', { name: /Claude A/ });
+      const watcher = observed.find((o) => o.targets.includes(tabs));
+      scroll.mockClear();
+      act(() => watcher!.cb([], {} as ResizeObserver));
+      expect(scroll.mock.contexts).toContain(button);
+    } finally {
+      Element.prototype.scrollIntoView = original;
+    }
+  });
   it('fades the tab strip\'s edge once a tab widens past it, with no scroll or window resize', async () => {
     // Tabs reach their full width after the first measure (titles load): the strip's own box stays the same.
     const observed: { cb: ResizeObserverCallback; targets: Element[] }[] = [];
@@ -173,6 +198,29 @@ describe('workspaces', () => {
     expect(within(menu).getAllByRole('menuitem')[0]).toHaveTextContent('Open PDT-1');
     await userEvent.click(within(menu).getByRole('menuitem', { name: 'Open PDT-1' }));
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/workspaces/wa/tabs', body: { ticketId: 't1' } }));
+  });
+  it("names a ticket workspace's own step sessions by their role, without the ticket chip", async () => {
+    const base = stepSessions();
+    stubWorkspaces({
+      ...base,
+      [`GET /api/projects/${project.id}/sessions`]: [
+        ...base[`GET /api/projects/${project.id}/sessions`],
+        sess('k', 'Coder · PDT-1', { kind: 'agent_tui', agent: 'claude', status: 'running', attemptId: 'at1', ticket: { id: 't1', key: 'PDT-1' } }),
+        sess('o', 'Coder · PDT-2', { kind: 'agent_tui', agent: 'claude', status: 'running', attemptId: 'at2', ticket: { id: 't2', key: 'PDT-2' } }),
+      ],
+      'GET /api/workspaces': [{
+        id: 'wt', name: 'PDT-1', projectId: null, position: 0, createdAt: 1, tabs: [tabOf('tk', 'wt', 'k', 0), tabOf('to', 'wt', 'o', 1)],
+        ticket: { id: 't1', projectId: project.id, key: 'PDT-1', title: 'Fix it', stage: 'in_progress', attemptId: 'at1', attemptState: 'active', pr: null },
+      }],
+    });
+    renderWithQuery(<AppShell />);
+    const list = await screen.findByRole('tablist', { name: 'Tabs' });
+    const own = await within(list).findByRole('tab', { name: /Coder$/ });
+    expect(within(own).getByText('Coder')).toHaveAttribute('title', 'Coder · PDT-1');
+    // Another ticket's session keeps its key and chip.
+    expect(within(list).getByRole('tab', { name: /Coder · PDT-2$/ })).toBeInTheDocument();
+    expect(within(list).queryByTitle('Open PDT-1')).toBeNull();
+    expect(within(list).getByTitle('Open PDT-2')).toBeInTheDocument();
   });
   it('finds a step session in the palette and Bring here only while a tab holds it (or it runs with no ticket)', async () => {
     stubWorkspaces(stepSessions());
