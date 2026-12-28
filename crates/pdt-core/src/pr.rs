@@ -308,10 +308,20 @@ pub fn ci_failed_notice(
         Some(p) => format!("{} ({branch})", p.name()),
         None => branch.to_string(),
     };
-    let mut text = format!("[PDT] {what} failed on {on} at {}", crate::ci_retry::short_sha(head));
+    let sha = crate::ci_retry::short_sha(head);
+    let mut text = format!("[PDT] {what} failed on {on} at {sha}");
     if !jobs.is_empty() {
         text.push_str(&format!(": {}", jobs.join(", ")));
     }
+    let failing = match (jobs.is_empty(), source.native()) {
+        (true, _) => what.clone(),
+        (false, true) => jobs.join(", "),
+        (false, false) => format!("{}: {}", source.label, jobs.join(", ")),
+    };
+    let mut summary = match pr {
+        Some(p) => format!("{failing} failed on {sha} ({}).", p.name()),
+        None => format!("{failing} failed on {sha} ({branch})."),
+    };
     text.push_str(&format!(". Run: {}.", ci.url));
     if local && source.id == LOCAL_CI {
         // No remote: the log is PDT's, and a commit on the branch is what runs CI again.
@@ -324,6 +334,9 @@ pub fn ci_failed_notice(
         text.push_str(if local { " fix it, run the checks and commit." } else { " fix it, run the checks and push." });
     }
     // A merge in flight (PDT-151): the fix is what it merges.
+    if pr.is_some_and(|p| p.auto_merge || p.in_merge_queue || p.merge_held) {
+        summary.push_str(" It is set to merge, so it merges once a fix passes.");
+    }
     match pr {
         Some(p) if p.local && p.auto_merge => text.push_str(" It is set to merge, so it merges once the fix passes."),
         Some(p) if p.in_merge_queue => {
@@ -344,6 +357,7 @@ pub fn ci_failed_notice(
         url: Some(ci.url.clone()),
         jobs,
         text,
+        summary,
     })
 }
 
@@ -457,6 +471,10 @@ pub struct Notice {
     pub jobs: Vec<String>,
     /// The message typed into the agent's terminal.
     pub text: String,
+    /// What happened, for a person (PDT-1017): the Inbox and the ticket's comment show it when no agent heard the
+    /// notice. No instructions, commands or API URLs; the link to the run or the pull request is `url`.
+    #[serde(default)]
+    pub summary: String,
 }
 
 /// What `now` gives the agent to act on, CI failures aside (each provider's: [`ci_failed_notice`]).
@@ -468,6 +486,7 @@ pub fn notices(now: &PullRequestStatus, branch: &str) -> Vec<Notice> {
         let mut m = merged_notice(Some(n), branch, base);
         if now.local {
             m.text = m.text.replacen(&format!("PR #{n}"), &now.name(), 1);
+            m.summary = m.summary.replacen(&format!("PR #{n}"), &capitalized(&now.name()), 1);
         }
         out.push(m);
         return out;
@@ -482,6 +501,7 @@ pub fn notices(now: &PullRequestStatus, branch: &str) -> Vec<Notice> {
             pr: Some(n),
             url: Some(now.url.clone()),
             jobs: vec![],
+            summary: format!("{} conflicts with {base}.", capitalized(&now.name())),
             text: if now.local {
                 format!(
                     "[PDT] {} ({branch}) conflicts with {base}. Merge it in (`git merge {base}`), resolve the \
@@ -501,6 +521,20 @@ pub fn notices(now: &PullRequestStatus, branch: &str) -> Vec<Notice> {
         && !now.auto_merge
     {
         let queue_failed = queue_ci_of(now);
+        let said = match (&r.reason, queue_failed) {
+            (QueueRemovalReason::Conflict, _) => format!("it conflicts with {base}"),
+            (_, Some(q)) => {
+                let jobs: Vec<String> = q.failed().flat_map(|r| r.failed_jobs.iter().cloned()).collect();
+                if jobs.is_empty() {
+                    "its merge-queue CI failed".to_string()
+                } else {
+                    format!("its merge-queue CI failed ({})", jobs.join(", "))
+                }
+            }
+            (QueueRemovalReason::FailedChecks, None) => "its merge-queue CI failed".into(),
+            (QueueRemovalReason::Merged, None) => "it merged".into(),
+            (QueueRemovalReason::Other(other), None) => format!("the merge queue says \"{other}\""),
+        };
         let (why, url, jobs) = match (&r.reason, queue_failed) {
             (QueueRemovalReason::Conflict, _) => (format!("it conflicts with {base}"), now.url.clone(), vec![]),
             (_, Some(q)) => {
@@ -528,6 +562,7 @@ pub fn notices(now: &PullRequestStatus, branch: &str) -> Vec<Notice> {
             pr: Some(n),
             url: Some(url),
             jobs,
+            summary: format!("PR #{n} was removed from the merge queue: {said}."),
             text: format!(
                 "[PDT] PR #{n} ({branch}) was removed from the merge queue: {why}. Fix it on {branch} (merge \
                  origin/{base} if needed), run the checks and push. Then ask for the merge again: \
@@ -536,6 +571,12 @@ pub fn notices(now: &PullRequestStatus, branch: &str) -> Vec<Notice> {
         });
     }
     out
+}
+
+/// `s` with its first letter upper case: "Change request #3" at the start of a sentence.
+fn capitalized(s: &str) -> String {
+    let mut chars = s.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
 /// The PR's failed merge-queue CI run, when it has one.
@@ -569,6 +610,7 @@ pub fn behind_notice(now: &PullRequestStatus, branch: &str) -> Option<Notice> {
         pr: Some(n),
         url: Some(now.url.clone()),
         jobs: vec![],
+        summary: format!("{base} moved while PR #{n} waits to merge, and the PR is now behind it."),
         text: format!(
             "[PDT] {base} moved while PR #{n} ({branch}) waits to merge, and the PR is now behind it. Merge it in \
              (`git fetch origin && git merge origin/{base}`), run the checks and push."
@@ -618,6 +660,7 @@ pub fn comment_notice(
         pr: Some(pr),
         url: Some(url.into()),
         jobs: vec![],
+        summary: format!("{author} left {place} on PR #{pr}."),
         text: noted(
             format!(
                 "[PDT] {author} left {place} on PR #{pr} ({branch}):\n\n{}\n\n{url}\nAddress it if it asks for a \
@@ -654,6 +697,7 @@ pub fn review_notice(
         "changes_requested" => "requested changes on",
         _ => "reviewed",
     };
+    let summary = format!("{author} {what} PR #{pr}.");
     let mut text = format!("[PDT] {author} {what} PR #{pr} ({branch}).");
     if !body.trim().is_empty() {
         text.push_str(&format!("\n\n{}\n", quote(body, fence)));
@@ -669,6 +713,7 @@ pub fn review_notice(
         url: Some(url.into()),
         jobs: vec![],
         text: noted(text, fence),
+        summary,
     }
 }
 
@@ -685,6 +730,7 @@ pub fn merged_notice(pr: Option<u32>, branch: &str, base: &str) -> Notice {
         url: None,
         jobs: vec![],
         text: format!("[PDT] {what}. This ticket's work is in; push nothing more to {branch}."),
+        summary: format!("{what}."),
     }
 }
 
@@ -794,6 +840,7 @@ pub fn late_commits_notice(key: &str, pr: u32, branch: &str, base: &str, commits
         url: None,
         jobs: vec![],
         text,
+        summary: summary.clone(),
     };
     (summary, notice)
 }
@@ -1036,6 +1083,11 @@ pub(crate) mod tests {
             "{t}"
         );
         assert!(t.contains("It is set to merge") && !t.contains("gh ") && !t.contains("push"), "{t}");
+        // PDT-1017: the person reads what failed, not the agent's instructions.
+        assert_eq!(
+            n.summary,
+            "cargo test failed on abcdef0 (change request #3). It is set to merge, so it merges once a fix passes."
+        );
         let CiGate::Failed(why) = ci_gate(&p, p.ci.as_ref(), true) else { panic!() };
         assert!(why.contains("change request #3") && why.contains("curl -s http://127.0.0.1"), "{why}");
         // PDT-960: a run the user stopped is no failure to fix; another one still is.
@@ -1052,9 +1104,11 @@ pub(crate) mod tests {
         p.mergeable = Mergeable::Conflicting;
         let t = &notices(&p, "b")[0].text;
         assert!(t.contains("Merge it in (`git merge main`)") && !t.contains("origin"), "{t}");
+        assert_eq!(notices(&p, "b")[0].summary, "Change request #3 conflicts with main.");
         p.state = PrState::Merged;
         let t = &notices(&p, "b")[0].text;
         assert!(t.starts_with("[PDT] change request #3 (b) was merged into main."), "{t}");
+        assert_eq!(notices(&p, "b")[0].summary, "Change request #3 (b) was merged into main.");
     }
 
     #[test]
@@ -1105,6 +1159,10 @@ pub(crate) mod tests {
         assert_eq!(n.jobs, vec!["test (linux)".to_string()]);
         assert!(n.text.contains("[PDT] CI failed on PR #12 (pdt/x) at abcdef0: test (linux)"), "{}", n.text);
         assert!(n.text.contains("`ci_failed_logs` (runId 7)") && n.text.contains("Auto-merge is on"), "{}", n.text);
+        assert_eq!(
+            n.summary,
+            "test (linux) failed on abcdef0 (PR #12). It is set to merge, so it merges once a fix passes."
+        );
         failed.attempt = 2;
         let ci = CiStatus::of(&[failed], "abcdef0123").unwrap();
         assert_eq!(ci_failed_notice(&actions(), &ci, Some(&p), "b", "h").unwrap().key, "ci_failed:7.2", "a re-run");
@@ -1134,6 +1192,7 @@ pub(crate) mod tests {
             n.text
         );
         assert!(n.text.contains("`ci_failed_logs` (provider buildkite, runId app/3)"), "{}", n.text);
+        assert_eq!(n.summary, "Buildkite: test failed on abcdef0 (b).");
         let quiet = CiSource { logs: false, ..bk };
         assert!(ci_failed_notice(&quiet, &ci, Some(&pr()), "b", "h").unwrap().text.contains("PR #12 (b)"));
         assert!(
@@ -1226,10 +1285,15 @@ pub(crate) mod tests {
             n[0].text
         );
         assert_eq!(n[0].url.as_deref(), Some("https://gh/runs/9"));
+        assert_eq!(n[0].summary, "PR #12 was removed from the merge queue: its merge-queue CI failed (web (linux)).");
         // Another reason says what the forge said.
         p.queue_removal = removal("RFMQE_10", QueueRemovalReason::Other("timeout".into()));
         p.queue_ci = None;
         assert!(notices(&p, "b")[0].text.contains("the merge queue says `timeout`"));
+        assert_eq!(
+            notices(&p, "b")[0].summary,
+            "PR #12 was removed from the merge queue: the merge queue says \"timeout\"."
+        );
     }
 
     #[test]

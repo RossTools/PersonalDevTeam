@@ -35,6 +35,7 @@ import { capitalize, formatBytes } from '../common/text';
 import { commandText } from '../runs/ApproveCommands';
 import { invalidateCommands } from '../runs/queries';
 import { inboxKeys } from './queries';
+import { AcceptSummary } from './AcceptSummary';
 import { GateCi } from './GateCi';
 
 /** One of an item's actions. */
@@ -506,19 +507,24 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
             enter: false,
           };
         }
-        return {
-          region: 'Unheard notice',
-          why: item.attemptId
-            ? `No agent session was open to tell${workflow ? ` (from ${workflow})` : ''}, so it waits for you. It goes away once the pull request is fixed, merged or closed.`
-            : `${workflow ?? 'A workflow'} wants you to know. Act on it if you disagree, then dismiss it.`,
-          content: <Callout tone="error"><Markdown>{noticeText(item)}</Markdown></Callout>,
-          actions: [
-            ...(targets.ticket
-              ? [{ id: 'ticket', title: 'Open ticket', primary: true, run: () => openTicket(targets.ticket!) }]
-              : []),
-            ...dismissAction,
-          ],
-        };
+        {
+          // Hand to the Coder (PDT-1017) sends the agent its own wording of the notice; the person reads theirs.
+          const hand = choiceActions(item, plain, busy);
+          return {
+            region: 'Unheard notice',
+            why: item.attemptId
+              ? `No agent session was open to tell${workflow ? ` (from ${workflow})` : ''}, so it waits for you.${hand.length > 0 ? ' Hand to the Coder puts an agent on it.' : ''} It goes away once the pull request is fixed, merged or closed.`
+              : `${workflow ?? 'A workflow'} wants you to know. Act on it if you disagree, then dismiss it.`,
+            content: <Callout tone="warning"><Markdown>{noticeText(item)}</Markdown></Callout>,
+            actions: [
+              ...hand,
+              ...(targets.ticket
+                ? [{ id: 'ticket', title: 'Open ticket', primary: hand.length === 0, run: () => openTicket(targets.ticket!) }]
+                : []),
+              ...dismissAction,
+            ],
+          };
+        }
       case 'admit': {
         const { summary, issue, external } = triageOf(item);
         return {
@@ -651,6 +657,8 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
               {question && <AgentMessage aria-label="Question" name={from} label={from}><Markdown>{question}</Markdown></AgentMessage>}
               {/* What the gate is about, when its step says more than its question (PDT-288: a missing nightly). */}
               {text && <AgentMessage name={from} label={from}><Markdown>{text}</Markdown></AgentMessage>}
+              {/* What the work came to (PDT-1012): CI, the steps' outcomes and the diff, to decide the merge on. */}
+              {item.group === 'accept' && <AcceptSummary item={item} />}
             </>
           ),
           note: {

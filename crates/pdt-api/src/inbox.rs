@@ -582,6 +582,12 @@ pub(crate) async fn answer(
         }
         (InboxKind::Confirm, None) => return Err(ApiError::conflict(codes::CANNOT_ANSWER, "choose Allow or Deny")),
         (InboxKind::AgentLogin, c) => crate::agent_login::answer(&st, &item, c).await?,
+        (InboxKind::Notice, Some(inbox::HAND_TO_CODER)) => {
+            if !crate::untrusted::from_ui(&st, &headers)? {
+                return Err(ApiError::conflict(codes::CANNOT_ANSWER, "only the user can hand a notice to an agent"));
+            }
+            crate::workflow::nodes::inbox_notice::hand_to_coder(&st, &item).await?
+        }
         _ => crate::workflow::agent::answer_item(&st, &item, &a)
             .await
             .map_err(|m| ApiError::conflict(codes::CANNOT_ANSWER, m))?,

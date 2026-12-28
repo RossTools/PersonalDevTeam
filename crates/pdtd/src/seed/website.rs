@@ -344,7 +344,16 @@ pub async fn seed_website(store: &Store, data_dir: &Path, now: i64) -> anyhow::R
                 InboxKind::Gate,
                 InboxGroup::Accept,
                 &question,
-                json!({"question": question, "workflow": "Pipeline", "node": "Accept"}),
+                // What the work came to, as the gate keeps it: each step's latest outcome (PDT-1012).
+                json!({"question": question, "workflow": "Pipeline", "node": "Accept", "passes": [
+                    {"persona": "Coder", "outcome": "submitted", "at": now - 50 * MINUTE,
+                     "summary": "Added applyCode in src/checkout/discounts.js: codes match in any case, and an \
+                                 unknown or expired code leaves the total as it was and says why."},
+                    {"persona": "Reviewer", "outcome": "approved", "at": now - 35 * MINUTE,
+                     "summary": "Validation covers expired and unknown codes; the total never goes below zero."},
+                    {"persona": "QA", "outcome": "pass", "at": now - 22 * MINUTE,
+                     "summary": "Tried 3 codes in the dev server: a valid one, an expired one and a made-up one. \
+                                 Totals and messages are right."}]}),
                 now - 20 * MINUTE,
             )
             .project(project.id.clone())
@@ -1341,7 +1350,11 @@ mod tests {
             assert!(runs.iter().all(|r| r.state != CiState::Running && r.head_sha == change.head_sha));
             assert_eq!(runs.len(), 1);
         }
-        assert_eq!(store.open_inbox_items(None).await.unwrap().len(), 2, "the Accept gate and a question");
+        let inbox = store.open_inbox_items(None).await.unwrap();
+        assert_eq!(inbox.len(), 2, "the Accept gate and a question");
+        let accept = inbox.iter().find(|i| i.group == InboxGroup::Accept).unwrap();
+        let personas: Vec<_> = accept.body["passes"].as_array().unwrap().iter().map(|p| p["persona"].clone()).collect();
+        assert_eq!(personas, ["Coder", "Reviewer", "QA"], "the Accept says what the steps came to");
 
         let sessions = store.list_sessions(&p.id).await.unwrap();
         assert!(sessions.iter().all(|s| s.status == SessionStatus::Finished));

@@ -411,6 +411,31 @@ describe('inbox', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/inbox/n/dismiss')).toBe(true));
   });
 
+  it("shows an attempt's unheard notice in the person's words, and Enter hands it to the Coder (PDT-1017)", async () => {
+    const notice = item('n', {
+      kind: 'notice', group: 'notice', stepId: null, attemptId: 'a', title: 'CI failed on PR #2 and no agent session is open',
+      body: {
+        notice: 'ci_failed', key: 'ci_failed:2.1', workflow: 'PR notices', summary: 'npm test failed on 1c26f9a (change request #2).',
+        text: '[PDT] CI failed on change request #2 (b) at 1c26f9a: npm test. Read its log with `curl -s http://127.0.0.1:7601/api/local-ci/runs/2/log`, fix it, run the checks and commit.',
+      },
+      choices: [{ id: 'hand_to_coder', title: 'Hand to the Coder', primary: true, outward: false, recommended: false }],
+    });
+    const calls = stubApi({ 'POST /api/inbox/n/answer': {}, 'GET /api/inbox': { items: [], total: 0 } });
+    const openTicket = vi.fn();
+    renderWithQuery(
+      <OpenTicketContext.Provider value={openTicket}>
+        <InboxView items={[notice]} selectedId="n" onSelect={() => {}} />
+      </OpenTicketContext.Provider>,
+    );
+    const region = screen.getByRole('region', { name: 'Unheard notice' });
+    expect(region).toHaveTextContent('npm test failed on 1c26f9a (change request #2).');
+    expect(region).not.toHaveTextContent(/\[PDT\]|curl|\/api\//);
+    expect(screen.getByRole('button', { name: /Open ticket/ })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/inbox/n/answer')?.body).toEqual({ choice: 'hand_to_coder' }));
+    expect(openTicket).not.toHaveBeenCalled();
+  });
+
   it('approves a command an agent waits on in place, as the user (PDT-611)', async () => {
     const command = { fingerprint: 'fp', uses: ['test "check"'], setup: null, command: 'scripts/check.sh', env: {} };
     const notice = item('c', {
@@ -927,6 +952,42 @@ describe('inbox', () => {
     await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/projects/p/runs')?.body)
       .toEqual({ worktreeId: 'w1', name: 'web', kind: 'run', tab: { workspaceId: 'ws7', position: 3 } }));
     await waitFor(() => expect(openRun).toHaveBeenCalledWith({ id: 'r9', projectId: 'p' }));
+  });
+
+  it('shows what the work came to on an Accept: CI, each step\'s outcome and the diff (PDT-1012)', async () => {
+    const accept = item('a', {
+      group: 'accept', ticketId: 't1', attemptId: 'a1', title: 'Accept PDT-7?', choices: [{ id: 'merge', title: 'merge', primary: true }],
+      body: { question: 'Accept PDT-7 and merge it?', passes: [
+        { persona: 'Reviewer', outcome: 'approved', summary: 'Validation covers expired codes.' },
+        { persona: 'QA', outcome: 'pass', summary: 'Tried 3 codes in the dev server.' },
+      ] },
+    });
+    const pr: PullRequestStatus = {
+      number: 5, url: 'https://github.com/o/r/pull/5', title: 'Discounts', state: 'open', draft: false, baseBranch: 'main', headSha: 'abc',
+      mergeable: 'mergeable', behind: false, autoMerge: false, inMergeQueue: false, queuePosition: null,
+      ci: { state: 'passed', url: 'https://ci/1', runs: [] }, queueCi: null, checkedAt: 1, error: null, local: false, mergeHeld: false,
+    };
+    const attempt = { id: 'a1', branch: 'pdt-PDT-7-x', baseBranch: 'main', worktreeId: 'w1', state: 'active' as const, createdAt: 1, endedAt: null, lastHead: null, workspaceId: null, ci: null, pr };
+    stubApi({
+      'GET /api/tickets/t1': ticket(1, { attempts: [attempt], sessions: [] }),
+      'GET /api/worktrees/w1/changes': { files: [{ path: 'a.ts', added: 5, removed: 0 }, { path: 'b.ts', added: 2, removed: 0 }] },
+      'GET /api/inbox': { items: [], total: 0 },
+    });
+    const openChanges = vi.fn();
+    renderWithQuery(
+      <OpenChangesContext.Provider value={openChanges}>
+        <InboxView items={[accept]} selectedId="a" onSelect={() => {}} />
+      </OpenChangesContext.Provider>,
+    );
+    const ci = await screen.findByRole('region', { name: 'CI' });
+    expect(within(ci).getByText('CI passed')).toBeInTheDocument();
+    const outcomes = screen.getByRole('list', { name: 'Outcomes' });
+    expect(within(outcomes).getByText('approved')).toBeInTheDocument();
+    expect(within(outcomes).getByText('Tried 3 codes in the dev server.')).toBeInTheDocument();
+    const changes = await screen.findByRole('region', { name: 'Changes' });
+    expect(within(changes).getByText('2 files')).toBeInTheDocument();
+    await userEvent.click(within(changes).getByRole('button', { name: 'Review changes' }));
+    expect(openChanges).toHaveBeenCalledWith({ id: 'w1', projectId: 'p' }, { ticketId: 't1' });
   });
 
   it('offers the attempt\'s pull request on a blocked merge', async () => {

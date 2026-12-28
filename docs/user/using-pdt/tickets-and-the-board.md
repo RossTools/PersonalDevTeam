@@ -28,7 +28,10 @@ Moving a ticket that's being worked on back to **Draft**, **Ready** or **To do**
 **Pipeline**) starts it: the Start dialog opens, as **Start** does, and the card stays in **To do** if you cancel.
 
 With the **Pipeline** workflow, **In progress** splits into **Code**, **Review**, **QA**, **Accept** and **Merge**, and
-each card says who has it ("Reviewer · working", "Your turn"). See [Workflows](../automation/workflows.md).
+each card says who has it ("Reviewer · working", "Your turn"); when it's your turn, that line comes before the title.
+A stage with no cards folds to a narrow strip with its name and count, and opens again while you drag a card. When the
+columns don't fit the window, the board scrolls sideways rather than squeezing the cards. See
+[Workflows](../automation/workflows.md).
 
 ## Write a ticket
 

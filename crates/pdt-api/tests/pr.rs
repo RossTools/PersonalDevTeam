@@ -1173,6 +1173,76 @@ async fn an_unheard_conflict_waits_in_the_inbox_until_it_is_fixed() {
     env.state.ptys.shutdown().await;
 }
 
+/// PDT-1017: an unheard notice tells the person what happened (not the agent's instructions), and Hand to the Coder,
+/// pressed in PDT, starts an agent on the attempt with the ticket and the notice when no Coder session is left.
+#[tokio::test]
+async fn hand_to_the_coder_starts_an_agent_for_an_unheard_notice() {
+    let tmp = tempfile::tempdir().unwrap();
+    // The new agent starts in the host's default mode, a conversation: the stand-in must be able to hold one.
+    let env = setup_as(tmp.path(), "conversation").await;
+    let (s, _) = call(&env.app, "DELETE", &format!("/api/sessions/{}", env.session), None).await;
+    assert!(s.is_success(), "{s}");
+    let mut conflicting = pr();
+    conflicting.mergeable = Mergeable::Conflicting;
+    env.gh.set_pr(BRANCH, Some(conflicting));
+    pdt_api::refresh_prs(&env.state).await;
+    finished_run(&env, 1).await;
+    let items = notice_items(&env).await;
+    let item = &items[0];
+    assert_eq!(item["body"]["summary"], "PR #12 conflicts with main.");
+    assert!(item["body"]["text"].as_str().unwrap().starts_with("[PDT] "), "the agent's text is kept: {item}");
+    assert_eq!(item["choices"][0]["id"], "hand_to_coder");
+    assert_eq!(item["choices"][0]["primary"], true);
+    let note = comments(&env).await.into_iter().find(|c| c.contains("no agent session")).unwrap();
+    assert!(note.ends_with("PR #12 conflicts with main.") && !note.contains("git "), "{note}");
+
+    let id = item["id"].as_str().unwrap();
+    let answer = format!("/api/inbox/{id}/answer");
+    let hand = json!({"choice": "hand_to_coder"});
+    let (s, v) = call(&env.app, "POST", &answer, Some(hand.clone())).await;
+    assert_eq!(s, StatusCode::CONFLICT, "only the user's press in PDT hands it on: {v}");
+    let (s, v) = common::call_as_ui(&env.app, "POST", &answer, Some(hand)).await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!(v["started"], true, "{v}");
+    let started = v["sessionId"].as_str().unwrap();
+    assert_ne!(started, env.session);
+    let attempt = ticket(&env).await["attempt"]["id"].as_str().unwrap().to_string();
+    let sessions = env.state.store.list_attempt_sessions(&attempt).await.unwrap();
+    assert_eq!(sessions.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), [started]);
+    assert!(notice_items(&env).await.is_empty(), "the item closed");
+    env.state.ptys.shutdown().await;
+}
+
+/// PDT-1017: Hand to the Coder sends the notice to the attempt's stopped conversation as the user's message, which
+/// reopens it, rather than starting another agent.
+#[tokio::test]
+async fn hand_to_the_coder_reopens_the_attempts_conversation() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup_as(tmp.path(), "conversation").await;
+    let (s, v) = call(&env.app, "POST", &format!("/api/sessions/{}/kill", env.session), None).await;
+    assert!(s.is_success(), "{s} {v}");
+    let mut conflicting = pr();
+    conflicting.mergeable = Mergeable::Conflicting;
+    env.gh.set_pr(BRANCH, Some(conflicting));
+    pdt_api::refresh_prs(&env.state).await;
+    let item =
+        tick_until(&env, "the notice in the Inbox", || async { notice_items(&env).await.into_iter().next() }).await;
+    let id = item["id"].as_str().unwrap();
+    let (s, v) = common::call_as_ui(
+        &env.app,
+        "POST",
+        &format!("/api/inbox/{id}/answer"),
+        Some(json!({"choice": "hand_to_coder"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::OK, "{v}");
+    assert_eq!((v["started"].clone(), v["sessionId"].clone()), (json!(false), json!(env.session)), "{v}");
+    let attempt = ticket(&env).await["attempt"]["id"].as_str().unwrap().to_string();
+    assert_eq!(env.state.store.list_attempt_sessions(&attempt).await.unwrap().len(), 1, "no second agent");
+    assert!(notice_items(&env).await.is_empty(), "the item closed");
+    env.state.ptys.shutdown().await;
+}
+
 /// PDT-139: an unheard CI failure closes when CI passes, and anything left closes once the attempt merges. A merge
 /// with nobody to tell asks nothing.
 #[tokio::test]

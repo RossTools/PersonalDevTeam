@@ -137,8 +137,9 @@ your ticket proposals, they wait here and in the PM's conversation as one table:
   until its login works. **Check again** checks the login; once the agent is logged in, the steps go on and the item
   closes by itself.
 - **Unheard notices**: pull request trouble (CI failed, a conflict, out of the merge queue) with no agent running to
-  hear it (see [Pull request and CI status](review-and-merge.md#pull-request-and-ci-status)). **Open ticket** to deal
-  with it; it clears once the pull request is fixed or merged.
+  hear it (see [Pull request and CI status](review-and-merge.md#pull-request-and-ci-status)). **Hand to the Coder**
+  (Enter) gives it to the ticket's agent, reopening its conversation or starting one; **Open ticket** to deal with it
+  yourself. It clears once the pull request is fixed or merged.
 - **Sessions waiting**: a session is waiting on you in its terminal or conversation. **Open session** goes there;
   looking at it clears the item.
 - **Connect GitHub** while PDT needs a GitHub login to follow your pull requests, and **Sign in to … again** while an
@@ -173,8 +174,10 @@ your ticket proposals, they wait here and in the PM's conversation as one table:
 
 ### Ready to accept
 
-- Review and QA passed a ticket's work and it waits for you before merging. Accepting shows the pull request, its CI
-  and the change's size first; a rejection's note goes back to the coding agent.
+- Review and QA passed a ticket's work and it waits for you before merging. The item shows what the work came to:
+  the pull request and its CI, each step's latest outcome with its summary (the coding agent's, the reviewer's, QA's),
+  and the change's size with **Review changes**. Accepting shows the pull request, its CI and the change's size again
+  first; a rejection's note goes back to the coding agent.
 - Gates: a workflow wants your decision, or it's your turn to do a step by hand. The full question is shown formatted,
   with its links, and the links row has its pull request (merge request on GitLab). **CI now** shows the pull request's CI as it is
   now, with the failed jobs, **Run** (the CI run) and **Checks** (the pull request's checks). Pick a choice; the optional note

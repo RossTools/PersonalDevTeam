@@ -12,4 +12,9 @@ url: string | null, jobs: Array<string>,
 /**
  * The message typed into the agent's terminal.
  */
-text: string, };
+text: string, 
+/**
+ * What happened, for a person (PDT-1017): the Inbox and the ticket's comment show it when no agent heard the
+ * notice. No instructions, commands or API URLs; the link to the run or the pull request is `url`.
+ */
+summary: string, };

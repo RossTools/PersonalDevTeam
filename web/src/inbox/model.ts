@@ -179,8 +179,12 @@ export function commandNoticeOf(item: InboxItem): { projectId: string; command: 
   return { projectId: item.projectId, command: { uses: [], setup: null, env: {}, ...c } as ConfigCommand };
 }
 
-/** What an unheard notice said, and its settling, in a line (PDT-139). */
+/** What a notice says (PDT-139): an unheard one's words for the person, where it has them (PDT-1017), not the agent's. */
 export function noticeText(item: InboxItem): string {
+  if (item.kind === 'notice') {
+    const summary = nonBlank(item.body.summary);
+    if (summary) return summary;
+  }
   return typeof item.body.text === 'string' ? item.body.text : item.title;
 }
 
