@@ -73,6 +73,8 @@ export function useTodoDraft(todo: Todo | undefined) {
       const saved = await api.todos.patch(todoId, patch);
       baseline.current = { title: title.trim() ? title : baseline.current.title, body };
       sent.current = { title: saved.title, body: saved.body };
+      // A poll already on its way has the copy from before the save: it would land after this and put that text back.
+      await qc.cancelQueries({ queryKey: todoKeys.all });
       qc.setQueryData<Todo[]>(todoKeys.all, (old) => old?.map((t) => (t.id === saved.id ? saved : t)));
       if (mounted.current) setState(dirty() ? 'pending' : 'saved');
     } catch (e) {

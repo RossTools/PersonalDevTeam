@@ -136,6 +136,22 @@ pub fn keyed_client() -> &'static reqwest::Client {
     })
 }
 
+/// [`client`] that follows no redirect at all: a 3xx is the answer. For OAuth token and registration requests, whose
+/// form carries a code verifier, a client secret or a refresh token that a 307/308 would post again to wherever it
+/// points (PDT-989).
+pub fn unredirected_client() -> &'static reqwest::Client {
+    static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
+    CLIENT.get_or_init(|| {
+        reqwest::Client::builder()
+            .user_agent(pdt_core::brand::user_agent("workflows"))
+            .connect_timeout(CONNECT_TIMEOUT)
+            .referer(false)
+            .redirect(reqwest::redirect::Policy::none())
+            .build()
+            .expect("an HTTP client")
+    })
+}
+
 /// Whether a redirect from `from` to `to` stays with the same service: the same origin, or the same host moving from
 /// http to https on its default port.
 pub fn same_origin(from: &reqwest::Url, to: &reqwest::Url) -> bool {

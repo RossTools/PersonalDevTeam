@@ -222,16 +222,34 @@ impl TailscaleApi for Unavailable {
 
 pub mod testing {
     use super::*;
-    use std::sync::Mutex;
+    use std::sync::{Arc, Condvar, Mutex};
 
     /// An in-memory TailscaleApi that records `serve` calls (failed ones too) as command lines and counts `status`
-    /// calls, for other crates' tests. It can be made slow, and `unserve` can be made to fail.
+    /// calls, for other crates' tests. It can be made slow or held until the test releases it, and `unserve` can be
+    /// made to fail.
     pub struct RecordingTailscale {
         status: Mutex<Result<TsStatus, TsError>>,
         calls: Mutex<Vec<String>>,
         status_calls: Mutex<usize>,
         delay: Mutex<Duration>,
         unserve_error: Mutex<Option<TsError>>,
+        held: Arc<(Mutex<bool>, Condvar)>,
+    }
+
+    /// Holds a [`RecordingTailscale`]'s calls until it is released or dropped (a test that fails while holding it
+    /// still lets the blocked calls finish).
+    pub struct Hold(Arc<(Mutex<bool>, Condvar)>);
+
+    impl Hold {
+        /// Lets the held calls, and every later one, answer.
+        pub fn release(self) {}
+    }
+
+    impl Drop for Hold {
+        fn drop(&mut self) {
+            *self.0.0.lock().unwrap() = false;
+            self.0.1.notify_all();
+        }
     }
 
     impl RecordingTailscale {
@@ -242,7 +260,14 @@ pub mod testing {
                 status_calls: Mutex::new(0),
                 delay: Mutex::new(Duration::ZERO),
                 unserve_error: Mutex::new(None),
+                held: Arc::new((Mutex::new(false), Condvar::new())),
             }
+        }
+        /// Every later call blocks until the returned hold is released (a CLI that is still running), so a test can
+        /// act while a call is in flight without guessing how long that takes.
+        pub fn hold(&self) -> Hold {
+            *self.held.0.lock().unwrap() = true;
+            Hold(self.held.clone())
         }
         /// Every later call blocks this long before answering (a slow or hung CLI).
         pub fn set_delay(&self, delay: Duration) {
@@ -257,6 +282,8 @@ pub mod testing {
             if !delay.is_zero() {
                 std::thread::sleep(delay);
             }
+            let (held, released) = &*self.held;
+            let _open = released.wait_while(held.lock().unwrap(), |held| *held).unwrap();
         }
         pub fn calls(&self) -> Vec<String> {
             self.calls.lock().unwrap().clone()
@@ -361,6 +388,21 @@ mod tests {
         f.set_status(Err(TsError::NotInstalled));
         assert!(matches!(f.status(), Err(TsError::NotInstalled)));
         assert_eq!(f.status_calls(), 1);
+    }
+
+    #[test]
+    fn recording_fake_holds_calls_until_released() {
+        let f = std::sync::Arc::new(testing::RecordingTailscale::new(Ok(parse_status(STATUS).unwrap())));
+        let hold = f.hold();
+        let call = std::thread::spawn({
+            let f = f.clone();
+            move || f.serve(443, 7421)
+        });
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(!call.is_finished(), "held");
+        hold.release();
+        call.join().unwrap().unwrap();
+        assert_eq!(f.calls(), ["serve --bg --https=443 http://127.0.0.1:7421"]);
     }
 
     #[test]
