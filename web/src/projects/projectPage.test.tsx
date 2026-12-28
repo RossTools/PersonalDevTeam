@@ -158,6 +158,41 @@ describe('ProjectPage', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/clean')).toBe(true));
   });
 
+  it('shows Cleaning… or Removing… on the row while it runs, with its menu entries disabled', async () => {
+    let finishClean!: (v: unknown) => void;
+    let finishRemove!: (v: unknown) => void;
+    const calls = stubApi({
+      ...base,
+      'POST /api/worktrees/w1/clean': () => new Promise((r) => { finishClean = r; }),
+      'DELETE /api/worktrees/w1': () => new Promise((r) => { finishRemove = r; }),
+    });
+    renderWithQuery(<ProjectPage project={project} onRemoved={() => {}} section="worktrees" />);
+    const row = (await screen.findByText('feature/x')).closest('li')!;
+    const menuItem = async (name: string) => {
+      await userEvent.click(within(row).getByRole('button', { name: 'More actions for feature/x' }));
+      return screen.findByRole('menuitem', { name });
+    };
+    await userEvent.click(await menuItem('Clean build output'));
+    expect(await within(row).findByRole('status')).toHaveTextContent('Cleaning…');
+    expect(await menuItem('Clean build output')).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('menuitem', { name: 'Remove…' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Escape}');
+    finishClean({ removed: [], freed: 0 });
+    await waitFor(() => expect(within(row).queryByRole('status')).toBeNull());
+    expect(calls.filter((c) => c.path === '/api/worktrees/w1/clean')).toHaveLength(1);
+
+    // Removing shows only once confirmed, not while the dialog asks.
+    await userEvent.click(await menuItem('Remove…'));
+    const ask = await screen.findByRole('alertdialog', { name: 'Remove worktree feature/x?' });
+    expect(within(row).queryByRole('status')).toBeNull();
+    await userEvent.click(within(ask).getByRole('button', { name: 'Remove worktree' }));
+    expect(await within(row).findByRole('status')).toHaveTextContent('Removing…');
+    expect(await menuItem('Remove…')).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Escape}');
+    finishRemove(undefined);
+    await waitFor(() => expect(within(row).queryByRole('status')).toBeNull());
+  });
+
   it('says how a project gets worktrees when it has none', async () => {
     stubApi({ ...base, 'GET /api/projects/p/worktrees': [] });
     renderWithQuery(<ProjectPage project={project} onRemoved={() => {}} section="worktrees" />);

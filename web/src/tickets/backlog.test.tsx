@@ -187,6 +187,25 @@ describe('backlog', () => {
     await waitFor(() => expect(screen.queryByRole('toolbar', { name: 'Bulk actions' })).not.toBeInTheDocument());
   });
 
+  it('disables the bulk bar while a bulk action runs', async () => {
+    let finish!: (v: unknown) => void;
+    const calls = stub({ 'POST /api/tickets/bulk': () => new Promise((r) => { finish = r; }) });
+    renderWithQuery(<Harness />);
+    const grid = await screen.findByRole('grid', { name: 'Tickets' });
+    await userEvent.click(within(within(grid).getByRole('row', { name: /ALP-1 / })).getByRole('checkbox'));
+    const bar = screen.getByRole('toolbar', { name: 'Bulk actions' });
+    await userEvent.click(within(bar).getByRole('button', { name: 'Move to Ready' }));
+    await waitFor(() => expect(within(bar).getByRole('button', { name: 'Move to Ready' })).toBeDisabled());
+    expect(within(bar).getByRole('button', { name: 'Move to top' })).toBeDisabled();
+    expect(within(bar).getByRole('button', { name: 'Delete…' })).toBeDisabled();
+    await userEvent.click(within(bar).getByRole('button', { name: /Priority/ }));
+    expect(await screen.findByRole('menuitem', { name: 'Urgent' })).toHaveAttribute('aria-disabled', 'true');
+    await userEvent.keyboard('{Escape}');
+    act(() => finish({ count: 1 }));
+    await waitFor(() => expect(within(bar).getByRole('button', { name: 'Move to Ready' })).toBeEnabled());
+    expect(calls.filter((c) => c.path === '/api/tickets/bulk')).toHaveLength(1);
+  });
+
   it('drops tickets a bulk action moves out of the list from the selection, so a row click opens it again', async () => {
     let listed = rows;
     const calls = stub({ 'POST /api/tickets/bulk': (c: Call) => {
