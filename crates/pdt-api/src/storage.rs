@@ -311,7 +311,12 @@ async fn measure_all(st: &AppState, force: bool) {
             if (fresh && !force) || st.shutting_down.load(Ordering::SeqCst) {
                 continue;
             }
-            let (path, patterns) = (PathBuf::from(&w.path), patterns.clone());
+            // A remote worktree's path is that instance's, never a folder to walk or run git in here (PDT-941).
+            let Some(path) = w.local_path() else {
+                st.storage.forget(&w.id);
+                continue;
+            };
+            let patterns = patterns.clone();
             let measured = tokio::task::spawn_blocking(move || {
                 if !path.is_dir() {
                     return None;
@@ -543,9 +548,12 @@ async fn project_storage(st: &AppState, p: &Project) -> Result<ProjectStorage, A
     let mut worktrees = vec![];
     let (mut total, mut build) = (0, 0);
     let listed = st.store.list_worktrees(&p.id).await?;
-    let paths: Vec<String> = listed.iter().map(|w| w.path.clone()).collect();
-    let missing =
-        crate::routes::blocking(move || paths.iter().map(|p| !FsPath::new(p).is_dir()).collect::<Vec<_>>()).await?;
+    // A remote worktree's folder is on that instance: never looked for here, so never missing (as in the sidebar).
+    let paths: Vec<Option<PathBuf>> = listed.iter().map(|w| w.local_path()).collect();
+    let missing = crate::routes::blocking(move || {
+        paths.iter().map(|p| p.as_ref().is_some_and(|p| !p.is_dir())).collect::<Vec<_>>()
+    })
+    .await?;
     for (w, missing) in listed.into_iter().zip(missing) {
         let size = st.storage.size(&w.id);
         if let Some(s) = size {
