@@ -305,8 +305,9 @@ async fn a_windows_ticket_runs_the_whole_pipeline_on_the_remote_instance() {
         assert_eq!(s["instance"]["name"], "win-box", "{s}");
         assert_eq!(s["instance"]["id"], p.instance_id.as_str());
         assert_eq!(s["cwd"], path.to_string_lossy().as_ref());
-        let said = agent_says(&p, s["id"].as_str().unwrap()).await;
-        assert!(said.iter().any(|m| m.starts_with("mcp submit_outcome")), "{said:?}");
+        // The agent says what its call returned after the owner has the outcome (and may have merged on it), and
+        // the owner reads the remote's events a moment later: wait for them.
+        said_after(&p, s["id"].as_str().unwrap(), 0, "mcp submit_outcome").await;
     }
     // The remote instance ran them for the owner, and kept none of them as its own.
     for s in &steps {
