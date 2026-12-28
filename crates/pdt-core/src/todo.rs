@@ -351,6 +351,40 @@ pub fn due_at_local(due_on: Option<&str>, due_time: Option<&str>) -> Option<i64>
     due_at(due_on, due_time, &TimeZone::system())
 }
 
+/// How long after its time a reminder still counts as on time: the notifier looks every few seconds, later when the
+/// host is busy or waking.
+pub const ON_TIME_MS: i64 = 60_000;
+
+/// Whether a todo due on `due_on` (at `due_time`) is overdue at `now` (ms) in `zone`: past its time (by more than
+/// [`ON_TIME_MS`]), or past the end of its day when it has no time. False when it has no (valid) due day.
+pub fn overdue(due_on: &str, due_time: Option<&str>, now: i64, zone: &TimeZone) -> bool {
+    let end = match due_time {
+        Some(_) => due_at(Some(due_on), due_time, zone).map(|at| at + ON_TIME_MS),
+        None => Date::strptime("%Y-%m-%d", due_on)
+            .ok()
+            .and_then(|d| d.tomorrow().ok())
+            .and_then(|d| due_at(Some(&d.to_string()), None, zone)),
+    };
+    end.is_some_and(|end| now >= end)
+}
+
+/// A todo's reminder line at `now` (ms) in `zone`: "Due today", "Due at 15:00", or, when it came late (PDT was off),
+/// "Overdue since 15:00" (today) or "Overdue since 2026-10-23" (with " 15:00" for a timed one).
+pub fn due_note(due_on: &str, due_time: Option<&str>, now: i64, zone: &TimeZone) -> String {
+    if overdue(due_on, due_time, now, zone) {
+        let today = jiff::Timestamp::from_millisecond(now).ok().map(|t| zone.to_datetime(t).date().to_string());
+        return match due_time {
+            Some(time) if today.as_deref() == Some(due_on) => format!("Overdue since {time}"),
+            Some(time) => format!("Overdue since {due_on} {time}"),
+            None => format!("Overdue since {due_on}"),
+        };
+    }
+    match due_time {
+        Some(time) => format!("Due at {time}"),
+        None => "Due today".to_string(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -418,6 +452,36 @@ mod tests {
         // 02:30 doesn't exist on 2026-03-08 in New York: it falls at 03:30.
         let skipped = local_ms(&zone, 2026, 3, 8, 3, 30);
         assert_eq!(due_at(Some("2026-03-08"), Some("02:30"), &zone), Some(skipped));
+    }
+
+    #[test]
+    fn a_timed_todo_is_overdue_once_its_time_is_past() {
+        let zone = TimeZone::get("America/New_York").unwrap();
+        let at = |h, mi| local_ms(&zone, 2026, 10, 23, h, mi);
+        let due = ("2026-10-23", Some("15:00"));
+        // On time (the notifier's next look), then fired late the same day (PDT was off from 14:00 to 18:00).
+        assert!(!overdue(due.0, due.1, at(15, 0), &zone));
+        assert!(!overdue(due.0, due.1, at(15, 0) + ON_TIME_MS - 1, &zone));
+        assert!(overdue(due.0, due.1, at(15, 1), &zone));
+        assert!(overdue(due.0, due.1, at(18, 0), &zone));
+        assert_eq!(due_note(due.0, due.1, at(15, 0), &zone), "Due at 15:00");
+        assert_eq!(due_note(due.0, due.1, at(18, 0), &zone), "Overdue since 15:00");
+        let next_day = local_ms(&zone, 2026, 10, 24, 9, 0);
+        assert_eq!(due_note(due.0, due.1, next_day, &zone), "Overdue since 2026-10-23 15:00");
+    }
+
+    #[test]
+    fn an_untimed_todo_is_overdue_after_its_day() {
+        let zone = TimeZone::get("America/New_York").unwrap();
+        assert!(!overdue("2026-10-23", None, local_ms(&zone, 2026, 10, 23, 0, 0), &zone));
+        assert!(!overdue("2026-10-23", None, local_ms(&zone, 2026, 10, 23, 23, 59), &zone));
+        assert!(overdue("2026-10-23", None, local_ms(&zone, 2026, 10, 24, 0, 0), &zone));
+        assert_eq!(due_note("2026-10-23", None, local_ms(&zone, 2026, 10, 23, 18, 0), &zone), "Due today");
+        assert_eq!(
+            due_note("2026-10-23", None, local_ms(&zone, 2026, 10, 25, 9, 0), &zone),
+            "Overdue since 2026-10-23"
+        );
+        assert!(!overdue("nope", None, i64::MAX, &zone));
     }
 
     /// A local time in `zone`, in ms.

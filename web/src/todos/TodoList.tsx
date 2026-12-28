@@ -63,11 +63,15 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   /** A todo was opened (true) or the list is back (false): a phone's sheet goes full screen for it. */
   onOpenChange?: (open: boolean) => void;
 }) {
-  const todos = useTodos();
-  const actions = useTodoActions();
-  const openTicket = useOpenTicket();
   // Showing a todo from a notification switches to All for this visit only: it isn't written back.
   const [filter, setFilterState] = useState(() => readStored<TodoFilter>(TODO_FILTER_KEY, (v) => (v === 'project' ? v : undefined), 'all'));
+  const project = projects.find((p) => p.id === projectId) ?? null;
+  const scoped = filter === 'project' ? project : null;
+  const active = scoped ? 'project' : 'all';
+  // One project's list comes filtered by the server, so its Completed holds its own latest.
+  const todos = useTodos(scoped?.id ?? null);
+  const actions = useTodoActions();
+  const openTicket = useOpenTicket();
   const [doneOpen, setDoneOpen] = useState(false);
   const [linking, setLinking] = useState<Todo | null>(null);
   const [repeating, setRepeating] = useState<Repeating | null>(null);
@@ -80,8 +84,6 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   const addBox = useRef<HTMLDivElement>(null);
   const rowsBox = useRef<HTMLDivElement>(null);
   const now = new Date();
-  const project = projects.find((p) => p.id === projectId) ?? null;
-  const active = filter === 'project' && project ? 'project' : 'all';
   const all = todos.data ?? [];
   const list = shown(all, active, project?.id ?? null);
   // Just ticked: still among the open ones (as they were) until the delay is up.
@@ -164,14 +166,19 @@ export function TodoList({ projectId, projects, focus, onFocused, focusAddSeq, t
   useEffect(() => {
     if (!focusId || !loaded) return;
     const t = todos.data?.find((x) => x.id === focusId);
+    // Not in this project's list: look for it in All's.
+    if (!t && active === 'project') {
+      setFilterState('all');
+      return;
+    }
     if (t) {
       if (active === 'project' && t.projectId !== project?.id) setFilterState('all');
       if (t.done) setDoneOpen(true);
       setOpenId(focusId);
     }
     focused();
-    // Once per request (the list re-renders on every poll).
-  }, [focusId, focusSeq, loaded]);
+    // Once per request (the list re-renders on every poll), and again once All's list is the one shown.
+  }, [focusId, focusSeq, loaded, active]);
   useEffect(() => {
     if (!highlight || openId) return;
     const scroll = requestAnimationFrame(() => document.getElementById(`todo-${highlight}`)?.scrollIntoView?.({ block: 'nearest' }));
