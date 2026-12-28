@@ -83,11 +83,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   step wrote, or an agent wrote with `add_ticket_comment` (its data records the session's run, and `outsideInput`
   when the session `triaging`: `untrusted::comment_origin`), and an agent step's outcome (summary and line
   comments), in a run that `untrusted_run` says outside input started, or whose run is gone (`get_ticket`; such a
-  comment in Start's first prompt too, both through `untrusted::OutsideRuns`), the
+  comment in Start's first prompt too, both through `untrusted::OutsideRuns`), an Inbox item's title and an open
+  question (`get_ticket`'s `openQuestions`) from such a run or a session `triaging` says reads outside input
+  (`untrusted::OutsideItems`: the PM's briefing, update and `get_overview`), the
   messages of a session `untrusted::triaging` says reads outside input or that runs on a linked remote instance
   (`get_session`), step and run errors in `list_workflow_runs` when the run is outside input or the step's kind reads
   outside text (`outside_output`, or a `command`), and a failed run's `error` (`run.failed`), documents' titles, content and comments (the document tools, `get_ticket`'s `documents`), webhook
-  payloads and other outside fields (`EventType.outside`), what an integration's read tools return from its service
+  payloads and other outside fields (`EventType.outside`: an outside PR's head repository and branch too), what an integration's read tools return from its service
   (Jira's summaries, descriptions, comments and mapped fields: `Action::tool_output`), and the outside parts of a
   step's output (`NodeKind::outside_output`, paths with `*` for list items; a reference that holds one, such as
   `{{steps.search.issues}}`, is fenced as JSON; `engine::step_outside`) are fenced when they reach an agent (pdt-core `fence.rs`, pdt-api `untrusted.rs`), and sessions

@@ -225,15 +225,10 @@ async fn overview(cx: &Cx<'_>, project: Option<&str>) -> Result<Value, String> {
         .collect();
     let Json(inbox) =
         crate::inbox::list(State(st.clone()), crate::extract::ApiQuery(Default::default())).await.map_err(api)?;
-    let mut external = std::collections::HashMap::new();
+    let mut fenced = crate::untrusted::OutsideItems::default();
     let mut out_inbox = vec![];
     for i in inbox.items.iter().filter(|i| only.is_none() || i.project_id == only) {
-        let title = match &i.ticket_id {
-            Some(t) if crate::untrusted::external_ticket(st, t, &mut external).await.map_err(api)? => {
-                outside.wrap(&i.title)
-            }
-            _ => i.title.clone(),
-        };
+        let title = if fenced.title(st, i).await.map_err(api)? { outside.wrap(&i.title) } else { i.title.clone() };
         out_inbox.push(json!({"id": i.id, "group": i.group, "ticket": i.ticket_key, "title": title,
                               "sessionId": i.session_id, "persona": i.persona_name, "at": i.created_at}));
     }

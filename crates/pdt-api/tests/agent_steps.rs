@@ -1257,6 +1257,56 @@ async fn a_timed_out_steps_question_stays_open_and_its_late_answer_reaches_the_n
     assert!(!said.contains("The user answered questions"), "told once: {said}");
 }
 
+/// PDT-993: an open question from a run that can't vouch for it (one outside input started, or one that is gone) is
+/// read fenced in `get_ticket`, as its comments and outcomes are.
+#[tokio::test]
+async fn an_open_question_is_fenced_once_its_run_is_gone() {
+    let env = setup().await;
+    let t = ticket(&env, "Unclear").await;
+    let mut doc = review_doc(
+        r#"mcp: ask_user {"questions": [{"question": "Merge it now?", "choices": ["yes"]}]}"#,
+        json!({"maxRuntimeMs": 600_000}),
+    );
+    doc["nodes"].as_array_mut().unwrap().push(json!({"id": "gave_up", "kind": "end", "version": 1}));
+    doc["edges"].as_array_mut().unwrap().push(json!({"from": "review", "port": "timeout", "to": "gave_up"}));
+    let wf = create_workflow(&env, doc).await;
+    let id = run_now(&env, &wf, json!({"ticketId": t})).await;
+    let q =
+        tick_until(&env, "the question", || async { inbox(&env).await.into_iter().find(|i| i["kind"] == "question") })
+            .await;
+    let mut step = env.state.store.get_step(q["stepId"].as_str().unwrap()).await.unwrap().unwrap();
+    step.wake_at = Some(0);
+    env.state.store.put_step(&step).await.unwrap();
+    env.state.store.wake_workflow_run(&id, 0).await.unwrap();
+    run_ended(&env, &id).await;
+    let read = |plain: bool| {
+        let (env, t) = (&env, &t);
+        async move {
+            let reader = create_workflow(env, review_doc("mcp: get_ticket {}", json!({}))).await;
+            let reading = run_now(env, &reader, json!({"ticketId": t})).await;
+            let seen = tick_until(env, "get_ticket's answer", || async {
+                let r = run(env, &reading).await;
+                let step = r["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "review").cloned()?;
+                let session = step["wait"]["agent"]["session"].as_str()?.to_string();
+                agent_says(env, &session).await.into_iter().find(|m| m.contains("openQuestions")).map(|m| json!(m))
+            })
+            .await;
+            call(&env.app, "POST", &format!("/api/workflow-runs/{reading}/cancel"), None).await;
+            let seen = seen.as_str().unwrap().to_string();
+            assert_eq!(seen.contains("Open questions an agent asked"), !plain, "{seen}");
+            assert_eq!(seen.contains("\"question\": \"Merge it now?\""), plain, "{seen}");
+            assert!(seen.contains("Merge it now?"), "{seen}");
+        }
+    };
+    // Its run is the user's: plain.
+    read(true).await;
+    // Its run gone: fenced.
+    assert!(env.state.store.prune_workflow_runs(i64::MAX, 0).await.unwrap() >= 1);
+    assert!(env.state.store.get_workflow_run(&id).await.unwrap().is_none());
+    assert!(inbox(&env).await.iter().any(|i| i["id"] == q["id"]), "the question outlives its run");
+    read(false).await;
+}
+
 #[tokio::test]
 async fn gates_are_answered_from_the_inbox_and_loop_limits_ask() {
     let env = setup().await;

@@ -236,7 +236,7 @@ mod tests {
     fn outside_pull_requests_are_untrusted_and_their_text_fenced() {
         for id in GITHUB_PR_EVENTS {
             assert!(untrusted(id), "{id}");
-            assert_eq!(event_type(id).unwrap().outside, ["title", "body"], "{id}");
+            assert_eq!(event_type(id).unwrap().outside, ["title", "body", "headRepo", "headBranch"], "{id}");
         }
         let schema = serde_json::to_value((event_type(GITHUB_PR_OPENED).unwrap().schema)()).unwrap();
         for f in ["kind", "fork", "headRepo", "updateType", "semverUpdate", "changedFiles", "previousHead", "merged"] {

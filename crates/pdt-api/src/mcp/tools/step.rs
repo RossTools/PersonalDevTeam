@@ -208,6 +208,8 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
         })
         .collect();
     let (outcomes, fenced_outcomes) = outcomes_of(st, id, &fence, &mut untrusted).await?;
+    // Agents' questions to the user still open (PDT-628): a blocking one holds the merge and the move to Done.
+    let (open, fenced_questions) = open_questions(st, id, &fence).await?;
     let step = match st.store.active_agent_step(&cx.session.id).await.map_err(store)? {
         Some(a) if a.ticket_id.as_deref() == Some(id) => {
             json!({"persona": a.persona_name, "outcomes": a.outcomes, "state": a.state})
@@ -266,6 +268,12 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
              their summaries and comments are in such blocks.",
         );
     }
+    if fenced_questions {
+        fenced.push(
+            "Open questions an agent asked from a session or workflow run that read outside input can be steered by \
+             it, so they are in such blocks.",
+        );
+    }
     if !documents.is_empty() {
         fenced.push("Its documents' titles are written by whoever can edit them, so they are in such blocks.");
     }
@@ -305,8 +313,6 @@ async fn get_ticket(cx: &Cx<'_>, id: &str) -> Result<Value, String> {
             );
         }
     }
-    // Agents' questions to the user still open (PDT-628): a blocking one holds the merge and the move to Done.
-    let open = open_questions(st, id).await?;
     if !open.is_empty() {
         v["openQuestions"] = json!(open);
         v["openQuestionsNote"] = json!(
@@ -387,18 +393,29 @@ async fn outcomes_of(
     Ok((out, fenced))
 }
 
-/// A ticket's open agent questions for `get_ticket`: who asked, when, the questions and whether they hold it.
-async fn open_questions(st: &AppState, id: &str) -> Result<Vec<Value>, String> {
-    let mut out = vec![];
+/// A ticket's open agent questions for `get_ticket`: who asked, when, the questions and whether they hold it; and
+/// whether any went in a block of `fence`: those asked from a session or run that read outside input (PDT-993: a
+/// locked-down agent in an outside-started run keeps `ask_user`).
+async fn open_questions(
+    st: &AppState,
+    id: &str,
+    fence: &pdt_core::fence::Outside,
+) -> Result<(Vec<Value>, bool), String> {
+    let (mut out, mut fenced) = (vec![], false);
+    let mut untrusted = crate::untrusted::OutsideItems::default();
     for i in st.store.open_ticket_questions(&[id]).await.map_err(store)? {
         let by = match i.step_id.as_deref() {
             Some(step) => st.store.get_agent_step(step).await.map_err(store)?.map(|a| a.persona_name),
             None => None,
         };
-        out.push(json!({"by": by.unwrap_or_else(|| "agent".into()), "at": i.created_at, "blocking": i.holds_ticket(),
-                        "questions": i.body.get("questions").cloned().unwrap_or_default()}));
+        let mut v = json!({"by": by.unwrap_or_else(|| "agent".into()), "at": i.created_at,
+                           "blocking": i.holds_ticket(), "questions": i.body.get("questions").cloned().unwrap_or_default()});
+        if untrusted.read_outside(st, &i).await.map_err(api)? {
+            fenced |= fence.wrap_paths(&mut v, &["questions"]);
+        }
+        out.push(v);
     }
-    Ok(out)
+    Ok((out, fenced))
 }
 
 /// What `get_ticket` tells an agent its project lets it do to documents without asking; None when it lets nothing.
