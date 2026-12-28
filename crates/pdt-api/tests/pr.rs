@@ -128,6 +128,7 @@ fn run(id: u64, state: CiState) -> CiRun {
         created_at: "2026-10-18T00:00:00Z".into(),
         failed_jobs: vec![],
         stopped_by_user: false,
+        started_at: String::new(),
     }
 }
 

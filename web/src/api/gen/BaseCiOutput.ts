@@ -36,4 +36,9 @@ until?: number,
 /**
  * The workflows being run on the base again before its failures are called its own (`checking`).
  */
-rechecking?: Array<string>, };
+rechecking?: Array<string>, 
+/**
+ * Why the base couldn't be read again, a sentence for each workflow (`Couldn't run CI on main again: …`), for
+ * the question: its failures were then compared with the base's last runs as they stood.
+ */
+recheckError?: string, };

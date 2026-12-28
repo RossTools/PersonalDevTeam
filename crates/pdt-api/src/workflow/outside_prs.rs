@@ -185,7 +185,7 @@ merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}}{{steps.why.error}} 
 {{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{pass.merge.reason}} {{pass.update.reason}} \
 {{pass.ci_limit.value}}{{pass.labels_limit.value}}{{pass.watch_limit.value}}{{pass.base_limit.value}}\
 {{pass.check_limit.value}}{{pass.ignore_limit.value}}{{pass.recreate_limit.value}}{{pass.fix_limit.value}}{{pass.fix_done.value}}\n\n\
-{{pass.check_ci.error}} {{pass.base.error}} {{pass.base_now.error}} {{pass.update.error}} \
+{{pass.check_ci.error}} {{pass.base.error}} {{pass.base.recheckError}} {{pass.base_now.error}} {{pass.update.error}} \
 {{pass.still_approved.error}} {{pass.merge.error}} {{pass.watch.error}} {{pass.labels.error}} \
 {{pass.ignore.error}} {{pass.recreate.error}} {{pass.fix_ticket.error}}\n\n\
 {{steps.review.summary}}\n\n";

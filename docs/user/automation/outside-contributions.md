@@ -75,7 +75,7 @@ it's reviewed again; when it's merged or closed on GitHub, the question goes awa
   CI, then merge** there waits for CI and watches the merge for as long again. A push hands it to the review of the new head instead;
   one that merges asks nothing.
 - **It fails only what your base branch fails.** When every failing check on the pull request also fails on the base
-  branch's latest run (a broken `main`; runs in its merge queue count), PDT doesn't ask: the run waits, and its row in the workflow's **Runs** says
+  branch's latest run (a broken `main`; runs in its merge queue count, but a failed one only when its pull request merged), PDT doesn't ask: the run waits, and its row in the workflow's **Runs** says
   **Waiting on main**, with the open ticket that looks like the fix when there is one (it mentions the failing job or
   an advisory in its log). It checks again every 15 minutes and whenever something merges into the base (other pull
   requests' pushes don't count against the wait). Once the base
@@ -86,8 +86,10 @@ it's reviewed again; when it's merged or closed on GitHub, the question goes awa
 
   Before a failure counts as the pull request's own, PDT makes sure the base's answer is current. When the base's
   latest run of that workflow is more than a day old, or older than a failure whose log names an advisory (one
-  published since the base last ran), PDT starts the workflow on the base (it needs `workflow_dispatch`) and its row
-  says **Checking main again**. It decides once that run finishes; if it hasn't after two hours, you're asked. A
+  published since the base last ran), PDT starts the workflow on the base (with `workflow_dispatch`, or else by
+  re-running the base's latest run of it) and its row says **Checking main again**. It decides once that run finishes;
+  if it hasn't after two hours, you're asked. If PDT can't run it on the base at all, you're asked at once, and the
+  row and the question say **Couldn't run CI on main again** and why. A
   broken base whose last failing run is more than a day old is run again the same way while the pull request waits.
 - **GitHub or CI is down** (or answers with a server error). PDT tries again for a few minutes. If it still can't reach
   them, your **Approve & merge**

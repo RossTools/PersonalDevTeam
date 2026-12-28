@@ -1193,6 +1193,7 @@ impl CiProvider for LocalCi {
                         vec![]
                     },
                     stopped_by_user: r.state == CiState::Failed && r.stopped_by_user,
+                    started_at: String::new(),
                 })
                 .collect())
         })

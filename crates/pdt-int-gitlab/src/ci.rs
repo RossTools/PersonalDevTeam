@@ -62,6 +62,7 @@ pub fn parse_pipeline(v: &Value) -> Option<CiRun> {
         created_at: s(v, "created_at"),
         failed_jobs: vec![],
         stopped_by_user: false,
+        started_at: String::new(),
     })
 }
 

@@ -1208,6 +1208,7 @@ mod tests {
             created_at: format!("2026-10-18T00:00:{id:02}Z"),
             failed_jobs: vec![],
             stopped_by_user: false,
+            started_at: String::new(),
         }
     }
 

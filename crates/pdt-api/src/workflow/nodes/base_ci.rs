@@ -9,7 +9,7 @@ use crate::workflow::catalog::{BoxFut, Category, KindSpec, NodeKind, Outcome, St
 use pdt_core::base_ci::{self, BaseNow};
 use pdt_core::pr::{CiRun, CiState, CiStatus, PrState};
 use pdt_core::ticket::{TicketFilter, TicketStage};
-use pdt_forge::{CiProvider, ForgeError};
+use pdt_forge::{CiProvider, Forge, ForgeError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -28,17 +28,30 @@ fn fill_jobs(p: &dyn CiProvider, repo: &str, runs: &mut [CiRun]) {
 
 /// A branch's latest finished run of each workflow, from every provider, failed jobs filled in (a failed run whose
 /// jobs can't be read is left out: [`base_ci::base_runs`]), and its runs still going. A provider's merge-queue runs
-/// into the branch count as its own (PDT-984: a base checked only through its merge queue).
-async fn branch_runs(ci: &[Arc<dyn CiProvider>], repo: &str, branch: &str) -> Result<Vec<CiRun>, String> {
+/// into the branch count as its own (PDT-984: a base checked only through its merge queue), but a failed one only when
+/// its pull request merged ([`base_ci::queue_run_counts`]).
+async fn branch_runs(
+    forge: &Arc<dyn Forge>,
+    ci: &[Arc<dyn CiProvider>],
+    repo: &str,
+    branch: &str,
+) -> Result<Vec<CiRun>, String> {
     let mut all = vec![];
     for p in ci {
         let (r, b, queue) = (repo.to_string(), branch.to_string(), p.capabilities().merge_queue);
-        let runs = ci_call(p, move |p| {
-            let mut runs = p.runs(&r, &b, None)?;
+        let (mut runs, queued) = ci_call(p, move |p| {
+            let runs = p.runs(&r, &b, None)?;
             // The queue's runs are a help, not needed: a branch's own runs answer without them.
-            if queue && let Ok(q) = p.queue_runs(&r) {
-                runs.extend(q.into_iter().filter(|run| base_ci::queue_of(&run.branch, &b)));
-            }
+            let queued: Vec<CiRun> = match queue {
+                true => p.queue_runs(&r).unwrap_or_default(),
+                false => vec![],
+            };
+            Ok((runs, queued.into_iter().filter(|run| base_ci::queue_of(&run.branch, &b)).collect::<Vec<_>>()))
+        })
+        .await?;
+        runs.extend(queue_runs_that_count(forge, repo, branch, queued).await);
+        let r = repo.to_string();
+        let runs = ci_call(p, move |p| {
             let going: Vec<CiRun> =
                 runs.iter().filter(|r| matches!(r.state, CiState::Queued | CiState::Running)).cloned().collect();
             let latest: Vec<CiRun> = base_ci::latest_finished(&runs).into_iter().cloned().collect();
@@ -52,33 +65,93 @@ async fn branch_runs(ci: &[Arc<dyn CiProvider>], repo: &str, branch: &str) -> Re
     Ok(all)
 }
 
+/// The merge-queue runs into `base` that count as its CI: a failed one only when its pull request merged (one that
+/// can't be read is taken as not merged: the failure stays the queued pull request's).
+async fn queue_runs_that_count(forge: &Arc<dyn Forge>, repo: &str, base: &str, queued: Vec<CiRun>) -> Vec<CiRun> {
+    let mut merged: Vec<u32> = vec![];
+    let mut failed: Vec<u32> = queued
+        .iter()
+        .filter(|r| r.state == CiState::Failed)
+        .filter_map(|r| base_ci::queue_pr(&r.branch, base))
+        .collect();
+    failed.sort_unstable();
+    failed.dedup();
+    for n in failed {
+        let r = repo.to_string();
+        if let Ok(Some(pr)) = forge_call(forge, move |f| f.change_request_number(&r, n)).await
+            && pr.state == PrState::Merged
+        {
+            merged.push(n);
+        }
+    }
+    queued
+        .into_iter()
+        .filter(|run| {
+            let pr = base_ci::queue_pr(&run.branch, base);
+            base_ci::queue_run_counts(run, pr.is_some_and(|n| merged.contains(&n)))
+        })
+        .collect()
+}
+
 /// [`base_ci::BASE_FRESH_MS`] before now, RFC 3339: a base run older says nothing about the base now.
 fn fresh_cutoff() -> String {
     let ms = crate::routes::now_ms().saturating_sub(base_ci::BASE_FRESH_MS);
     jiff::Timestamp::from_millisecond(ms).map(|t| t.to_string()).unwrap_or_default()
 }
 
-/// Starts `workflows` on `branch` again, each with the provider whose run of it is in `runs` (where it can start
-/// one): the ones it started. One that can't be started (its workflow can't be run by hand) is left as it stands.
+/// What [`start_on`] did.
+#[derive(Default)]
+struct Started {
+    /// The workflows started (or run again) on the branch.
+    started: Vec<String>,
+    /// A sentence for each that couldn't be: `Couldn't run CI on main again: …`.
+    failed: Vec<String>,
+}
+
+/// Starts `workflows` on `branch` again, each with the provider of its latest finished run there (in `runs`, the
+/// branch's): by its trigger, else (no trigger, or it fails: a workflow without `workflow_dispatch`, a login that can't
+/// start it, PDT-1020) by running that latest run again.
 async fn start_on(
     ci: &[Arc<dyn CiProvider>],
     repo: &str,
     branch: &str,
     workflows: &[String],
     runs: &[CiRun],
-) -> Vec<String> {
-    let mut started = vec![];
+) -> Started {
+    let latest = base_ci::latest_finished(runs);
+    let mut out = Started::default();
     for w in workflows {
-        let Some(run) = runs.iter().find(|r| &r.name == w) else { continue };
-        let Some(p) = ci.iter().find(|p| p.id() == run.provider && p.capabilities().trigger) else { continue };
-        let (r, b, name) = (repo.to_string(), branch.to_string(), w.clone());
-        let res = ci_call(p, move |p| p.trigger(&r, &b, &name, &Default::default())).await;
-        match res {
-            Ok(()) => started.push(w.clone()),
-            Err(e) => tracing::info!("couldn't start {w} on {branch} of {repo} again: {e}"),
+        let Some(run) = latest.iter().find(|r| &r.name == w).map(|r| (*r).clone()) else { continue };
+        let Some(p) = ci.iter().find(|p| p.id() == run.provider) else { continue };
+        let caps = p.capabilities();
+        let mut why = vec![];
+        if caps.trigger {
+            let (r, b, name) = (repo.to_string(), branch.to_string(), w.clone());
+            match ci_call(p, move |p| p.trigger(&r, &b, &name, &Default::default())).await {
+                Ok(()) => {
+                    out.started.push(w.clone());
+                    continue;
+                }
+                Err(e) => why.push(e),
+            }
         }
+        if caps.retry {
+            let r = repo.to_string();
+            match ci_call(p, move |p| p.retry(&r, &run, false)).await {
+                Ok(()) => {
+                    out.started.push(w.clone());
+                    continue;
+                }
+                Err(e) => why.push(e),
+            }
+        }
+        if why.is_empty() {
+            why.push(format!("{} can't start it or run it again", p.label()));
+        }
+        tracing::info!("couldn't run {w} on {branch} of {repo} again: {}", why.join("; "));
+        out.failed.push(format!("Couldn't run {w} on {branch} again: {}.", why.join("; ").trim_end_matches('.')));
     }
-    started
+    out
 }
 
 /// A commit's newest run of each workflow, from every provider, failed jobs filled in.
@@ -220,6 +293,11 @@ pub struct BaseCiOutput {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[ts(as = "Option<Vec<String>>", optional)]
     pub rechecking: Vec<String>,
+    /// Why the base couldn't be read again, a sentence for each workflow (`Couldn't run CI on main again: …`), for
+    /// the question: its failures were then compared with the base's last runs as they stood.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    #[ts(as = "Option<String>", optional)]
+    pub recheck_error: String,
 }
 
 pub struct BaseCi;
@@ -243,7 +321,9 @@ impl NodeKind for BaseCi {
              passes there, or never ran there: `own`, with `own`; but when every one of those last ran on the base \
              over a day ago, or (for a failure whose log names an advisory) before the head failed it, the base is read \
              again first: `checking`, with \
-             `rechecking`, the workflows started there (or already running) to come back to this step for. Nothing \
+             `rechecking`, the workflows started there (or already running) to come back to this step for. A workflow \
+             that can't be started there is run again from its latest run there; when neither works, `recheckError` \
+             says why (and `note`). Failed merge-queue runs count only when their pull request merged. Nothing \
              failing on its head: `none`. Closed, merged or gone: `gone`.",
             &[
                 ("inherited", "Only the base's failures"),
@@ -283,7 +363,7 @@ impl NodeKind for BaseCi {
             };
             let base = nonblank(&c.base).map(String::from).unwrap_or(pr.base_branch.clone());
             let head = commit_runs(&ci, &repo, c.branch.trim(), &pr.head_sha).await?;
-            let base_runs = branch_runs(&ci, &repo, &base).await?;
+            let base_runs = branch_runs(&forge, &ci, &repo, &base).await?;
             let split = base_ci::split(&head, &base_runs);
             let mut out = BaseCiOutput {
                 base: base.clone(),
@@ -298,6 +378,7 @@ impl NodeKind for BaseCi {
                     .wait_ms
                     .map(|ms| crate::routes::now_ms().saturating_add(i64::try_from(ms).unwrap_or(i64::MAX))),
                 rechecking: vec![],
+                recheck_error: String::new(),
             };
             if split.inherited.is_empty() && split.own.is_empty() {
                 return Ok(Outcome::next("none", out));
@@ -314,11 +395,20 @@ impl NodeKind for BaseCi {
                     .collect();
                 let again = base_ci::recheck(&split.own, &advised, &head, &base_runs, &fresh_cutoff());
                 let mut rechecking = again.running;
-                rechecking.extend(start_on(&ci, &repo, &base, &again.start, &head).await);
+                let started = start_on(&ci, &repo, &base, &again.start, &base_runs).await;
+                rechecking.extend(started.started);
+                // One that couldn't be run again is said, on the run's row and in the question (PDT-1020).
+                out.recheck_error = started.failed.join(" ");
                 if !rechecking.is_empty() {
                     out.note = format!("Checking {base} again: {}", rechecking.join(", "));
+                    if !out.recheck_error.is_empty() {
+                        out.note = format!("{} · {}", out.note, out.recheck_error);
+                    }
                     out.rechecking = rechecking;
                     return Ok(Outcome::next("checking", out));
+                }
+                if !out.recheck_error.is_empty() {
+                    out.note = out.recheck_error.clone();
                 }
                 return Ok(Outcome::next("own", out));
             }
@@ -396,8 +486,9 @@ impl NodeKind for BranchChecks {
             "Checks on a branch",
             "Reads how a branch stands on `checks` (`workflow: job`), from the latest finished run of each workflow \
              there, through the project's CI providers: `fixed` when every one passes, `failing` while one fails, \
-             `pending` while one has no finished run yet. The branch's runs include its merge queue's; a failing run \
-             over a day old is started again (`rechecking`). Output: `sha`, the commit those runs ran on.",
+             `pending` while one has no finished run yet. The branch's runs include its merge queue's (a failed one only \
+             when its pull request merged); a failing run over a day old is started again (`rechecking`), else run \
+             again, else `recheckError` says why. Output: `sha`, the commit those runs ran on.",
             &[("fixed", "All pass"), ("failing", "One fails"), ("pending", "Not known yet")],
             false,
         )
@@ -424,8 +515,8 @@ impl NodeKind for BranchChecks {
             if cx.dry_run {
                 return Ok(Outcome::would("fixed", format!("read {branch}'s CI on {}", checks.join(", "))));
             }
-            let RepoOf { repo, ci, .. } = repo_for_step(cx, &c.repo).await?;
-            let runs = branch_runs(&ci, &repo, &branch).await?;
+            let RepoOf { repo, forge, ci } = repo_for_step(cx, &c.repo).await?;
+            let runs = branch_runs(&forge, &ci, &repo, &branch).await?;
             let port = match base_ci::base_now(&checks, &runs) {
                 BaseNow::Fixed => "fixed",
                 BaseNow::Failing => "failing",
@@ -433,18 +524,21 @@ impl NodeKind for BranchChecks {
             };
             let sha = base_ci::base_sha(&checks, &runs).unwrap_or_default();
             // A failure over a day old may be fixed by now with no run to say so (PDT-984): run it again.
-            let mut rechecking = vec![];
+            let (mut rechecking, mut recheck_error) = (vec![], String::new());
             if port == "failing" {
                 let latest = base_ci::latest_finished(&runs);
                 let failing: Vec<String> =
                     checks.iter().filter(|c| base_ci::on_base(c, &latest) == base_ci::OnBase::Fails).cloned().collect();
                 let again = base_ci::recheck(&failing, &[], &[], &runs, &fresh_cutoff());
                 rechecking = again.running;
-                rechecking.extend(start_on(&ci, &repo, &branch, &again.start, &runs).await);
+                let started = start_on(&ci, &repo, &branch, &again.start, &runs).await;
+                rechecking.extend(started.started);
+                recheck_error = started.failed.join(" ");
             }
             Ok(Outcome::next(
                 port,
-                json!({"sha": sha, "branch": branch, "checks": checks, "rechecking": rechecking, "quiet": true}),
+                json!({"sha": sha, "branch": branch, "checks": checks, "rechecking": rechecking,
+                       "recheckError": recheck_error, "quiet": true}),
             ))
         })
     }

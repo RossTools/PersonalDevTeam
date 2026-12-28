@@ -418,6 +418,8 @@ pub fn parse_run(r: &Value) -> Option<CiRun> {
         created_at: s(r, "created_at"),
         failed_jobs: vec![],
         stopped_by_user: false,
+        // A run again keeps its `created_at` (PDT-1020).
+        started_at: s(r, "run_started_at"),
     })
 }
 
