@@ -21,7 +21,7 @@ import { PriorityIcon, PRIORITIES, PRIORITY_LABEL } from '../common/PriorityIcon
 import { STAGE_LABEL, StageStepper } from '../common/StageStepper';
 import { TicketKey } from '../common/TicketKey';
 import { TicketWatchMark } from '../common/Watch';
-import { runAction } from '../common/useAction';
+import { runAction, useAction } from '../common/useAction';
 import { readViewState, useViewKey, useViewState, writeViewState } from '../common/viewState';
 import {
   acceptGate, canStart, isBeforeWork, refineTicket, startNextPart, ticketActions, ticketMenu, useOpenTicket, useStartTicket,
@@ -545,8 +545,19 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
   const moveRows = (ids: string[], target: string, place: 'before' | 'after') => void runAction(() => rankMove(qc, listKey, ids, target, place));
   const neighbour = (id: string, by: number) => items[items.findIndex((t) => t.id === id) + by];
 
+  // One bulk action at a time (PDT-1031): the bar's buttons and menu entries are disabled while one runs.
+  const bulkBusy = useRef(false);
+  const [runBulk, bulking] = useAction(async (work: () => Promise<void>) => {
+    if (bulkBusy.current) return;
+    bulkBusy.current = true;
+    try {
+      await work();
+    } finally {
+      bulkBusy.current = false;
+    }
+  });
   const bulk = (action: Parameters<typeof api.bulkTickets>[0]['action'], value?: string, keep = true) =>
-    void runAction(async () => {
+    void runBulk(async () => {
       // Moving tickets at work back before work stops it (PDT-159): ask first.
       const working = action === 'stage' && value && isBeforeWork(value as TicketStage)
         ? selected.filter((t) => t.attempt?.state === 'active')
@@ -566,7 +577,7 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
       if (!keep) clearSelection();
     });
   const bulkDelete = () =>
-    void runAction(async () => {
+    void runBulk(async () => {
       const n = selectedIds.length;
       const { ok } = await confirm({
         title: `Delete ${plural(n, 'ticket')}?`,
@@ -584,7 +595,7 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
     const onSelected = [...new Set(selected.flatMap((t) => t.labels))].sort();
     return [
       { heading: 'Add' },
-      ...allLabels.map((l) => ({ label: l, onSelect: () => bulk('addLabel', l) })),
+      ...allLabels.map((l) => ({ label: l, disabled: bulking, onSelect: () => bulk('addLabel', l) })),
       {
         input: 'New label…',
         onSubmit: (v: string) => {
@@ -593,7 +604,7 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
         },
       },
       ...(onSelected.length > 0
-        ? [{ heading: 'Remove' }, ...onSelected.map((l) => ({ label: l, onSelect: () => bulk('removeLabel', l) }))]
+        ? [{ heading: 'Remove' }, ...onSelected.map((l) => ({ label: l, disabled: bulking, onSelect: () => bulk('removeLabel', l) }))]
         : []),
     ];
   };
@@ -627,7 +638,7 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
     </>
   );
 
-  const priorityEntries = () => PRIORITIES.map((p): MenuEntry => ({ label: PRIORITY_LABEL[p], onSelect: () => bulk('priority', p) }));
+  const priorityEntries = () => PRIORITIES.map((p): MenuEntry => ({ label: PRIORITY_LABEL[p], disabled: bulking, onSelect: () => bulk('priority', p) }));
   // Phones: the moves under one menu, labels and Delete under ⋯, so the bar fits a narrow screen.
   const bulkBar = phone ? (
     <BulkActionBar count={selected.length} onClear={clearSelection}
@@ -636,9 +647,9 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
         label="Move"
         placement="top start"
         entries={() => [
-          { label: 'Move to Ready', onSelect: () => bulk('stage', 'ready') },
-          { label: 'Move to To do', onSelect: () => bulk('stage', 'todo') },
-          { label: 'Move to top', onSelect: () => bulk('top') },
+          { label: 'Move to Ready', disabled: bulking, onSelect: () => bulk('stage', 'ready') },
+          { label: 'Move to To do', disabled: bulking, onSelect: () => bulk('stage', 'todo') },
+          { label: 'Move to top', disabled: bulking, onSelect: () => bulk('top') },
         ]}
       >
         <Button size="sm" compact variant="ghost">Move <ChevronDown aria-hidden /></Button>
@@ -649,21 +660,21 @@ export function TicketsView({ backlog, projects, projectsLoaded = true, onNewTic
       <MenuButton
         label="More bulk actions"
         placement="top end"
-        entries={() => [{ submenu: 'Label', entries: labelEntries() }, { separator: true }, { label: 'Delete…', danger: true, onSelect: bulkDelete }]}
+        entries={() => [{ submenu: 'Label', entries: labelEntries(), disabled: bulking }, { separator: true }, { label: 'Delete…', danger: true, disabled: bulking, onSelect: bulkDelete }]}
       />
     </BulkActionBar>
   ) : (
     <BulkActionBar count={selected.length} noun={selected.length === 1 ? 'ticket' : 'tickets'} onClear={clearSelection}>
-      <Button size="sm" compact variant="ghost" onClick={() => bulk('stage', 'ready')}>Move to Ready</Button>
-      <Button size="sm" compact variant="ghost" onClick={() => bulk('stage', 'todo')}>Move to To do</Button>
+      <Button size="sm" compact variant="ghost" disabled={bulking} onClick={() => bulk('stage', 'ready')}>Move to Ready</Button>
+      <Button size="sm" compact variant="ghost" disabled={bulking} onClick={() => bulk('stage', 'todo')}>Move to To do</Button>
       <MenuButton label="Set priority" placement="bottom start" entries={priorityEntries}>
         <Button size="sm" compact variant="ghost">Priority <ChevronDown aria-hidden /></Button>
       </MenuButton>
       <MenuButton label="Labels" placement="bottom start" entries={labelEntries}>
         <Button size="sm" compact variant="ghost">Label <ChevronDown aria-hidden /></Button>
       </MenuButton>
-      <Button size="sm" compact variant="ghost" onClick={() => bulk('top')}>Move to top</Button>
-      <Button size="sm" compact variant="ghost" className="text-destructive" onClick={bulkDelete}>Delete…</Button>
+      <Button size="sm" compact variant="ghost" disabled={bulking} onClick={() => bulk('top')}>Move to top</Button>
+      <Button size="sm" compact variant="ghost" className="text-destructive" disabled={bulking} onClick={bulkDelete}>Delete…</Button>
     </BulkActionBar>
   );
 

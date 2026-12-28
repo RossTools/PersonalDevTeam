@@ -207,8 +207,10 @@ Each project has its own sections. A personal project (one without a repository)
 - **General**: its **Name**, its **Key** (the letters in its ticket numbers), the **Base branch** work starts from,
   and its **Repository folder** (copy it with the button beside it; a long path keeps its last folder in view and
   shows the whole path when you point at it).
-- **Worktrees**: the checkouts PDT made for its branches, each with its ticket and size. **Review changes**
-  opens its changes; its **⋯** menu has **Clean build output** and **Remove…**. **Clean build output after** and **Remove worktree after** set the
+- **Worktrees**: the checkouts PDT made for its branches, each with its ticket and size. **Review changes** opens
+  its changes; its **⋯** menu has **Clean build output** and **Remove…**. The row says **Cleaning…** or
+  **Removing…** until that finishes, which can take minutes for a large build. **Clean build output after** and
+  **Remove worktree after** set the
   [automatic cleanup](your-data.md#disk-space) of finished tickets' worktrees. **On Won't do** says what happens when a
   ticket goes to **Won't do** or its attempt is abandoned: **Clean up at once** (its worktree, branch and workspace),
   **Keep for some days** or **Keep**. Work not committed or not pushed is always kept.

@@ -52,7 +52,8 @@ PDT_PROFILE=dev PDT_PORT=7421 PDT_DATA_DIR=/tmp/pdt-try PDT_SEED=demo PDT_WEB_DI
 # http://127.0.0.1:7421, with demo data
 ```
 
-Run `scripts/check.sh` before you push: it runs what CI runs.
+Run `scripts/check.sh` before you push: it runs what CI's Linux jobs run ([CONTRIBUTING.md](CONTRIBUTING.md) has what
+it leaves out).
 
 ## License
 

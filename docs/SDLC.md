@@ -53,7 +53,7 @@ it as above, or start a dev instance by hand.
 
 ## Checks before pushing
 
-`scripts/check.sh` runs what CI runs, cheap checks first, and stops at the first failure:
+`scripts/check.sh` runs what CI's Linux jobs run, cheap checks first, and stops at the first failure:
 
 ```sh
 scripts/check.sh               # everything: changelog and version, the docs check and website, lint, web, cargo test
@@ -64,6 +64,8 @@ scripts/check.sh --only lint   # just some groups (changelog, site, lint, web, t
 
 - `cargo test` regenerates `web/src/api/gen` and the website's plugin list (`site/src/data`): commit them, or the
   check fails as CI's would.
+- The install scripts' checks (shellcheck, PSScriptAnalyzer, `site/src/install.test.ps1`) run only when `shellcheck`
+  and `pwsh` are installed; otherwise the site group prints that it skipped them, and CI's `site` job runs them.
 - When `desktop/` changed, also run `cargo clippy -p pdt-desktop --all-targets -- -D warnings` and
   `cargo test -p pdt-desktop` (after `pnpm --dir web build`).
 - The docs check fails on internal references in the user docs, and on any file under `docs/` in a `superpowers`,
@@ -94,7 +96,9 @@ The board no longer jumps back to the top when a ticket moves.
 - `kind` is `added`, `changed`, `fixed`, `breaking` or `internal` (left out of the release notes: refactors,
   tooling). The text is one or two sentences (or a short list) on what changed for the user, with no tickets, crates
   or file names unless the user sees them.
-- `scripts/changelog.sh check` checks the fragments. CI's `changelog` job fails a PR without one unless it has the
+- `scripts/changelog.sh check` checks the fragments: besides the name and front matter, it refuses a ticket key
+  (outside backticks; advisory ids are fine) or a `crates/` path in a fragment users read, and warns about a sentence
+  over 45 words. CI's `changelog` job fails a PR without one unless it has the
   `no-changelog` label (for PRs that only change docs, CI or tests; adding it re-runs CI) or has `[no-changelog]`
   on a line of its own in its description (outside HTML comments; mentioning it in a sentence, as the PR template
   does, doesn't count). The description is read when a push or a label starts the run, so after writing it there, push
@@ -126,7 +130,7 @@ names another (below, "Runners").
 | bundle (…) | the macOS app (each CPU built in its own job, `bundle (macos, <target>)`, then joined into the universal app, signed and checked with `lipo -archs` in `bundle (macos-latest, app)`), the Windows installer, the Linux tarball and AppImage, as workflow artifacts (GitHub's runners always: signing) | the release PR only | never |
 
 - **Docs-only PRs** (every changed file under `docs/` or `site/`, or a `*.md`) run only `changes`, `secrets` and
-  `site`. The
+  `site`, and `site` only when a file under `docs/` or `site/` changed (not for root Markdown files alone). The
   guides pdtd builds in with `include_str!` (`docs/agent-guide.md`, `docs/run-config.md`, `docs/prompts/`,
   `docs/user/automation/run-configuration.md`; `crates/pdt-api/src/guides.rs`) count as code, since Rust tests check
   them, and so do the install scripts in `site/public`. If other code starts reading a file there, add it to
@@ -249,7 +253,7 @@ conflict), push, and merge again.
   `changes` job picks each OS's runner): untrusted code never spends Namespace minutes or writes to a cache volume
   later runs restore. In the merge queue it runs on the configured runners, after a maintainer has reviewed and
   queued it.
-- `.github/workflows/bench.yml` (by hand only) times the same work on a list of runners, to compare hosts.
+- `.github/workflows/bench.yml` (by hand, or on a push to a `bench/**` branch) times the same work on a list of runners, to compare hosts.
 - The Mac mini's old self-hosted runner is retired; if it is still listed under Settings → Actions → Runners, remove
   it, and never make the repo public while it is registered.
 
