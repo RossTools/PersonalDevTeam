@@ -929,6 +929,42 @@ describe('inbox', () => {
     await waitFor(() => expect(openRun).toHaveBeenCalledWith({ id: 'r9', projectId: 'p' }));
   });
 
+  it('shows what the work came to on an Accept: CI, each step\'s outcome and the diff (PDT-1012)', async () => {
+    const accept = item('a', {
+      group: 'accept', ticketId: 't1', attemptId: 'a1', title: 'Accept PDT-7?', choices: [{ id: 'merge', title: 'merge', primary: true }],
+      body: { question: 'Accept PDT-7 and merge it?', passes: [
+        { persona: 'Reviewer', outcome: 'approved', summary: 'Validation covers expired codes.' },
+        { persona: 'QA', outcome: 'pass', summary: 'Tried 3 codes in the dev server.' },
+      ] },
+    });
+    const pr: PullRequestStatus = {
+      number: 5, url: 'https://github.com/o/r/pull/5', title: 'Discounts', state: 'open', draft: false, baseBranch: 'main', headSha: 'abc',
+      mergeable: 'mergeable', behind: false, autoMerge: false, inMergeQueue: false, queuePosition: null,
+      ci: { state: 'passed', url: 'https://ci/1', runs: [] }, queueCi: null, checkedAt: 1, error: null, local: false, mergeHeld: false,
+    };
+    const attempt = { id: 'a1', branch: 'pdt-PDT-7-x', baseBranch: 'main', worktreeId: 'w1', state: 'active' as const, createdAt: 1, endedAt: null, lastHead: null, workspaceId: null, ci: null, pr };
+    stubApi({
+      'GET /api/tickets/t1': ticket(1, { attempts: [attempt], sessions: [] }),
+      'GET /api/worktrees/w1/changes': { files: [{ path: 'a.ts', added: 5, removed: 0 }, { path: 'b.ts', added: 2, removed: 0 }] },
+      'GET /api/inbox': { items: [], total: 0 },
+    });
+    const openChanges = vi.fn();
+    renderWithQuery(
+      <OpenChangesContext.Provider value={openChanges}>
+        <InboxView items={[accept]} selectedId="a" onSelect={() => {}} />
+      </OpenChangesContext.Provider>,
+    );
+    const ci = await screen.findByRole('region', { name: 'CI' });
+    expect(within(ci).getByText('CI passed')).toBeInTheDocument();
+    const outcomes = screen.getByRole('list', { name: 'Outcomes' });
+    expect(within(outcomes).getByText('approved')).toBeInTheDocument();
+    expect(within(outcomes).getByText('Tried 3 codes in the dev server.')).toBeInTheDocument();
+    const changes = await screen.findByRole('region', { name: 'Changes' });
+    expect(within(changes).getByText('2 files')).toBeInTheDocument();
+    await userEvent.click(within(changes).getByRole('button', { name: 'Review changes' }));
+    expect(openChanges).toHaveBeenCalledWith({ id: 'w1', projectId: 'p' }, { ticketId: 't1' });
+  });
+
   it('offers the attempt\'s pull request on a blocked merge', async () => {
     const blocked = item('b', { group: 'gate', ticketId: 't1', attemptId: 'a1', title: 'Merge blocked on PDT-7: a draft', choices: [{ id: 'merge_again', title: 'Merge again', primary: true }, { id: 'stop', title: 'Stop', primary: false }] });
     const pr: PullRequestStatus = {

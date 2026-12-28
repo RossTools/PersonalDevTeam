@@ -215,6 +215,25 @@ impl GateConfig {
 
 pub struct Gate;
 
+/// What the work came to before an Accept (PDT-1012): each step's latest outcome on the attempt (all the run's steps
+/// when it has none), in the order they were last answered, as the Inbox lists a step's passes.
+fn latest_passes(steps: &[pdt_core::workflow::agent::AgentStep], attempt: Option<&str>) -> Vec<Value> {
+    let mut latest: Vec<&pdt_core::workflow::agent::AgentStep> = Vec::new();
+    let answered =
+        steps.iter().filter(|a| a.outcome.is_some() && attempt.is_none_or(|x| a.attempt_id.as_deref() == Some(x)));
+    for a in answered {
+        latest.retain(|b| b.node_id != a.node_id || b.updated_at > a.updated_at);
+        if !latest.iter().any(|b| b.node_id == a.node_id) {
+            latest.push(a);
+        }
+    }
+    latest.sort_by_key(|a| a.updated_at);
+    latest
+        .iter()
+        .map(|a| json!({"persona": a.persona_name, "outcome": a.outcome, "summary": a.summary, "at": a.updated_at}))
+        .collect()
+}
+
 /// A choice as the Inbox's button says it: `merge_again` → "Merge again".
 fn choice_title(choice: &str) -> String {
     let words = choice.replace('_', " ");
@@ -313,6 +332,14 @@ impl NodeKind for Gate {
             if let Some(ci) = c.ci.as_ref().and_then(|ci| ci.body(cx.run.project_id.as_deref())) {
                 body["ci"] = ci;
             }
+            // Ready to accept says what the work came to: the Reviewer's and QA's word, not only the question.
+            if group == InboxGroup::Accept {
+                let steps = cx.st.store.agent_steps_of_run(&cx.run.id).await.map_err(crate::workflow::err)?;
+                let passes = latest_passes(&steps, cx.run.attempt_id.as_deref());
+                if !passes.is_empty() {
+                    body["passes"] = json!(passes);
+                }
+            }
             // Enter takes the recommended choice, else the first; none when what was recommended isn't offered here,
             // so Enter never takes a choice (a merge) the recommendation was against.
             let dropped = recommended.is_none() && c.recommend.as_ref().is_some_and(Recommend::given);
@@ -351,6 +378,43 @@ impl NodeKind for Gate {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn step(
+        node: &str,
+        persona: &str,
+        outcome: Option<&str>,
+        attempt: &str,
+        at: i64,
+    ) -> pdt_core::workflow::agent::AgentStep {
+        serde_json::from_value(json!({
+            "stepId": format!("{node}{at}"), "runId": "r", "nodeId": node, "sessionId": null, "personaId": null,
+            "personaName": persona, "personaVersion": 1, "projectId": null, "ticketId": null, "attemptId": attempt,
+            "outcomes": [], "state": "done", "turns": 0, "nudges": 0, "maxTurns": 1, "autoNudges": 0,
+            "outcome": outcome, "summary": outcome.map(|o| format!("{persona} says {o}")), "comments": [],
+            "data": null, "byUser": false, "restarts": 0, "createdAt": at, "updatedAt": at}))
+        .unwrap()
+    }
+
+    /// An Accept shows each step's latest outcome on the attempt, in the order they were answered.
+    #[test]
+    fn the_latest_outcome_of_each_step_on_the_attempt() {
+        let steps = [
+            step("code", "Coder", Some("submitted"), "a", 1),
+            step("review", "Reviewer", Some("changes"), "a", 2),
+            step("code", "Coder", Some("submitted"), "a", 3),
+            step("review", "Reviewer", Some("approved"), "a", 4),
+            step("qa", "QA", None, "a", 5),
+            step("qa", "QA", Some("pass"), "old", 6),
+        ];
+        let got = latest_passes(&steps, Some("a"));
+        let seen: Vec<(&str, &str, i64)> = got
+            .iter()
+            .map(|p| (p["persona"].as_str().unwrap(), p["outcome"].as_str().unwrap(), p["at"].as_i64().unwrap()))
+            .collect();
+        assert_eq!(seen, [("Coder", "submitted", 3), ("Reviewer", "approved", 4)]);
+        assert_eq!(got[1]["summary"], "Reviewer says approved");
+        assert_eq!(latest_passes(&steps, None).len(), 3, "no attempt: the run's steps");
+    }
 
     #[test]
     fn choices_read_as_words() {

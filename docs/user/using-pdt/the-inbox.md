@@ -173,8 +173,10 @@ your ticket proposals, they wait here and in the PM's conversation as one table:
 
 ### Ready to accept
 
-- Review and QA passed a ticket's work and it waits for you before merging. Accepting shows the pull request, its CI
-  and the change's size first; a rejection's note goes back to the coding agent.
+- Review and QA passed a ticket's work and it waits for you before merging. The item shows what the work came to:
+  the pull request and its CI, each step's latest outcome with its summary (the coding agent's, the reviewer's, QA's),
+  and the change's size with **Review changes**. Accepting shows the pull request, its CI and the change's size again
+  first; a rejection's note goes back to the coding agent.
 - Gates: a workflow wants your decision, or it's your turn to do a step by hand. The full question is shown formatted,
   with its links, and the links row has its pull request (merge request on GitLab). **CI now** shows the pull request's CI as it is
   now, with the failed jobs, **Run** (the CI run) and **Checks** (the pull request's checks). Pick a choice; the optional note
