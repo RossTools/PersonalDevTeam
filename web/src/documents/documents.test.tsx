@@ -223,11 +223,34 @@ describe('documents', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Document actions' }));
     await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete document…' }));
     const confirm = await screen.findByRole('alertdialog');
-    expect(confirm).toHaveTextContent('moves to the trash, where you can get it back');
+    expect(confirm).toHaveTextContent('moves to the trash; on a network drive it may be deleted for good');
+    expect(confirm).not.toHaveTextContent('get it back');
     expect(confirm).toHaveTextContent('the changes you could restore go for good');
     await userEvent.click(within(confirm).getByRole('button', { name: 'Delete document' }));
     await waitFor(() => expect(gone).toHaveBeenCalled());
     expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/documents/d1?file=true')).toBe(true);
+  });
+
+  it('where the trash can’t take the file, Delete document offers to delete it permanently behind a second confirmation (PDT-1025)', async () => {
+    const gone = vi.fn();
+    const calls = stubApi({
+      'GET /api/documents/d1': doc('d1', 'Plan', { provider: 'local', providerRef: '/share/Plan.md' }),
+      'GET /api/documents/d1/content': { content: { kind: 'doc', markdown: 'Hi', version: '1' }, embedUrl: null },
+      'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }] },
+      'GET /api/projects': [project],
+      'DELETE /api/documents/d1?file=true': new Reply(409, { code: 'trash_unavailable', message: 'the file can’t go to the trash here' }),
+      'DELETE /api/documents/d1?file=true&permanent=true': undefined,
+    });
+    renderWithQuery(<DocumentPage id="d1" phone={false} onGone={gone} />);
+    await userEvent.click(await screen.findByRole('button', { name: 'Document actions' }));
+    await userEvent.click(await screen.findByRole('menuitem', { name: 'Delete document…' }));
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete document' }));
+    const again = await screen.findByRole('alertdialog', { name: 'Delete “Plan” permanently?' });
+    expect(again).toHaveTextContent('This can’t be undone.');
+    expect(calls.some((c) => c.path.includes('permanent'))).toBe(false);
+    await userEvent.click(within(again).getByRole('button', { name: 'Delete permanently' }));
+    await waitFor(() => expect(gone).toHaveBeenCalled());
+    expect(calls.some((c) => c.method === 'DELETE' && c.path === '/api/documents/d1?file=true&permanent=true')).toBe(true);
   });
 
   it("unlinking a chip on a document page hands focus to the next chip's ×, then to + Project", async () => {

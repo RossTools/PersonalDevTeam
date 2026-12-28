@@ -212,6 +212,7 @@ pub mod codes {
     pub const TOO_MANY_FAILURES: &str = "too_many_failures";
     pub const TOO_MANY_RUNS: &str = "too_many_runs";
     pub const TRACKER_ERROR: &str = "tracker_error";
+    pub const TRASH_UNAVAILABLE: &str = "trash_unavailable";
     pub const TURN_RUNNING: &str = "turn_running";
     pub const UNAUTHORIZED: &str = "unauthorized";
     pub const UNKNOWN_AGENT: &str = "unknown_agent";

@@ -9,6 +9,6 @@ export type TodoDue = { todoId: string, title: string, body: string,
  */
 dueOn: string, dueTime: string | null, dueAt: number, 
 /**
- * It was due before today (PDT was off when it came due).
+ * Its time had passed, or its day had ended when it has no time (PDT was off when it came due).
  */
 overdue: boolean, projectId: string | null, ticketId: string | null, ticketKey: string | null, };

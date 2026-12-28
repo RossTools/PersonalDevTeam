@@ -473,12 +473,9 @@ async fn sync_inner(st: &AppState) -> Result<(), ApiError> {
             let mut n =
                 NewNotification::new(K::TodoDue, &key, t.title.clone(), NotificationTarget::Todo { id: t.id.clone() });
             // Late (pdtd was down): say since when.
-            let today = jiff::ZonedDateTime::now().date().to_string();
-            let when = match t.due_time.as_deref() {
-                _ if due_on < today.as_str() => format!("Overdue since {due_on}"),
-                Some(time) => format!("Due at {time}"),
-                None => "Due today".to_string(),
-            };
+            let zone = jiff::tz::TimeZone::system();
+            let overdue = pdt_core::todo::overdue(due_on, t.due_time.as_deref(), now, &zone);
+            let when = pdt_core::todo::due_note(due_on, t.due_time.as_deref(), now, &zone);
             n.body = with_ticket(&when, t.ticket_key.as_deref());
             n.project_id = t.project_id.clone();
             n.ticket_id = t.ticket_id.clone();
@@ -491,7 +488,7 @@ async fn sync_inner(st: &AppState) -> Result<(), ApiError> {
                 due_on: due_on.to_string(),
                 due_time: t.due_time.clone(),
                 due_at: at,
-                overdue: due_on < today.as_str(),
+                overdue,
                 project_id: t.project_id.clone(),
                 ticket_id: t.ticket_id.clone(),
                 ticket_key: t.ticket_key.clone(),

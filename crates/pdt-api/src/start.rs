@@ -279,7 +279,8 @@ pub(crate) async fn start_ticket(
         Some(error) => Some(FetchFailed {
             base: base.clone(),
             error,
-            settings_waiting: crate::command_trust::git_settings_waiting(&st, &project).await,
+            // The repository's settings here; a remote instance's checkout has its own.
+            settings_waiting: placed.is_none() && crate::command_trust::git_settings_waiting(&st, &project).await,
         }),
         None => None,
     };
@@ -740,7 +741,7 @@ pub(crate) fn worktree_lock_key(project_id: &str, branch: &str) -> String {
 }
 
 /// A new worktree for Start's `branch`, from the newest `base` (`fetched` when it is that base's), on the instance
-/// it was placed on or here, and the error when fetching the base failed (a remote instance fetches on its own).
+/// it was placed on or here, and the error when fetching the base failed (there or here).
 /// Callers hold the branch's worktree lock, never the project's start lock: a worktree
 /// another Start or a run made meanwhile is the one.
 async fn new_worktree(
@@ -755,7 +756,7 @@ async fn new_worktree(
         return Ok((w, None));
     }
     if let Some(i) = placed {
-        return Ok((crate::exec::make_worktree(st, project, i, branch, base, true).await?, None));
+        return crate::exec::make_worktree(st, project, i, branch, base, true).await;
     }
     let (from, failed) = match fetched {
         Some(f) if f.base == base => (f.from, f.failed),

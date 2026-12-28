@@ -302,7 +302,7 @@ These ones react to releases, PDT itself and what it looks after:
 - **Connection failing**: a connection, or your sign-in to a forge such as GitHub, stopped working (a revoked token,
   the service down). It fires when it starts failing, not on every failed use.
 - **Todo due**: one of your [todos](../using-pdt/todos.md) comes due, with its title, notes and when it was due (or
-  that it's overdue, if PDT was off then).
+  that it's overdue, if PDT was off when its time came, or all its day when it has no time).
 - **Scryer download finished** (with the Scryer plugin): Scryer finished a download and added it to your library,
   with the title, its type, quality and folder. PDT looks every minute while a trigger is on.
 

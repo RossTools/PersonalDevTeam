@@ -392,9 +392,11 @@ async fn end_routes(st: &AppState, link_id: &str, why: &str) -> HashSet<String> 
     ended
 }
 
-/// After a restart: pollers for the instances that run sessions of this owner's, whose events waited for it. (As a
-/// remote instance: the terminals it ran for owners ended with its previous run.)
+/// After a restart: pollers for the instances that run sessions of this owner's, whose events waited for it, and the
+/// stops of remote CI runs its last run couldn't deliver. (As a remote instance: the terminals it ran for owners ended
+/// with its previous run.)
 pub async fn resume_pollers(st: &AppState) {
+    super::ci::resume_stops(st).await;
     if let Err(e) = st.store.end_open_exec_terminals(now_ms()).await {
         tracing::warn!(error = %e, "could not end the owners' terminals the last run left open");
     }
@@ -583,7 +585,7 @@ pub(crate) async fn make_worktree(
     branch: &str,
     base: &str,
     existing_branch: bool,
-) -> Result<Worktree, ApiError> {
+) -> Result<(Worktree, Option<String>), ApiError> {
     let req = WorktreeReq { branch: branch.into(), base: base.into(), existing_branch };
     let made: WorktreeMade =
         call(st, i, WORKTREE_PATH, &req, WORKTREE_TIMEOUT).await.map_err(|e| e.into_api(&i.name))?;
@@ -602,7 +604,7 @@ pub(crate) async fn make_worktree(
         }),
     };
     st.store.insert_worktree(&wt).await?;
-    Ok(wt)
+    Ok((wt, made.fetch_error))
 }
 
 /// Removes a remote worktree there: why its branch stayed, when it was to go and didn't.
