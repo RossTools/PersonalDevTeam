@@ -6,7 +6,8 @@
 //! `submodule.<name>.ignore`, in `.git/config` or `.gitmodules`). A changed submodule commit still shows on a read,
 //! as git reads it from the submodule's refs without running anything there. `git add` has no such option and, over a
 //! submodule's path, runs `git status` inside it, so [`keep_add_out`] leaves the submodules out of its pathspecs: PDT
-//! never stages a submodule's new commit.
+//! never stages a submodule's new commit. A conflicted submodule is resolved in the index alone
+//! ([`take_theirs_gitlink`]): `checkout`, `add` and `rm` over its path would go into it, or stage nothing.
 
 use std::path::Path;
 
@@ -42,6 +43,45 @@ pub(crate) fn keep_add_out(dir: &Path, args: &mut Vec<String>) {
         args.push("--".into());
     }
     args.extend(gitlinks.into_iter().map(|p| format!(":(top,literal,exclude){p}")));
+}
+
+/// What [`take_theirs_gitlink`] did with a conflicted path.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Gitlink {
+    /// The path isn't a submodule on any side: resolve it as a file.
+    NotOne,
+    /// Resolved in the index: the base's commit of the submodule, or no submodule where the base deleted it.
+    Resolved,
+    /// One side made it a file and the other a submodule: left conflicted for the agent.
+    Left,
+}
+
+/// Resolves the conflicted `path` in the checkout at `dir` to the base's side (stage 3) when it is a submodule on
+/// any side, writing only the index (`update-index` runs nothing in the submodule and leaves its folder as it is).
+pub(crate) fn take_theirs_gitlink(dir: &Path, path: &str) -> Result<Gitlink, crate::GitError> {
+    let spec = format!(":(top,literal){path}");
+    let listing = crate::run(dir, &["ls-files", "--stage", "--full-name", "-z", "--", &spec])?;
+    let stages: Vec<(&str, &str, &str)> = listing
+        .split('\0')
+        .filter_map(|e| e.split_once('\t').filter(|(_, p)| *p == path).map(|(info, _)| info))
+        .filter_map(|info| {
+            let mut it = info.split(' ');
+            Some((it.next()?, it.next()?, it.next()?))
+        })
+        .collect();
+    if !stages.iter().any(|(mode, ..)| *mode == "160000") {
+        return Ok(Gitlink::NotOne);
+    }
+    match stages.iter().find(|(.., stage)| *stage == "3") {
+        Some(("160000", id, _)) => {
+            crate::run(dir, &["update-index", "--cacheinfo", &format!("160000,{id},{path}")])?;
+        }
+        Some(_) => return Ok(Gitlink::Left),
+        None => {
+            crate::run(dir, &["update-index", "--force-remove", "--", path])?;
+        }
+    }
+    Ok(Gitlink::Resolved)
 }
 
 /// The paths of the submodules (mode 160000) in `git ls-files --stage -z` output.
@@ -165,6 +205,76 @@ mod tests {
         crate::commit_all(&clone, "h").unwrap();
         assert!(!marker.exists(), "the submodule's planted filter didn't run");
         assert!(!crate::is_dirty(&clone).unwrap(), "the outer repository's files are committed");
+    }
+
+    /// `clone` on branch `topic` mid-merge of `main`, conflicting on the submodule: `topic` moved it to a new commit,
+    /// and `main` moved it to another (`delete`: removed it). The submodule's own clean filter is planted and its
+    /// index left stale. `(marker, main's commit of the submodule)`.
+    fn conflicted_submodule(tmp: &Path, clone: &Path, delete: bool) -> (PathBuf, String) {
+        let sub = clone.join("sub");
+        let head = |dir: &Path| crate::run(dir, &["rev-parse", "HEAD"]).unwrap();
+        let a = head(&sub);
+        git(clone, &["checkout", "-q", "-b", "topic"]);
+        git(&sub, &["commit", "-q", "--allow-empty", "-m", "b"]);
+        let b = head(&sub);
+        git(clone, &["commit", "-qam", "sub b"]);
+        git(clone, &["checkout", "-q", "main"]);
+        git(&sub, &["checkout", "-q", &a]);
+        git(&sub, &["commit", "-q", "--allow-empty", "-m", "c"]);
+        let c = head(&sub);
+        if delete {
+            git(clone, &["rm", "-q", "--cached", "sub"]);
+            git(clone, &["commit", "-qm", "no sub"]);
+        } else {
+            git(clone, &["commit", "-qam", "sub c"]);
+        }
+        git(clone, &["checkout", "-q", "topic"]);
+        // The submodule checked out at the branch's commit, as a worktree on the branch has it.
+        git(&sub, &["checkout", "-q", &b]);
+        let merged = Command::new("git")
+            .current_dir(clone)
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "merge", "-q", "--no-edit", "main"])
+            .output()
+            .unwrap();
+        assert!(!merged.status.success(), "the merge conflicts");
+        assert_eq!(crate::unmerged_files(clone).unwrap(), ["sub"]);
+
+        let marker = tmp.join("ran");
+        git(&sub, &["config", "filter.x.clean", &planted(&marker, "cat")]);
+        std::fs::write(clone.join(".git/modules/sub/info/attributes"), "* filter=x\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(sub.join("f"), "a\n").unwrap();
+        (marker, c)
+    }
+
+    /// Taking the base's side of a conflicted submodule stages the base's commit of it without going into it.
+    #[test]
+    fn a_conflicted_submodule_takes_the_bases_commit_without_its_planted_filter() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, _, clone) = with_submodule(tmp.path());
+        let (marker, c) = conflicted_submodule(tmp.path(), &clone, false);
+
+        crate::take_theirs(&clone, &["sub".to_string()]).unwrap();
+        assert!(!marker.exists(), "the submodule's planted filter didn't run");
+        assert!(crate::unmerged_files(&clone).unwrap().is_empty());
+        let staged = crate::run(&clone, &["ls-files", "--stage", "--", "sub"]).unwrap();
+        assert_eq!(staged, format!("160000 {c} 0\tsub"));
+        crate::commit_merge(&clone).unwrap();
+        assert!(!marker.exists(), "the submodule's planted filter didn't run");
+    }
+
+    /// Where the base deleted the submodule, taking its side removes it from the index without going into it.
+    #[test]
+    fn a_submodule_the_base_deleted_is_removed_without_its_planted_filter() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, _, clone) = with_submodule(tmp.path());
+        let (marker, _) = conflicted_submodule(tmp.path(), &clone, true);
+
+        crate::take_theirs(&clone, &["sub".to_string()]).unwrap();
+        assert!(!marker.exists(), "the submodule's planted filter didn't run");
+        assert!(crate::unmerged_files(&clone).unwrap().is_empty());
+        assert_eq!(crate::run(&clone, &["ls-files", "--stage", "--", "sub"]).unwrap(), "");
+        assert!(clone.join("sub/f").exists(), "the submodule's folder is left as it is");
     }
 
     /// A fetch that moves the submodule's commit doesn't fetch in the submodule, whatever the repository's settings
