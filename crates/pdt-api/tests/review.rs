@@ -197,6 +197,15 @@ async fn comments_are_drafts_until_sent_and_follow_the_rules() {
     )
     .await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "no text");
+    let (s, e) = call(
+        &env.app,
+        "POST",
+        &format!("/api/worktrees/{}/comments", env.worktree),
+        Some(json!({"path": "a.txt", "side": "new", "line": 1, "lineText": "x".repeat(8 * 1024 + 1), "body": "x"})),
+    )
+    .await;
+    assert_eq!((s, e["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")), "lines over 8 KB");
+    assert!(e["message"].as_str().unwrap().contains("lineText"), "{e}");
 
     let (s, e) =
         call(&env.app, "PATCH", &format!("/api/review-comments/{rid}"), Some(json!({"body": "Lower case."}))).await;

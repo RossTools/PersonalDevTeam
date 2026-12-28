@@ -40,8 +40,10 @@ Open it in **Personas** and set:
   persona starts with PDT's default set; a persona with none ticked gets no PDT tools.
 - **Instructions**: Markdown added to its sessions' instructions, on top of PDT's own and the project's.
 
+A persona's role is at most 100 characters and its description at most 2,000.
+
 While anything has changed, a bar at the bottom of the page says so. **Save new version** saves the changes, with an
-optional **Note**; a changed name, role or description alone is just **Save** and makes no new version. **Discard**
+optional **Note** (up to 500 characters); a changed name, role or description alone is just **Save** and makes no new version. **Discard**
 undoes them. **Versions** lists every save, newest first; tick two to compare them. A step that already started keeps the instructions it started with, but its PDT tools follow
 the newest version: an agent that supports it sees tools added or taken away without restarting.
 

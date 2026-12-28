@@ -10,7 +10,7 @@ use axum::extract::rejection::JsonRejection;
 use axum::http::StatusCode;
 use pdt_core::persona::{
     BUILTIN_PERSONAS, NewPersona, Persona, PersonaAuthor, PersonaDiff, PersonaPatch, PersonaVersion, SavePersona,
-    diff as persona_diff, valid_name,
+    diff as persona_diff, valid_description, valid_name, valid_role,
 };
 use serde::Deserialize;
 
@@ -34,14 +34,16 @@ pub(crate) async fn create(
 ) -> Result<(StatusCode, Json<Persona>), ApiError> {
     let Json(n) = payload?;
     let name = valid_name(&n.name).map_err(ApiError::invalid)?;
+    let role = valid_role(&n.role).map_err(ApiError::invalid)?;
+    let description = valid_description(&n.description).map_err(ApiError::invalid)?;
     let setup = n.setup.validate(st.registry().tool_table()).map_err(ApiError::invalid)?;
     known_agent(&st, setup.agent).await?;
     let now = now_ms();
     let p = Persona {
         id: uuid::Uuid::now_v7().to_string(),
         name,
-        role: n.role.trim().to_string(),
-        description: n.description.trim().to_string(),
+        role,
+        description,
         builtin: None,
         archived: false,
         version: 1,
@@ -76,6 +78,7 @@ pub(crate) async fn save(
 ) -> Result<Json<Persona>, ApiError> {
     let Json(s) = payload?;
     let current = load(&st, &id).await?;
+    let note = pdt_core::text::bounded("note", &s.note, pdt_core::text::MAX_NOTE).map_err(ApiError::invalid)?;
     let setup = s.setup.validate(st.registry().tool_table()).map_err(ApiError::invalid)?;
     if setup.agent != current.setup.agent {
         known_agent(&st, setup.agent).await?;
@@ -83,7 +86,7 @@ pub(crate) async fn save(
     if setup == current.setup {
         return Ok(Json(current));
     }
-    st.store.save_persona_version(&id, &setup, PersonaAuthor::User, s.note.trim(), now_ms()).await?;
+    st.store.save_persona_version(&id, &setup, PersonaAuthor::User, &note, now_ms()).await?;
     crate::mcp::tools_may_have_changed(&st);
     Ok(Json(load(&st, &id).await?))
 }
@@ -99,10 +102,10 @@ pub(crate) async fn patch(
         current.name = valid_name(&n).map_err(ApiError::invalid)?;
     }
     if let Some(r) = p.role {
-        current.role = r.trim().to_string();
+        current.role = valid_role(&r).map_err(ApiError::invalid)?;
     }
     if let Some(d) = p.description {
-        current.description = d.trim().to_string();
+        current.description = valid_description(&d).map_err(ApiError::invalid)?;
     }
     if let Some(a) = p.archived {
         current.archived = a;

@@ -157,6 +157,8 @@ pub struct ReviewComment {
 
 /// Longest comment body, in bytes.
 pub const MAX_COMMENT_BYTES: usize = 16 * 1024;
+/// Longest text of the lines a comment is on, in bytes.
+pub const MAX_LINE_TEXT_BYTES: usize = 8 * 1024;
 
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

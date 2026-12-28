@@ -112,7 +112,8 @@ pub(super) fn defs() -> Vec<Tool> {
             decl: ToolDecl::new("workflow_save", "Save a workflow (a new version)").pm(),
             title: "Save a workflow",
             description: "Proposes a document as a new version of a workflow (the user reviews and accepts it), or \
-                          saves it as a new workflow, which starts disabled: the user reviews and enables it.",
+                          saves it as a new workflow, which starts disabled: the user reviews and enables it. A document \
+                          the same as the current version (or the proposal waiting) adds nothing: `unchanged`.",
             schema: schema::<WorkflowSave>,
         },
         Tool {
@@ -217,6 +218,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                     d
                 }
                 None => {
+                    let note = crate::workflow::routes::valid_note(&a.note).map_err(api)?;
                     let scope = a.scope.unwrap_or(Scope::Project);
                     let project_id = match (scope, a.project_id) {
                         (Scope::Project, Some(p)) => Some(crate::pm::project_id(st, &p).await?),
@@ -233,7 +235,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                         Some(scope),
                         project_id,
                         false,
-                        &a.note,
+                        &note,
                         Author::Agent,
                     )
                     .await
@@ -241,7 +243,7 @@ pub(super) async fn call(cx: &Cx<'_>, name: &str, a: Value) -> Result<Value, Str
                 }
             };
             Ok(json!({"workflowId": d.workflow.id, "version": d.workflow.version, "proposed": d.workflow.proposed,
-                      "enabled": d.workflow.enabled, "issues": d.issues}))
+                      "enabled": d.workflow.enabled, "unchanged": d.unchanged, "issues": d.issues}))
         }
         "workflow_export" => {
             let a: WorkflowExport = args(a)?;

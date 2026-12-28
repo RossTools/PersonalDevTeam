@@ -161,6 +161,41 @@ async fn documents_are_validated_and_versioned() {
 }
 
 #[tokio::test]
+async fn an_unchanged_save_adds_no_version_and_notes_are_bounded() {
+    let env = setup().await;
+    let doc = json!({"name": "one", "nodes": [{"id": "t", "kind": "manual", "version": 1},
+        {"id": "e", "kind": "end", "version": 1}], "edges": [{"from": "t", "to": "e"}]});
+    let id = create(&env, doc.clone()).await;
+    let versions = || async {
+        let (_, vs) = call(&env.app, "GET", &format!("/api/workflows/{id}/versions"), None).await;
+        vs.as_array().unwrap().len()
+    };
+    let (s, w) = call(&env.app, "PUT", &format!("/api/workflows/{id}"), Some(json!({"doc": doc}))).await;
+    assert_eq!((s, w["version"].as_u64(), w["unchanged"].as_bool()), (StatusCode::OK, Some(1), Some(true)), "{w}");
+    let propose = json!({"doc": doc, "propose": true});
+    let (_, w) = call(&env.app, "PUT", &format!("/api/workflows/{id}"), Some(propose)).await;
+    assert_eq!((w["proposed"].as_u64(), w["unchanged"].as_bool()), (None, Some(true)), "proposing what runs: {w}");
+    assert_eq!(versions().await, 1);
+
+    let mut doc2 = doc.clone();
+    doc2["name"] = json!("two");
+    let propose = json!({"doc": doc2, "propose": true});
+    let (_, w) = call(&env.app, "PUT", &format!("/api/workflows/{id}"), Some(propose.clone())).await;
+    assert_eq!((w["proposed"].as_u64(), w["unchanged"].as_bool()), (Some(2), Some(false)), "{w}");
+    let (_, w) = call(&env.app, "PUT", &format!("/api/workflows/{id}"), Some(propose)).await;
+    assert_eq!((w["proposed"].as_u64(), w["unchanged"].as_bool()), (Some(2), Some(true)), "the same proposal: {w}");
+    assert_eq!(versions().await, 2);
+
+    let long = json!({"doc": doc2, "note": "n".repeat(501)});
+    let (s, e) = call(&env.app, "PUT", &format!("/api/workflows/{id}"), Some(long)).await;
+    assert_eq!((s, e["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")), "{e}");
+    assert!(e["message"].as_str().unwrap().starts_with("note can be at most 500"), "{e}");
+    let (s, e) = call(&env.app, "POST", "/api/workflows", Some(json!({"doc": doc, "note": "n".repeat(501)}))).await;
+    assert_eq!(s, StatusCode::BAD_REQUEST, "{e}");
+    assert_eq!(versions().await, 2);
+}
+
+#[tokio::test]
 async fn a_manual_run_branches_remembers_state_and_honours_its_key() {
     let env = setup().await;
     let doc = json!({"name": "branchy", "nodes": [

@@ -122,3 +122,31 @@ async fn each_version_reads_as_it_was_saved() {
     let (s, _) = call(&app, "GET", &format!("/api/personas/{id}/versions/latest"), None).await;
     assert_eq!(s, StatusCode::BAD_REQUEST, "a version is a number");
 }
+
+#[tokio::test]
+async fn role_description_and_note_have_limits_that_name_the_field() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (app, _store) = run(tmp.path()).await;
+    let refused = |s: StatusCode, e: &Value, field: &str| {
+        assert_eq!((s, e["code"].as_str()), (StatusCode::BAD_REQUEST, Some("invalid_input")), "{e}");
+        assert!(e["message"].as_str().unwrap().starts_with(&format!("{field} can be at most")), "{e}");
+    };
+    let new = |role: String, description: String| json!({"name": "Mine", "agent": "claude", "instructions": "Do.", "role": role, "description": description});
+    let (s, e) = call(&app, "POST", "/api/personas", Some(new("r".repeat(101), String::new()))).await;
+    refused(s, &e, "role");
+    let (s, e) = call(&app, "POST", "/api/personas", Some(new(String::new(), "d".repeat(2001)))).await;
+    refused(s, &e, "description");
+    let (s, p) = call(&app, "POST", "/api/personas", Some(new("r".repeat(100), "d".repeat(2000)))).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let id = p["id"].as_str().unwrap();
+
+    let (s, e) = call(&app, "PATCH", &format!("/api/personas/{id}"), Some(json!({"role": "r".repeat(101)}))).await;
+    refused(s, &e, "role");
+    let (s, e) =
+        call(&app, "PATCH", &format!("/api/personas/{id}"), Some(json!({"description": "d".repeat(2001)}))).await;
+    refused(s, &e, "description");
+    let edit = json!({"agent": "claude", "instructions": "Do more.", "note": "n".repeat(501)});
+    let (s, e) = call(&app, "PUT", &format!("/api/personas/{id}"), Some(edit)).await;
+    refused(s, &e, "note");
+    assert_eq!(versions(&app, id).await.len(), 1, "nothing was saved");
+}
