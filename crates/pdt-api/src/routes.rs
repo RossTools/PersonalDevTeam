@@ -60,7 +60,8 @@ pub struct AppState {
     /// The effective owner (`PDT_OWNER_LOGIN`, else the stored setting) the identity guard checks; see `refresh_owner`.
     pub(crate) owner_cache: std::sync::Arc<std::sync::RwLock<Option<String>>>,
     /// Label steps' labels checked against their repository, by repository and labels: when, and the refusal if any
-    /// (`workflow::nodes::outside_pr::label_issues`; the workflow's page polls, GitHub is asked every few minutes).
+    /// (`workflow::nodes::outside_pr::label_issues`; the workflow's page polls, GitHub is asked every few minutes, in the
+    /// background).
     pub(crate) label_checks: crate::workflow::nodes::outside_pr::LabelChecks,
     /// Bumped when the owner or remote access may have changed, so connections the identity guard let in from the
     /// tailnet check again and close if they no longer would be (`identity_guard::Revoke`).
