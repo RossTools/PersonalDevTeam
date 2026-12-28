@@ -4,6 +4,7 @@
 //! [`AcpProfile`] (Devin's: `super::devin`).
 
 use super::lines::{CappedLines, MAX_LINE};
+use super::spawn::{AgentProcess, Pipes};
 use super::stderr::{STDERR_TAIL, stderr_tail};
 use super::{
     AdapterError, AdapterOutput, AgentInfo, EventSink, LiveConversation, OpenSpec, Outgoing, REQUEST_TIMEOUT,
@@ -349,26 +350,15 @@ pub fn draft(profile: &impl AcpProfile) -> Result<Value, AdapterError> {
 impl<P: AcpProfile> AcpLive<P> {
     async fn spawn(profile: P, spec: &OpenSpec, sink: EventSink) -> Result<Self, AdapterError> {
         let args = profile.args(spec);
-        let resolved = crate::launch::find_launch(&spec.program, &args, spec.search_path.as_deref())
-            .await
-            .map_err(|_| AdapterError::ProgramNotFound(spec.program.clone()))?;
-        let mut cmd = tokio::process::Command::new(&resolved.program);
-        cmd.args(&resolved.args)
-            .current_dir(&spec.cwd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        for k in &spec.env_remove {
-            cmd.env_remove(k);
-        }
-        cmd.envs(spec.env.iter().map(|(k, v)| (k, v)));
-        cmd.envs(profile.env(spec));
-        #[cfg(unix)]
-        cmd.process_group(0);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = crate::launch::spawn_child(cmd).await.map_err(|e| AdapterError::Spawn(e.to_string()))?;
+        let process = AgentProcess {
+            program: &spec.program,
+            args: &args,
+            search_path: spec.search_path.as_deref(),
+            cwd: &spec.cwd,
+            env: &spec.env,
+            env_remove: &spec.env_remove,
+        };
+        let mut child = super::spawn::spawn_agent(process, profile.env(spec), Pipes::All).await?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             return Err(AdapterError::Spawn("the agent's pipes were not available".into()));
