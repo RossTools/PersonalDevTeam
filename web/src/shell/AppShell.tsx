@@ -1046,7 +1046,7 @@ export function AppShell() {
               ) : settingsPage.kind === 'host' || settingsPage.kind === 'index' ? <HostSettingsPage drill={phone} section={section} onSection={showSection} />
                 : settingsPageScreen(settingsPage, settingsContext)}</ScreenSuspense>
             ) : ws.tab?.ticketId ? (
-              <ScreenSuspense><TicketView key={ws.tab.ticketId} ticketId={ws.tab.ticketId} mergedBanner={ws.tab.ticketId !== mergedTicketId} onDeleted={refreshWorkspaces} /></ScreenSuspense>
+              <ScreenSuspense><TicketView key={ws.tab.ticketId} ticketId={ws.tab.ticketId} mergedBanner={ws.tab.ticketId !== mergedTicketId} onDeleted={refreshWorkspaces} phone={phone} /></ScreenSuspense>
             ) : ws.tab?.worktreeId ? (
               <ScreenSuspense><ChangesView key={ws.tab.worktreeId} worktreeId={ws.tab.worktreeId} /></ScreenSuspense>
             ) : current?.run ? (
