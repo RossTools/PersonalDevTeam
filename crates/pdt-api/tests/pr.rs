@@ -1177,7 +1177,8 @@ async fn an_unheard_conflict_waits_in_the_inbox_until_it_is_fixed() {
 #[tokio::test]
 async fn hand_to_the_coder_starts_an_agent_for_an_unheard_notice() {
     let tmp = tempfile::tempdir().unwrap();
-    let env = setup(tmp.path()).await;
+    // The new agent starts in the host's default mode, a conversation: the stand-in must be able to hold one.
+    let env = setup_as(tmp.path(), "conversation").await;
     let (s, _) = call(&env.app, "DELETE", &format!("/api/sessions/{}", env.session), None).await;
     assert!(s.is_success(), "{s}");
     let mut conflicting = pr();
