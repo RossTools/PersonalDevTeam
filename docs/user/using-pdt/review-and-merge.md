@@ -1,7 +1,7 @@
 # Review and merge
 
-When an agent has worked on a ticket, you read what it changed, send it feedback, approve and merge, all in PDT. On
-GitHub the merge goes through the pull request.
+When an agent has worked on a ticket, you read what it changed, send it feedback, approve and merge, all in PDT. With a
+forge (GitHub, GitLab or PDT's local forge) the merge goes through the pull request or change request.
 
 ## The Changes view
 
@@ -49,13 +49,16 @@ branches you approved.
 Click **Merge…** (on the Changes view or in the ticket's menu). The dialog says what will happen and what's in the
 way.
 
-**With a pull request** (a project on GitHub), the button depends on the repository:
+**With a pull request or change request** (a project with a forge: GitHub, GitLab, or PDT's
+[local forge](../automation/run-configuration.md#without-github-the-local-forge)), the merge waits for CI, and the
+button depends on the repository:
 
-- **Add to merge queue**, if it uses one: the queue tests the change on the latest base branch and merges it.
-- **Turn on auto-merge**, if it allows auto-merge: GitHub merges once the required checks pass (at once if they
+- **Add to merge queue** (**Add to merge train** on GitLab), if it uses one: the queue tests the change on the latest
+  base branch and merges it.
+- **Turn on auto-merge**, if it allows auto-merge: the forge merges once the required checks pass (at once if they
   already have).
-- **Merge when CI passes**, otherwise: PDT merges it itself once CI passes. The badge says **Merging when CI passes**
-  meanwhile.
+- **Merge when CI passes**, otherwise, and always on the local forge: PDT merges it itself once CI passes (on the
+  local forge, into the base branch on your machine). The badge says **Merging when CI passes** meanwhile.
 - **Move to Done and clean up once it merges** (on by default): when it merges, the ticket moves to **Done**, its
   sessions and runs stop, and its worktree and workspace go. **Delete the branch** removes the branch too.
 
@@ -71,11 +74,11 @@ release when CI passes**, for example). Workflows and agents can't merge it unti
 that merge (after CI, or after a merge queue drops it) only while the pull request still targets the branch you
 confirmed.
 
-**Without a pull request** (a project not on GitHub), PDT merges into the base branch on your machine, with your git
-identity: **Merge commit** or **Squash** (remembered per project), plus **Remove the worktree** and **Delete the
-branch**.
+**Without a forge** (`forge = "none"`, or a repository whose `origin` is on no forge PDT knows), PDT merges into the
+base branch on your machine at once, with your git identity: **Merge commit** or **Squash** (remembered per project),
+plus **Remove the worktree** and **Delete the branch**.
 
-Your own **Merge…** doesn't wait for anything. What workflows and agents may merge, and whether they wait for CI or
+Your own **Merge…** doesn't wait for approvals or project policy. What workflows and agents may merge, and whether they wait for CI or
 your approval, is project policy: see [Personas and approvals](../automation/personas-and-approvals.md).
 
 ### Waiting on your answer
@@ -97,13 +100,13 @@ A worktree with uncommitted changes is never thrown away without asking.
 
 ## Pull request and CI status
 
-On GitHub projects, each ticket in progress shows its pull request: a badge on its card and in the Sessions sidebar,
+On projects with a forge, each ticket in progress shows its pull request or change request: a badge on its card and in the Sessions sidebar,
 and details in the ticket's **Attempt** section. The badge reads **Draft**, open with its CI result, **Auto-merge**,
 **Merging**, **Set to merge**, **In queue**, **CI failed**, **Conflict**, **Conflict (deferred)**, **Updating**,
 **Resolving conflicts**, **Queue failed**, **Merged** or **Closed**; the
 details list each CI run and its failed jobs, with links.
 
-PDT checks GitHub about once a minute (and when you open the ticket). If it can't reach GitHub, the badge shows a
+PDT checks the forge about once a minute (and when you open the ticket). If it can't reach the forge, the badge shows a
 warning and the details say when it last checked.
 
 When a pull request runs into trouble, PDT tells the agent working on it, which fixes it and pushes:
