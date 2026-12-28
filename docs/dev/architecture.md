@@ -874,7 +874,7 @@ changed.
 
 PDT's own provider is `documents::local::LocalProvider` (`AppState::local`, listed first in `AppState::documents`).
 Its reference is the file's full path: a doc is a `.md` (its images in `<name>.assets/` beside it), a sheet a `.xlsx`
-read and written by pdt-sheet (IronCalc; files are written to a temp file and renamed). Comments
+read and written by pdt-sheet (IronCalc; files are written to a temp file and renamed: `write_atomic`). Comments
 (`document_comments`, anchored by a `CommentAnchor`: a heading, quoted text, or a sheet's cell or range) and chart
 specs (`document_charts`, `ChartSpec`) are in the store. A sheet is live: the provider holds one IronCalc model per
 open sheet (loaded on first use, dropped when idle with no view), and every change is numbered. A view loads the

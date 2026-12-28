@@ -586,6 +586,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `.git` and off symlinks (pdt-api `vault.rs` `session_path`; `write_in` writes through a cap-std `Dir` on the
   session's folder, never by path, opening each folder on the way without following a link and refusing `.git` by
   name (`open_parent`), or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
+- **Local documents never follow a symlink.** A documents folder can be a repository, which can commit links.
+  `documents::local::path_of` refuses a reference that is a link (`symlink_metadata`, not `is_file`), `write_atomic`
+  writes a new randomly named temp file with `create_new` (never `fs::write` to a fixed `<doc>.tmp`), and a doc's
+  `.assets` folder and images are read or written only when they aren't links (`plain_dir`, `plain_file`,
+  `write_new`); the search skips links. A new read or write of a local document's file goes through these.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
   is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
   `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
