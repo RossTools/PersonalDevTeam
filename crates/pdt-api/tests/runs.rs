@@ -515,16 +515,15 @@ async fn a_slow_tailscale_does_not_hold_up_a_run_start() {
     let (s, v) = call(&env.app, "PUT", "/api/host/settings", Some(on)).await;
     assert_eq!(s, StatusCode::OK, "{v}");
     let seen = fake.status_calls();
-    // Well short of the CLI's timeout, well past what a run start takes on a loaded CI runner.
-    fake.set_delay(Duration::from_secs(5));
+    // The CLI does not answer until released: the start goes through while the apply is inside `tailscale status`.
+    let hold = fake.hold();
     let st = env.state.clone();
     let apply = tokio::spawn(async move { pdt_api::apply_remote_access(&st).await });
     wait_until("the apply's `tailscale status`", async || fake.status_calls() > seen).await;
-    let started = std::time::Instant::now();
     let (s, r) = start(&env, json!({"name": "idle", "kind": "run"})).await;
     assert_eq!(s, StatusCode::CREATED, "{r}");
-    assert!(started.elapsed() < Duration::from_secs(4), "the start waited on tailscale: {:?}", started.elapsed());
     assert!(!apply.is_finished(), "the apply was still running tailscale");
+    hold.release();
     let id = r["id"].as_str().unwrap().to_string();
     call(&env.app, "POST", &format!("/api/runs/{id}/stop"), None).await;
     wait_state(&env.app, &id, &["stopped"]).await;
