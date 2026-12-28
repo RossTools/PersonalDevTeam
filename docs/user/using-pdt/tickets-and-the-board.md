@@ -205,7 +205,7 @@ Click **Start**. PDT makes the branch and a [worktree](workspaces-and-sessions.m
 ticket to **In progress** (one attempt at a time per ticket), starts the agent there with the ticket and its comments
 as the first message, and opens the ticket's tab with the session beside it.
 
-The branch starts from the newest base branch PDT can fetch. If the fetch fails (you're offline, or Git needs a key or
+The branch starts from the newest base branch PDT can fetch, on the machine the ticket runs on. If the fetch fails (you're offline, or Git needs a key or
 password it can't ask for), the ticket still starts, from the base branch as it was last fetched, and a message and the
 ticket's activity say so with Git's error. When a setting in the repository waits on your approval (a credential
 helper, say), the message links to it in the Inbox.
