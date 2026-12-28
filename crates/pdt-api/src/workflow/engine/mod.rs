@@ -460,16 +460,21 @@ pub(crate) async fn load(st: &AppState, run: &Run) -> R<(Workflow, WorkflowDoc)>
 /// How many workflows [`reaches_agent`] looks through.
 const MAX_REACH: usize = 64;
 
-/// Whether a run of `doc` can get to an agent step: one of its own, or one of a workflow it runs (`workflow.call`, at
-/// any depth, PDT-415). A call whose workflow is a reference (known only once it runs), or too deep to follow, counts
-/// as one that does; one whose workflow is gone doesn't (the call fails).
+/// Node kinds that put text into an agent session other than an agent step's own (PDT-988): what the triage cap
+/// counts with agent steps.
+const TELLS_AGENT: &[&str] = &["session.send", "agent.nudge"];
+
+/// Whether a run of `doc` can get to an agent: an agent step or one that messages a session ([`TELLS_AGENT`]), of its
+/// own or of a workflow it runs (`workflow.call`, at any depth, PDT-415). A call whose workflow is a reference (known
+/// only once it runs), or too deep to follow, counts as one that does; one whose workflow is gone doesn't (the call
+/// fails).
 async fn reaches_agent(st: &AppState, doc: &WorkflowDoc) -> bool {
     use super::nodes::{agent, call};
     let reg = st.registry();
     // True when `doc` has an agent step; else the workflows it calls go on `todo`.
     let scan = |doc: &WorkflowDoc, todo: &mut Vec<String>| {
         for n in &doc.nodes {
-            if n.kind == agent::KIND {
+            if n.kind == agent::KIND || TELLS_AGENT.contains(&n.kind.as_str()) {
                 return true;
             }
             if n.kind != call::KIND {

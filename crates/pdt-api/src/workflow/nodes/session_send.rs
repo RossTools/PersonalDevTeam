@@ -62,8 +62,10 @@ impl NodeKind for SessionSend {
             "Tell the agent",
             "Types a message into an agent session once it is idle and nobody is typing (a conversation: no turn \
              running). `untold` when the attempt has no running agent session (with `reopen`, nor a conversation to reopen); \
-             `skipped` when the dedupe key was sent, or when the trigger is what someone who isn't a collaborator \
-             on the repository wrote (that is never sent into a session).",
+             `skipped` when the dedupe key was sent, when the trigger is what someone who isn't a collaborator \
+             on the repository wrote (that is never sent into a session), or when outside input (a new issue, an \
+             outside pull request, a webhook) started the run and the session isn't locked down (an attempt's \
+             agent never is).",
             &[("sent", "Told"), ("untold", "No session to tell"), ("skipped", "Already sent")],
             false,
         )
@@ -107,6 +109,16 @@ impl NodeKind for SessionSend {
                 return Err("no attempt or session to send to".into());
             }
             let store = &cx.st.store;
+            // Outside input that started the run goes only into a locked-down session (PDT-988): the fence alone is
+            // not enough in one with a shell and secrets.
+            let target = match &session {
+                Some(s) => store.get_session(s).await.map_err(crate::workflow::err)?,
+                None => None,
+            };
+            if let Some(why) = crate::untrusted::unlocked_refusal(cx.st, cx.run, target.as_ref()).await {
+                tracing::info!(run = %cx.run.id, "outside input was not sent into a session that isn't locked down");
+                return Ok(Outcome::next("skipped", json!({"quiet": true, "reason": why})));
+            }
             let ticket_id = match (&attempt, cx.run.ticket_id.clone()) {
                 (_, Some(t)) => Some(t),
                 (Some(a), None) => store.get_attempt(a).await.map_err(crate::workflow::err)?.map(|i| i.ticket_id),

@@ -270,6 +270,20 @@ pub(crate) async fn called_with_outside(st: &AppState, run: &Run) -> bool {
 /// ([`called_with_outside`], PDT-812), or one of its steps was given some fenced (PDT-742: an agent step's prompt with
 /// a Jira issue's summary from an earlier step).
 pub(crate) async fn untrusted_run(st: &AppState, run: &Run) -> bool {
+    if started_by_outside(st, run).await {
+        return true;
+    }
+    match st.store.list_steps(&run.id).await {
+        Ok(steps) => steps.iter().any(|s| fenced_input(&s.input)),
+        Err(_) => true,
+    }
+}
+
+/// Whether outside input started a workflow run: its own trigger, or its [`origin`]'s, is an event that carries some
+/// (a new issue, an outside pull request, a webhook), or it was called with some ([`called_with_outside`]). Unlike
+/// [`untrusted_run`] it leaves out steps given fenced text, such as a collaborator's pull request comment a
+/// `session.send` step tells the agent.
+pub(crate) async fn started_by_outside(st: &AppState, run: &Run) -> bool {
     let root = origin(st, run).await;
     let first = root.as_ref().unwrap_or(run);
     if let Some(event) = &first.trigger_event_id
@@ -277,12 +291,23 @@ pub(crate) async fn untrusted_run(st: &AppState, run: &Run) -> bool {
     {
         return true;
     }
-    if called_with_outside(st, run).await {
-        return true;
+    called_with_outside(st, run).await
+}
+
+/// Why a step of a run that outside input started ([`started_by_outside`], PDT-988) sends nothing into `session`:
+/// only a session that is locked down ([`triaging`]) takes a message from such a run. `None` names no session (an
+/// attempt's, chosen once the message goes out), which is refused too.
+pub(crate) async fn unlocked_refusal(st: &AppState, run: &Run, session: Option<&Session>) -> Option<String> {
+    if !started_by_outside(st, run).await {
+        return None;
     }
-    match st.store.list_steps(&run.id).await {
-        Ok(steps) => steps.iter().any(|s| fenced_input(&s.input)),
-        Err(_) => true,
+    match session {
+        Some(s) if triaging(st, s).await => None,
+        _ => Some(
+            "outside input started this run, so it is sent only into a locked-down session, never into an \
+             attempt's agent or another session with its shell and secrets"
+                .into(),
+        ),
     }
 }
 
