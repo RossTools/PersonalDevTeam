@@ -122,8 +122,9 @@ When a pull request runs into trouble, PDT tells the agent working on it, which 
   the agent always gets it next, since the same checks would fail again.
 
 A pull request that was set to merge is set to merge again after the fix. If no agent is running on the ticket, you
-get the news instead, as a ticket comment and an [Inbox](the-inbox.md) item. This is the **PR notices** workflow; turn
-it off in **Workflows** to handle these yourself.
+get the news instead, as a ticket comment and an [Inbox](the-inbox.md) item that says what went wrong (which checks
+failed, on which commit). **Hand to the Coder** on the item gives it to the ticket's agent, reopening its conversation
+or starting a new one. This is the **PR notices** workflow; turn it off in **Workflows** to handle these yourself.
 
 ## When CI is cancelled
 

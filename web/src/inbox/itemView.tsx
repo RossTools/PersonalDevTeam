@@ -506,19 +506,24 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
             enter: false,
           };
         }
-        return {
-          region: 'Unheard notice',
-          why: item.attemptId
-            ? `No agent session was open to tell${workflow ? ` (from ${workflow})` : ''}, so it waits for you. It goes away once the pull request is fixed, merged or closed.`
-            : `${workflow ?? 'A workflow'} wants you to know. Act on it if you disagree, then dismiss it.`,
-          content: <Callout tone="error"><Markdown>{noticeText(item)}</Markdown></Callout>,
-          actions: [
-            ...(targets.ticket
-              ? [{ id: 'ticket', title: 'Open ticket', primary: true, run: () => openTicket(targets.ticket!) }]
-              : []),
-            ...dismissAction,
-          ],
-        };
+        {
+          // Hand to the Coder (PDT-1017) sends the agent its own wording of the notice; the person reads theirs.
+          const hand = choiceActions(item, plain, busy);
+          return {
+            region: 'Unheard notice',
+            why: item.attemptId
+              ? `No agent session was open to tell${workflow ? ` (from ${workflow})` : ''}, so it waits for you.${hand.length > 0 ? ' Hand to the Coder puts an agent on it.' : ''} It goes away once the pull request is fixed, merged or closed.`
+              : `${workflow ?? 'A workflow'} wants you to know. Act on it if you disagree, then dismiss it.`,
+            content: <Callout tone="warning"><Markdown>{noticeText(item)}</Markdown></Callout>,
+            actions: [
+              ...hand,
+              ...(targets.ticket
+                ? [{ id: 'ticket', title: 'Open ticket', primary: hand.length === 0, run: () => openTicket(targets.ticket!) }]
+                : []),
+              ...dismissAction,
+            ],
+          };
+        }
       case 'admit': {
         const { summary, issue, external } = triageOf(item);
         return {

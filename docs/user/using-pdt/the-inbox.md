@@ -137,8 +137,9 @@ your ticket proposals, they wait here and in the PM's conversation as one table:
   until its login works. **Check again** checks the login; once the agent is logged in, the steps go on and the item
   closes by itself.
 - **Unheard notices**: pull request trouble (CI failed, a conflict, out of the merge queue) with no agent running to
-  hear it (see [Pull request and CI status](review-and-merge.md#pull-request-and-ci-status)). **Open ticket** to deal
-  with it; it clears once the pull request is fixed or merged.
+  hear it (see [Pull request and CI status](review-and-merge.md#pull-request-and-ci-status)). **Hand to the Coder**
+  (Enter) gives it to the ticket's agent, reopening its conversation or starting one; **Open ticket** to deal with it
+  yourself. It clears once the pull request is fixed or merged.
 - **Sessions waiting**: a session is waiting on you in its terminal or conversation. **Open session** goes there;
   looking at it clears the item.
 - **Connect GitHub** while PDT needs a GitHub login to follow your pull requests, and **Sign in to … again** while an

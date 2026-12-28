@@ -413,6 +413,9 @@ pub const STOP: &str = "stop";
 pub const RESUME: &str = "resume";
 /// A stalled step whose first message never reached its session: send it again, as the user's (PDT-144).
 pub const RESEND: &str = "resend";
+/// An unheard notice's Hand to the Coder (PDT-1017): the notice goes to the attempt's agent session, reopened or
+/// started for it.
+pub const HAND_TO_CODER: &str = "hand_to_coder";
 /// A triaged ticket's Approve: to To do, as the user's own move (PDT-225).
 pub const APPROVE: &str = "approve";
 /// A triaged ticket's Reject: to Won't do.

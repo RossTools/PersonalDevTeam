@@ -7,9 +7,13 @@ export type InboxNoticeConfig = {
  */
 attempt: string | null, 
 /**
- * What happened (`{{trigger.notice.text}}`).
+ * What happened (`{{trigger.notice.text}}`). With an attempt it is also what Hand to the Coder sends its agent.
  */
 text: string, 
+/**
+ * What happened, for you (`{{trigger.notice.summary}}`): the Inbox shows it instead of `text` when it is set.
+ */
+summary?: string, 
 /**
  * One item per attempt and key (`{{trigger.notice.key}}`).
  */

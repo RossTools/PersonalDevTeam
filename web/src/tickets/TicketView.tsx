@@ -26,6 +26,7 @@ import { CreateIssueDialog } from './CreateIssueDialog';
 import { TicketAttachments } from './attachments';
 import { TicketDocuments } from './TicketDocuments';
 import { ExternalKeys } from './ExternalKeys';
+import { PhoneTicket } from './PhoneTicket';
 import { LabelChips } from '../common/LabelChips';
 import {
   TicketDescription, TicketDetails, TicketLinks, TicketOverlaps, TicketTimeline, TicketTitle, TicketWatchers,
@@ -181,7 +182,10 @@ function TicketChanges({ ticket: t }: { ticket: Ticket }) {
 /** A ticket tab: header, the section tabs, then the Overview (description and activity; details and links aside) or
  * the Conversation (its agent sessions) or the Changes (its attempt's diff and review). */
 /** `mergedBanner` false: the shell already shows it above the ticket's workspace. */
-export function TicketView({ ticketId, onDeleted, mergedBanner = true }: { ticketId: string; onDeleted?: () => void; mergedBanner?: boolean }) {
+/** `phone` shows the phone's ticket screen, the same as Tickets → the ticket, under the workspace's tab strip. */
+export function TicketView({ ticketId, onDeleted, mergedBanner = true, phone = false }: {
+  ticketId: string; onDeleted?: () => void; mergedBanner?: boolean; phone?: boolean;
+}) {
   const q = useTicket(ticketId);
   const [tab, setTab] = useSection(ticketId);
   // The Overview's scroll comes back when the ticket is left and opened again (PDT-379).
@@ -198,6 +202,7 @@ export function TicketView({ ticketId, onDeleted, mergedBanner = true }: { ticke
     );
   }
   const t = q.data;
+  if (phone) return <PhoneTicket key={t.id} ticket={t} onDeleted={onDeleted ?? (() => {})} mergedBanner={mergedBanner} />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <TicketHeader ticket={t} onDeleted={onDeleted} partsShown={tab === 'overview' && t.partList.length > 0} />
