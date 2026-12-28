@@ -9,7 +9,7 @@
 //! changed outside PDT is noticed when a view's stream next checks ([`LocalProvider::check_external`]).
 
 use super::{CommentInput, DocumentProvider, NewFile, ProviderError, ProviderResult};
-use crate::error::ApiError;
+use crate::error::{ApiError, codes};
 use crate::workflow::catalog::BoxFut;
 use pdt_core::document::{
     Chart, ChartCut, ChartSeriesView, ChartView, CommentReply, DocumentBackup, DocumentComment, DocumentContent,
@@ -195,6 +195,16 @@ fn saving(e: std::io::Error) -> ProviderError {
 /// A file removal's failure.
 fn deleting(e: std::io::Error) -> ProviderError {
     ProviderError::local(ApiError::io("deleting the document", e))
+}
+
+/// The trash's failure (a Linux machine with no desktop trash, a volume or network share without one): a 409 the
+/// dialog answers by offering to delete the file permanently (PDT-1025).
+fn untrashable(e: std::io::Error) -> ProviderError {
+    tracing::warn!("moving a deleted document to the trash failed: {e}");
+    ProviderError::local(ApiError::conflict(
+        codes::TRASH_UNAVAILABLE,
+        format!("the file can't go to the trash here ({e}); delete it permanently instead"),
+    ))
 }
 
 /// A failure that isn't the disk's or the database's (IronCalc's, a blocking task's): logged, said as a 500.
@@ -844,11 +854,15 @@ impl Files {
         })
     }
 
-    /// Moves the file (and a doc's images folder) to the trash, under the doc's lock or the live sheet's, so an edit
-    /// landing at the same moment either saves first or finds the file gone; it never writes it back (PDT-971).
-    fn delete(&self, reference: &str) -> ProviderResult<()> {
+    /// Moves the file (and a doc's images folder) to the trash, or with `permanently` deletes them for good, under
+    /// the doc's lock or the live sheet's, so an edit landing at the same moment either saves first or finds the file
+    /// gone; it never writes it back (PDT-971). A trash that can't take them is `trash_unavailable` (PDT-1025).
+    fn delete(&self, reference: &str, permanently: bool) -> ProviderResult<()> {
         let (path, kind) = path_of(reference)?;
-        let trash = lock(&self.trash).clone().ok_or_else(|| internal("no trash to move deleted documents to"))?;
+        let trash = match permanently {
+            true => None,
+            false => Some(lock(&self.trash).clone().ok_or_else(|| internal("no trash to move deleted documents to"))?),
+        };
         let mut paths = vec![path.clone()];
         let assets = assets_dir(&path);
         if assets.is_dir() {
@@ -865,7 +879,14 @@ impl Files {
         if !path.is_file() {
             return Err(ProviderError::NotFound);
         }
-        trash(&paths).map_err(deleting)?;
+        match trash {
+            Some(trash) => trash(&paths).map_err(untrashable)?,
+            None => {
+                for p in &paths {
+                    if p.is_dir() { std::fs::remove_dir_all(p) } else { std::fs::remove_file(p) }.map_err(deleting)?;
+                }
+            }
+        }
         if let Some(live) = live.as_deref_mut() {
             // Whoever waits on the slot finds it empty, and the file gone.
             *live = None;
@@ -1348,7 +1369,12 @@ impl DocumentProvider for LocalProvider {
 
     fn delete<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<()>> {
         let r = reference.to_string();
-        Box::pin(async move { self.blocking(move |f| f.delete(&r)).await })
+        Box::pin(async move { self.blocking(move |f| f.delete(&r, false)).await })
+    }
+
+    fn delete_permanently<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<()>> {
+        let r = reference.to_string();
+        Box::pin(async move { self.blocking(move |f| f.delete(&r, true)).await })
     }
 
     fn comments<'a>(&'a self, reference: &'a str) -> BoxFut<'a, ProviderResult<Vec<DocumentComment>>> {
@@ -1616,7 +1642,7 @@ mod tests {
         for (reference, edit) in edits {
             let deleting = {
                 let (files, r) = (files.clone(), reference.to_string());
-                std::thread::spawn(move || files.delete(&r))
+                std::thread::spawn(move || files.delete(&r, false))
             };
             in_trash_rx.recv().unwrap();
             let (done_tx, done_rx) = std::sync::mpsc::channel();
@@ -1634,6 +1660,29 @@ mod tests {
         assert!(trash.join("Notes.assets").join("a.png").is_file());
         assert!(trash.join("Costs.xlsx").is_file());
         assert!(!lock(&files.live).contains_key(&sheet));
+    }
+
+    /// PDT-1025: a trash that can't take the file (no desktop trash, a share without one) is `trash_unavailable`
+    /// and leaves the file; deleting it permanently removes it and its images.
+    #[test]
+    fn a_trash_that_fails_is_trash_unavailable_and_a_permanent_delete_removes_the_files() {
+        let dir = tempfile::tempdir().unwrap();
+        let files = Files::default();
+        *lock(&files.trash) = Some(Arc::new(|_: &[PathBuf]| Err(std::io::Error::other("no trash on this volume"))));
+        let doc = dir.path().join("Notes.md");
+        std::fs::write(&doc, "Kept.\n").unwrap();
+        let assets = dir.path().join("Notes.assets");
+        std::fs::create_dir(&assets).unwrap();
+        std::fs::write(assets.join("a.png"), "png").unwrap();
+        let reference = doc.to_string_lossy().into_owned();
+
+        let e = files.delete(&reference, false).unwrap_err();
+        assert!(matches!(e, ProviderError::Local { status: 409, code: codes::TRASH_UNAVAILABLE, .. }), "{e:?}");
+        assert!(doc.is_file() && assets.join("a.png").is_file(), "the files stay");
+
+        files.delete(&reference, true).unwrap();
+        assert!(!doc.exists() && !assets.exists());
+        assert!(matches!(files.delete(&reference, true), Err(ProviderError::NotFound)));
     }
 
     #[test]

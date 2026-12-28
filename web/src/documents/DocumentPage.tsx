@@ -2,7 +2,7 @@ import { useCallback, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ExternalLink, Plus } from 'lucide-react';
 import { Button, Chip, Dialog, download, Link, MenuButton, RelativeTime, Skeleton, toast, useConfirm, type MenuEntry, LoadError } from '@ui';
-import { api } from '../api/client';
+import { api, ApiError } from '../api/client';
 import type { Document } from '../api/gen/Document';
 import type { DocumentLinkInput } from '../api/gen/DocumentLinkInput';
 import { ProjectKey } from '../common/BranchChip';
@@ -68,8 +68,9 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
     const { ok } = await confirm(file ? {
       title: `Delete “${d.title}”?`,
       // A local file goes to the OS trash; what PDT keeps of it (links, comments, changes to restore) can't come back.
+      // It promises no way back: the Recycle Bin deletes a network drive's files for good (PDT-1025).
       body: d.provider === 'local'
-        ? 'Its file (and its pictures) moves to the trash, where you can get it back. Its links, comments and the changes you could restore go for good.'
+        ? 'Its file (and its pictures) moves to the trash; on a network drive it may be deleted for good. Its links, comments and the changes you could restore go for good.'
         : `It is deleted from ${provider?.label ?? d.provider} too. Its links, comments and the changes you could restore go for good.`,
       action: 'Delete document',
       danger: true,
@@ -80,7 +81,20 @@ export function DocumentPage({ id, phone, onGone }: { id: string; phone: boolean
       danger: true,
     });
     if (!ok) return;
-    await api.deleteDocument(id, file);
+    try {
+      await api.deleteDocument(id, file);
+    } catch (e) {
+      // No trash here (a Linux machine without one, a network share): it can only go for good, if the user says so.
+      if (!(e instanceof ApiError && e.code === 'trash_unavailable')) throw e;
+      const again = await confirm({
+        title: `Delete “${d.title}” permanently?`,
+        body: 'Its file can’t go to the trash here, so it would be deleted permanently, with its pictures. This can’t be undone.',
+        action: 'Delete permanently',
+        danger: true,
+      });
+      if (!again.ok) return;
+      await api.deleteDocument(id, file, true);
+    }
     settle();
     onGone();
   });

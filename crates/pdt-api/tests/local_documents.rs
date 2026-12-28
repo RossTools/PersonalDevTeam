@@ -621,3 +621,29 @@ async fn a_doc_past_two_megabytes_saves() {
     let saved = std::fs::read_to_string(d["providerRef"].as_str().unwrap()).unwrap();
     assert!(saved.len() > 3 * 1024 * 1024, "{}", saved.len());
 }
+
+/// PDT-1025: where the trash can't take a file, Delete document is a 409 `trash_unavailable` that keeps the document,
+/// and `permanent` then deletes the file for good.
+#[tokio::test]
+async fn a_delete_where_there_is_no_trash_is_a_conflict_and_permanent_deletes_for_good() {
+    let env = setup().await;
+    env.state.local.set_trash(std::sync::Arc::new(|_: &[std::path::PathBuf]| Err(std::io::Error::other("no trash"))));
+    let d = create(&env, json!({"title": "Scratch", "kind": "doc", "markdown": "Hi.", "by": "user"})).await;
+    let id = d["id"].as_str().unwrap();
+    let (_, d) = call(&env.app, "GET", &format!("/api/documents/{id}"), None).await;
+    let path = std::path::PathBuf::from(d["providerRef"].as_str().unwrap());
+    assert!(path.is_file(), "{d}");
+
+    let (s, e) = call(&env.app, "DELETE", &format!("/api/documents/{id}?file=true"), None).await;
+    assert_eq!((s, &e["code"]), (StatusCode::CONFLICT, &json!("trash_unavailable")), "{e}");
+    assert!(path.is_file(), "the file stays");
+    let (s, _) = call(&env.app, "GET", &format!("/api/documents/{id}"), None).await;
+    assert_eq!(s, StatusCode::OK, "and PDT keeps the document");
+
+    let (s, _) = call(&env.app, "DELETE", &format!("/api/documents/{id}?file=true&permanent=true"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!path.exists());
+    let (s, _) = call(&env.app, "GET", &format!("/api/documents/{id}"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    drop(env);
+}

@@ -396,10 +396,14 @@ pub(crate) struct DeleteQuery {
     /// Delete the file where it is kept too; otherwise PDT only forgets it.
     #[serde(default)]
     file: bool,
+    /// With `file`, delete it for good rather than move it to the trash: what the dialog offers after
+    /// `trash_unavailable` (PDT-1025).
+    #[serde(default)]
+    permanent: bool,
 }
 
-/// `DELETE /api/documents/{id}[?file=true]`: forgets the document (and its links); with `file`, deletes it where it
-/// is kept too.
+/// `DELETE /api/documents/{id}[?file=true[&permanent=true]]`: forgets the document (and its links); with `file`,
+/// deletes it where it is kept too (to the trash, or with `permanent` for good).
 pub(crate) async fn remove(
     State(st): State<AppState>,
     ApiPath(id): ApiPath<String>,
@@ -414,7 +418,9 @@ pub(crate) async fn remove(
                 format!("{} can't delete documents; remove it from PDT only", p.label()),
             ));
         }
-        match p.delete(&d.provider_ref).await {
+        let deleted =
+            if q.permanent { p.delete_permanently(&d.provider_ref).await } else { p.delete(&d.provider_ref).await };
+        match deleted {
             Ok(()) | Err(ProviderError::NotFound) => {}
             Err(e) => return Err(e.into()),
         }
