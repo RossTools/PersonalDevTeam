@@ -396,8 +396,8 @@ flags (`--eval=…`). This covers programs that run their args as code or a comm
 a script), `ssh`, `make`, `watch`, `parallel`, `npx -c`, `Rscript -e`, `julia -e`, `tsx -e`. Its **input** can't use
 them either when it reads its code from stdin, with no script file or code in its args (`sh`, `bash -s`, `python -`,
 `sh /dev/stdin`, `ssh host` with no command), or when `xargs` hands stdin to a shell or interpreter. A program that
-starts another (`env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `find -exec`, `npx`, `uvx`, and `pnpm`, `yarn`
-or `npm` `exec` and `dlx`, `uv run`, `pipx run`, `go run`) can't take them before the program it starts, where text
+starts another (`env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `find -exec`, `npx`, `uvx`, `pnpm` or `yarn`
+`exec` and `dlx`, `npm exec`, `uv run`, `pipx run`, `go run`) can't take them before the program it starts, where text
 could become an option or pick the program, nor can a package runner's subcommand (`yarn {{trigger.title}}`). Nor
 can the value of a flag that makes a program run a command, read settings or take a script: `git -c` (and `-C`, `--git-dir`, `--upload-pack`, `rebase -x`,
 `grep -O`, `send-email --to-cmd`), `rsync -e`, `tar --to-command` (and `-I`), `scp -o`, `curl -K`,

@@ -444,7 +444,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `pwsh -Command -`, `ssh host`, `awk -f -`, or `xargs` starting an interpreter). `ssh`, `make`, `watch` and
   `parallel` refuse them in every arg, `awk` unless `-f` names a script. A wrapper (`env`, `timeout`, `nice`,
   `xargs`, `sudo`, `find -exec`, `npx`, and a package runner after its subcommand: `pnpm dlx`, `uv run`, `go run`,
-  `runner_starts`) refuses them in the args before the program it starts, and a runner in its subcommand. They go through `env`. The
+  `runner_starts`) refuses them in the args before the program it starts, and a runner in its subcommand; a runner's flag
+  without `=` that isn't known to take no value (`runner_flag_alone`) may take the next arg, so that arg isn't the program. They go through `env`. The
   value of a flag that runs a command, reads settings or picks the folder they come from (`command_value_flags`:
   `git -c`, `git -C`, `--git-dir`, `grep -O`, `send-email --to-cmd`, `wget --use-askpass`, `go -exec`, `rsync -e`,
   `tar --to-command`, `scp -o`, `curl -K`, `sed -e`, separate, joined or ending a cluster) refuses them too, as does

@@ -376,10 +376,114 @@ fn runner_starts(runner: &str) -> &'static [&'static str] {
     }
 }
 
+/// A package runner (or one of its subcommands: `pnpm dlx`) that starts the program its args name.
+fn is_runner(wrapper: &str) -> bool {
+    let first = wrapper.split(' ').next().unwrap_or_default();
+    matches!(first, "npx" | "pnpx" | "bunx" | "uvx") || !runner_starts(first).is_empty()
+}
+
+/// A package runner's flag that takes no value (`npx --yes`, `go run -race`). Runners take far more flags with a value
+/// than could be listed (npm and pnpm any config key as `--key value`), so any other flag written without `=` may take
+/// the next arg, and that arg isn't the program or subcommand.
+fn runner_flag_alone(wrapper: &str, arg: &str) -> bool {
+    let first = wrapper.split(' ').next().unwrap_or_default();
+    if arg == "--" || arg.contains('=') {
+        return true;
+    }
+    // npm's and pnpm's `--no-<key>` sets a config key to false.
+    if matches!(first, "npm" | "npx" | "pnpm" | "pnpx") && arg.starts_with("--no-") {
+        return true;
+    }
+    let flags: &[&str] = match first {
+        "npm" | "npx" => &[
+            "-y",
+            "--yes",
+            "--no",
+            "-q",
+            "--quiet",
+            "-s",
+            "--silent",
+            "--offline",
+            "--prefer-offline",
+            "--prefer-online",
+            "--ignore-existing",
+            "--workspaces",
+            "-ws",
+            "--include-workspace-root",
+            "--if-present",
+            "--foreground-scripts",
+        ],
+        "pnpm" | "pnpx" => &[
+            "-r",
+            "--recursive",
+            "-w",
+            "--workspace-root",
+            "-c",
+            "--shell-mode",
+            "--parallel",
+            "-s",
+            "--silent",
+            "--if-present",
+            "--stream",
+            "--offline",
+            "--prefer-offline",
+            "--aggregate-output",
+        ],
+        "yarn" => &["-A", "--all", "-R", "--recursive", "-q", "--quiet", "-T", "--top-level", "--silent"],
+        "bun" | "bunx" => &["-b", "--bun", "--silent", "--watch", "--hot", "--smol", "--no-install", "--if-present"],
+        "uv" | "uvx" => &[
+            "-q",
+            "--quiet",
+            "-v",
+            "--verbose",
+            "-n",
+            "--no-cache",
+            "--offline",
+            "--isolated",
+            "--frozen",
+            "--locked",
+            "--no-sync",
+            "--no-project",
+            "--no-dev",
+            "--no-config",
+            "--all-extras",
+            "--all-packages",
+            "--active",
+            "--refresh",
+            "-s",
+            "--script",
+            "--exact",
+            "--preview",
+            "--native-tls",
+        ],
+        "pipx" => &["-v", "--verbose", "-q", "--quiet", "--no-cache", "--pypackages", "--system-site-packages"],
+        // Go's flags take one dash or two.
+        "go" => {
+            let a = if arg.starts_with("--") { &arg[1..] } else { arg };
+            return [
+                "-a",
+                "-n",
+                "-x",
+                "-v",
+                "-race",
+                "-msan",
+                "-asan",
+                "-cover",
+                "-trimpath",
+                "-work",
+                "-linkshared",
+                "-modcacherw",
+            ]
+            .contains(&a);
+        }
+        _ => &[],
+    };
+    flags.contains(&arg)
+}
+
 /// A wrapper's flag that takes the next arg as its value (`timeout -s KILL`, `nice -n 5`).
 fn wrapper_value_flag(wrapper: &str, arg: &str) -> bool {
-    // A runner's subcommand (`pnpm dlx`) takes its runner's.
-    let flags: &[&str] = match wrapper.split(' ').next().unwrap_or_default() {
+    let flags: &[&str] = match wrapper {
         "env" => &["-u", "--unset", "-C", "--chdir", "-P"],
         "timeout" => &["-s", "--signal", "-k", "--kill-after"],
         "nice" => &["-n", "--adjustment"],
@@ -409,42 +513,6 @@ fn wrapper_value_flag(wrapper: &str, arg: &str) -> bool {
         "caffeinate" => &["-t", "-w"],
         "flock" => &["-w", "--timeout", "-E", "--conflict-exit-code"],
         "chroot" => &["--userspec", "--groups"],
-        "npm" | "npx" => &["-p", "--package", "-c", "--call", "-w", "--workspace", "--prefix"],
-        "pnpm" | "pnpx" => &["-F", "--filter", "-C", "--dir", "--package"],
-        "yarn" | "bun" | "bunx" => &["--cwd", "-p", "--package"],
-        "uv" | "uvx" => &[
-            "--from",
-            "--with",
-            "--with-editable",
-            "--with-requirements",
-            "-w",
-            "--python",
-            "-p",
-            "--directory",
-            "--project",
-            "--package",
-            "--env-file",
-            "--index",
-            "--index-url",
-            "--extra",
-            "--group",
-        ],
-        "pipx" => &["--spec", "--python", "--pip-args", "--index-url"],
-        "go" => &[
-            "-C",
-            "-exec",
-            "-toolexec",
-            "-tags",
-            "-ldflags",
-            "-gcflags",
-            "-asmflags",
-            "-mod",
-            "-modfile",
-            "-o",
-            "-p",
-            "-overlay",
-            "-pgo",
-        ],
         _ => &[],
     };
     flags.contains(&arg)
@@ -476,11 +544,8 @@ fn wrapper_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
             if std::mem::take(&mut value_next) {
                 continue;
             }
-            if wrapper_value_flag(&rn, t) {
-                value_next = true;
-                continue;
-            }
             if t.starts_with('-') {
+                value_next = !runner_flag_alone(&rn, t);
                 continue;
             }
             // Its subcommand: one that starts a program, another runner (`uv tool`), or one that ends the check.
@@ -504,6 +569,10 @@ fn wrapper_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
         }
         if wrapper_value_flag(&w, t) {
             value_next = true;
+            continue;
+        }
+        if is_runner(&w) && t.starts_with('-') {
+            value_next = !runner_flag_alone(&w, t);
             continue;
         }
         // Options, `NAME=value`, and durations, priorities and CPU masks (`10s`, `-5`, `0x3`).
@@ -1275,6 +1344,16 @@ mod tests {
             ("go", vec!["-C", "dir", "run", "-tags", "x", r]),
             ("env", vec!["pnpm", "dlx", r]),
             ("timeout", vec!["10", "npx", r]),
+            // A flag with a value that isn't listed: the value isn't the program or subcommand.
+            ("npm", vec!["exec", "--registry", "https://r", r]),
+            ("npm", vec!["--registry", "x", "exec", r]),
+            ("npx", vec!["--cache", "/tmp", r]),
+            ("go", vec!["run", "-buildmode", "default", r]),
+            ("go", vec!["run", "--buildmode", "default", r]),
+            ("uv", vec!["run", "--extra-index-url", "u", r]),
+            ("pnpm", vec!["--reporter", "silent", "dlx", r]),
+            ("pnpm", vec!["--reporter", "dlx", "exec", r]),
+            ("yarn", vec!["--mode", "x", r]),
         ] {
             assert!(wrapper_arg_ref(&cfg(program, &args)).is_some(), "{program} {args:?}");
         }
@@ -1287,6 +1366,15 @@ mod tests {
             ("go", vec!["run", ".", r]),
             ("go", vec!["test", "./...", "-run", r]),
             ("env", vec!["pnpm", "dlx", "prettier", r]),
+            // Flags that take no value, or have it joined on.
+            ("npx", vec!["--yes", "eslint", r]),
+            ("npm", vec!["exec", "--no-update-notifier", "eslint", r]),
+            ("npm", vec!["exec", "--registry=https://r", "eslint", r]),
+            ("npx", vec!["--", "eslint", r]),
+            ("pnpm", vec!["-r", "exec", "eslint", r]),
+            ("go", vec!["run", "-race", ".", r]),
+            ("go", vec!["run", "-buildmode=default", ".", r]),
+            ("uv", vec!["run", "--frozen", "pytest", r]),
         ] {
             assert!(wrapper_arg_ref(&cfg(program, &args)).is_none(), "{program} {args:?}");
         }
