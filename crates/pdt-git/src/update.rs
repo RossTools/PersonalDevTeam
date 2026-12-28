@@ -251,6 +251,11 @@ mod tests {
         assert!(!merge_in_progress(&wt));
         assert_eq!(git(&wt, &["rev-parse", "HEAD"]), head);
         assert_eq!(std::fs::read_to_string(wt.join("a.txt")).unwrap(), "branch\n");
+        // No lock or merge file left behind (PDT-997): the next git that writes the index works.
+        let git_dir = std::path::PathBuf::from(git(&wt, &["rev-parse", "--path-format=absolute", "--git-dir"]));
+        assert!(!git_dir.join("index.lock").exists());
+        assert_eq!(git(&wt, &["status", "--porcelain"]), "");
+        git(&wt, &["add", "-A"]);
     }
 
     #[test]

@@ -333,7 +333,8 @@ fn merge_tree(repo: &Path, base: &str, branch: &str) -> Result<(String, Vec<Stri
     // The repository's own merge drivers run once the user approves them (PDT-935), and are stopped when they hang.
     let guarded = crate::repo_commands::guard(&mut cmd, repo, &args);
     cmd.args(crate::PDT_GIT_CONFIG).arg("-C").arg(repo).args(&guarded);
-    let Some(out) = wait_bounded(&mut cmd, MERGE_PREVIEW_TIMEOUT)? else {
+    // It writes objects only, under no lock: nothing to clean up after a timeout.
+    let Some(out) = wait_bounded(&mut cmd, MERGE_PREVIEW_TIMEOUT, None)? else {
         return Err(timed_out(&args, MERGE_PREVIEW_TIMEOUT, HANGING_MERGE));
     };
     let code = out.status.code();

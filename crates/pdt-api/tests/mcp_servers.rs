@@ -252,6 +252,9 @@ struct Fake {
     authorize_at: Option<String>,
     /// The bearer tokens the MCP endpoint saw.
     seen: Vec<String>,
+    /// Where `/register` and `/token` answer a 307 to, if anywhere (an open redirect on the service).
+    register_to: Option<String>,
+    token_to: Option<String>,
 }
 
 type Shared = Arc<Mutex<Fake>>;
@@ -274,10 +277,14 @@ async fn as_meta(State(f): State<Shared>) -> axum::Json<Value> {
         "code_challenge_methods_supported": ["S256"]}))
 }
 
-async fn register(State(f): State<Shared>, axum::Json(b): axum::Json<Value>) -> (StatusCode, axum::Json<Value>) {
+async fn register(State(f): State<Shared>, axum::Json(b): axum::Json<Value>) -> Response {
+    if let Some(to) = f.lock().unwrap().register_to.clone() {
+        return Redirect::temporary(&to).into_response();
+    }
     assert_eq!(b["token_endpoint_auth_method"], "none");
     f.lock().unwrap().registered += 1;
     (StatusCode::CREATED, axum::Json(json!({"client_id": "client-1", "redirect_uris": b["redirect_uris"]})))
+        .into_response()
 }
 
 async fn authorize(State(f): State<Shared>, Query(q): Query<HashMap<String, String>>) -> Redirect {
@@ -293,6 +300,9 @@ async fn token(State(f): State<Shared>, Form(q): Form<HashMap<String, String>>) 
     use base64::Engine;
     use sha2::{Digest, Sha256};
     let mut f = f.lock().unwrap();
+    if let Some(to) = &f.token_to {
+        return Redirect::temporary(to).into_response();
+    }
     match q["grant_type"].as_str() {
         "authorization_code" => {
             let want = f.challenge.clone().unwrap();
@@ -492,6 +502,60 @@ async fn a_sign_in_address_that_isnt_https_is_refused_before_the_browser_goes_th
         assert!(v.get("url").is_none(), "{v}");
     }
     assert_eq!(f.lock().unwrap().registered, 0, "PDT didn't register with it");
+}
+
+/// PDT-989: a 307 from the registration or token address doesn't post PDT's form (code verifier, refresh token) on
+/// to wherever it points.
+#[tokio::test]
+async fn sign_in_requests_follow_no_redirect() {
+    let env = setup().await;
+    let f = fake_service().await;
+    let base = f.lock().unwrap().base.clone();
+    // Another host that keeps every body it is sent.
+    let caught = Arc::new(Mutex::new(Vec::<String>::new()));
+    let kept = caught.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let catch = format!("http://{}/catch", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/catch",
+        axum::routing::any(move |body: String| async move {
+            kept.lock().unwrap().push(body);
+            "caught"
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let id = server(&env, "Slack", &format!("{base}/mcp"), json!({"transport": "http", "oauth": {}})).await;
+    let sign_in = || async {
+        let (s, start) = call(&env.app, "POST", &format!("/api/mcp-servers/{id}/sign-in"), None).await;
+        if s != StatusCode::OK {
+            return Err(start);
+        }
+        let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).build().unwrap();
+        let r = client.get(start["url"].as_str().unwrap()).send().await.unwrap();
+        let back = r.headers()["location"].to_str().unwrap().to_string();
+        let path = format!("/api/{}", back.split_once("/api/").unwrap().1);
+        let (_, _, page) = common::call_raw(&env.app, "GET", &path, vec![]).await;
+        Ok(String::from_utf8(page).unwrap())
+    };
+
+    f.lock().unwrap().register_to = Some(catch.clone());
+    let v = sign_in().await.unwrap_err();
+    assert!(v["message"].as_str().unwrap().contains("307"), "{v}");
+    f.lock().unwrap().register_to = None;
+
+    f.lock().unwrap().token_to = Some(catch.clone());
+    let page = sign_in().await.unwrap();
+    assert!(page.contains("refused the sign-in (307"), "{page}");
+    assert_eq!(view(&env, &id).await["oauth"]["signedIn"], false);
+
+    // Signed in, then the refresh is redirected: refused, so PDT stops sending the refresh token.
+    f.lock().unwrap().token_to = None;
+    assert!(sign_in().await.unwrap().contains("signed in to Slack"));
+    f.lock().unwrap().token_to = Some(catch.clone());
+    let _ = call(&env.app, "POST", &format!("/api/mcp-servers/{id}/test"), None).await;
+    let problem = view(&env, &id).await["oauth"]["problem"].as_str().unwrap_or_default().to_string();
+    assert!(problem.contains("redirects elsewhere"), "{problem}");
+    assert!(caught.lock().unwrap().is_empty(), "the other host got nothing: {:?}", caught.lock().unwrap());
 }
 
 /// A keychain that won't delete (locked, or a refused prompt).

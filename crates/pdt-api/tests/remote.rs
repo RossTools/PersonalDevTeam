@@ -243,15 +243,14 @@ async fn a_slow_apply_does_not_hold_up_other_settings() {
     let fake = Arc::new(RecordingTailscale::new(Ok(ts(true))));
     let (app, state) = setup(tmp.path(), fake.clone()).await;
     assert_eq!(call(&app, "PUT", "/api/host/settings", Some(on())).await.0, StatusCode::OK);
-    fake.set_delay(Duration::from_secs(5));
+    let hold = fake.hold();
     let st = state.clone();
     let apply = tokio::spawn(async move { apply_remote_access(&st).await });
     common::wait::wait_until("the apply's `tailscale status`", async || fake.status_calls() == 2).await;
-    let started = Instant::now();
     let (s, _) = call(&app, "PUT", "/api/host/settings", Some(json!({"updatePolicy": "manual"}))).await;
     assert_eq!(s, StatusCode::OK);
-    assert!(started.elapsed() < Duration::from_secs(3), "{:?}", started.elapsed());
     assert!(!apply.is_finished(), "the apply was still running tailscale");
+    hold.release();
     assert!(apply.await.unwrap().active);
 }
 

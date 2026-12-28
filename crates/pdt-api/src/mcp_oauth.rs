@@ -218,7 +218,7 @@ async fn token_request(endpoint: &str, form: &[(&str, String)]) -> Result<TokenR
         return Err(TokenError::Refused(format!("the token address ({endpoint}) isn't https: sign in again")));
     }
     let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let r = crate::workflow::nodes::http::client()
+    let r = crate::workflow::nodes::http::unredirected_client()
         .post(endpoint)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .header("Accept", "application/json")
@@ -228,6 +228,10 @@ async fn token_request(endpoint: &str, form: &[(&str, String)]) -> Result<TokenR
         .await
         .map_err(|e| TokenError::Unreachable(crate::workflow::nodes::http::send_error(e)))?;
     let status = r.status();
+    if status.is_redirection() {
+        // Followed, it would post the form (the refresh token) again to wherever it points.
+        return Err(TokenError::Refused(format!("the token address redirects elsewhere ({status}): sign in again")));
+    }
     let body: Value = r.json().await.unwrap_or(Value::Null);
     if status.is_client_error() {
         let why = body["error_description"].as_str().or(body["error"].as_str()).unwrap_or("refused").to_string();
@@ -314,10 +318,13 @@ async fn register(a: &AuthServer, redirect_uri: &str) -> Result<(String, Option<
         "response_types": ["code"],
         "token_endpoint_auth_method": "none",
     });
-    let r =
-        crate::workflow::nodes::http::client().post(endpoint).json(&body).timeout(TIMEOUT).send().await.map_err(
-            |e| format!("registering with the service failed: {}", crate::workflow::nodes::http::send_error(e)),
-        )?;
+    let r = crate::workflow::nodes::http::unredirected_client()
+        .post(endpoint)
+        .json(&body)
+        .timeout(TIMEOUT)
+        .send()
+        .await
+        .map_err(|e| format!("registering with the service failed: {}", crate::workflow::nodes::http::send_error(e)))?;
     let status = r.status();
     let v: Value = r.json().await.unwrap_or(Value::Null);
     let id = v["client_id"].as_str().filter(|_| status.is_success()).ok_or_else(|| {
@@ -523,7 +530,7 @@ pub(crate) async fn callback(State(st): State<AppState>, ApiQuery(q): ApiQuery<C
         return page(false, "The service's token address isn't https. Sign in again from Settings → MCP servers.");
     }
     let pairs: Vec<(&str, &str)> = form.iter().map(|(k, v)| (*k, v.as_str())).collect();
-    let r = crate::workflow::nodes::http::client()
+    let r = crate::workflow::nodes::http::unredirected_client()
         .post(&p.token_endpoint)
         .header("Content-Type", "application/x-www-form-urlencoded")
         .header("Accept", "application/json")

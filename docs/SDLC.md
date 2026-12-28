@@ -94,7 +94,9 @@ The board no longer jumps back to the top when a ticket moves.
 - `kind` is `added`, `changed`, `fixed`, `breaking` or `internal` (left out of the release notes: refactors,
   tooling). The text is one or two sentences (or a short list) on what changed for the user, with no tickets, crates
   or file names unless the user sees them.
-- `scripts/changelog.sh check` checks the fragments. CI's `changelog` job fails a PR without one unless it has the
+- `scripts/changelog.sh check` checks the fragments: besides the name and front matter, it refuses a ticket key
+  (outside backticks; advisory ids are fine) or a `crates/` path in a fragment users read, and warns about a sentence
+  over 45 words. CI's `changelog` job fails a PR without one unless it has the
   `no-changelog` label (for PRs that only change docs, CI or tests; adding it re-runs CI) or has `[no-changelog]`
   on a line of its own in its description (outside HTML comments; mentioning it in a sentence, as the PR template
   does, doesn't count). The description is read when a push or a label starts the run, so after writing it there, push

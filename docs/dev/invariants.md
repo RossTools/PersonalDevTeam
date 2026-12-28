@@ -389,7 +389,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   fast-forwards of a checkout, and merging the base into a worktree (`update.rs`, aborted on a timeout), run hooks,
   merge drivers and signing (`MERGE_TIMEOUT`; `merge-tree` in previews, `MERGE_PREVIEW_TIMEOUT`), and fetches and pushes run ssh and credential helpers (their caller's timeout, never
   prompting, `GCM_INTERACTIVE=never` and `credential.interactive=never` as a clone). Each runs in its own process group,
-  killed with it at the deadline. Its output is read on threads into a channel and waited for at most a second once git
+  stopped with it at the deadline: SIGTERM first, so git removes its own lock files, and SIGKILL two seconds later
+  (Windows: the tree killed at once). Then `remove_left_behind` deletes the `.merge_file_*` temporaries made since
+  the command started (git leaves them even on SIGTERM) and, only when git had to be killed, the locks it could have
+  held made since then: the top-level `*.lock` files in its own git folder, `packed-refs.lock` and `refs/**/*.lock`.
+  A leftover `index.lock` fails every later git in that checkout. It never sweeps the common git folder's top level
+  from a linked worktree: the main checkout's `index.lock` and `config.lock` there may belong to a git running now.
+  Its output is read on threads into a channel and waited for at most a second once git
   exits: a hook's background process (a dev server) holding the pipes open never holds up the answer.
 - **Worktrees of one repository are made and removed at once, not one at a time**, so a slow hook holds up no other
   Start. git processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails
@@ -413,9 +419,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **A request that carries a key uses `http::keyed_client`**, which follows a redirect only to the same origin (or the
   same host moving to https). reqwest drops `Authorization` and `Cookie` on a cross-host redirect but keeps custom
   headers (`X-Api-Key`). The `http.request` node uses it with a connection's secret, any header or a secret its written
-  config names anywhere (URL, query, body), `call_json_with` with auth or headers, an MCP server with headers; a
-  redirect it refuses is the 3xx answer itself. Neither `client` nor `keyed_client` sends a `Referer` (it would carry
-  the first URL, query and all, to the next host).
+  config names anywhere (URL, query, body), `call_json_with` with auth or headers, and every HTTP MCP server (its
+  headers, or a tool call's arguments, can carry a secret); a redirect it refuses is the 3xx answer itself. Neither
+  `client` nor `keyed_client` sends a `Referer` (it would carry the first URL, query and all, to the next host).
+- **OAuth token and registration requests use `http::unredirected_client`** (MCP sign-in's code exchange, refresh and
+  registration): a 307/308 would post the form (code verifier, client secret, refresh token) again to wherever it
+  points, so any 3xx is the answer, and a redirected refresh counts as refused. The forges' `ReqwestTransport` follows
+  a 307/308 only on the same origin, for the same reason.
 - **Every HTTP client names itself with `brand::user_agent`** (the build's version) and connects within pdt-core
   `outbound::CONNECT_TIMEOUT`; downloads end within `outbound::DOWNLOAD_TIMEOUT`. Discord's bot calls keep the
   User-Agent Discord requires.

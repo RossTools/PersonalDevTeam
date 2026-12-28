@@ -6,11 +6,8 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-export const CLAIMS = {
-  watchDocuments: { path: 'user/using-pdt/documents.md', text: '## Watch a document' },
-  agentsChangeDocuments: { path: 'user/using-pdt/documents.md', text: '**Agents change documents without asking**' },
-  remoteProjects: { path: 'user/your-machine/remote-projects.md' },
-};
+// Each is `name: { path, text? }`; drop an entry and its condition once a release ships the feature.
+export const CLAIMS = {};
 
 /** The text of a file under docs/, or null. The site builds from site/, as the docs collection reads `../docs`. */
 export function readDoc(path) {
@@ -21,9 +18,9 @@ export function readDoc(path) {
   }
 }
 
-/** Whether the published docs describe the claim named `name` (a key of CLAIMS). */
-export function shipped(name, read = readDoc) {
-  const claim = CLAIMS[name];
+/** Whether the published docs describe the claim named `name` (a key of `claims`). */
+export function shipped(name, read = readDoc, claims = CLAIMS) {
+  const claim = claims[name];
   if (!claim) throw new Error(`unknown claim ${name}`);
   const text = read(claim.path);
   return text !== null && (!claim.text || text.includes(claim.text));
