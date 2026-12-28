@@ -2,6 +2,7 @@ import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { describe, expect, it, vi } from 'vitest';
+import { Field } from './Field';
 import { SegmentedControl } from './SegmentedControl';
 
 const options = [
@@ -74,5 +75,24 @@ describe('SegmentedControl', () => {
     await userEvent.tab();
     await userEvent.keyboard('{ArrowDown}');
     expect(screen.getByRole('radio', { name: 'Clone URL' })).toHaveFocus();
+  });
+
+  it('inside a Field, is named by its label and described by its hint', () => {
+    render(
+      <Field label="Who gets it" hint="Agents that start after you save.">
+        <SegmentedControl options={[...options]} value="folder" onChange={() => {}} />
+      </Field>,
+    );
+    const group = screen.getByRole('radiogroup', { name: 'Who gets it' });
+    expect(group).toHaveAccessibleDescription('Agents that start after you save.');
+  });
+
+  it('keeps its own aria-label inside a Field', () => {
+    render(
+      <Field label="Ports">
+        <SegmentedControl aria-label="Source" options={[...options]} value="folder" onChange={() => {}} />
+      </Field>,
+    );
+    expect(screen.getByRole('radiogroup', { name: 'Source' })).toBeInTheDocument();
   });
 });
