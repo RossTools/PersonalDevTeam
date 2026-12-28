@@ -99,7 +99,7 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
   const c = server?.connection;
   const config = c?.config ?? {};
   const secrets = useSecrets();
-  const { projectOptions, personaOptions } = useScopeOptions();
+  const { projectOptions, personaOptions, projects, personas, ready } = useScopeOptions();
   const [name, setName] = useState(c?.name ?? '');
   const [transport, setTransport] = useState<string>(server?.transport ?? 'stdio');
   const [command, setCommand] = useState(stringOr(config.command));
@@ -119,13 +119,18 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
   // (which can't be saved), never as All projects.
   const [choices, setChoices] = useState<AccessChoices>(() => choicesOf(server?.access ?? DEFAULT_ACCESS));
   const remote = transport !== 'stdio';
+  // Projects and personas deleted since it was saved drop out (once both lists have loaded): an Only left with
+  // nothing picked asks for a pick rather than saving as every project.
+  const ids = ready ? { projects: projects.map((p) => p.id), personas: personas.map((p) => p.id) } : null;
+  const shown = ids ? knownAccess(access, ids.projects, ids.personas) : access;
+  const removed = server && ids ? removedNote(server.access, ids.projects, ids.personas) : null;
   const save = useMutation({
     meta: { errorShown: true },
     mutationFn: () => {
       const own: Record<string, unknown> = remote
         ? { transport, headers: pairsValue(headers), oauth: useOauth ? { clientId: clientId.trim() || null, clientSecret: clientSecret || null, scopes: scopes.trim() || null } : null }
         : { transport, command: command.trim(), args: args.split('\n').map((a) => a.trim()).filter(Boolean), cwd: cwd.trim() || null, env: pairsValue(env) };
-      const next = { ...config, ...own, agents: access };
+      const next = { ...config, ...own, agents: shown };
       const body = { name: name.trim(), kind: 'mcp', url: remote ? url.trim() : '', config: next };
       return c ? api.updateConnection(c.id, body) : api.createConnection(body);
     },
@@ -136,7 +141,7 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
     },
   });
   const secretNames = (secrets.data ?? []).map((s) => s.name);
-  const problem = accessProblem(access, choices);
+  const problem = accessProblem(shown, choices);
   const ok = name.trim() !== '' && !problem && (remote ? /^https?:\/\/\S+$/.test(url.trim()) : command.trim() !== '');
   const set = (p: Partial<AgentAccess>) => setAccess((a) => ({ ...a, ...p }));
   return (
@@ -195,7 +200,8 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
             )}
           </>
         )}
-        <Access access={access} set={set} choices={choices} setChoices={setChoices} projectOptions={projectOptions} personaOptions={personaOptions} />
+        {removed && <Alert tone="info">{removed}</Alert>}
+        <Access access={shown} set={set} choices={choices} setChoices={setChoices} projectOptions={projectOptions} personaOptions={personaOptions} />
         {problem && <Alert tone="error">{problem}</Alert>}
         {save.error && <Alert tone="error">{save.error.message}</Alert>}
       </div>
@@ -228,6 +234,23 @@ export function oneProjectRule(a: AgentAccess): AgentAccess {
   return { ...a, projects: a.projects.filter((p) => !a.offIn.includes(p)), offIn: [] };
 }
 
+/** The access without the ids of projects and personas that no longer exist. */
+export function knownAccess(a: AgentAccess, projects: string[], personas: string[]): AgentAccess {
+  const known = (ids: string[], live: string[]) => ids.filter((id) => live.includes(id));
+  return { ...a, projects: known(a.projects, projects), offIn: known(a.offIn, projects), personas: known(a.personas, personas) };
+}
+
+/** What `knownAccess` took out of a saved server's access, in a sentence; null when nothing. */
+export function removedNote(a: AgentAccess, projects: string[], personas: string[]): string | null {
+  const gone = (ids: string[], live: string[]) => new Set(ids.filter((id) => !live.includes(id))).size;
+  const counts = [
+    [gone([...a.projects, ...a.offIn], projects), 'deleted project'],
+    [gone(a.personas, personas), 'deleted persona'],
+  ] as const;
+  const parts = counts.filter(([n]) => n > 0).map(([n, what]) => plural(n, what));
+  return parts.length ? `${parts.join(' and ')} removed from its access.`.replace(/^./, (c) => c.toUpperCase()) : null;
+}
+
 /** What keeps the access from saving: an "Only" with nothing picked would mean everyone. */
 export function accessProblem(a: AgentAccess, c: AccessChoices): string | null {
   if (!a.enabled) return null;
@@ -238,14 +261,15 @@ export function accessProblem(a: AgentAccess, c: AccessChoices): string | null {
 }
 
 /** The access settings in a line: who, where, and what its tools do ("Every agent · all projects · Ask"). */
-export function accessSummary(a: AgentAccess): string {
+export function accessSummary(a: AgentAccess, where?: Where): string {
   const who = whoOf(a) === 'every' ? 'Every agent' : whoOf(a) === 'workflows' ? 'Workflows only'
     : [a.pm && 'the PM', a.tickets && 'ticket agents', a.user && 'your sessions'].filter(Boolean).join(', ') || 'No agents';
-  const where = a.projects.length ? `only ${plural(a.projects.length, 'project')}`
+  const projects = a.projects.length ? `only ${plural(a.projects.length, 'project')}`
+    : where === 'only' ? 'no project picked'
     : a.offIn.length ? `all projects but ${plural(a.offIn.length, 'project')}` : 'all projects';
   const personas = a.personas.length ? [plural(a.personas.length, 'persona')] : [];
   const tools = MODES.find((m) => m.value === a.tools.default)?.label ?? a.tools.default;
-  const parts = [capitalize(who), ...(a.enabled ? [where, ...personas] : []), tools];
+  const parts = [capitalize(who), ...(a.enabled ? [projects, ...personas] : []), tools];
   return parts.join(' · ');
 }
 
@@ -277,7 +301,7 @@ function Access({ access, set, choices, setChoices, projectOptions, personaOptio
   };
   const nested = 'ml-3 border-l border-border pl-3';
   return (
-    <Disclosure variant="card" title="Access" summary={accessSummary(access)} panelClassName="flex flex-col gap-3">
+    <Disclosure variant="card" title="Access" summary={accessSummary(access, where)} panelClassName="flex flex-col gap-3">
       <div className="flex flex-col gap-1.5">
         <Field label="Who gets it">
           <SegmentedControl
@@ -379,11 +403,12 @@ function Probe({ server, probe }: { server: McpServerView; probe: McpProbe }) {
   );
 }
 
-/** Who gets a server, in a line. */
-export function audience(a: AgentAccess): string {
+/** Who gets a server, in a line. With `projects` (the ones that exist), an Only list's deleted projects don't count. */
+export function audience(a: AgentAccess, projects?: string[]): string {
   if (!a.enabled) return 'Workflows only';
   const who = [a.pm && 'the PM', a.tickets && 'ticket agents', a.user && 'your sessions'].filter(Boolean);
-  const where = a.projects.length ? ` in ${plural(a.projects.length, 'project')}` : '';
+  const only = projects ? a.projects.filter((p) => projects.includes(p)).length : a.projects.length;
+  const where = !a.projects.length ? '' : only ? ` in ${plural(only, 'project')}` : ' in no project';
   return who.length ? `For ${who.join(', ')}${where}` : 'No agents';
 }
 
@@ -433,7 +458,7 @@ function SignIn({ server }: { server: McpServerView }) {
   );
 }
 
-function Row({ server, onEdit, onDelete }: { server: McpServerView; onEdit: () => void; onDelete: () => void }) {
+function Row({ server, projects, onEdit, onDelete }: { server: McpServerView; projects?: string[]; onEdit: () => void; onDelete: () => void }) {
   const [probe, setProbe] = useState<McpProbe | null>(null);
   const qc = useQueryClient();
   const test = useMutation({
@@ -447,7 +472,7 @@ function Row({ server, onEdit, onDelete }: { server: McpServerView; onEdit: () =
       <span className="min-w-0 truncate text-sm font-medium">{server.connection.name}</span>
       <code className="text-xs text-muted-foreground">{server.agentName}</code>
       <Badge>{kind}</Badge>
-      <span className="min-w-0 truncate text-xs text-muted-foreground">{audience(server.access)}</span>
+      <span className="min-w-0 truncate text-xs text-muted-foreground">{audience(server.access, projects)}</span>
       <span className="flex-1" />
       <Button size="sm" variant="secondary" pending={test.isPending} onClick={() => test.mutate()}>Test</Button>
       <Button size="sm" variant="secondary" onClick={onEdit}>Edit</Button>
@@ -462,6 +487,8 @@ function Row({ server, onEdit, onDelete }: { server: McpServerView; onEdit: () =
 export function McpServersPage() {
   const qc = useQueryClient();
   const list = useQuery({ queryKey: mcpServersKey, queryFn: api.mcpServers });
+  const scope = useScopeOptions();
+  const projectIds = scope.ready ? scope.projects.map((p) => p.id) : undefined;
   const [editing, setEditing] = useState<{ server?: McpServerView } | null>(null);
   const remove = useConfirmDelete({
     remove: (s: McpServerView) => api.deleteConnection(s.connection.id),
@@ -495,7 +522,7 @@ export function McpServersPage() {
             actions={<Button size="sm" onClick={() => setEditing({})}>Add server</Button>}
           >
             {servers.length
-              ? servers.map((s) => <Row key={s.connection.id} server={s} onEdit={() => setEditing({ server: s })} onDelete={() => void remove.ask(s)} />)
+              ? servers.map((s) => <Row key={s.connection.id} server={s} projects={projectIds} onEdit={() => setEditing({ server: s })} onDelete={() => void remove.ask(s)} />)
               : <EmptyState size="inline">None yet.</EmptyState>}
           </Section>
           <Section label="Agents' own MCP servers" description="The MCP servers you added to each agent yourself keep loading beside these, unless you turn this on.">

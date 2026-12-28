@@ -103,6 +103,10 @@ impl Store {
         store.backfill_project_keys().await?;
         store.backfill_permission_modes().await?;
         store.backfill_enabled_integrations().await?;
+        // Projects and personas deleted before deleting them pruned MCP servers' access.
+        let mut tx = store.write_tx().await?;
+        workflows::prune_mcp_access(&mut tx).await?;
+        tx.commit().await?;
         store.release_gone_sessions().await?;
         Ok(store)
     }
@@ -265,9 +269,12 @@ impl Store {
     }
 
     /// Removes a project and everything recorded about it (worktrees, sessions, runs, its workspace and tabs).
-    /// Files on disk are not touched.
+    /// Files on disk are not touched. MCP servers' access forgets it in the same transaction.
     pub async fn delete_project(&self, id: &str) -> Result<bool, StoreError> {
-        let r = sqlx::query("DELETE FROM projects WHERE id = ?").bind(id).execute(&self.pool).await?;
+        let mut tx = self.write_tx().await?;
+        let r = sqlx::query("DELETE FROM projects WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        workflows::prune_mcp_access(&mut tx).await?;
+        tx.commit().await?;
         Ok(r.rows_affected() > 0)
     }
 }

@@ -21,8 +21,10 @@ server once, sign in once, and decide which tools agents may use without asking.
    - **Who gets it**: **Every agent**, **Workflows only**, or **Choose…** to pick from **The PM**, **Ticket and
      workflow agents** and **Sessions you start**.
    - **Projects**: **All projects**, **Only** the projects you tick, or **All except** the ones you tick. The PM works
-     across projects, so **Only** doesn't keep it out.
-   - **Personas**: **Any persona**, or **Only** the personas whose ticket and workflow agents you tick.
+     across projects, so **Only** doesn't keep it out. A project you delete drops out of these lists; if it was the
+     only one under **Only**, the server reaches no project until you pick another.
+   - **Personas**: **Any persona**, or **Only** the personas whose ticket and workflow agents you tick. Deleted
+     personas drop out the same way.
    - **Its tools**: what they do by default, **Allow**, **Ask** or **Block**.
 5. **Save**.
 
