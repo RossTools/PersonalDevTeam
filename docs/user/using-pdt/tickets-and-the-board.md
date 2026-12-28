@@ -170,7 +170,7 @@ who watches. A workflow run has the same eye, on its page under the workflow's *
 - **Search tickets** matches titles and descriptions; type a key (`ABC-12`) to jump to that ticket.
 - Filter by **Stage**, **Priority**, **Label**, **Blocked** and **Overlap**. The backlog starts on **Draft** and
   **Ready**; under the stages, **All open** adds **To do** and **In progress**, **Show closed** shows every stage, and
-  **Backlog** goes back to Draft and Ready.
+  **Backlog (Draft, Ready)** goes back to those two.
 - **Group** by stage, priority or label; **Sort** by rank, priority, updated or created.
 - When the row is narrow, or a ticket is open beside the list, everything after **Stage** folds into **Filters**,
   which shows how many of its filters are on. Using the filters leaves the open ticket open.

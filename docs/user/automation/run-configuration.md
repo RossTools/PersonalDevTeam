@@ -145,7 +145,7 @@ Start one from **+** in the tab bar, or **Run…** on a ticket's Inbox item.
 
 ### On another instance
 
-A ticket placed on a remote instance (see Remote projects in the docs) has its runs and tests there, in its
+A ticket placed on a remote instance (see **Remote projects** in Your machine) has its runs and tests there, in its
 worktree on that instance: the **+** menu offers those for that instance's system, read from the worktree's file there.
 They show on this instance like any other, marked **on win-box**, with their output read-only. A web run's link is
 the remote instance's own, through its remote access, so **Open** reaches it from here; only you can open it. Its data
@@ -346,7 +346,7 @@ Examples:
 
 ## Placement
 
-A project with remote instances (other PDTs that work on it; see Remote projects in the docs)
+A project with remote instances (other PDTs that work on it; see **Remote projects** in Your machine)
 can say what a kind of ticket needs, by label, without naming an instance:
 
 ```toml

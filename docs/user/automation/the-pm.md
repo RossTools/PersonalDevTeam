@@ -12,8 +12,8 @@ looked yet.
   reply, and creates them as **Draft**s once you agree, split into parts and linked in order when that helps.
 - **Write or refine a ticket**: "Turn my note about slow search into a ticket with a Done when."
 - **Tidy the backlog**: "Which tickets are duplicates or out of date?", "Rank the bugs by how much they hurt."
-- **Sort ticket proposals**: "Go through the ticket proposals in my Inbox." It reads each one and proposes Accept to
-  Todo, Accept to backlog, Duplicate of… or Reject for all of them at once; you confirm them in one step (see
+- **Sort ticket proposals**: "Go through the ticket proposals in my Inbox." It reads each one and proposes **Accept to To do**,
+  **Accept to backlog**, **Duplicate of…** or **Reject** for all of them at once; you confirm them in one step (see
   [Decide Inbox items](#decide-inbox-items)).
 - **Say what's going on**: "What's in flight?", "Why is ABC-12 stuck?", "What needs me?" It reads the board, pull
   requests, CI, running agents and the Inbox.
@@ -45,7 +45,7 @@ Keep one conversation per topic (a release, a feature, a clean-up). Several can 
 history. The list shows the open ones, most recently active first; an unread reply is in bold with a dot, and a
 working one shows a spinner.
 
-- **+** above the list starts one; its first message names it. **Rename**, **Close…** and **Reset…** are in the
+- **New** above the list starts one (on a phone, **New conversation** in the top bar's **⋯**); its first message names it. **Rename**, **Close…** and **Reset…** are in the
   conversation's **⋯** menu (in its header, or right-click it in the list).
 - **Close…** when the topic is done: the PM writes a short journal entry (what was done, what's still open) and the
   conversation becomes read-only. The newest ended ones are listed under **Ended**, the rest under **All ended

@@ -168,7 +168,7 @@ keys in columns: **Anywhere**, **After** the prefix, or **In the Inbox**. An act
 - Click a key to change it: the next key you press takes its place; **Esc** cancels. A **+** adds a key where the
   action has none on. The new key works at once, in every browser that opens PDT, and is kept over a restart.
 - A key another shortcut already has asks first: **Swap** gives that one your old key, **Cancel** keeps both as they
-  were. Resetting a shortcut to a default another one has now asks the same.
+  were. Resetting a shortcut to a default another one has asks the same.
 - A key the terminal or an agent needs (**Ctrl+C**, **Ctrl+D**, **Ctrl+K**, **Ctrl+R** and the like), or one the
   browser keeps, warns first: **Use anyway** or **Cancel**. A one-step key needs **Ctrl**, **Alt** or **⌘** with it.
 - Your keys apply on every computer you open PDT on, Mac or not, so a key that would clash on the other kind (a Mac's
@@ -207,8 +207,8 @@ Each project has its own sections. A personal project (one without a repository)
 - **General**: its **Name**, its **Key** (the letters in its ticket numbers), the **Base branch** work starts from,
   and its **Repository folder** (copy it with the button beside it; a long path keeps its last folder in view and
   shows the whole path when you point at it).
-- **Worktrees**: the checkouts PDT made for its branches, each with its ticket and size. Open one's changes,
-  **Clean** its build output or remove it. **Clean build output after** and **Remove worktree after** set the
+- **Worktrees**: the checkouts PDT made for its branches, each with its ticket and size. **Review changes**
+  opens its changes; its **⋯** menu has **Clean build output** and **Remove…**. **Clean build output after** and **Remove worktree after** set the
   [automatic cleanup](your-data.md#disk-space) of finished tickets' worktrees. **On Won't do** says what happens when a
   ticket goes to **Won't do** or its attempt is abandoned: **Clean up at once** (its worktree, branch and workspace),
   **Keep for some days** or **Keep**. Work not committed or not pushed is always kept.
