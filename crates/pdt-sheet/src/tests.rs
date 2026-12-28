@@ -1,7 +1,7 @@
 use super::*;
 use ironcalc::base::cf_types::CfRuleInput;
 use ironcalc::base::types::{Dxf, DxfFont};
-use pdt_core::document::{BorderStyle, CellCondition, CellFormat, HAlign, SortKey};
+use pdt_core::document::{BorderStyle, CellCondition, CellFormat, ChartCut, HAlign, SortKey};
 
 fn sales() -> Workbook {
     let mut wb = Workbook::new("Sales").unwrap();
@@ -612,18 +612,24 @@ fn a_sheet_past_the_read_limit_says_its_whole_size_and_reads_ranges_beyond_it() 
 fn a_chart_range_is_cut_to_the_used_cells_and_what_a_chart_draws() {
     let wb = long_sheet(20);
     // Whole columns: the header and the 20 rows in use.
-    assert_eq!(wb.chart_range("Sheet1", "A1:B1048576").unwrap(), Some((((0, 0), (20, 1)), false)));
-    assert_eq!(wb.chart_range("Sheet1", "A1:XFD1048576").unwrap(), Some((((0, 0), (20, CHART_SERIES)), true)));
+    assert_eq!(wb.chart_range("Sheet1", "A1:B1048576").unwrap(), Some((((0, 0), (20, 1)), ChartCut::default())));
+    let series = ChartCut { rows: false, series: true };
+    assert_eq!(wb.chart_range("Sheet1", "A1:XFD1048576").unwrap(), Some((((0, 0), (20, CHART_SERIES)), series)));
     wb.check_chart("Sheet1", "A1:B1048576").unwrap();
     assert_eq!(wb.chart_range("Sheet1", "D30:E40").unwrap(), None, "nothing used there");
 
     // Past CHART_POINTS rows or CHART_SERIES series: cut, flagged, and refused as a new chart.
     let wb = long_sheet(CHART_POINTS + 100);
-    assert_eq!(wb.chart_range("Sheet1", "A1:B1048576").unwrap(), Some((((0, 0), (CHART_POINTS, 1)), true)));
+    assert_eq!(
+        wb.chart_range("Sheet1", "A1:B1048576").unwrap(),
+        Some((((0, 0), (CHART_POINTS, 1)), ChartCut { rows: true, series: false }))
+    );
     let e = wb.check_chart("Sheet1", "A1:B1048576").unwrap_err();
     assert!(e.contains("give a smaller range"), "{e}");
     let (((_, _), (_, c2)), cut) = wb.chart_range("Sheet1", "A1:XFD2").unwrap().unwrap();
-    assert_eq!((c2, cut), (CHART_SERIES, true));
+    assert_eq!((c2, cut), (CHART_SERIES, series));
+    let (_, both) = wb.chart_range("Sheet1", "A1:XFD1048576").unwrap().unwrap();
+    assert_eq!(both, ChartCut { rows: true, series: true });
     assert!(wb.check_chart("Nope", "A1:B1048576").is_err());
     assert!(wb.check_chart("Sheet1", "nope").is_err());
 }

@@ -12,8 +12,9 @@ use super::{CommentInput, DocumentProvider, NewFile, ProviderError, ProviderResu
 use crate::error::ApiError;
 use crate::workflow::catalog::BoxFut;
 use pdt_core::document::{
-    Chart, ChartSeriesView, ChartView, CommentReply, DocumentBackup, DocumentComment, DocumentContent, DocumentEdit,
-    DocumentKind, ProviderCapabilities, ProviderFile, ProviderSearch, cell_name, documents_folder, parse_range,
+    Chart, ChartCut, ChartSeriesView, ChartView, CommentReply, DocumentBackup, DocumentComment, DocumentContent,
+    DocumentEdit, DocumentKind, ProviderCapabilities, ProviderFile, ProviderSearch, cell_name, documents_folder,
+    parse_range,
 };
 use pdt_core::document_ops::{EditError, apply_doc_edit};
 use pdt_core::ticket::Actor;
@@ -307,9 +308,9 @@ fn edit_error(e: EditError) -> ProviderError {
 fn chart_view(wb: &Workbook, sheet: String, chart: Chart) -> ChartView {
     let mut labels = Vec::new();
     let mut series = Vec::new();
-    let mut truncated = false;
-    if let Ok(Some((((r1, c1), (r2, c2)), cut))) = wb.chart_range(&sheet, &chart.spec.data) {
-        truncated = cut;
+    let mut cut = ChartCut::default();
+    if let Ok(Some((((r1, c1), (r2, c2)), limits))) = wb.chart_range(&sheet, &chart.spec.data) {
+        cut = limits;
         let range = |a: (usize, usize), b: (usize, usize)| format!("{}:{}", cell_name(a.0, a.1), cell_name(b.0, b.1));
         let header =
             wb.shown(&sheet, &range((r1, c1), (r1, c2))).ok().and_then(|r| r.into_iter().next()).unwrap_or_default();
@@ -328,7 +329,7 @@ fn chart_view(wb: &Workbook, sheet: String, chart: Chart) -> ChartView {
             }
         }
     }
-    ChartView { sheet, chart, labels, series, truncated }
+    ChartView { sheet, chart, labels, series, cut }
 }
 
 impl Files {

@@ -221,10 +221,15 @@ export function ImportDocumentDialog({ projectId = null, ticket, onClose, onImpo
     if (!picking && pickedFrom) setPickedFrom(null);
   }, [picking, pickedFrom]);
   const found = files.data?.files ?? [];
+  // More matched than the list holds (PDT-1026): a narrower search finds the rest.
+  const cappedNote = files.data?.capped
+    ? `Showing the ${found.length} ${source?.id === 'local' ? 'newest' : 'first'}: type more of the name to narrow it.`
+    : null;
   // The provider stopped looking before the end (the local folder's search, in a big tree): a file may be missing.
   const cutShortNote = files.data?.cutShort
     ? `PDT stopped looking before the end of ${source?.id === 'local' ? 'the folder' : 'the list'}, so a file may be missing.${hasLocal ? ' Drop a file below to bring in one not listed.' : ''}`
     : null;
+  const foundNote = [cappedNote, cutShortNote].filter(Boolean).join(' ') || null;
   const items: CommandItem[] = found.map((f) => {
     const onTicket = !!ticket && f.ticketIds.includes(ticket.id);
     return {
@@ -340,7 +345,7 @@ export function ImportDocumentDialog({ projectId = null, ticket, onClose, onImpo
             {found.length > 0 && (searchNote || browseNote) && (
               <p className="text-meta text-muted-foreground">{[searchNote, browseNote].filter(Boolean).join(' ')}</p>
             )}
-            {cutShortNote && !files.isFetching && <p className="text-meta text-muted-foreground">{cutShortNote}</p>}
+            {foundNote && !files.isFetching && <p className="text-meta text-muted-foreground">{foundNote}</p>}
           </section>
         )}
         {act.error && <Alert tone="error">{act.error}</Alert>}

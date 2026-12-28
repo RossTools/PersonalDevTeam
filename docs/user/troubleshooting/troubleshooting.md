@@ -70,6 +70,9 @@ or **Start** on a ticket and the PM say **No agent is installed yet** (with **Op
 A program path set by an environment variable (`PDT_CLAUDE_PROGRAM` and so on) shows an **env** badge and wins over
 the setting.
 
+If **Pick a default agent** in **Get started** says an agent is **installed but turned off**, turn it on in
+**Settings › This host › Agents**.
+
 If the agent shows **Not logged in**, or its sessions fail at once with a login error, log in once in a terminal (run
 `claude` and type `/login`, `codex login` or `devin auth login`): PDT uses the agent's own login. If you use an API
 key instead, set **Settings › This host › Agents › Credentials** to **Pass through**. **Start** on a ticket warns

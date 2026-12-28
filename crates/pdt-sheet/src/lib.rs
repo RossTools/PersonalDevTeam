@@ -14,8 +14,8 @@ use ironcalc::base::types::{Color, Dxf, DxfFont};
 use ironcalc::export::save_xlsx_to_writer;
 use ironcalc::import::load_from_xlsx_bytes;
 use pdt_core::document::{
-    BorderStyle, Cell, CellCondition, CellFormat, HAlign, MAX_COLUMNS, MAX_ROWS, Sheet, SheetSize, SortKey, VAlign,
-    cell_name, column_name, parse_column, parse_range,
+    BorderStyle, Cell, CellCondition, CellFormat, ChartCut, HAlign, MAX_COLUMNS, MAX_ROWS, Sheet, SheetSize, SortKey,
+    VAlign, cell_name, column_name, parse_column, parse_range,
 };
 use std::io::Cursor;
 use std::path::Path;
@@ -357,20 +357,22 @@ impl Workbook {
     }
 
     /// A chart's data range cut to the sheet's used cells, then to its header row and [`CHART_POINTS`] categories
-    /// under it, and its first column and [`CHART_SERIES`] series beside it; and whether those limits cut it. None
+    /// under it, and its first column and [`CHART_SERIES`] series beside it; and which of those limits cut it. None
     /// when it holds no used cells.
-    pub fn chart_range(&self, sheet: &str, data: &str) -> Result<Option<(Corners, bool)>> {
+    pub fn chart_range(&self, sheet: &str, data: &str) -> Result<Option<(Corners, ChartCut)>> {
         let i = self.sheet_index(sheet)?;
         let corners = parse_range(data).ok_or_else(|| format!("{data} is not a range"))?;
         let Some(((r1, c1), (r2, c2))) = self.in_use(i, corners)? else { return Ok(None) };
         let (rows, cols) = ((r2 - r1).min(CHART_POINTS), (c2 - c1).min(CHART_SERIES));
-        let cut = rows < r2 - r1 || cols < c2 - c1;
+        let cut = ChartCut { rows: rows < r2 - r1, series: cols < c2 - c1 };
         Ok(Some((((r1, c1), (r1 + rows, c1 + cols)), cut)))
     }
 
     /// An error when a chart's data range, cut to the used cells, holds more than a chart draws.
     pub fn check_chart(&self, sheet: &str, data: &str) -> Result<()> {
-        if let Some((_, true)) = self.chart_range(sheet, data)? {
+        if let Some((_, cut)) = self.chart_range(sheet, data)?
+            && cut.any()
+        {
             return Err(format!(
                 "{data} holds more than a chart draws ({CHART_POINTS} rows of categories, {CHART_SERIES} series): \
                  give a smaller range"
