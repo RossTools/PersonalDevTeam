@@ -429,6 +429,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   token), `call_json_with` with auth or headers, and every HTTP MCP server (its
   headers, or a tool call's arguments, can carry a secret); a redirect it refuses is the 3xx answer itself. Neither
   `client` nor `keyed_client` sends a `Referer` (it would carry the first URL, query and all, to the next host).
+- **No workflow client follows a redirect into this machine from another host.** `http::client` stops a hop whose
+  host is loopback, unspecified, private, link-local, shared (100.64/10) or `localhost` (pdt-core
+  `outbound::is_internal_host`) unless the request began on that same host (`http::follows_into`; `keyed_client`
+  stays on one origin anyway): pdtd takes a request from itself with no browser headers as its trusted local caller,
+  so an outside service's redirect to `127.0.0.1:<port>/api/…` would have it read or change its own API.
 - **OAuth token and registration requests use `http::unredirected_client`** (MCP sign-in's code exchange, refresh and
   registration): a 307/308 would post the form (code verifier, client secret, refresh token) again to wherever it
   points, so any 3xx is the answer, and a redirected refresh counts as refused. The forges' `ReqwestTransport` follows

@@ -98,7 +98,8 @@ pub const CONNECT_TIMEOUT: std::time::Duration = pdt_core::outbound::CONNECT_TIM
 /// The HTTP client of workflows' nodes, the sensors and MCP servers. It bounds connecting only: MCP keeps streams open
 /// for as long as a server lives, so each caller bounds its own requests (nodes by the step timeout, sensors by
 /// `AppState::sensor_timeout`). Neither client sends a `Referer`: on a redirect it would carry the first URL, query
-/// and all, to the next host (PDT-942).
+/// and all, to the next host (PDT-942). It follows a redirect into this machine or its private networks only from
+/// the host it is already on ([`follows_into`]).
 pub fn client() -> &'static reqwest::Client {
     static CLIENT: OnceLock<reqwest::Client> = OnceLock::new();
     CLIENT.get_or_init(|| {
@@ -106,6 +107,15 @@ pub fn client() -> &'static reqwest::Client {
             .user_agent(pdt_core::brand::user_agent("workflows"))
             .connect_timeout(CONNECT_TIMEOUT)
             .referer(false)
+            .redirect(reqwest::redirect::Policy::custom(|attempt| {
+                if attempt.previous().len() >= 10 {
+                    return attempt.error("too many redirects");
+                }
+                match attempt.previous().first() {
+                    Some(first) if !follows_into(first, attempt.url()) => attempt.stop(),
+                    _ => attempt.follow(),
+                }
+            }))
             .build()
             .expect("an HTTP client")
     })
@@ -150,6 +160,15 @@ pub fn unredirected_client() -> &'static reqwest::Client {
             .build()
             .expect("an HTTP client")
     })
+}
+
+/// Whether a redirect that began at `first` may go on to `next`: anywhere but this machine and its private networks
+/// (`outbound::is_internal_host`), and there only on the host the request began on. pdtd counts a request from
+/// itself with no browser headers as its trusted local caller, so an outside service that redirects to
+/// `http://127.0.0.1:<port>/api/…` would otherwise have PDT read (or, with a 307/308, change) its own API, or another
+/// local service, for it (PDT-990). Calling such an address directly still works.
+pub fn follows_into(first: &reqwest::Url, next: &reqwest::Url) -> bool {
+    !next.host_str().is_some_and(pdt_core::outbound::is_internal_host) || first.host_str() == next.host_str()
 }
 
 /// Whether a redirect from `from` to `to` stays with the same service: the same origin, or the same host moving from
@@ -476,6 +495,7 @@ impl NodeKind for Http {
             };
             let resp = req.send().await.map_err(|e| format!("{method} {url}: {}", send_error(e)))?;
             let status = resp.status().as_u16();
+            let resp_url = resp.url().clone();
             let headers: BTreeMap<String, String> = resp
                 .headers()
                 .iter()
@@ -492,6 +512,17 @@ impl NodeKind for Http {
                     return Err(format!(
                         "{method} {url} answered {status}: it redirects to another address, and a request with a \
                          secret, headers or a reference ({{…}}) follows redirects only on the same one"
+                    ));
+                }
+                let into_local = (300..400).contains(&status)
+                    && headers
+                        .get("location")
+                        .and_then(|to| resp_url.join(to).ok())
+                        .is_some_and(|to| !follows_into(&resp_url, &to));
+                if into_local {
+                    return Err(format!(
+                        "{method} {url} answered {status}: it redirects to an address on this machine or its \
+                         private network, which a request is followed to only from that same host"
                     ));
                 }
                 return Err(format!("{method} {url} answered {status}: {start}"));
@@ -566,5 +597,20 @@ mod tests {
         assert!(!same_origin(&u("https://h/a"), &u("https://h.evil/a")));
         assert!(!same_origin(&u("http://h:1/a"), &u("http://h:2/a")));
         assert!(!same_origin(&u("http://h/a"), &u("https://h:8443/a")));
+    }
+
+    #[test]
+    fn a_redirect_goes_into_this_machine_only_from_its_own_host() {
+        let u = |s: &str| reqwest::Url::parse(s).unwrap();
+        assert!(!follows_into(&u("https://status.example/x"), &u("http://127.0.0.1:7420/api/tickets")));
+        assert!(!follows_into(&u("https://status.example/x"), &u("http://localhost:7420/api")));
+        assert!(!follows_into(&u("https://status.example/x"), &u("http://[::1]:7420/api")));
+        assert!(!follows_into(&u("https://status.example/x"), &u("http://169.254.169.254/latest")));
+        assert!(!follows_into(&u("http://192.168.1.5/x"), &u("http://127.0.0.1:7420/api")));
+        assert!(!follows_into(&u("http://localhost:9000/x"), &u("http://127.0.0.1:7420/api")));
+        assert!(follows_into(&u("http://127.0.0.1:9000/x"), &u("http://127.0.0.1:7420/api")), "already there");
+        assert!(follows_into(&u("http://192.168.1.5/x"), &u("http://192.168.1.5:8080/y")));
+        assert!(follows_into(&u("https://status.example/x"), &u("https://cdn.example/y")));
+        assert!(follows_into(&u("http://127.0.0.1:9000/x"), &u("https://example.com/y")));
     }
 }
