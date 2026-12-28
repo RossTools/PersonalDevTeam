@@ -114,7 +114,8 @@ export function Section({ label, description, actions, notice, footer, dirty, da
     <section aria-labelledby={id} className={cn('flex flex-col', lead ? 'gap-4' : 'gap-2', className)}>
       <div className={headerClass}>
         <div className={cn(headerText, lead ? 'gap-1' : 'gap-0.5')}>
-          <Heading id={id} className={cn(lead ? 'text-heading font-semibold' : 'text-sm font-semibold', danger ? 'text-destructive' : 'text-foreground')}>
+          {/* Focusable by script: where focus goes when the section's last item removes itself. */}
+          <Heading id={id} tabIndex={-1} className={cn(lead ? 'text-heading font-semibold' : 'text-sm font-semibold', 'outline-none', danger ? 'text-destructive' : 'text-foreground')}>
             {label}
           </Heading>
           {description != null && <p className={cn(lead ? 'text-sm' : 'text-xs', 'text-muted-foreground')}>{description}</p>}

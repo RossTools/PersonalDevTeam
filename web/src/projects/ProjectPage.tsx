@@ -1,4 +1,4 @@
-import { useId } from 'react';
+import { useId, useRef } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Eraser, Trash2 } from 'lucide-react';
 import { Badge, Button, EmptyState, Link, MenuButton, Section, SectionItem, SectionList, Select, SettingsRow, Skeleton, useConfirm, type MenuEntry, LoadError, SaveStatus } from '@ui';
@@ -11,7 +11,7 @@ import type { WontDoCleanup } from '../api/gen/WontDoCleanup';
 import type { WorktreeStorage } from '../api/gen/WorktreeStorage';
 import { TicketKey } from '../common/TicketKey';
 import { StageBadge } from '../common/StageBadge';
-import { BusyText, sizeText, useStorage, useWorktreeActions } from './worktreeStorage';
+import { BusyText, sizeText, useLeavingRow, useStorage, useWorktreeActions } from './worktreeStorage';
 import { BranchChip, ProjectKey } from '../common/BranchChip';
 import { branchOptions } from '../common/branchOptions';
 import { useAction } from '../common/useAction';
@@ -97,15 +97,21 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
   const qc = useQueryClient();
   const openChanges = useOpenChanges();
   const size = storage?.size ?? null;
+  const row = useRef<HTMLLIElement>(null);
+  const leaving = useLeavingRow(row);
   const [forget, forgetting] = useAction(async () => {
+    leaving(true);
     try {
       await api.removeWorktree(wt.id, { force: false, deleteBranch: false });
+    } catch (e) {
+      leaving(false);
+      throw e;
     } finally {
       invalidateWorktrees(qc, project.id);
       void invalidateStorage(qc);
     }
   });
-  const { clean, remove, busy } = useWorktreeActions(wt, size);
+  const { clean, remove, busy } = useWorktreeActions(wt, size, row);
   // While one runs, neither can be started again (PDT-1031).
   const menu = (): MenuEntry[] => [
     { label: 'Clean build output', icon: <Eraser aria-hidden />, disabled: busy !== null, onSelect: () => void clean() },
@@ -113,6 +119,7 @@ function WorktreeRow({ project, wt, storage }: { project: Project; wt: Worktree;
   ];
   return (
     <SectionItem
+      ref={row}
       title={
         <BranchChip
           branch={wt.branch}

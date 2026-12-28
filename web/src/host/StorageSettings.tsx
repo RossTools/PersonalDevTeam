@@ -1,6 +1,7 @@
 // Settings › Storage (PDT-324): free disk space, what each project's worktrees take (build output apart), Clean and
 // Remove, Clean all finished, and Cleanup: the built-in Clean up storage's inputs (PDT-370), its thresholds and what
 // happens when a disk is almost full.
+import { useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Eraser, RefreshCw, Trash2 } from 'lucide-react';
 import { Alert, Banner, Button, EmptyState, Meter, Popover, Section, SectionItem, SectionList, SettingsRow, Skeleton, Switch, LoadError } from '@ui';
@@ -86,9 +87,11 @@ function PausedBanner({ reason }: { reason: string }) {
 }
 
 function WorktreeLine({ wt }: { wt: WorktreeStorage }) {
-  const { clean, remove, busy } = useWorktreeActions(wt, wt.size);
+  const row = useRef<HTMLLIElement>(null);
+  const { clean, remove, busy } = useWorktreeActions(wt, wt.size, row);
   return (
     <SectionItem
+      ref={row}
       title={<BranchChip branch={wt.branch} forge={null} />}
       badges={wt.ticket && <><TicketKey ticketKey={wt.ticket.key} /><StageBadge stage={wt.ticket.stage} /></>}
       actions={<>

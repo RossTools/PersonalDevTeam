@@ -132,6 +132,23 @@ describe('ProjectPage', () => {
     await waitFor(() => expect(calls.some((c) => c.path === '/api/worktrees/w1?force=false&deleteBranch=false')).toBe(true));
   });
 
+  it('moves focus to the next worktree once Remove… or Forget takes its row away, else to the Worktrees heading (PDT-1005)', async () => {
+    let left = [wt('w1', 'feature/x'), wt('w2', 'old', true)];
+    stubApi({
+      ...base,
+      'GET /api/projects/p/worktrees': () => left,
+      'DELETE /api/worktrees/w1?force=false&deleteBranch=false': () => { left = [wt('w2', 'old', true)]; },
+      'DELETE /api/worktrees/w2?force=false&deleteBranch=false': () => { left = []; },
+    });
+    renderWithQuery(<ProjectPage project={project} onRemoved={() => {}} section="worktrees" />);
+    const row = (await screen.findByText('feature/x')).closest('li')!;
+    await removeFrom(row, 'feature/x');
+    await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove worktree' }));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Forget' })).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Worktrees' })).toHaveFocus());
+  });
+
   it('lists a worktree on one row with its menu, and its cleanup settings in a card of their own', async () => {
     const storage = {
       disks: [], lowDiskGb: 20, criticalDiskGb: 5, autoStartPaused: false, pickupPause: null, measuring: false,
