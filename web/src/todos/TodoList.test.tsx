@@ -147,6 +147,20 @@ describe('TodoList', () => {
     await waitFor(() => expect(sent('POST', '/api/todos')).toEqual([{ title: 'Ship', project: 'p1' }]));
   });
 
+  it('asks the server for the scoped project\'s own list, so its Completed holds its latest', async () => {
+    const quiet = todo('q', 9, { projectId: 'p1', projectKey: 'PX', done: true, doneAt: 1 });
+    calls = stubApi({
+      // All projects': the newest done crowd p1's out. p1's own: its finished one.
+      'GET /api/todos?recentDone=200': list,
+      'GET /api/todos?recentDone=200&project=p1': [list[1]!, list[2]!, quiet],
+    });
+    show();
+    await screen.findByText('Todo a');
+    await scope('PX');
+    await userEvent.click(await screen.findByRole('button', { name: /^Completed · 1/ }));
+    expect(within(screen.getByRole('list', { name: 'Completed todos' })).getByText('Todo q')).toBeInTheDocument();
+  });
+
   it('folds done todos into "Completed · n" and clears them', async () => {
     show();
     const toggle = await screen.findByRole('button', { name: 'Completed · 1' });

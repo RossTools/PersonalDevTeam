@@ -185,6 +185,51 @@ async fn todos_link_to_a_project_or_a_ticket_and_filter_by_project() {
 }
 
 #[tokio::test]
+async fn done_todos_are_the_latest_of_the_project_asked_for() {
+    let env = setup().await;
+    // A project's finished todo, then 200 newer elsewhere (straight into the store: 200 over the API is slow).
+    let ours = add(&env, json!({"title": "Ours", "project": "PX"})).await;
+    patch(&env, ours["id"].as_str().unwrap(), json!({"done": true})).await;
+    let done_at = env.state.store.get_todo(ours["id"].as_str().unwrap()).await.unwrap().unwrap().done_at.unwrap();
+    for i in 0..200 {
+        let at = done_at + 1 + i;
+        env.state
+            .store
+            .insert_todo(&pdt_core::todo::Todo {
+                id: format!("other-{i:03}"),
+                project_id: None,
+                ticket_id: None,
+                title: format!("Other {i:03}"),
+                body: String::new(),
+                done: true,
+                position: 0.0,
+                created_at: at,
+                updated_at: at,
+                done_at: Some(at),
+                project_key: None,
+                ticket_key: None,
+                ticket_title: None,
+                due_on: None,
+                due_time: None,
+                recurrence: None,
+            })
+            .await
+            .unwrap();
+    }
+    add(&env, json!({"title": "Open"})).await;
+
+    // Left out, `recentDone` is 200: every open todo and the 200 latest done, which crowd ours out.
+    let all = titles(&env, "").await;
+    assert_eq!(all.len(), 201, "{all:?}");
+    assert!(!all.contains(&"Ours".to_string()));
+    // Asked for with the project, it is the project's own latest.
+    assert_eq!(titles(&env, "?project=PX&recentDone=200").await, ["Ours"]);
+    assert_eq!(titles(&env, "?recentDone=2").await, ["Open", "Other 199", "Other 198"]);
+    assert_eq!(titles(&env, "?recentDone=-1").await, ["Open"], "clamped to none");
+    assert_eq!(titles(&env, "?recentDone=100000").await.len(), 202, "clamped to 1000: all of them");
+}
+
+#[tokio::test]
 async fn due_dates_are_set_changed_and_cleared() {
     let env = setup().await;
     let t = add(&env, json!({"title": "Pay rent", "dueOn": "2026-11-01"})).await;
