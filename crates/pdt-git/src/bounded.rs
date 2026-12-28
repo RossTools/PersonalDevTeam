@@ -39,13 +39,18 @@ pub(crate) struct Finished {
 
 /// Starts `cmd` with no input, in a process group of its own, and waits for it until `timeout`: `None` when it ran
 /// past it and was stopped with everything it started (a hook's children, ssh, a credential helper, a merge driver).
-/// The caller then removes the locks it may have left ([`remove_left_locks`]).
-pub(crate) fn wait_bounded(cmd: &mut Command, timeout: Duration) -> Result<Option<Finished>, GitError> {
+/// What it left in `cleans`'s repository is removed then ([`remove_left_behind`]).
+pub(crate) fn wait_bounded(
+    cmd: &mut Command,
+    timeout: Duration,
+    cleans: Option<&Path>,
+) -> Result<Option<Finished>, GitError> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // Its own process group, so a timeout ends the hook's children too (a `pnpm install` outlives a killed git).
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(cmd, 0);
     let deadline = Instant::now() + timeout;
+    let started = SystemTime::now();
     let mut child = cmd.spawn().map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound { GitError::GitMissing } else { GitError::Command(e.to_string()) }
     })?;
@@ -83,7 +88,10 @@ pub(crate) fn wait_bounded(cmd: &mut Command, timeout: Duration) -> Result<Optio
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
-                stop(&mut child);
+                let killed = stop(&mut child);
+                if let Some(dir) = cleans {
+                    remove_left_behind(dir, started, killed);
+                }
                 return Ok(None);
             }
             Ok(None) => {}
@@ -104,40 +112,57 @@ pub(crate) fn wait_bounded(cmd: &mut Command, timeout: Duration) -> Result<Optio
 }
 
 /// Asks git's process group to end (SIGTERM: git removes its lock files on it), gives it [`GRACE`], then kills what
-/// is left of the group. On Windows the tree is killed at once (`taskkill /F`): its locks are removed after.
-fn stop(child: &mut Child) {
+/// is left of the group. Whether git itself had to be killed, so its locks may be left: on Windows always, the tree
+/// is killed at once (`taskkill /F`).
+fn stop(child: &mut Child) -> bool {
     #[cfg(unix)]
-    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
-        // SAFETY: signals a process group; no memory is involved.
-        unsafe {
-            libc::kill(-pid, libc::SIGTERM);
+    let killed = match libc::pid_t::try_from(child.id()) {
+        Ok(pid) => {
+            // SAFETY: signals a process group; no memory is involved.
+            unsafe {
+                libc::kill(-pid, libc::SIGTERM);
+            }
+            let until = Instant::now() + GRACE;
+            loop {
+                match child.try_wait() {
+                    Ok(None) if Instant::now() < until => std::thread::sleep(Duration::from_millis(20)),
+                    Ok(Some(_)) => break false,
+                    _ => break true,
+                }
+            }
         }
-        let until = Instant::now() + GRACE;
-        while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    }
+        Err(_) => true,
+    };
+    #[cfg(not(unix))]
+    let killed = true;
     // Also when git has ended: a hook's child that ignores SIGTERM still holds the group.
     crate::cloning::kill_tree(child);
+    killed
 }
 
-/// Removes the lock files a git stopped at its deadline in `dir` left behind, those made since `since` (when it
-/// started): the top-level ones in its git folder and the repository's (`index.lock`, `HEAD.lock`,
-/// `packed-refs.lock`), the refs' (`refs/heads/main.lock`), and the merge's temporary files at the top of the
-/// worktree (`.merge_file_*`). Older ones aren't its own. Best effort: the error the caller reports is the timeout.
-pub(crate) fn remove_left_locks(dir: &Path, since: SystemTime) {
+/// Removes what a git stopped at its deadline in `dir` left behind, made since `since` (when it started): the merge's
+/// temporary files at the top of the worktree (`.merge_file_*`, left even on SIGTERM), and, when it was `killed`, the
+/// locks it could have held: the top-level ones in its own git folder (`index.lock`, `HEAD.lock`, `ORIG_HEAD.lock`),
+/// the repository's `packed-refs.lock` and refs' (`refs/heads/main.lock`). A git that ended on SIGTERM removed its
+/// own; older ones aren't its own; and a linked worktree's command never takes the main checkout's (its
+/// `index.lock`, `config.lock`), which a git running there now may hold. Best effort: the error the caller reports is
+/// the timeout.
+pub(crate) fn remove_left_behind(dir: &Path, since: SystemTime, killed: bool) {
     // A second's leeway for file systems that keep times in whole seconds.
     let since = since - Duration::from_secs(1);
     let made_since = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= since);
-    let dirs = crate::run(dir, &["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
-    let dirs: Vec<PathBuf> = dirs.unwrap_or_default().lines().map(PathBuf::from).collect();
     let mut left = Vec::new();
-    for (i, d) in dirs.iter().enumerate() {
-        if !dirs[..i].contains(d) {
-            left.extend(files_in(d).into_iter().filter(|p| has_name(p, |n| n.ends_with(".lock"))));
-        }
+    let dirs = if killed {
+        crate::run(dir, &["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]).unwrap_or_default()
+    } else {
+        String::new()
+    };
+    let dirs: Vec<PathBuf> = dirs.lines().map(PathBuf::from).collect();
+    if let Some(own) = dirs.first() {
+        left.extend(files_in(own).into_iter().filter(|p| has_name(p, |n| n.ends_with(".lock"))));
     }
     if let Some(common) = dirs.get(1) {
+        left.push(common.join("packed-refs.lock"));
         locks_under(&common.join("refs"), &mut left);
     }
     if let Ok(top) = crate::run(dir, &["rev-parse", "--path-format=absolute", "--show-toplevel"]) {
@@ -225,11 +250,7 @@ fn bounded_once(
     crate::repo_config::guard_worktree_read(&mut cmd, dir, args);
     let guarded = crate::repo_commands::guard(&mut cmd, dir, args);
     cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(&guarded);
-    let started = SystemTime::now();
-    let Some(done) = wait_bounded(&mut cmd, timeout)? else {
-        remove_left_locks(dir, started);
-        return Err(timed_out(args, timeout, hanging));
-    };
+    let Some(done) = wait_bounded(&mut cmd, timeout, Some(dir))? else { return Err(timed_out(args, timeout, hanging)) };
     if done.status.success() {
         let stdout = String::from_utf8_lossy(&done.stdout);
         return Ok(Ok(stdout.trim_end_matches(['\r', '\n']).to_string()));
@@ -311,7 +332,7 @@ mod tests {
 
     /// What a git killed at its deadline left is removed; locks from before it started, and other files, stay.
     #[test]
-    fn removes_the_locks_a_stopped_git_left() {
+    fn removes_the_locks_a_killed_git_left() {
         let tmp = tempfile::tempdir().unwrap();
         let repo = tmp.path().join("repo");
         git(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
@@ -319,17 +340,58 @@ mod tests {
         let old = repo.join(".git/HEAD.lock");
         std::fs::File::create(&old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
         let started = SystemTime::now();
-        let left = [".git/index.lock", ".git/refs/heads/main.lock", ".merge_file_a1b2c3"].map(|p| repo.join(p));
+        let left = [".git/index.lock", ".git/refs/heads/main.lock", ".git/packed-refs.lock", ".merge_file_a1b2c3"]
+            .map(|p| repo.join(p));
         let kept = ["keep.lock", ".git/config"].map(|p| repo.join(p));
         for p in left.iter().chain(&kept) {
             std::fs::write(p, "").unwrap();
         }
 
-        remove_left_locks(&repo, started);
+        remove_left_behind(&repo, started, true);
         for p in &left {
             assert!(!p.exists(), "removed {}", p.display());
         }
         for p in kept.iter().chain([&old]) {
+            assert!(p.exists(), "kept {}", p.display());
+        }
+    }
+
+    /// A git that ended on SIGTERM removed its own locks: only its merge files are left to remove.
+    #[test]
+    fn a_git_that_ended_leaves_only_its_merge_files() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+        let started = SystemTime::now();
+        let (lock, merge_file) = (repo.join(".git/index.lock"), repo.join(".merge_file_a1b2c3"));
+        for p in [&lock, &merge_file] {
+            std::fs::write(p, "").unwrap();
+        }
+
+        remove_left_behind(&repo, started, false);
+        assert!(lock.exists() && !merge_file.exists());
+    }
+
+    /// A linked worktree's command never takes the main checkout's locks: a git running there keeps them.
+    #[test]
+    fn a_linked_worktree_leaves_the_main_checkouts_locks() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        let wt = tmp.path().join("wt");
+        git(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        git(&repo, &["worktree", "add", "-q", "-b", "topic", wt.to_str().unwrap()]);
+        let started = SystemTime::now();
+        let own = repo.join(".git/worktrees/wt/index.lock");
+        let ref_lock = repo.join(".git/refs/heads/topic.lock");
+        let main_checkouts = ["index.lock", "config.lock", "HEAD.lock"].map(|p| repo.join(".git").join(p));
+        for p in [&own, &ref_lock].into_iter().chain(&main_checkouts) {
+            std::fs::write(p, "").unwrap();
+        }
+
+        remove_left_behind(&wt, started, true);
+        assert!(!own.exists() && !ref_lock.exists());
+        for p in &main_checkouts {
             assert!(p.exists(), "kept {}", p.display());
         }
     }

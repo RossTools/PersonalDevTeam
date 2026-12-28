@@ -390,9 +390,12 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   merge drivers and signing (`MERGE_TIMEOUT`; `merge-tree` in previews, `MERGE_PREVIEW_TIMEOUT`), and fetches and pushes run ssh and credential helpers (their caller's timeout, never
   prompting, `GCM_INTERACTIVE=never` and `credential.interactive=never` as a clone). Each runs in its own process group,
   stopped with it at the deadline: SIGTERM first, so git removes its own lock files, and SIGKILL two seconds later
-  (Windows: the tree killed at once). Then `remove_left_locks` deletes the `*.lock` files in the git folders and under
-  `refs/`, and the `.merge_file_*` temporaries, made since the command started: a leftover `index.lock` fails every
-  later git in that checkout. Its output is read on threads into a channel and waited for at most a second once git
+  (Windows: the tree killed at once). Then `remove_left_behind` deletes the `.merge_file_*` temporaries made since
+  the command started (git leaves them even on SIGTERM) and, only when git had to be killed, the locks it could have
+  held made since then: the top-level `*.lock` files in its own git folder, `packed-refs.lock` and `refs/**/*.lock`.
+  A leftover `index.lock` fails every later git in that checkout. It never sweeps the common git folder's top level
+  from a linked worktree: the main checkout's `index.lock` and `config.lock` there may belong to a git running now.
+  Its output is read on threads into a channel and waited for at most a second once git
   exits: a hook's background process (a dev server) holding the pipes open never holds up the answer.
 - **Worktrees of one repository are made and removed at once, not one at a time**, so a slow hook holds up no other
   Start. git processes in one `.git` then overlap: on Windows one reading `.git/config` while another replaces it fails

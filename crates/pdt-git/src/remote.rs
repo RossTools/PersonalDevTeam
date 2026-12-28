@@ -25,9 +25,7 @@ pub(crate) struct RemoteOutput {
 /// with what it started (ssh, a credential helper) after `timeout`: then [`GitError::TimedOut`].
 pub(crate) fn run_remote(repo: &Path, args: &[&str], timeout: Duration) -> Result<RemoteOutput, GitError> {
     let mut cmd = remote_command(repo, args, &crate::ssh::ssh_command(Some(repo)));
-    let started = std::time::SystemTime::now();
-    let Some(done) = crate::bounded::wait_bounded(&mut cmd, timeout)? else {
-        crate::bounded::remove_left_locks(repo, started);
+    let Some(done) = crate::bounded::wait_bounded(&mut cmd, timeout, Some(repo))? else {
         let args: Vec<&str> = args.iter().take_while(|a| **a != "--end-of-options").copied().collect();
         return Err(crate::bounded::timed_out(&args, timeout, "the remote or a credential helper isn't answering"));
     };
@@ -166,7 +164,7 @@ mod tests {
 
         let mut cmd = remote_command(&repo, &["fetch", "origin"], ssh.to_str().unwrap());
         let started = Instant::now();
-        let done = crate::bounded::wait_bounded(&mut cmd, Duration::from_secs(1)).unwrap();
+        let done = crate::bounded::wait_bounded(&mut cmd, Duration::from_secs(1), None).unwrap();
         assert!(done.is_none(), "timed out");
         assert!(started.elapsed() < Duration::from_secs(2), "{:?}", started.elapsed());
         std::thread::sleep(Duration::from_secs(2));
