@@ -349,6 +349,46 @@ describe('board pipeline stages', () => {
     await waitFor(() => expect(calls.find((x) => x.method === 'PATCH')?.body).toEqual({ stage: 'in_progress' }));
   });
 
+  it('folds an empty stage to a strip that still takes drops, and opens every stage while a card is dragged', async () => {
+    stub({
+      'GET /api/tickets': (c: Call) => page(({
+        todo: columns.todo,
+        in_progress: [summary(5, { stage: 'in_progress', title: 'Reviewing', pipelineStage: 'review' })],
+        done: columns.done,
+      } as Record<string, ReturnType<typeof summary>[]>)[params(c.path).stage] ?? []),
+    });
+    const onStart = vi.fn();
+    renderWithQuery(<Harness onStart={onStart} />);
+    expect(await within(await screen.findByRole('region', { name: 'Review' })).findByText('Reviewing')).toBeInTheDocument();
+    expect(column('QA')).toHaveClass('w-9');
+    expect(column('Review')).not.toHaveClass('w-9');
+    // To do and Done never fold: they keep their empty states.
+    expect(column('To do')).not.toHaveClass('w-9');
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const dt = transfer();
+    fireEvent.dragStart(await card(/ALP-1 Ticket 1/), { dataTransfer: dt });
+    await vi.runAllTimersAsync();
+    vi.useRealTimers();
+    await waitFor(() => expect(column('QA')).not.toHaveClass('w-9'));
+    fireEvent.drop(column('QA'), { dataTransfer: dt });
+    await waitFor(() => expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ id: 't1' })));
+    await waitFor(() => expect(column('QA')).toHaveClass('w-9'));
+  });
+
+  it('puts a step waiting on you before the title, in full', async () => {
+    stub({
+      'GET /api/tickets': (c: Call) => page(({
+        in_progress: [summary(6, { stage: 'in_progress', title: 'Accepting', pipelineStage: 'accept',
+          agent: { persona: 'Accept', state: 'yours', sessionId: null, busy: false, runId: 'r2', background: [] } })],
+      } as Record<string, ReturnType<typeof summary>[]>)[params(c.path).stage] ?? []),
+    });
+    renderWithQuery(<Harness />);
+    const el = await card(/ALP-6 Accepting/);
+    const turn = within(el).getByText('Your turn · Accept');
+    expect(turn).not.toHaveClass('truncate');
+    expect(turn.compareDocumentPosition(within(el).getByText('Accepting')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('places cards and words their owner', () => {
     expect(boardSplits([{ pipelineStage: null }, { pipelineStage: 'refine' }])).toBe(false);
     expect(boardSplits([{ pipelineStage: 'qa' }])).toBe(true);

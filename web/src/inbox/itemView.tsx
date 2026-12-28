@@ -35,6 +35,7 @@ import { capitalize, formatBytes } from '../common/text';
 import { commandText } from '../runs/ApproveCommands';
 import { invalidateCommands } from '../runs/queries';
 import { inboxKeys } from './queries';
+import { AcceptSummary } from './AcceptSummary';
 import { GateCi } from './GateCi';
 
 /** One of an item's actions. */
@@ -656,6 +657,8 @@ export function useItemView({ item, busy, answer, dismiss, onApproved, onUndo, p
               {question && <AgentMessage aria-label="Question" name={from} label={from}><Markdown>{question}</Markdown></AgentMessage>}
               {/* What the gate is about, when its step says more than its question (PDT-288: a missing nightly). */}
               {text && <AgentMessage name={from} label={from}><Markdown>{text}</Markdown></AgentMessage>}
+              {/* What the work came to (PDT-1012): CI, the steps' outcomes and the diff, to decide the merge on. */}
+              {item.group === 'accept' && <AcceptSummary item={item} />}
             </>
           ),
           note: {

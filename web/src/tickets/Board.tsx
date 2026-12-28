@@ -117,6 +117,12 @@ function laneQueries(projectId: string | null, closedAfter: number): TicketQuery
 /** The drag payload of a card (web/ui README: text/plain `pdt:<kind>:<id>`). */
 const CARD_DRAG_KIND = 'ticket';
 
+/**
+ * A column's width: an equal share of the board, but never narrower than a card's key, priority, badge and the first
+ * lines of its title need (the board scrolls sideways past that); a folded one is a narrow strip.
+ */
+const columnWidth = (folded: boolean) => (folded ? 'w-9 shrink-0' : 'min-w-50 flex-1 basis-0');
+
 
 /**
  * The most urgent state of the sessions working on a ticket's active attempt (null when none): its own, and the ones
@@ -156,9 +162,21 @@ export interface BoardCardProps {
   draggable?: boolean;
 }
 
-/** A board card: key, title (two lines), priority, labels, blocked/overlap/waiting, and the attempt's branch with its activity dot. */
+/**
+ * A board card: key, title (up to three lines), priority, labels, blocked/overlap/waiting, who owns its step, and the
+ * attempt's branch with its activity dot. A step waiting on the user ("Your turn", a question) comes before the title
+ * and wraps rather than truncates: it is the card's call to action.
+ */
 export function BoardCard({ ticket: t, activity, onOpen, entries, draggable = false }: BoardCardProps) {
   const [dragging, setDragging] = useState(false);
+  const line = t.agent ? agentLine(t.agent) : null;
+  const yours = line?.dot.dot === 'waiting';
+  const owner = line && (
+    <span className={cn('flex min-w-0 items-center gap-1.5 text-meta', yours ? 'text-foreground' : 'text-muted-foreground')}>
+      <AgentDot state={line.dot} />
+      <span className={yours ? 'min-w-0 break-words' : 'min-w-0 truncate'}>{line.text}</span>
+    </span>
+  );
   const onDragStart = (e: DragEvent) => {
     e.dataTransfer.setData('text/plain', dragData(CARD_DRAG_KIND, t.id));
     e.dataTransfer.effectAllowed = 'move';
@@ -185,23 +203,16 @@ export function BoardCard({ ticket: t, activity, onOpen, entries, draggable = fa
           className="flex min-w-0 flex-col gap-1.5 rounded-md p-2 pr-8 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring"
         >
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-            <TicketKey ticketKey={t.key} />
+            <TicketKey ticketKey={t.key} className="shrink-0" />
             <ExternalKeys links={t.external} />
             <PriorityIcon priority={t.priority} />
             <TicketBadges ticket={t} className="flex-wrap" />
             <TicketWatchMark ticketId={t.id} />
           </span>
-          <span className={cn('line-clamp-2 text-sm', activity?.unseen && 'font-semibold')}>{t.title}</span>
+          {yours && owner}
+          <span className={cn('line-clamp-3 text-sm break-words', activity?.unseen && 'font-semibold')}>{t.title}</span>
           {t.labels.length > 0 && <LabelChips labels={t.labels} className="flex-wrap" />}
-          {t.agent && (() => {
-            const line = agentLine(t.agent);
-            return (
-              <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
-                <AgentDot state={line.dot} />
-                <span className="min-w-0 truncate">{line.text}</span>
-              </span>
-            );
-          })()}
+          {!yours && owner}
           {t.attempt && (
             <span className="flex min-w-0 items-center gap-1.5 text-meta text-muted-foreground">
               {activity ? <AgentDot state={activity} /> : <GitBranch aria-hidden className="size-3 shrink-0" />}
@@ -297,7 +308,7 @@ const CellCard = memo(
  * One lane's column: its cards, and a drop target for cards of the same lane (a card dropped from another lane is
  * ignored: lanes don't change a ticket's parent).
  */
-function Cell({ label, stage, items, lane, env, height, children }: {
+function Cell({ label, stage, items, lane, env, height, folded = false, children }: {
   /** The region's name: the column's title for the first lane, `<key> · <column>` for a parent's. */
   label: string;
   stage: BoardStage;
@@ -311,6 +322,8 @@ function Cell({ label, stage, items, lane, env, height, children }: {
    * `auto`: as tall as its cards.
    */
   height: 'fill' | 'capped' | 'auto';
+  /** An empty pipeline stage, folded to a narrow strip (`columnWidth`); it still takes drops. */
+  folded?: boolean;
   /** Shown above the cards (the column's title and count, without lanes). */
   children?: ReactNode;
 }) {
@@ -347,7 +360,8 @@ function Cell({ label, stage, items, lane, env, height, children }: {
       onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOver(false); }}
       onDrop={onDrop}
       className={cn(
-        'flex min-w-0 flex-1 flex-col rounded-md bg-surface-2',
+        'flex flex-col rounded-md bg-surface-2',
+        columnWidth(folded),
         height === 'fill' && 'min-h-0',
         height === 'capped' && 'max-h-[50dvh] min-h-0',
         over && 'bg-accent ring-1 ring-primary',
@@ -524,7 +538,9 @@ function ColumnChips({ ref, columns, counts, value, onChange }: {
 
 /**
  * To do / In progress / Done side by side, each its own paged, polled query; drag a card to another column of its lane
- * to move it (desktop); dragging one that can start into In progress (or a pipeline stage) opens the Start dialog. With parents on the board the rows are lanes and the board scrolls as a whole; the first lane's
+ * to move it (desktop); dragging one that can start into In progress (or a pipeline stage) opens the Start dialog.
+ * Columns share the width down to a card's minimum and scroll sideways past it; a pipeline stage with no cards folds
+ * to a strip until a card is dragged. With parents on the board the rows are lanes and the board scrolls as a whole; the first lane's
  * columns stop at half the screen and scroll on their own, so the parents' lanes stay in reach. Phones show one
  * column at a time, picked from chips with counts or by a swipe sideways, its parts under a heading per parent; cards
  * move from their menu (Move to), never by drag.
@@ -603,10 +619,38 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
     return !p.isPending && !(p.isError && !p.data) && !p.hasNextPage;
   };
   const showFirst = columns.some((c) => cards(first.items[c.stage], c).length > 0 || !settled(c.stage));
+  // A pipeline stage with no cards in any lane folds to a strip, so the stages at work get the room; they all open
+  // while a card is dragged, to drop it on any of them.
+  const [dragging, setDragging] = useState(false);
+  const shownLanes = [first, ...parentLanes];
+  const folded = (c: DisplayColumn) =>
+    !phone && !dragging && !!c.pipeline && settled('in_progress') && shownLanes.every((l) => cards(l.items.in_progress, c).length === 0);
+  useEffect(() => {
+    if (!dragging) return;
+    const done = () => setDragging(false);
+    // A dropped card may move to another column and unmount before its dragend; the drop still reaches the document.
+    document.addEventListener('dragend', done);
+    document.addEventListener('drop', done);
+    return () => {
+      document.removeEventListener('dragend', done);
+      document.removeEventListener('drop', done);
+    };
+  }, [dragging]);
+  // After the drag has begun: changing the layout inside dragstart cancels the drag in some browsers.
+  const onDragStart = () => { if (!phone) setTimeout(() => setDragging(true), 0); };
 
   const columnCount = (c: DisplayColumn) => (c.pipeline ? cards(cols.in_progress.items, c).length : cols[c.stage].total);
-  const columnHead = (c: DisplayColumn) => {
+  // `over`: a folded column's heading runs down over its strip below, rather than making the row of headings taller.
+  const columnHead = (c: DisplayColumn, over = false) => {
     const count = columnCount(c);
+    if (folded(c)) {
+      return (
+        <h3 className={cn('flex flex-col items-center gap-2 pt-2 pb-1 text-xs font-medium', over && 'absolute inset-x-0 top-0')} title={`${c.title}: no tickets`}>
+          <span className="[writing-mode:vertical-rl]">{c.title}</span>
+          {count !== undefined && <span className="text-meta text-muted-foreground tabular-nums">{count}</span>}
+        </h3>
+      );
+    }
     return (
       <h3 className="flex items-center gap-2 px-3 pt-2 pb-1 text-xs font-medium">
         <span className="flex-1">{c.title}</span>
@@ -647,6 +691,7 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
   return (
     <div
       className="flex min-h-0 flex-1 flex-col gap-2 p-2 md:p-3"
+      onDragStart={onDragStart}
       {...(phone ? { onTouchStart, onTouchEnd, onTouchCancel: () => { swipe.current = null; } } : {})}
     >
       {phone && (
@@ -659,11 +704,11 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
         />
       )}
       {!withLanes ? (
-        <div className="flex min-h-0 flex-1 gap-3">
+        <div className="flex min-h-0 flex-1 gap-3 overflow-x-auto">
           {columns.map((c) => (
-            <Cell key={c.id} label={c.title} stage={c.stage} items={cards(first.items[c.stage], c)} lane={firstIds} env={env} height="fill">
+            <Cell key={c.id} label={c.title} stage={c.stage} items={cards(first.items[c.stage], c)} lane={firstIds} env={env} height="fill" folded={folded(c)}>
               {!phone && columnHead(c)}
-              <div className="px-2">{status(c, true)}</div>
+              {!folded(c) && <div className="px-2">{status(c, true)}</div>}
             </Cell>
           ))}
         </div>
@@ -700,14 +745,16 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
       ) : (
         <div className="min-h-0 flex-1 overflow-auto">
           <div className="flex gap-3">
-            {columns.map((c) => <div key={c.id} className="min-w-0 flex-1">{columnHead(c)}</div>)}
+            {columns.map((c) => (
+              <div key={c.id} className={cn(columnWidth(folded(c)), showFirst && 'relative')}>{columnHead(c, showFirst)}</div>
+            ))}
           </div>
           {showFirst && (
             <>
               <NoParentHeading />
               <div className="flex gap-3">
                 {columns.map((c) => (
-                  <Cell key={c.id} label={c.title} stage={c.stage} items={cards(first.items[c.stage], c)} lane={firstIds} env={env} height="capped">
+                  <Cell key={c.id} label={c.title} stage={c.stage} items={cards(first.items[c.stage], c)} lane={firstIds} env={env} height="capped" folded={folded(c)}>
                     <div className="px-2">{status(c, false)}</div>
                   </Cell>
                 ))}
@@ -725,7 +772,7 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
                 ) : (
                   <div className="flex gap-3">
                     {columns.map((c) => (
-                      <Cell key={c.id} label={`${lane.parent!.key} · ${c.title}`} stage={c.stage} items={cards(lane.items[c.stage], c)} lane={ids} env={env} height="auto" />
+                      <Cell key={c.id} label={`${lane.parent!.key} · ${c.title}`} stage={c.stage} items={cards(lane.items[c.stage], c)} lane={ids} env={env} height="auto" folded={folded(c)} />
                     ))}
                   </div>
                 ))}
