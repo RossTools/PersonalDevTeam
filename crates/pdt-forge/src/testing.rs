@@ -3,6 +3,7 @@
 use super::*;
 use std::collections::HashMap;
 use std::sync::Mutex;
+use std::time::Duration;
 
 pub use crate::ci::testing::FakeCi;
 use pdt_core::pr::CiRun;
@@ -58,6 +59,10 @@ pub struct FakeForge {
     /// The repository's labels ([`Forge::repo_labels`]): labels to add are checked against them, as a real forge's
     /// are ([`Forge::known_labels`]). Any label is one it has when unset.
     pub repo_labels: Mutex<Option<Vec<String>>>,
+    /// [`Forge::known_labels`] takes this long (a slow forge).
+    pub labels_delay: Mutex<Duration>,
+    /// How many times [`Forge::known_labels`] was called.
+    pub label_reads: Mutex<u32>,
     /// `add_labels` adds them, then fails with this (a timeout after GitHub applied them).
     pub label_error: Mutex<Option<String>>,
     /// Change requests opened, in order (each is also set as its head branch's, numbered from 100).
@@ -137,6 +142,8 @@ impl Default for FakeForge {
             created_issues: Default::default(),
             added_labels: Default::default(),
             repo_labels: Default::default(),
+            labels_delay: Default::default(),
+            label_reads: Default::default(),
             label_error: Default::default(),
             opened: Default::default(),
             releases: Default::default(),
@@ -517,6 +524,8 @@ impl Forge for FakeForge {
     }
     /// As a real forge's, when [`FakeForge::repo_labels`] is set; else any label is one it has.
     fn known_labels(&self, repo: &str, labels: &[String]) -> Result<Vec<String>, ForgeError> {
+        *self.label_reads.lock().unwrap() += 1;
+        std::thread::sleep(*self.labels_delay.lock().unwrap());
         if labels.is_empty() || self.repo_labels.lock().unwrap().is_none() {
             return Ok(labels.to_vec());
         }

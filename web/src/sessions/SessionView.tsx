@@ -324,6 +324,8 @@ function SessionBody({ session, onRemoved, branchLink, branch, forge, baseBranch
           <span className="flex items-center gap-1.5">
             <AgentDot state={state} />
             <SessionKindIcon session={session} />
+            {/* Before the title and branch, so a long branch never clips it. */}
+            <AgentLabel state={state} className="shrink-0" />
           </span>
         }
         title={session.title}
@@ -336,12 +338,11 @@ function SessionBody({ session, onRemoved, branchLink, branch, forge, baseBranch
                 forge={theForge}
                 base={theBase}
                 {...(session.worktreeId ? { onReview: () => openChanges({ id: session.worktreeId!, projectId: session.projectId }, { here: true }) } : {})}
-                className="min-w-0"
+                className="max-w-60 min-w-0"
               />
             ) : (
               !session.worktreeId && theKey && <ProjectKey projectKey={theKey} />
             )}
-            <AgentLabel state={state} className="shrink-0" />
           </>
         }
         actions={

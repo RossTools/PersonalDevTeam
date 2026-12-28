@@ -157,8 +157,11 @@ describe('new workflow gallery on a phone', () => {
     }));
     const { onClose } = open();
     await screen.findByRole('button', { name: /^Mine/ });
-    const chips = screen.getByRole('group', { name: 'Categories' });
-    expect(within(chips).getByRole('button', { name: 'Built-in' })).toBeInTheDocument();
+    const chips = screen.getByRole('radiogroup', { name: 'Categories' });
+    expect(within(chips).getByRole('radio', { name: /^All \(\d+\)$/ })).toBeChecked();
+    await userEvent.click(within(chips).getByRole('radio', { name: /^Built-in/ }));
+    expect(within(chips).getByRole('radio', { name: /^Built-in/ })).toBeChecked();
+    await userEvent.click(within(chips).getByRole('radio', { name: /^All/ }));
     expect(screen.queryByRole('region', { name: /Preview/ })).toBeNull();
     const card = screen.getByRole('button', { name: /^Mine/ });
     await userEvent.click(card);
