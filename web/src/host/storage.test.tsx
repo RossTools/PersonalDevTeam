@@ -96,6 +96,28 @@ describe('Settings › Storage', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/worktrees/w1/clean')).toBe(true));
   });
 
+  it('shows Cleaning… while a clean runs, and neither Clean nor Remove… can start meanwhile', async () => {
+    let finish!: (v: unknown) => void;
+    const calls = stubApi({
+      'GET /api/storage': view(),
+      'GET /api/storage/cleanup': cleanupView(),
+      'POST /api/worktrees/w1/clean': () => new Promise((r) => { finish = r; }),
+    });
+    renderWithQuery(<Storage />);
+    const row = (await screen.findByText('APP-1')).closest('li')!;
+    await userEvent.click(within(row).getByRole('button', { name: 'Clean pdt-APP-1-x' }));
+    expect(await within(row).findByRole('status')).toHaveTextContent('Cleaning…');
+    expect(within(row).getByRole('button', { name: 'Clean pdt-APP-1-x' })).toBeDisabled();
+    expect(within(row).getByRole('button', { name: 'Remove pdt-APP-1-x…' })).toBeDisabled();
+    // The other worktree's line is not held up.
+    const other = screen.getByText('APP-2').closest('li')!;
+    expect(within(other).getByRole('button', { name: 'Clean pdt-APP-2-y' })).toBeEnabled();
+    finish({ freed: 3 * GB, removed: ['target'], kept: [], errors: [] });
+    await waitFor(() => expect(within(row).queryByRole('status')).toBeNull());
+    expect(within(row).getByRole('button', { name: 'Clean pdt-APP-1-x' })).toBeEnabled();
+    expect(calls.filter((c) => c.path === '/api/worktrees/w1/clean')).toHaveLength(1);
+  });
+
   it('says why pickup is paused, and resumes it', async () => {
     const pickupPause = { reason: 'the disk is almost full (3.0 GB free)', workflowId: 'w9', at: 1 };
     const calls = stubApi({
