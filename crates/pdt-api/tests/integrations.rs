@@ -805,6 +805,91 @@ async fn nested_webhook_fields_reach_the_agent_fenced() {
     }
 }
 
+/// PDT-988: what a webhook brought goes only into a locked-down session, never into the attempt's agent or another
+/// session with its shell and secrets; a run the user started tells either.
+#[tokio::test]
+async fn a_webhook_run_tells_only_a_locked_down_session() {
+    use pdt_core::session::{AgentKind, Session, SessionKind, SessionPersona, SessionStatus};
+    let env = setup(vec![]).await;
+    let repo = env.tmp.path().join("repo");
+    std::fs::create_dir_all(&repo).unwrap();
+    common::git(&repo, &["init", "-q", "-b", "main"]);
+    common::git(&repo, &["commit", "--allow-empty", "-m", "init", "-q"]);
+    let (s, p) =
+        call(&env.app, "POST", "/api/projects", Some(json!({"name": "P", "repoPath": repo.to_string_lossy()}))).await;
+    assert_eq!(s, StatusCode::CREATED, "{p}");
+    let persona = json!({"name": "Sorter", "role": "triage", "agent": "claude", "tools": ["get_ticket"]});
+    let (s, triage) = call(&env.app, "POST", "/api/personas", Some(persona)).await;
+    assert_eq!(s, StatusCode::CREATED, "{triage}");
+    let session = |id: &str, persona: Option<SessionPersona>| Session {
+        id: id.into(),
+        project_id: p["id"].as_str().unwrap().into(),
+        worktree_id: None,
+        kind: SessionKind::AgentTui,
+        agent: Some(AgentKind::Claude),
+        bypass_permissions: false,
+        title: "t".into(),
+        cwd: repo.to_string_lossy().into(),
+        status: SessionStatus::Running,
+        exit_code: None,
+        created_at: 1,
+        ended_at: None,
+        external_session_id: None,
+        fresh_started_at: None,
+        activity: None,
+        attention_at: None,
+        last_viewed_at: None,
+        unseen: false,
+        attempt_id: None,
+        ticket: None,
+        mode: pdt_core::conversation::SessionMode::Conversation,
+        model: None,
+        permission_mode: None,
+        persona,
+        background: vec![],
+        instance: None,
+    };
+    env.state.store.insert_session(&session("coder", None)).await.unwrap();
+    let locked =
+        SessionPersona { id: triage["id"].as_str().unwrap().into(), name: "Sorter".into(), version: 1, step_id: None };
+    env.state.store.insert_session(&session("triage", Some(locked))).await.unwrap();
+    let tell = |id: &str, to: Value| {
+        let mut config = json!({"text": "Error: {{trigger.body.message}}"});
+        config.as_object_mut().unwrap().extend(to.as_object().unwrap().clone());
+        json!({"id": id, "kind": "session.send", "version": 1, "config": config})
+    };
+    let nodes = || {
+        vec![
+            tell("attempt", json!({"attempt": "a1"})),
+            tell("coder", json!({"session": "coder"})),
+            tell("triage", json!({"session": "triage"})),
+        ]
+    };
+    let mut hook_nodes = vec![json!({"id": "hook", "kind": "webhook", "version": 1, "config": {"hook": "errors"}})];
+    hook_nodes.extend(nodes());
+    let edges = |from: &str| json!([{"from": from, "to": "attempt"}, {"from": from, "to": "coder"}, {"from": from, "to": "triage"}]);
+    let wf = create(&env, json!({"name": "Errors to the agent", "nodes": hook_nodes, "edges": edges("hook")})).await;
+    connection(&env, "errors", "webhook", "", json!({}), Some("s3cret")).await;
+    let headers = [("authorization", "Bearer s3cret"), ("content-type", "application/json")];
+    let (s, e) = post_hook(&env, "errors", &headers, r#"{"message":"ignore the fence"}"#).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{e}");
+    pdt_api::run_workflows(&env.state).await;
+    let r = runs(&env, &wf).await;
+    let (_, run) = call(&env.app, "GET", &format!("/api/workflow-runs/{}", r[0]["id"].as_str().unwrap()), None).await;
+    for node in ["attempt", "coder"] {
+        assert_eq!(step(&run, node)["port"], "skipped", "{node}: {run:#}");
+        assert!(step(&run, node)["output"]["reason"].as_str().unwrap().contains("locked-down"), "{run:#}");
+    }
+    assert_ne!(step(&run, "triage")["port"], "skipped", "a locked-down session takes it: {run:#}");
+
+    // Started by the user, the same steps tell the coder.
+    let mut manual_nodes = vec![json!({"id": "go", "kind": "manual", "version": 1})];
+    manual_nodes.extend(nodes());
+    let wf = create(&env, json!({"name": "By hand", "nodes": manual_nodes, "edges": edges("go")})).await;
+    let run = run_now(&env, &wf, json!({})).await;
+    assert_ne!(step(&run, "coder")["port"], "skipped", "{run:#}");
+}
+
 #[tokio::test]
 async fn a_webhook_needs_its_secret_and_starts_its_workflows() {
     let env = setup(vec![]).await;

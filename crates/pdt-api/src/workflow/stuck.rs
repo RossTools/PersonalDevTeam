@@ -256,6 +256,10 @@ pub(crate) async fn nudge(cx: &StepCx<'_>, step_id: &str, message: &str) -> R<Ou
     let Some(s) = session else {
         return Ok(Outcome::next("no_session", json!({"why": "the step's session can't take a message"})));
     };
+    // A run outside input started tells only a locked-down session (PDT-988).
+    if let Some(why) = crate::untrusted::unlocked_refusal(st, cx.run, Some(&s)).await {
+        return Ok(Outcome::next("no_session", json!({"why": why})));
+    }
     let text = stuck_nudge_message(message, &a.outcomes);
     queue_message(st, &s, &text, None, a.ticket_id.clone(), PDT_REOPENS).await?;
     a.nudges += 1;
