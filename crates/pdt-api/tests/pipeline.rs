@@ -255,6 +255,17 @@ async fn a_draft_goes_through_refine_code_review_and_qa_and_merges_once_accepted
     // Code → Review → QA, each a persona's session; then Accept waits in the Inbox, and the card shows it is mine.
     let accept = inbox_item(&env, "gate", &t).await;
     assert_eq!(accept["group"], "accept");
+    // It says what the work came to (PDT-1012): each step's latest outcome on the attempt, with its summary.
+    let passes: Vec<(&str, &str)> = accept["body"]["passes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| (p["outcome"].as_str().unwrap(), p["summary"].as_str().unwrap()))
+        .collect();
+    assert_eq!(
+        passes,
+        [("submitted", "code says submitted"), ("approved", "review says approved"), ("pass", "qa says pass")]
+    );
     let v = get_ticket(&env, &t).await;
     assert_eq!(v["pipelineStage"], "accept");
     assert_eq!(v["agent"]["state"], "yours", "{}", v["agent"]);

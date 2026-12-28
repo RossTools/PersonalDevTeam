@@ -733,7 +733,9 @@ conversation's own question (a `Request` of kind `question`) stays kind `approva
 grouped, titled and notified as a question (`NotificationKind::of_inbox`; the web reads it through `shownKind`);
 the list shows a few sections (`InboxGroup::section`: Questions, Approvals, Stuck, To act on, Ready to accept) and
 `inbox::sort` orders by section, then age. The web lays every kind out the same way (`web/src/inbox/itemView.tsx`
-makes one spec per item that the desktop and the phone both render). Notifications (`notifications.rs`) are the
+makes one spec per item that the desktop and the phone both render). A gate under Ready to accept keeps each agent
+step's latest outcome on the run's attempt in its body (`passes`, as a loop-limit item does); the web adds the
+attempt's pull request, CI and diff size from the ticket (`web/src/inbox/AcceptSummary.tsx`). Notifications (`notifications.rs`) are the
 transient kind.
 
 **Questions that hold a ticket.** An agent's `ask_user` question about a ticket holds the ticket's merge and its move
