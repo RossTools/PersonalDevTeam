@@ -1227,3 +1227,55 @@ describe('inbox sections (PDT-108)', () => {
     expect(onSelect).toHaveBeenCalledWith(null);
   });
 });
+
+describe('focus after the Updates header and an Update clear themselves (PDT-1005)', () => {
+  /** The Inbox's list with Updates the way the header's buttons leave them. */
+  async function harness(withSettings: boolean) {
+    const { useState } = await import('react');
+    const { notification } = await import('../notifications/fixtures');
+    function Harness() {
+      const [updates, setUpdates] = useState([notification('u1', { title: 'PDT-7 merged' }), notification('u2', { title: 'Old' })]);
+      return (
+        <InboxList items={[]} updates={updates} selectedId={null} onSelect={() => {}}
+          onReadAll={() => setUpdates((l) => l.map((u) => ({ ...u, readAt: 1 })))}
+          onClearAll={() => setUpdates([])}
+          onSettings={withSettings ? () => {} : undefined} />
+      );
+    }
+    renderWithQuery(<Harness />);
+  }
+
+  it('moves focus from Mark all read to Clear all, then from Clear all to Settings', async () => {
+    await harness(true);
+    screen.getByRole('button', { name: 'Mark all read' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Clear all' })).toHaveFocus());
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Settings' })).toHaveFocus());
+  });
+
+  it('moves focus to the Updates heading when no header button stays', async () => {
+    await harness(false);
+    screen.getByRole('button', { name: 'Clear all' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'Updates' })).toHaveFocus());
+  });
+
+  it("moves focus from an Update's Clear to the Updates row in its place", async () => {
+    const { useState } = await import('react');
+    const { notification } = await import('../notifications/fixtures');
+    stubApi({ 'POST /api/notifications/u1/read': null, 'POST /api/notifications/u1/clear': null, 'GET /api/notifications': { items: [], unreadUpdates: 0 }, 'GET /api/inbox': { items: [], total: 0 } });
+    const updates = [notification('u1', { title: 'PDT-7 merged' }), notification('u2', { title: 'Old' })];
+    function Harness() {
+      const [selected, setSelected] = useState<string | null>('update:u1');
+      return <>
+        <InboxList items={[]} updates={updates} selectedId={selected} onSelect={setSelected} />
+        {selected && <InboxView items={[]} updates={updates} selectedId={selected} onSelect={setSelected} />}
+      </>;
+    }
+    renderWithQuery(<Harness />);
+    screen.getByRole('button', { name: 'Clear' }).focus();
+    await userEvent.keyboard('{Enter}');
+    await waitFor(() => expect(screen.getByRole('row', { name: /Old/ })).toHaveFocus());
+  });
+});

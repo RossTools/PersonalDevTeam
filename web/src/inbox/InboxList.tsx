@@ -1,5 +1,7 @@
 import { X } from 'lucide-react';
 import { Badge, Button, EmptyState, IconButton, List, ListHeading, ListRow, RelativeTime } from '@ui';
+import { listRows, useKeepFocus } from '@ui/lib/focusLost';
+import { cn } from '@ui/lib/utils';
 import type { InboxItem } from '../api/gen/InboxItem';
 import type { Notification } from '../api/gen/Notification';
 import { ListColumnHeader } from '../common/ListColumnHeader';
@@ -121,6 +123,53 @@ export function UpdatesList({ updates, selectedId, onSelect, onClear, loading, f
   );
 }
 
+/** The Updates header's first button that is there, else its heading (focusable by script). */
+function updatesHeaderFocus(): HTMLElement | null {
+  const header = document.querySelector('[data-updates-header]');
+  return header?.querySelector<HTMLElement>('button') ?? header?.querySelector<HTMLElement>('h2') ?? null;
+}
+
+/**
+ * For `useKeepFocus`, when an Update's own view clears it: the Updates row that takes its place (the one before, when
+ * it was the last), else the Updates header.
+ */
+export function updateInPlaceOf(id: string): () => HTMLElement | null {
+  const rows = () => listRows(document.querySelector('[role="grid"][aria-label="Updates"]'));
+  const at = Math.max(0, rows().findIndex((r) => r.dataset.key === id));
+  return () => {
+    const left = rows().filter((r) => r.dataset.key !== id);
+    return left[Math.min(at, left.length - 1)] ?? updatesHeaderFocus();
+  };
+}
+
+/**
+ * The Updates heading with Mark all read, Clear all and Settings. Mark all read and Clear all each hide themselves
+ * once done (PDT-1005): focus goes on to the header's next button that stays, else the heading.
+ */
+export function UpdatesHeader({ size, className, unread, any, onReadAll, onClearAll, onSettings }: {
+  size: 'xs' | 'sm';
+  className?: string;
+  unread: boolean;
+  any: boolean;
+  onReadAll?: () => void;
+  onClearAll?: () => void;
+  onSettings?: () => void;
+}) {
+  const keep = useKeepFocus();
+  const act = (run: () => void) => (e: { target: EventTarget }) => {
+    keep(e.target as Element, updatesHeaderFocus);
+    run();
+  };
+  return (
+    <div data-updates-header className={cn('flex items-center gap-1 pr-2', className)}>
+      <ListHeading group tabIndex={-1} className="flex-1">Updates</ListHeading>
+      {onReadAll && unread && <Button size={size} variant="ghost" onClick={act(onReadAll)}>Mark all read</Button>}
+      {onClearAll && any && <Button size={size} variant="ghost" onClick={act(onClearAll)}>Clear all</Button>}
+      {onSettings && <Button size={size} variant="ghost" onClick={onSettings}>Settings</Button>}
+    </div>
+  );
+}
+
 /**
  * The Inbox's list column (PDT-108): **Needs you** (empty, just its heading: the detail pane says nothing waits), **Snoozed** (PDT-641), **Recently answered** (PDT-623), then **Updates**, with Mark all read, Clear all
  * (and Clear on each Update) and a way to the notification settings.
@@ -147,12 +196,7 @@ export function InboxList({ items, updates = [], selectedId, onSelect, onReadAll
       <Snoozed selectedId={selectedId} onSelect={onSelect} />
       <RecentlyAnswered />
       <section aria-label="Updates">
-        <div className="flex items-center gap-1 pt-1 pr-2">
-          <ListHeading group className="flex-1">Updates</ListHeading>
-          {onReadAll && unread && <Button size="xs" variant="ghost" onClick={onReadAll}>Mark all read</Button>}
-          {onClearAll && updates.length > 0 && <Button size="xs" variant="ghost" onClick={onClearAll}>Clear all</Button>}
-          {onSettings && <Button size="xs" variant="ghost" onClick={onSettings}>Settings</Button>}
-        </div>
+        <UpdatesHeader size="xs" className="pt-1" unread={unread} any={updates.length > 0} onReadAll={onReadAll} onClearAll={onClearAll} onSettings={onSettings} />
         <UpdatesList updates={updates} selectedId={selectedId} onSelect={onSelect} onClear={onClear} loading={loading} failed={updatesFailed} />
       </section>
     </nav>

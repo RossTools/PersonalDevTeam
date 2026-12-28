@@ -118,6 +118,30 @@ describe('Settings › Storage', () => {
     expect(calls.filter((c) => c.path === '/api/worktrees/w1/clean')).toHaveLength(1);
   });
 
+  it('moves focus to the next worktree once Remove… takes its row away, else to the project heading (PDT-1005)', async () => {
+    const both = view();
+    const finished = { ...both.projects[0].worktrees[1], ticket: { ...both.projects[0].worktrees[1].ticket!, stage: 'done' as const, finished: true } };
+    let left = [both.projects[0].worktrees[0], finished];
+    stubApi({
+      'GET /api/storage': () => view({ projects: [{ ...both.projects[0], worktrees: left }] }),
+      'GET /api/storage/cleanup': cleanupView(),
+      'DELETE /api/worktrees/w1?force=false&deleteBranch=false': () => { left = [finished]; },
+      'DELETE /api/worktrees/w2?force=false&deleteBranch=false': () => { left = []; },
+    });
+    renderWithQuery(<Storage />);
+    const remove = async (branch: string) => {
+      (await screen.findByRole('button', { name: `Remove ${branch}…` })).focus();
+      await userEvent.keyboard('{Enter}');
+      await userEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove worktree' }));
+    };
+    await remove('pdt-APP-1-x');
+    await waitFor(() => expect(screen.queryByText('APP-1')).toBeNull());
+    const next = screen.getByText('APP-2').closest('li')!;
+    await waitFor(() => expect(next.contains(document.activeElement)).toBe(true));
+    await remove('pdt-APP-2-y');
+    await waitFor(() => expect(screen.getByRole('heading', { name: 'App' })).toHaveFocus());
+  });
+
   it('says why pickup is paused, and resumes it', async () => {
     const pickupPause = { reason: 'the disk is almost full (3.0 GB free)', workflowId: 'w9', at: 1 };
     const calls = stubApi({

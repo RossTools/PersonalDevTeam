@@ -1,8 +1,9 @@
 // What worktrees take on disk (PDT-324), shared by Settings › Storage and a project's Worktrees list: sizes as last
 // measured, Clean build output, and Remove with a warning for work that only this checkout holds.
-import { useRef, useState } from 'react';
+import { useRef, useState, type RefObject } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Badge, Spinner, toast, useConfirm } from '@ui';
+import { itemInPlaceOf, useKeepFocus } from '@ui/lib/focusLost';
 import { api, ApiError } from '../api/client';
 import type { DiskLevel } from '../api/gen/DiskLevel';
 import type { StorageView } from '../api/gen/StorageView';
@@ -49,16 +50,35 @@ function useSettle() {
   };
 }
 
+/**
+ * Removing a worktree takes its row away (PDT-1005): `leaving(true)` as the removal starts, `leaving(false)` when it
+ * fails. Once `row` (its `SectionItem`) has gone, focus goes on to the next worktree's first button, or the heading of
+ * its section when it was the last.
+ */
+export function useLeavingRow(row: RefObject<Element | null>) {
+  const keep = useKeepFocus();
+  return (going: boolean) => {
+    const from = going ? row.current : null;
+    const section = from?.closest('section');
+    keep(from, itemInPlaceOf(from, () => {
+      const heading = section?.getAttribute('aria-labelledby');
+      return heading ? document.getElementById(heading) : null;
+    }));
+  };
+}
+
 /** What a worktree row is doing: cleaning its build output or removing it (after the confirm), or nothing. */
 export type WorktreeBusy = 'cleaning' | 'removing' | null;
 
 /**
  * Clean build output and Remove… for one worktree, as the Project page and Settings › Storage both show them (PDT-1031):
- * `busy` says which is running (deleting a big `target/` takes minutes), and neither starts while the other runs.
+ * `busy` says which is running (deleting a big `target/` takes minutes), and neither starts while the other runs. Once
+ * removed, focus goes on from `row` (`useLeavingRow`).
  */
-export function useWorktreeActions(wt: { id: string; branch: string }, size: WorktreeSize | null) {
+export function useWorktreeActions(wt: { id: string; branch: string }, size: WorktreeSize | null, row: RefObject<Element | null>) {
   const confirm = useConfirm();
   const settle = useSettle();
+  const leaving = useLeavingRow(row);
   const [busy, setBusy] = useState<WorktreeBusy>(null);
   // The guard, set at once: a second click before the re-render does nothing.
   const running = useRef(false);
@@ -93,9 +113,11 @@ export function useWorktreeActions(wt: { id: string; branch: string }, size: Wor
       let opts = { force: false, deleteBranch: first.checked, forceBranch: false };
       for (;;) {
         setBusy('removing');
+        leaving(true);
         try {
           await api.removeWorktree(wt.id, opts);
         } catch (e) {
+          leaving(false);
           setBusy(null);
           const code = e instanceof ApiError ? e.code : null;
           if (code === 'worktree_dirty' && !opts.force) {
