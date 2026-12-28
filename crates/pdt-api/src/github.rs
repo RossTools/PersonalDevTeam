@@ -809,7 +809,10 @@ pub(crate) fn news_events(info: &AttemptInfo, now: &PullRequestStatus, agent_wor
     let key = |k: &str| format!("{}:{k}", a.attempt_id);
     let merge_requested = merge_requested(info, now);
     let merge_refused = merge_refused(info, now);
+    let queue_ci_failed = pdt_core::pr::queue_ci_failed(now);
     let pr_event = |n: Notice| PrEvent {
+        // Read before `notice` takes it.
+        queue_ci_failed: queue_ci_failed && n.kind == NoticeKind::QueueLeft,
         attempt: a.clone(),
         pr: now.number,
         url: now.url.clone(),

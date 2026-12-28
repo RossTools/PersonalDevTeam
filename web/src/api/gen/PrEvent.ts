@@ -18,7 +18,12 @@ mergeRefused: boolean,
 /**
  * An agent step is working on the attempt (a workflow already has an agent on it).
  */
-agentWorking: boolean, projectId: string, ticketId: string, 
+agentWorking: boolean, 
+/**
+ * `pr.queue_left`: the merge queue dropped it for its own failed check (its merge-queue CI failed), not a
+ * conflict: merging the base in alone would re-run the same failure (PDT-1039).
+ */
+queueCiFailed: boolean, projectId: string, ticketId: string, 
 /**
  * `PDT-42`.
  */

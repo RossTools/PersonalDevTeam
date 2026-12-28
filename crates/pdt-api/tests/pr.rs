@@ -301,6 +301,25 @@ async fn a_removal_from_the_merge_queue_puts_an_agent_on_it_even_when_never_seen
     pdt_api::refresh_prs(&env.state).await;
     pdt_api::run_workflows(&env.state).await;
     assert_eq!(notice_runs(&env).await.len(), 1, "one removal is news once");
+    let (_, logged) = call(&env.app, "GET", "/api/events?type=pr.queue_left", None).await;
+    assert_eq!(logged[0]["payload"]["queueCiFailed"], false, "a conflict: {logged}");
+    env.state.ptys.shutdown().await;
+}
+
+/// PDT-1039: a drop for the PR's own failed merge-queue CI says so on its event, for PR notices to send it to the
+/// Coder after the base update instead of back to the queue.
+#[tokio::test]
+async fn a_queue_drop_for_failed_checks_says_its_own_ci_failed() {
+    let tmp = tempfile::tempdir().unwrap();
+    let env = setup(tmp.path()).await;
+    let mut removed = pr();
+    removed.queue_removal =
+        Some(QueueRemoval { id: "RFMQE_2".into(), reason: QueueRemovalReason::FailedChecks, by_queue: true });
+    env.gh.set_pr(BRANCH, Some(removed));
+    pdt_api::refresh_prs(&env.state).await;
+    let (_, logged) = call(&env.app, "GET", "/api/events?type=pr.queue_left", None).await;
+    assert_eq!(logged.as_array().unwrap().len(), 1, "{logged}");
+    assert_eq!(logged[0]["payload"]["queueCiFailed"], true, "{logged}");
     env.state.ptys.shutdown().await;
 }
 

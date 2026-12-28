@@ -115,7 +115,8 @@ When a pull request runs into trouble, PDT tells the agent working on it, which 
   the agent needs no confirmation for it;
 - **a conflict** with the base branch: resolved once, at merge time (see [Conflicts](#conflicts));
 - **dropped from the merge queue**, or **behind** its base while waiting to merge: PDT brings the branch up to date
-  itself first, and the agent gets only what's left.
+  itself first, and the agent gets only what's left. When the queue dropped it because its own checks failed there,
+  the agent always gets it next, since the same checks would fail again.
 
 A pull request that was set to merge is set to merge again after the fix. If no agent is running on the ticket, you
 get the news instead, as a ticket comment and an [Inbox](the-inbox.md) item. This is the **PR notices** workflow; turn

@@ -151,6 +151,16 @@ pub(super) fn pr_notices() -> WorkflowDoc {
             "Update with the base",
             json!({"attempt": "{{trigger.attemptId}}"}),
         ),
+        // A queue drop for its own failed check (PDT-1039): the base merged in alone re-runs the same failure, so the
+        // Coder fixes it next instead of it going straight back to the queue.
+        node(
+            "own_ci",
+            "condition",
+            1960,
+            -560,
+            "Its own CI failed?",
+            json!({"conditions": [cond("{{trigger.queueCiFailed}}", "truthy", None)]}),
+        ),
         node(
             "resolve",
             "agent",
@@ -300,11 +310,13 @@ pub(super) fn pr_notices() -> WorkflowDoc {
         e("over", "false", "stale"),
         e("stale", "true", "update"),
         e("stale", "false", "fix"),
-        e("update", "updated", "remerge"),
+        e("update", "updated", "own_ci"),
+        e("own_ci", "true", "fix"),
+        e("own_ci", "false", "remerge"),
         e("update", "conflict", "resolve"),
         e("update", "current", "fix"),
         e("update", "skipped", "fix"),
-        e("resolve", "submitted", "remerge"),
+        e("resolve", "submitted", "own_ci"),
         e("resolve", "timeout", "stuck"),
         e("resolve", "stopped", "stuck"),
         e("first_over", "true", "limit_note"),
@@ -340,7 +352,8 @@ pub(super) fn pr_notices() -> WorkflowDoc {
                         is typing, and lands on the ticket's timeline; one that comes while a Coder's pass sent \
                         back by review or QA waits goes in with it, after the findings. A pull request that was set to merge gets an \
                         agent step instead (the attempt's Coder session, or a new one), after PDT merges the base in itself \
-                        for a conflict or a queue drop (an agent gets only the conflicts PDT can't resolve): it fixes the cause and pushes, \
+                        for a conflict or a queue drop (an agent gets only the conflicts PDT can't resolve; a queue drop for its own failed \
+                        CI still goes to the agent after that): it fixes the cause and pushes, \
                         with a Reviewer first when it calls the fix large, and auto-merge goes back on, also when CI \
                         passes again with it off; a workflow's merge refused for a conflict counts too. After 3 tries \
                         on one attempt it stops and comments on the ticket. A notice with no agent session to tell \
