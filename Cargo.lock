@@ -3774,6 +3774,7 @@ name = "pdt-git"
 version = "0.7.0"
 dependencies = [
  "libc",
+ "sha2",
  "tempfile",
  "thiserror 2.0.27",
 ]

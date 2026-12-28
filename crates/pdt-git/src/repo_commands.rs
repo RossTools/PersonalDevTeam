@@ -57,8 +57,14 @@ const HOOKS: [&str; 12] = [
     "pre-auto-gc",
 ];
 
-/// How a hook of the repository's own is listed: `hook:pre-push`, with the hook file's path as its value.
+/// How a hook of the repository's own is listed: `hook:pre-push`, with the hook file as the repository's config names
+/// it and a hash of its contents as its value (`.husky/_/pre-push sha256:…`). Not its absolute path (PDT-998): a
+/// relative `core.hooksPath` is a folder in each worktree, and the same script approved in one runs in all of them,
+/// while a changed script is a new one that waits for approval again.
 const HOOK_KEY: &str = "hook:";
+
+/// Where git looks for hooks when the repository's config names no `core.hooksPath`, as a hook's value shows it.
+const DEFAULT_HOOKS: &str = ".git/hooks";
 
 /// Where hooks go when the repository's own aren't approved and the user's settings name no hooks folder of theirs:
 /// nowhere, as for PDT's own commits.
@@ -151,7 +157,7 @@ fn read(dir: &Path, fresh: bool) -> Read {
     let listing = crate::run(dir, &["config", "--list", "--show-scope", "--includes", "-z"]).unwrap_or_default();
     let mut found = entries(&listing);
     if let Some(hooks_dir) = hooks_dir.filter(|_| hooks_are_own(&listing)) {
-        found.extend(hooks(&hooks_dir));
+        found.extend(hooks(&hooks_dir, &hooks_path(&listing)));
     }
     let r = Arc::new((common, found));
     let mut seen = SEEN.lock().unwrap();
@@ -175,16 +181,36 @@ fn hooks_are_own(listing: &str) -> bool {
         .is_none_or(|(s, _, _)| is_own(s))
 }
 
-/// The hooks in `dir` PDT's commands may run, as the repository's own entries (`hook:<name>`, the file's path).
-fn hooks(dir: &Path) -> Vec<Entry> {
+/// The hooks folder as the repository's own config names it (the last `core.hooksPath`), or git's default.
+fn hooks_path(listing: &str) -> String {
+    let set = parse(listing).filter(|(_, key, _)| key.eq_ignore_ascii_case("core.hookspath")).last();
+    let path = set.map(|(_, _, v)| v.trim_end_matches(['/', '\\'])).filter(|v| !v.is_empty());
+    path.unwrap_or(DEFAULT_HOOKS).to_string()
+}
+
+/// The hooks in `dir` PDT's commands may run, as the repository's own entries: `hook:<name>`, valued as `shown` (the
+/// folder as the config names it) joined with the name, and the hash of the file's contents.
+fn hooks(dir: &Path, shown: &str) -> Vec<Entry> {
     HOOKS
         .iter()
         .filter_map(|name| {
             let file = dir.join(name);
             std::fs::metadata(&file).ok().filter(|m| m.is_file() && runnable(m))?;
-            Some(("local".to_string(), format!("{HOOK_KEY}{name}"), file.to_string_lossy().into_owned()))
+            // One git can run but PDT can't read is still left out, as one no approval covers.
+            let value = match std::fs::read(&file) {
+                Ok(contents) => hook_value(shown, name, &contents),
+                Err(_) => format!("{shown}/{name} unreadable"),
+            };
+            Some(("local".to_string(), format!("{HOOK_KEY}{name}"), value))
         })
         .collect()
+}
+
+/// A hook's value: where it is, as the config names its folder, and the hash of what it runs.
+fn hook_value(shown: &str, name: &str, contents: &[u8]) -> String {
+    use sha2::{Digest, Sha256};
+    let hash: String = Sha256::digest(contents).iter().map(|b| format!("{b:02x}")).collect();
+    format!("{shown}/{name} sha256:{hash}")
 }
 
 /// Whether git runs a hook file: when it is executable (on Windows, whenever it is there).
@@ -497,11 +523,11 @@ mod tests {
 
     #[test]
     fn the_repositorys_hooks_are_turned_off_and_the_users_hooks_folder_comes_back() {
-        let hook = |name: &str| ("local".to_string(), format!("hook:{name}"), format!("/r/.git/hooks/{name}"));
+        let hook = |name: &str| ("local".to_string(), format!("hook:{name}"), format!(".git/hooks/{name} sha256:00"));
         let mut e = vec![hook("pre-push")];
         let config = |e: &[Entry], allowed: &[RepoCommand]| overrides(e, allowed, "push", Some("origin")).config;
         assert_eq!(config(&e, &[]), [("core.hooksPath".into(), "/dev/null".into())]);
-        assert!(config(&e, &[cmd("hook:pre-push", "/r/.git/hooks/pre-push")]).is_empty());
+        assert!(config(&e, &[cmd("hook:pre-push", ".git/hooks/pre-push sha256:00")]).is_empty());
         e.splice(0..0, entries(&listing(&["global\0core.hookspath\n~/hooks", "local\0core.hookspath\n.husky"])));
         assert_eq!(config(&e, &[]), [("core.hooksPath".into(), "~/hooks".into())]);
         assert!(!own_hooks(&["global\0core.hookspath\n~/hooks"]));
@@ -693,6 +719,53 @@ mod tests {
         allow_repo_commands(&repo, repo_commands(&repo));
         crate::push(&repo, "origin", &["main:refs/heads/pushed-again"], crate::REMOTE_TIMEOUT).unwrap();
         assert!(marker.exists(), "the approved hooks run");
+    }
+
+    /// A hook approved in the main checkout runs in its worktrees, where a relative `core.hooksPath` (husky's
+    /// `.husky/_`) is a folder of their own, and a changed hook waits for approval again.
+    #[cfg(unix)]
+    #[test]
+    fn an_approved_hook_runs_in_every_worktree_until_it_changes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let remote = repo_with_commit(tmp.path(), "remote");
+        git(&remote, &["checkout", "-q", "--detach"]);
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["clone", "-q", remote.to_str().unwrap(), repo.to_str().unwrap()]);
+        git(&repo, &["config", "core.hooksPath", ".husky/_"]);
+        let marker = tmp.path().join("ran");
+        let script = planted(&marker, "exit 0");
+        hook(&repo.join(".husky/_"), "pre-push", &script);
+        let approved = repo_commands(&repo);
+        assert_eq!(approved.len(), 1);
+        assert_eq!(approved[0].key, "hook:pre-push");
+        assert!(approved[0].value.starts_with(".husky/_/pre-push sha256:"), "{}", approved[0].value);
+        allow_repo_commands(&repo, approved.clone());
+
+        let wt = tmp.path().join("wt");
+        git(&repo, &["worktree", "add", "-q", "-b", "topic", wt.to_str().unwrap()]);
+        hook(&wt.join(".husky/_"), "pre-push", &script);
+        assert_eq!(repo_commands(&wt), approved);
+        crate::push(&wt, "origin", &["topic:refs/heads/topic"], crate::REMOTE_TIMEOUT).unwrap();
+        assert!(marker.exists(), "the approved hook runs in the worktree");
+        std::fs::remove_file(&marker).unwrap();
+
+        hook(&wt.join(".husky/_"), "pre-push", &format!("{script}; echo changed"));
+        assert_ne!(repo_commands(&wt), approved);
+        crate::push(&wt, "origin", &["topic:refs/heads/topic-again"], crate::REMOTE_TIMEOUT).unwrap();
+        assert!(!marker.exists(), "the changed hook waits for approval");
+    }
+
+    #[test]
+    fn a_hook_is_valued_by_its_folder_as_configured_and_its_contents() {
+        assert_eq!(hooks_path(&listing(&["local\0core.bare\nfalse"])), ".git/hooks");
+        assert_eq!(
+            hooks_path(&listing(&["local\0core.hookspath\n.h", "local\0core.hookspath\n.husky/_/"])),
+            ".husky/_"
+        );
+        let a = hook_value(".husky/_", "pre-push", b"#!/bin/sh\nexit 0\n");
+        assert!(a.starts_with(".husky/_/pre-push sha256:") && a.len() == ".husky/_/pre-push sha256:".len() + 64, "{a}");
+        assert_eq!(a, hook_value(".husky/_", "pre-push", b"#!/bin/sh\nexit 0\n"));
+        assert_ne!(a, hook_value(".husky/_", "pre-push", b"#!/bin/sh\nexit 1\n"));
     }
 
     /// The repository's own signing program doesn't run on PDT's `git log` of a signed commit (`log.showSignature`),
