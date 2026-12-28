@@ -1,15 +1,23 @@
 //! `inbox.notice` (PDT-139): a notice nobody could be told goes to the user's Inbox, once per attempt and notice key.
 //! The item closes by itself once its cause is gone (`crate::inbox::settle_notices`).
 
+use crate::error::{ApiError, codes};
+use crate::routes::{AppState, now_ms};
 use crate::workflow::catalog::{BoxFut, Category, KindSpec, NodeKind, Outcome, StepCx, parse, spec};
-use pdt_core::inbox::{InboxGroup, InboxKind};
+use pdt_core::conversation::SessionMode;
+use pdt_core::inbox::{self, InboxChoice, InboxGroup, InboxItem, InboxKind, InboxStatus};
 use pdt_core::pr::NoticeKind;
+use pdt_core::session::{SessionKind, SessionStatus};
+use pdt_core::start::AttemptAgent;
+use pdt_store::SessionMessage;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use ts_rs::TS;
 
 pub const KIND: &str = "inbox.notice";
+/// The persona Hand to the Coder looks for among the attempt's sessions (a session with none is the user's agent).
+const CODER: &str = "Coder";
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -19,9 +27,14 @@ pub struct InboxNoticeConfig {
     /// project.
     #[serde(default)]
     pub attempt: Option<String>,
-    /// What happened (`{{trigger.notice.text}}`).
+    /// What happened (`{{trigger.notice.text}}`). With an attempt it is also what Hand to the Coder sends its agent.
     #[schemars(extend("x-format" = "markdown"))]
     pub text: String,
+    /// What happened, for you (`{{trigger.notice.summary}}`): the Inbox shows it instead of `text` when it is set.
+    #[serde(default)]
+    #[ts(optional)]
+    #[schemars(extend("x-format" = "markdown"))]
+    pub summary: Option<String>,
     /// One item per attempt and key (`{{trigger.notice.key}}`).
     pub key: String,
     /// The item's title; by default it says what the trigger's notice is about.
@@ -92,12 +105,19 @@ impl NodeKind for InboxNotice {
                 Some(a) => Some(store.get_attempt(a).await.map_err(crate::workflow::err)?.ok_or("no such attempt")?),
                 None => None,
             };
+            let summary = c.summary.as_deref().map(str::trim).filter(|s| !s.is_empty());
             let body = json!({
-                "notice": kind, "key": c.key, "text": c.text, "pr": pr, "url": notice.get("url"),
+                "notice": kind, "key": c.key, "text": c.text, "summary": summary, "pr": pr, "url": notice.get("url"),
                 "workflow": cx.workflow.name,
             });
+            // An attempt's notice can go to its agent after all (PDT-1017): the user's press sends `text`.
+            let choices = match &info {
+                Some(_) => vec![InboxChoice::new(inbox::HAND_TO_CODER, "Hand to the Coder", true)],
+                None => vec![],
+            };
             let item = cx
                 .inbox_item(InboxKind::Notice, InboxGroup::Notice, title, body)
+                .choices(choices)
                 .project(info.as_ref().map(|i| i.project_id.clone()).or_else(|| cx.run.project_id.clone()))
                 .ticket(info.as_ref().map(|i| i.ticket_id.clone()).or_else(|| cx.run.ticket_id.clone()))
                 .attempt(info.as_ref().map(|i| i.attempt.id.clone()))
@@ -116,6 +136,70 @@ impl NodeKind for InboxNotice {
             }
         })
     }
+}
+
+/// Hand to the Coder on an unheard notice (PDT-1017): the notice's agent text goes to the attempt's Coder session as
+/// the user's message, which reopens a stopped conversation; with no session to reopen, a new agent starts on the
+/// attempt with the ticket and the notice as its first prompt. The item closes either way.
+pub(crate) async fn hand_to_coder(st: &AppState, item: &InboxItem) -> Result<Value, ApiError> {
+    let refuse = |m: &str| ApiError::conflict(codes::CANNOT_ANSWER, m.to_string());
+    let attempt = item.attempt_id.as_deref().ok_or_else(|| refuse("this notice has no attempt to hand it to"))?;
+    let text = item.body.get("text").and_then(Value::as_str).map(str::trim).filter(|t| !t.is_empty());
+    let text = text.ok_or_else(|| refuse("this notice has no message for the agent"))?;
+    let key = item.body.get("key").and_then(Value::as_str).map(String::from);
+    let sessions = st.store.list_attempt_sessions(attempt).await?;
+    // The newest agent session that can take it: a conversation (reopened when it stopped, as typing into it would), or
+    // a terminal still running. Another persona's (a Reviewer's) is not the Coder.
+    let coder = sessions.into_iter().rev().find(|s| {
+        s.kind == SessionKind::AgentTui
+            && s.persona.as_ref().is_none_or(|p| p.name.eq_ignore_ascii_case(CODER))
+            && match s.mode {
+                SessionMode::Conversation => true,
+                _ => s.status == SessionStatus::Running && st.terminal_running(&s.id),
+            }
+    });
+    let (session_id, started) = match coder {
+        Some(s) => {
+            let m = SessionMessage {
+                id: uuid::Uuid::now_v7().to_string(),
+                attempt_id: Some(attempt.to_string()),
+                session_id: Some(s.id.clone()),
+                ticket_id: item.ticket_id.clone(),
+                dedupe: key,
+                text: text.to_string(),
+                timeline: Value::Null,
+                run_id: None,
+                step_id: None,
+                status: "waiting".into(),
+                told_session: None,
+                created_at: now_ms(),
+                resolved_at: None,
+                by_user: true,
+                pending_id: None,
+                reopens: true,
+            };
+            st.store.queue_session_message(&m).await?;
+            (s.id, false)
+        }
+        None => {
+            let host = st.store.get_host_settings().await?;
+            let v = AttemptAgent {
+                agent: host.default_agent,
+                session_mode: Some(host.default_session_mode),
+                permission_mode: Some(host.ticket_permission_mode),
+                cols: None,
+                rows: None,
+            }
+            .validate()?;
+            let s = crate::start::start_on_attempt(st, attempt, &v, Some(text)).await?;
+            (s.id, true)
+        }
+    };
+    let resolution = json!({"choice": inbox::HAND_TO_CODER, "sessionId": session_id, "started": started});
+    if !st.store.end_inbox_item(&item.id, InboxStatus::Resolved, &resolution, now_ms()).await? {
+        return Err(refuse("this item was already answered"));
+    }
+    Ok(json!({"sessionId": session_id, "started": started}))
 }
 
 #[cfg(test)]

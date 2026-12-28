@@ -274,7 +274,9 @@ pub(super) fn pr_notices() -> WorkflowDoc {
             2240,
             450,
             "Put it in the Inbox",
-            json!({"attempt": "{{trigger.attemptId}}", "text": "{{trigger.notice.text}}", "key": "{{trigger.notice.key}}"}),
+            json!({
+            "attempt": "{{trigger.attemptId}}", "text": "{{trigger.notice.text}}",
+            "summary": "{{trigger.notice.summary}}", "key": "{{trigger.notice.key}}"}),
         ),
         node(
             "unheard_note",
@@ -283,8 +285,8 @@ pub(super) fn pr_notices() -> WorkflowDoc {
             450,
             "Note it on the ticket",
             comment(
-                "PR notices had no agent session to tell, so this waits for you (it is in the Inbox):\n\n\
-                 {{trigger.notice.text}}",
+                "PR notices had no agent session to tell, so this waits for you in the Inbox, where Hand to the \
+                 Coder puts an agent on it:\n\n{{trigger.notice.summary}}",
             ),
         ),
         node("heard", "end", 2240, 600, "Nothing to do", json!({"quiet": true})),

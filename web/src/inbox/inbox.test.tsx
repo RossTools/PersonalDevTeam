@@ -411,6 +411,31 @@ describe('inbox', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'POST' && c.path === '/api/inbox/n/dismiss')).toBe(true));
   });
 
+  it("shows an attempt's unheard notice in the person's words, and Enter hands it to the Coder (PDT-1017)", async () => {
+    const notice = item('n', {
+      kind: 'notice', group: 'notice', stepId: null, attemptId: 'a', title: 'CI failed on PR #2 and no agent session is open',
+      body: {
+        notice: 'ci_failed', key: 'ci_failed:2.1', workflow: 'PR notices', summary: 'npm test failed on 1c26f9a (change request #2).',
+        text: '[PDT] CI failed on change request #2 (b) at 1c26f9a: npm test. Read its log with `curl -s http://127.0.0.1:7601/api/local-ci/runs/2/log`, fix it, run the checks and commit.',
+      },
+      choices: [{ id: 'hand_to_coder', title: 'Hand to the Coder', primary: true, outward: false, recommended: false }],
+    });
+    const calls = stubApi({ 'POST /api/inbox/n/answer': {}, 'GET /api/inbox': { items: [], total: 0 } });
+    const openTicket = vi.fn();
+    renderWithQuery(
+      <OpenTicketContext.Provider value={openTicket}>
+        <InboxView items={[notice]} selectedId="n" onSelect={() => {}} />
+      </OpenTicketContext.Provider>,
+    );
+    const region = screen.getByRole('region', { name: 'Unheard notice' });
+    expect(region).toHaveTextContent('npm test failed on 1c26f9a (change request #2).');
+    expect(region).not.toHaveTextContent(/\[PDT\]|curl|\/api\//);
+    expect(screen.getByRole('button', { name: /Open ticket/ })).toBeInTheDocument();
+    fireEvent.keyDown(window, { key: 'Enter' });
+    await waitFor(() => expect(calls.find((c) => c.method === 'POST' && c.path === '/api/inbox/n/answer')?.body).toEqual({ choice: 'hand_to_coder' }));
+    expect(openTicket).not.toHaveBeenCalled();
+  });
+
   it('approves a command an agent waits on in place, as the user (PDT-611)', async () => {
     const command = { fingerprint: 'fp', uses: ['test "check"'], setup: null, command: 'scripts/check.sh', env: {} };
     const notice = item('c', {
