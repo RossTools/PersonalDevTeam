@@ -19,7 +19,7 @@ only where it's needed.
 6. **Save**.
 
 The value is never shown again, to you or anyone. **Edit** changes the description and who may use it, or replaces the
-value (leave **Value** empty to keep it). **Delete** removes the secret and its value from your machine.
+value (leave **Value** empty to keep it). **Delete…** removes the secret and its value from your machine, after you confirm.
 
 ## When an agent asks for one
 

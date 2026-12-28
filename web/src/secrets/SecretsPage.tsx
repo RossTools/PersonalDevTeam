@@ -3,9 +3,10 @@
 // secret's uses on request. Its description says where values are kept, warning when it's (Linux without a Secret
 // Service, PDT-197) a file in the data folder or memory only (PDT-694). On a project's owner it lists, by name only, the secrets its remote
 // instances keep for its projects (PDT-637); on a remote instance, a remote project's own show under its name.
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { Trash2 } from 'lucide-react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, CheckboxPicks, Dialog, Disclosure, DialogActions, EmptyState, Field, Input, Page, RelativeTime, Section, Textarea } from '@ui';
+import { Alert, Badge, Button, CheckboxPicks, Dialog, Disclosure, DialogActions, EmptyState, Field, Input, Page, RelativeTime, Section, SectionItem, SectionList, Textarea } from '@ui';
 import { api } from '../api/client';
 import type { Secret } from '../api/gen/Secret';
 import type { SecretStoreInfo } from '../api/gen/SecretStoreInfo';
@@ -75,12 +76,12 @@ function Uses({ id }: { id: string }) {
   const uses = useQuery({ queryKey: secretKeys.uses(id), queryFn: () => api.secretUses(id) });
   return (
     <QueryStatus query={uses} what="Uses" skeleton="h-8" retry>{(list) => list.length ? (
-      <ul aria-label="Uses" className="flex w-full flex-col gap-0.5 pl-2 text-xs text-muted-foreground">
+      <ul aria-label="Uses" className="flex flex-col gap-0.5 text-xs text-muted-foreground">
         {list.map((u) => (
           <li key={u.id}><RelativeTime time={u.at} /> · {u.by} · <code>{u.how}</code>{u.instance && ` · on ${u.instance}`}</li>
         ))}
       </ul>
-    ) : <p className="pl-2 text-xs text-muted-foreground">Not used yet.</p>}</QueryStatus>
+    ) : <EmptyState size="inline">Not used yet.</EmptyState>}</QueryStatus>
   );
 }
 
@@ -88,27 +89,32 @@ function Row({ s, names, onEdit, onDelete }: {
   s: Secret;
   names: Map<string, string>;
   onEdit: () => void;
-  onDelete: () => void;
+  onDelete: (row: Element | null) => void;
 }) {
-  const [open, setOpen] = useState(false);
+  const row = useRef<HTMLLIElement>(null);
   const who = [
     s.projects.length ? s.projects.map((p) => names.get(p) ?? p).join(', ') : 'Every project',
     s.personas.length ? s.personas.map((p) => names.get(p) ?? p).join(', ') : 'every agent',
   ].join(' · ');
   return (
-    <div className="flex flex-wrap items-center gap-2 py-1">
-      <code className="min-w-0 truncate text-sm font-medium">{s.name}</code>
-      <span className="min-w-0 truncate text-xs text-muted-foreground">{who}</span>
-      <span className="flex-1" />
-      <span className="text-xs text-muted-foreground">
-        {s.lastUsedAt !== null ? <>Used <RelativeTime time={s.lastUsedAt} />{s.lastUsedBy && ` by ${s.lastUsedBy}`}</> : <Badge>Not used yet</Badge>}
-      </span>
-      <Button size="sm" variant="ghost" onClick={() => setOpen((o) => !o)}>{open ? 'Hide uses' : 'Uses'}</Button>
-      <Button size="sm" variant="secondary" onClick={onEdit}>Edit</Button>
-      <Button size="sm" variant="secondary" onClick={onDelete}>Delete</Button>
-      {s.description && <p className="w-full pl-2 text-xs text-muted-foreground">{s.description}</p>}
-      {open && <Uses id={s.id} />}
-    </div>
+    <SectionItem
+      ref={row}
+      title={<code className="min-w-0 truncate font-medium">{s.name}</code>}
+      badges={s.lastUsedAt === null && <Badge>Not used yet</Badge>}
+      actions={<>
+        <Button size="sm" variant="secondary" onClick={onEdit}>Edit</Button>
+        <Button size="sm" variant="secondary" aria-label={`Delete ${s.name}…`} onClick={() => onDelete(row.current)}><Trash2 aria-hidden /> Delete…</Button>
+      </>}
+      meta={<>
+        <span>{who}</span>
+        {s.lastUsedAt !== null && <span>Used <RelativeTime time={s.lastUsedAt} />{s.lastUsedBy && ` by ${s.lastUsedBy}`}</span>}
+        {s.description && <span>{s.description}</span>}
+      </>}
+    >
+      <Disclosure title="Uses" aria-label={`Uses of ${s.name}`}>
+        <Uses id={s.id} />
+      </Disclosure>
+    </SectionItem>
   );
 }
 
@@ -173,7 +179,9 @@ export function SecretsPage() {
   const remote = useRemoteProjects();
   const store = useQuery({ queryKey: secretKeys.store, queryFn: api.secretStore });
   const [editing, setEditing] = useState<{ secret?: Secret } | null>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const remove = useConfirmDelete({
+    fallback: () => addButton.current,
     remove: (s: Secret) => api.deleteSecret(s.id),
     invalidate: [secretKeys.all],
     confirm: (s) => ({
@@ -198,7 +206,7 @@ export function SecretsPage() {
         <Section
           label="Secrets"
           description="An agent that needs one you haven't added asks for it in your Inbox."
-          actions={<Button size="sm" onClick={() => setEditing({})}>Add secret</Button>}
+          actions={<Button ref={addButton} size="sm" onClick={() => setEditing({})}>Add secret</Button>}
         >
           <Disclosure title="How agents use secrets" panelClassName="mt-1 text-xs text-muted-foreground">
             Agents run a command with secrets in its environment (<code>run_with_secrets</code>) or write a file with them filled
@@ -206,7 +214,11 @@ export function SecretsPage() {
             value goes.
           </Disclosure>
           {items.length
-            ? items.map((s) => <Row key={s.id} s={s} names={names} onEdit={() => setEditing({ secret: s })} onDelete={() => void remove.ask(s)} />)
+            ? (
+              <SectionList aria-label="Secrets">
+                {items.map((s) => <Row key={s.id} s={s} names={names} onEdit={() => setEditing({ secret: s })} onDelete={(row) => void remove.ask(s, row)} />)}
+              </SectionList>
+            )
             : <EmptyState size="inline">None yet.</EmptyState>}
         </Section>
       )}</QueryStatus>

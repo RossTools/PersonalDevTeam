@@ -6,10 +6,11 @@ import { plural } from './text';
 
 export type { PartState, PartsProgress };
 
-/** Status colours (state only): done and merged in the accent, review waiting, in progress running. */
+/** Status colours (state only): done filled with the accent and merged outlined in it, review waiting, in progress
+ *  running. Merged is an edge, not a dimmed fill: only disabled controls are dimmed. */
 const SEGMENT: Record<PartState, string> = {
   done: 'bg-primary',
-  merged: 'bg-primary opacity-60',
+  merged: 'bg-card ring-1 ring-primary ring-inset',
   review: 'bg-waiting',
   progress: 'bg-running',
   todo: 'bg-idle',

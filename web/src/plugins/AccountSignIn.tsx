@@ -6,7 +6,7 @@
 // account with the user's own OAuth client is under Advanced.
 import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, Disclosure, Input, Section, Skeleton, useConfirm, errorMessage, LoadError } from '@ui';
+import { Alert, Badge, Button, Disclosure, EmptyState, Input, Section, SectionItem, SectionList, Skeleton, useConfirm, errorMessage, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { SignIn } from '../api/gen/SignIn';
 import type { SignInAccount } from '../api/gen/SignInAccount';
@@ -172,26 +172,35 @@ export function AccountSignIn({ signIn: s }: { signIn: SignIn }) {
     >
       {accounts.isPending ? <Skeleton label={`Loading ${s.service} accounts`} className="h-8" />
         : accounts.isError ? <LoadError what={`${s.service} accounts`} error={accounts.error} />
-          : accounts.data.length === 0 ? <p className="text-sm text-muted-foreground">{builtIn ? `No ${s.service} account yet.` : `Add a connection for your ${s.service} account first.`}</p>
-            : accounts.data.map((a: SignInAccount) => (
-              <div key={a.connectionId} className="flex flex-wrap items-center gap-2 py-1">
-                <span className="min-w-0 truncate text-sm font-medium">{a.name}</span>
-                {a.signedIn
-                  ? <span className="min-w-0 truncate text-xs text-muted-foreground">Signed in{a.email && a.email !== a.name ? ` as ${a.email}` : ''}</span>
-                  : <Badge tone="waiting">Not signed in</Badge>}
-                {!a.builtIn && <span className="text-xs text-muted-foreground">Own OAuth client</span>}
-                {a.signedIn && a.builtIn && a.agents && <Badge>Agents allowed</Badge>}
-                {a.note && <span className="text-xs text-muted-foreground">{a.note}</span>}
-                <span className="flex-1" />
-                {a.signedIn && a.builtIn && (a.agents
-                  ? <Button size="sm" variant="secondary" onClick={() => void stopAgents(a)}>Stop agents…</Button>
-                  : <Button size="sm" variant="secondary" onClick={() => void consent(() => api.signInAccount(s.api, a.connectionId, origin, true))}>Allow agents</Button>)}
-                {a.signedIn && <Button size="sm" variant="secondary" onClick={() => void signOut(a)}>Sign out…</Button>}
-                <Button size="sm" variant={a.signedIn ? 'secondary' : 'primary'} disabled={!a.hasClient} onClick={() => void consent(() => api.signInAccount(s.api, a.connectionId, origin))}>
-                  {a.signedIn ? 'Sign in again' : 'Sign in'}
-                </Button>
-              </div>
-            ))}
+          : accounts.data.length === 0 ? <EmptyState size="inline">{builtIn ? `No ${s.service} account yet.` : `Add a connection for your ${s.service} account first.`}</EmptyState>
+            : (
+              <SectionList aria-label={`${s.service} accounts`}>
+                {accounts.data.map((a: SignInAccount) => (
+                  <SectionItem
+                    key={a.connectionId}
+                    title={a.name}
+                    badges={<>
+                      {!a.signedIn && <Badge tone="waiting">Not signed in</Badge>}
+                      {a.signedIn && a.builtIn && a.agents && <Badge>Agents allowed</Badge>}
+                    </>}
+                    actions={<>
+                      {a.signedIn && a.builtIn && (a.agents
+                        ? <Button size="sm" variant="secondary" onClick={() => void stopAgents(a)}>Stop agents…</Button>
+                        : <Button size="sm" variant="secondary" onClick={() => void consent(() => api.signInAccount(s.api, a.connectionId, origin, true))}>Allow agents</Button>)}
+                      {a.signedIn && <Button size="sm" variant="secondary" onClick={() => void signOut(a)}>Sign out…</Button>}
+                      <Button size="sm" variant={a.signedIn ? 'secondary' : 'primary'} disabled={!a.hasClient} onClick={() => void consent(() => api.signInAccount(s.api, a.connectionId, origin))}>
+                        {a.signedIn ? 'Sign in again' : 'Sign in'}
+                      </Button>
+                    </>}
+                    meta={a.signedIn || !a.builtIn || a.note ? <>
+                      {a.signedIn && <span>Signed in{a.email && a.email !== a.name ? ` as ${a.email}` : ''}</span>}
+                      {!a.builtIn && <span>Own OAuth client</span>}
+                      {a.note && <span>{a.note}</span>}
+                    </> : undefined}
+                  />
+                ))}
+              </SectionList>
+            )}
       {waiting && (
         <div className="flex flex-wrap items-center gap-2">
           <p role="status" className="text-xs text-muted-foreground">Finish signing in in the {s.service} window.</p>
