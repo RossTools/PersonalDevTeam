@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import type { Key } from 'react-aria-components';
 import { cn } from '@ui/lib/utils';
 import { ToggleGroup, ToggleGroupItem } from '@ui/primitives/toggle-group';
+import { useFieldControl } from './fieldContext';
 
 export interface SegmentedOption<V extends string = string> {
   value: V;
@@ -17,9 +18,10 @@ export interface SegmentedControlProps<V extends string = string> {
   options: SegmentedOption<V>[];
   value: V;
   onChange: (value: V) => void;
-  /** Names the group (e.g. "Source"). */
+  /** Names the group (e.g. "Source"). Inside a Field without one, the Field's label names it and its hint describes it. */
   'aria-label'?: string;
   'aria-labelledby'?: string;
+  'aria-describedby'?: string;
   /** sm 24px, md 28px (default); 44px on touch screens. */
   size?: 'sm' | 'md';
   disabled?: boolean;
@@ -39,11 +41,14 @@ export function SegmentedControl<V extends string = string>({
   className,
   ...aria
 }: SegmentedControlProps<V>) {
+  const field = useFieldControl({ disabled, ...aria });
   const vertical = orientation === 'vertical';
   const height = size === 'sm' ? 'h-control-sm' : 'h-control-md';
   return (
     <ToggleGroup
-      {...aria}
+      aria-label={aria['aria-label']}
+      aria-labelledby={field.labelledBy}
+      aria-describedby={field['aria-describedby']}
       variant="segment"
       spacing={0.5}
       orientation={orientation}
@@ -54,7 +59,7 @@ export function SegmentedControl<V extends string = string>({
         const [k] = keys;
         if (k !== undefined && k !== value) onChange(String(k) as V);
       }}
-      isDisabled={disabled}
+      isDisabled={field.disabled}
       className={cn(vertical ? 'w-fit' : [height, 'pointer-coarse:h-control-touch'], className)}
     >
       {options.map((o) => (

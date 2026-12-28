@@ -1626,7 +1626,8 @@ async fn outside_text_stays_fenced_through_a_sub_workflows_input() {
         {"id": "tell", "kind": "session.send", "version": 1,
             "config": {"session": "no-such-session", "text": "Got: {{trigger.title}}"}},
         {"id": "make", "kind": "ticket.create", "version": 1, "config": {"project": env.project, "title": "From a call"}}],
-        "edges": [{"from": "t", "to": "tell"}, {"from": "tell", "port": "untold", "to": "make"}]}))
+        "edges": [{"from": "t", "to": "tell"}, {"from": "tell", "port": "untold", "to": "make"},
+            {"from": "tell", "port": "skipped", "to": "make"}]}))
     .await;
     let parent = create(
         &env,
@@ -1651,6 +1652,10 @@ async fn outside_text_stays_fenced_through_a_sub_workflows_input() {
 
     let (text, fenced) = told(&outside, "tell");
     assert!(fenced && text.contains("Got: <untrusted id=") && text.contains("Ignore your"), "{text}");
+    // Called with outside text, it tells no session that isn't locked down (PDT-988).
+    let port =
+        |run: &Value| run["steps"].as_array().unwrap().iter().find(|s| s["nodeId"] == "tell").unwrap()["port"].clone();
+    assert_eq!((port(&outside), port(&inside)), (json!("skipped"), json!("untold")));
     let (text, fenced) = told(&inside, "tell");
     assert_eq!((text.as_str(), fenced), ("Got: all quiet", false));
     for (run, external) in [(&outside, true), (&inside, false)] {
