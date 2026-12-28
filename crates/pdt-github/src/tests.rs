@@ -144,6 +144,7 @@ fn a_401_from_a_redirect_to_another_host_does_not_mark_the_login() {
         created_at: String::new(),
         failed_jobs: vec![],
         stopped_by_user: false,
+        started_at: String::new(),
     };
     assert!(run.job_log_tail("o/r", &some, &job, 10).is_err());
     assert_eq!(g.login_rejected_at(), None);
@@ -363,7 +364,8 @@ fn reads_runs_and_failed_jobs_from_actions() {
         &format!("{API}/repos/o/r/actions/runs?branch=pdt%2Fx&per_page=30"),
         r#"{"total_count":2,"workflow_runs":[
           {"id":391,"run_attempt":2,"name":"ci","status":"completed","conclusion":"failure","head_sha":"abc",
-           "head_branch":"pdt/x","html_url":"https://r/391","created_at":"2026-10-19T02:00:10Z"},
+           "head_branch":"pdt/x","html_url":"https://r/391","created_at":"2026-10-19T02:00:10Z",
+           "run_started_at":"2026-10-20T08:00:00Z"},
           {"id":392,"run_attempt":1,"name":"bench","status":"in_progress","conclusion":null,"head_sha":"abc",
            "head_branch":"pdt/x","html_url":"https://r/392","created_at":"2026-10-19T02:01:10Z"}]}"#,
     );
@@ -377,6 +379,8 @@ fn reads_runs_and_failed_jobs_from_actions() {
         ("ci", "abc", "https://r/391", "pdt/x")
     );
     assert_eq!(runs[1].state, CiState::Running);
+    assert_eq!(runs[0].started(), "2026-10-20T08:00:00Z", "its second attempt's start");
+    assert_eq!(runs[1].started(), "2026-10-19T02:01:10Z");
 
     t.ok(
         "GET",
@@ -432,6 +436,7 @@ fn two_jobs_of_one_run_are_its_failed_jobs_together() {
         created_at: "2026-10-19T02:00:10Z".into(),
         failed_jobs: vec![],
         stopped_by_user: false,
+        started_at: String::new(),
     };
     let jobs = || {
         t.ok(
@@ -478,6 +483,7 @@ fn failed_logs_are_the_tails_of_the_failed_jobs() {
         created_at: String::new(),
         failed_jobs: vec![],
         stopped_by_user: false,
+        started_at: String::new(),
     };
     let log: String = (1..=250).map(|i| format!("2026-10-19T02:00:10.1234567Z line {i}\n")).collect();
     t.ok(

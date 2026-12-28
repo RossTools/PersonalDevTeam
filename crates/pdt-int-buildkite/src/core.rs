@@ -145,6 +145,7 @@ pub fn runs_of(pipeline: &str, builds: &[Value]) -> Vec<CiRun> {
                 created_at: b["created_at"].as_str().unwrap_or_default().to_string(),
                 failed_jobs,
                 stopped_by_user: false,
+                started_at: String::new(),
             })
         })
         .collect()

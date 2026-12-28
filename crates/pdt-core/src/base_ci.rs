@@ -155,6 +155,19 @@ pub fn queue_of(run_branch: &str, base: &str) -> bool {
         .is_some_and(|r| r.starts_with("/pr-"))
 }
 
+/// The pull request a merge-queue run into `base` checks: 990 for `gh-readonly-queue/main/pr-990-<sha>`.
+pub fn queue_pr(run_branch: &str, base: &str) -> Option<u32> {
+    let rest = run_branch.strip_prefix("gh-readonly-queue/")?.strip_prefix(base)?.strip_prefix("/pr-")?;
+    rest.split('-').next()?.parse().ok()
+}
+
+/// Whether a merge-queue run into the base counts as the base's CI (PDT-1020). The queue checks a pull request on top
+/// of the base, and most failed runs there are that pull request's fault (it is dropped from the queue): a failed one
+/// counts only when its pull request merged all the same (`merged`). One that passed, or is still going, counts.
+pub fn queue_run_counts(run: &CiRun, merged: bool) -> bool {
+    run.state != CiState::Failed || merged
+}
+
 /// How long the base's latest run of a workflow stands for the base now (a day): a new advisory breaks an audit
 /// overnight with no change to the base.
 pub const BASE_FRESH_MS: i64 = 24 * 60 * 60_000;
@@ -195,19 +208,32 @@ pub fn recheck(own: &[String], advised: &[String], head: &[CiRun], base: &[CiRun
     let mut out = Recheck::default();
     for c in own {
         let w = workflow(c);
-        let Some(on_base) = base_latest.iter().find(|r| r.name == w) else { return Recheck::default() };
-        let failed_at = head_latest.iter().find(|r| r.name == w).map_or("", |r| r.created_at.as_str());
-        let since_failure = advised.contains(c) && before(&on_base.created_at, failed_at);
-        if !(before(&on_base.created_at, cutoff) || since_failure) {
+        let going = |since: Option<&CiRun>| {
+            base.iter().any(|r| {
+                r.name == w
+                    && matches!(r.state, CiState::Queued | CiState::Running)
+                    && since.is_none_or(|s| r.order(s).is_gt())
+            })
+        };
+        let Some(on_base) = base_latest.iter().find(|r| r.name == w) else {
+            // Its only run there is being run again (PDT-1020: a run again is no longer finished): wait for it.
+            if going(None) {
+                if !out.running.contains(&w) {
+                    out.running.push(w);
+                }
+                continue;
+            }
+            return Recheck::default();
+        };
+        let failed_at = head_latest.iter().find(|r| r.name == w).map_or("", |r| r.started());
+        let since_failure = advised.contains(c) && before(on_base.started(), failed_at);
+        if !(before(on_base.started(), cutoff) || since_failure) {
             return Recheck::default();
         }
         if out.start.contains(&w) || out.running.contains(&w) {
             continue;
         }
-        let going = base
-            .iter()
-            .any(|r| r.name == w && matches!(r.state, CiState::Queued | CiState::Running) && r.order(on_base).is_gt());
-        if going { out.running.push(w) } else { out.start.push(w) }
+        if going(Some(on_base)) { out.running.push(w) } else { out.start.push(w) }
     }
     out
 }
@@ -317,6 +343,7 @@ mod tests {
             created_at: at.into(),
             failed_jobs: jobs.iter().map(|j| j.to_string()).collect(),
             stopped_by_user: false,
+            started_at: String::new(),
         }
     }
 
@@ -398,6 +425,33 @@ mod tests {
         assert!(!queue_of("gh-readonly-queue/main-2/pr-992-0123abcd", "main"));
         assert!(!queue_of("gh-readonly-queue/dev/pr-992-0123abcd", "main"));
         assert!(!queue_of("main", "main"));
+        assert_eq!(queue_pr("gh-readonly-queue/main/pr-990-0123abcd", "main"), Some(990));
+        assert_eq!(queue_pr("gh-readonly-queue/main-2/pr-990-0123abcd", "main"), None);
+        assert_eq!(queue_pr("gh-readonly-queue/main/pr-x-0123abcd", "main"), None);
+    }
+
+    #[test]
+    fn a_failed_queue_run_counts_only_when_its_pr_merged() {
+        let failed = run("CI", CiState::Failed, &["test"], "1", "q");
+        assert!(!queue_run_counts(&failed, false), "dropped from the queue: its own failure, not the base's");
+        assert!(queue_run_counts(&failed, true));
+        assert!(queue_run_counts(&run("CI", CiState::Passed, &[], "1", "q"), false));
+        assert!(queue_run_counts(&run("CI", CiState::Running, &[], "1", "q"), false));
+    }
+
+    #[test]
+    fn a_run_again_is_fresh_from_when_it_ran_again() {
+        let cutoff = "2026-12-27T12:00:00Z";
+        let own = vec!["audit: audit (cargo deny)".to_string()];
+        let head = [run("audit", CiState::Failed, &["audit (cargo deny)"], "2026-12-28T10:00:00Z", "h")];
+        let october = run("audit", CiState::Passed, &[], "2026-10-28T05:41:00Z", "m");
+        // Run again: the same run, its next attempt going, its old start kept.
+        let again = CiRun { state: CiState::Running, attempt: 2, ..october.clone() };
+        let running = Recheck { start: vec![], running: vec!["audit".into()] };
+        assert_eq!(recheck(&own, &[], &head, std::slice::from_ref(&again), cutoff), running);
+        // It passed this morning: fresh, so the failure is the pull request's own.
+        let passed = CiRun { state: CiState::Passed, started_at: "2026-12-28T11:00:00Z".into(), ..again };
+        assert!(recheck(&own, &[], &head, &[passed], cutoff).is_empty());
     }
 
     #[test]

@@ -225,6 +225,8 @@ pub mod testing {
         pub logs: Mutex<HashMap<String, String>>,
         /// Reads of runs fail with this.
         pub error: Mutex<Option<String>>,
+        /// Starts of workflows fail with this (reads don't).
+        pub trigger_error: Mutex<Option<String>>,
         /// Workflows started: repo, workflow, ref, inputs.
         pub triggered: Mutex<Vec<Triggered>>,
         /// Runs retried: id, failed only.
@@ -276,6 +278,7 @@ pub mod testing {
                 jobs: Default::default(),
                 logs: Default::default(),
                 error: Default::default(),
+                trigger_error: Default::default(),
                 triggered: Default::default(),
                 retried: Default::default(),
                 retried_jobs: Default::default(),
@@ -299,6 +302,7 @@ pub mod testing {
                 created_at: at.into(),
                 failed_jobs: vec![],
                 stopped_by_user: false,
+                started_at: String::new(),
             }
         }
 
@@ -429,7 +433,7 @@ pub mod testing {
         ) -> Result<(), ForgeError> {
             self.call(format!("trigger {repo} {workflow} {git_ref}"));
             self.can(|c| c.trigger, "workflows to start")?;
-            if let Some(e) = self.error.lock().unwrap().clone() {
+            if let Some(e) = self.error.lock().unwrap().clone().or(self.trigger_error.lock().unwrap().clone()) {
                 return Err(ForgeError::Failed(e));
             }
             self.triggered.lock().unwrap().push((repo.into(), workflow.into(), git_ref.into(), inputs.clone()));

@@ -183,6 +183,7 @@ fn ci(branch: &str, sha: &str, state: CiState) -> CiRun {
         created_at: at(0),
         failed_jobs: vec![],
         stopped_by_user: false,
+        started_at: String::new(),
     }
 }
 
@@ -1257,6 +1258,7 @@ fn ci_run(env: &Env, branch: &str, sha: &str, id: &str, state: CiState, jobs: &[
         created_at: at(minute),
         failed_jobs: jobs.iter().map(|j| j.to_string()).collect(),
         stopped_by_user: false,
+        started_at: String::new(),
     }
 }
 
@@ -1467,7 +1469,8 @@ async fn a_new_advisory_main_hasnt_run_since_is_checked_on_main_first() {
     assert_eq!(rebases, ["@dependabot rebase"]);
 }
 
-/// PDT-984: a main checked only through its merge queue: the queue's runs are main's CI.
+/// PDT-984: a main checked only through its merge queue: the queue's runs are main's CI (a failed one, as its pull
+/// request merged all the same).
 #[tokio::test]
 async fn the_merge_queues_runs_are_mains_ci() {
     let env = setup_with(Some(None)).await;
@@ -1475,6 +1478,8 @@ async fn the_merge_queues_runs_are_mains_ci() {
     let bump = outside(45, "dependabot[bot]", "Bump serde from 1.0.1 to 1.0.2", branch, 1);
     look(&env, vec![bump]).await;
     let id = newest_run(&env).await;
+    let merged = outside(990, "al", "Something else", "patch-990", 1);
+    env.gh.set_pr("patch-990", Some(ChangeRequest { state: PrState::Merged, ..change(&merged) }));
     let queued = ci_run(&env, "gh-readonly-queue/main/pr-990-abc", "q1", "20", CiState::Failed, &[AUDIT], 1);
     let elsewhere = ci_run(&env, "gh-readonly-queue/dev/pr-991-abd", "q2", "21", CiState::Passed, &[], 2);
     *env.gh.ci.queue.lock().unwrap() = vec![queued, elsewhere];
@@ -1483,6 +1488,85 @@ async fn the_merge_queues_runs_are_mains_ci() {
     assert_eq!(waiting(&env, &id).await.0, "wait_base");
     assert!(gates(&env).await.is_empty());
     assert!(started_on_main(&env).is_empty(), "the queue's run is fresh");
+}
+
+/// PDT-1020: a failed merge-queue run of a pull request the queue dropped was that pull request's failure, not main's:
+/// a failure of the outside pull request's own asks at once.
+#[tokio::test]
+async fn a_failed_queue_run_of_a_dropped_pr_is_not_mains() {
+    let env = setup_with(Some(None)).await;
+    let branch = "dependabot/cargo/serde";
+    let bump = outside(47, "dependabot[bot]", "Bump serde from 1.0.1 to 1.0.2", branch, 1);
+    look(&env, vec![bump]).await;
+    let id = newest_run(&env).await;
+    let dropped = outside(990, "al", "Something else", "patch-990", 1);
+    env.gh.set_pr("patch-990", Some(change(&dropped)));
+    let main = ci_run(&env, "main", "m1", "19", CiState::Passed, &[], 0);
+    env.gh.set_runs("main", vec![main]);
+    let queued = ci_run(&env, "gh-readonly-queue/main/pr-990-abc", "q1", "20", CiState::Failed, &[AUDIT], 1);
+    *env.gh.ci.queue.lock().unwrap() = vec![queued];
+    env.gh.set_runs(branch, vec![ci_run(&env, branch, "sha-47", "10", CiState::Failed, &[AUDIT], 2)]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "blocked");
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    assert!(gate["body"]["question"].as_str().unwrap().contains(AUDIT), "{gate}");
+}
+
+/// The workflows run again on main (by run id).
+fn retried(env: &Env) -> Vec<String> {
+    env.gh.ci.retried.lock().unwrap().iter().map(|r| r.0.clone()).collect()
+}
+
+/// PDT-1020: main's CI over a day old, whose workflow can't be started (no `workflow_dispatch`): its latest run is run
+/// again instead, and waited for. When that can't be done either, the question says main wasn't checked again.
+#[tokio::test]
+async fn main_ci_that_cant_be_started_is_run_again_or_said() {
+    let env = setup_with(Some(None)).await;
+    let branch = "dependabot/cargo/serde";
+    let bump = outside(48, "dependabot[bot]", "Bump serde from 1.0.1 to 1.0.2", branch, 1);
+    look(&env, vec![bump]).await;
+    let id = newest_run(&env).await;
+    let old = CiRun {
+        created_at: "2026-10-28T05:41:00Z".into(),
+        ..ci_run(&env, "main", "m0", "20", CiState::Passed, &[], 0)
+    };
+    env.gh.set_runs("main", vec![old.clone()]);
+    env.gh.set_runs(branch, vec![ci_run(&env, branch, "sha-48", "10", CiState::Failed, &["test (linux)"], 2)]);
+    *env.gh.ci.trigger_error.lock().unwrap() = Some("Workflow does not have 'workflow_dispatch' trigger".into());
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_check");
+    assert!(started_on_main(&env).is_empty());
+    assert_eq!(retried(&env), ["20"]);
+    assert_eq!(note(&env, &id).await, "Checking main again: CI");
+
+    // Its next attempt is going, then passes: fresh from when it ran again, so the failure is the pull request's.
+    env.gh.set_runs("main", vec![CiRun { state: CiState::Running, attempt: 2, ..old.clone() }]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_check");
+    let again = CiRun { attempt: 2, started_at: at(3), ..old.clone() };
+    env.gh.set_runs("main", vec![again]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "blocked");
+    assert_eq!(retried(&env), ["20"], "run again once");
+
+    // Neither starts nor runs again: asked at once, saying why.
+    let env = setup_with(Some(None)).await;
+    let bump = outside(49, "dependabot[bot]", "Bump serde from 1.0.1 to 1.0.2", branch, 1);
+    look(&env, vec![bump]).await;
+    let id = newest_run(&env).await;
+    env.gh.set_runs("main", vec![CiRun { created_at: "2026-10-28T05:41:00Z".into(), ..old }]);
+    env.gh.set_runs(branch, vec![ci_run(&env, branch, "sha-49", "10", CiState::Failed, &["test (linux)"], 2)]);
+    *env.gh.ci.trigger_error.lock().unwrap() = Some("Workflow does not have 'workflow_dispatch' trigger".into());
+    env.gh.ci.capabilities.lock().unwrap().retry = false;
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "blocked");
+    let r = run(&env, &id).await;
+    let base = r["steps"].as_array().unwrap().iter().rev().find(|s| s["nodeId"] == "base").cloned().unwrap();
+    let why = base["output"]["note"].as_str().unwrap();
+    assert!(why.starts_with("Couldn't run CI on main again: "), "{why}");
+    assert!(why.contains("workflow_dispatch"), "{why}");
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    assert!(gate["body"]["question"].as_str().unwrap().contains("Couldn't run CI on main again: "), "{gate}");
 }
 
 /// PDT-984: main's CI over a day old is run again before a failure counts as the pull request's own; once it passes

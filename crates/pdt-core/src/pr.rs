@@ -82,6 +82,11 @@ pub struct CiRun {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[ts(as = "Option<bool>", optional)]
     pub stopped_by_user: bool,
+    /// When its newest attempt started (RFC 3339), where the provider says and it differs from `created_at`: a run
+    /// again (PDT-1020) keeps its id and its `created_at`. Empty: `created_at`.
+    #[serde(skip)]
+    #[ts(skip)]
+    pub started_at: String,
 }
 
 /// One job of a CI run ([`CiRun`]): what `ci_failed_logs` reads the log of.
@@ -105,6 +110,11 @@ pub struct CiJob {
 }
 
 impl CiRun {
+    /// When its newest attempt started: what it says about the code's state then.
+    pub fn started(&self) -> &str {
+        if self.started_at.is_empty() { &self.created_at } else { &self.started_at }
+    }
+
     /// An Actions run's `status` and `conclusion`.
     pub fn state_of(status: &str, conclusion: &str) -> CiState {
         match status {
@@ -830,6 +840,7 @@ pub(crate) mod tests {
             created_at: at.into(),
             failed_jobs: vec![],
             stopped_by_user: false,
+            started_at: String::new(),
         }
     }
 
