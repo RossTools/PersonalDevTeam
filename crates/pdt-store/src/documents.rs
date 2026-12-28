@@ -811,10 +811,7 @@ async fn prune_backups(
     .bind(document_id)
     .execute(&mut **tx)
     .await?;
-    let kept: Vec<(String, i64)> =
-        sqlx::query_as("SELECT id, length(backup) FROM document_changes WHERE backup IS NOT NULL ORDER BY at, rowid")
-            .fetch_all(&mut **tx)
-            .await?;
+    let kept: Vec<(String, i64)> = sqlx::query_as(KEPT_BACKUPS_SQL).fetch_all(&mut **tx).await?;
     let mut over = kept.iter().map(|(_, n)| n).sum::<i64>() - budget;
     for (id, n) in kept.iter().filter(|(id, _)| id != keep) {
         if over <= 0 {
@@ -828,6 +825,11 @@ async fn prune_backups(
     }
     Ok(())
 }
+
+/// Every change that still keeps a backup, oldest first, with its size: read in each backed-up edit's transaction,
+/// so it walks the partial index `document_changes_backups` rather than the whole history.
+pub(crate) const KEPT_BACKUPS_SQL: &str =
+    "SELECT id, length(backup) FROM document_changes WHERE backup IS NOT NULL ORDER BY at, rowid";
 
 #[cfg(test)]
 mod tests {
