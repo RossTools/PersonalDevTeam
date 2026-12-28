@@ -19,7 +19,7 @@ import { useConfirmDelete } from '../common/useConfirmDelete';
 import { useScopeOptions } from '../common/useScopeOptions';
 import { connectionsKey } from '../connections/queries';
 import { useSecrets } from '../secrets/queries';
-import { mcpServersKey } from './queries';
+import { invalidateMcpServers, mcpServersKey, mcpWriteKeys } from './queries';
 
 
 const MODES: { value: ToolMode; label: string }[] = [
@@ -135,7 +135,7 @@ function McpServerDialog({ server, onClose }: { server?: McpServerView; onClose:
       return c ? api.updateConnection(c.id, body) : api.createConnection(body);
     },
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: mcpServersKey });
+      invalidateMcpServers(qc);
       void qc.invalidateQueries({ queryKey: connectionsKey });
       onClose();
     },
@@ -464,7 +464,7 @@ function Row({ server, projects, onEdit, onDelete }: { server: McpServerView; pr
   const test = useMutation({
     meta: { errorShown: true },
     mutationFn: () => api.testMcpServer(server.connection.id),
-    onSuccess: (p) => { setProbe(p); void qc.invalidateQueries({ queryKey: mcpServersKey }); },
+    onSuccess: (p) => { setProbe(p); invalidateMcpServers(qc); },
   });
   const kind = server.transport === 'stdio' ? 'Program' : server.transport === 'sse' ? 'HTTP+SSE' : 'Remote';
   return (
@@ -492,7 +492,7 @@ export function McpServersPage() {
   const [editing, setEditing] = useState<{ server?: McpServerView } | null>(null);
   const remove = useConfirmDelete({
     remove: (s: McpServerView) => api.deleteConnection(s.connection.id),
-    invalidate: [mcpServersKey],
+    invalidate: mcpWriteKeys,
     confirm: (s) => ({
       title: `Delete ${s.connection.name}?`,
       body: 'New agent sessions start without it, and workflows that call its tools fail. Its sign-in is forgotten.',
