@@ -40,9 +40,9 @@ env:
 # - Linux does the full check set, split into parallel jobs: lint (fmt, clippy), test (nextest, generated TS types;
 #   pdtd also without its integration features) and web (typecheck, vitest, build). None of it depends on the OS.
 # - build (macos-latest): only what macOS can break: clippy, nextest and the desktop crate. It runs in the merge
-#   queue, and on a PR only with the `macos` label or a change under `.github/`.
+#   queue, and on a PR only with the `macos` label, a change under `.github/` or a changed `target_os = "macos"` line.
 # - build (windows-latest): clippy and nextest only. It runs in the merge queue, and on a PR only with the `windows`
-#   label or a change to Windows-specific files.
+#   label, a change to Windows-specific files or a changed `cfg(unix)` / `cfg(windows)` / `target_os` line.
 # - The Rust tests (rust.yml) build once per OS into nextest archives and run them in parallel partition jobs; Linux
 #   and Windows build the unit and integration tests in two jobs side by side (`split`), macOS in one (its minutes
 #   cost the most). The `test (linux)` and `build (…)` jobs here only report rust.yml's result under the required
@@ -96,6 +96,10 @@ jobs:
           if [ "$OUTSIDE" = true ]; then LINUX=ubuntu-latest MACOS=macos-latest WINDOWS=windows-latest; fi
           echo "linux=$LINUX macos=$MACOS windows=$WINDOWS"
           { echo "linux=$LINUX"; echo "macos=$MACOS"; echo "windows=$WINDOWS"; } >> "$GITHUB_OUTPUT"
+      # scripts/platform-cfg.sh, for the pick below.
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
       - id: pick
         env:
           GH_TOKEN: ${{ github.token }}
@@ -159,13 +163,24 @@ jobs:
             if ! printf '%s\n' "$files" | grep -vE '^web/|^(docs|site)/|\.md$' | grep -q . \
               && ! printf '%s\n' "$files" | grep -qE "$builtin"; then rust=false; fi
           fi
-          # Windows: always in the queue (a Windows-only break otherwise reaches main); on a PR only with the label or
-          # a change to Windows-specific files or CI.
+          # The platforms a PR's Rust changes reach beyond Linux: a changed `cfg(unix)` / `cfg(windows)` /
+          # `target_os` line (scripts/platform-cfg.sh), so a Windows-only break shows on the PR without the label. A
+          # diff that can't be read turns both on.
+          cfg=''
+          if [ "$EVENT" = pull_request ] && [ "$rust" = true ]; then
+            cfg="$(set -o pipefail; gh pr diff "$PR" --repo "$GITHUB_REPOSITORY" | scripts/platform-cfg.sh)" || cfg="$(printf 'windows\nmacos')"
+            printf 'Platform code changed for:\n%s\n' "$cfg"
+          fi
+          # Windows: always in the queue (a Windows-only break otherwise reaches main); on a PR only with the label,
+          # a change to Windows-specific files or CI, or a changed platform `cfg` line.
           windows=false
-          if has windows || { [ "$rust" = true ] && { [ "$EVENT" = merge_group ] || printf '%s\n' "$files" | grep -qiE '(^|/)windows/|\.ps1$|\.cmd$|^\.github/'; }; }; then windows=true; fi
-          # macOS: always in the queue; on a PR only with the label or a change to CI itself.
+          if has windows || { [ "$rust" = true ] && { [ "$EVENT" = merge_group ] || printf '%s\n' "$cfg" | grep -qx windows \
+            || printf '%s\n' "$files" | grep -qiE '(^|/)windows/|\.ps1$|\.cmd$|^\.github/'; }; }; then windows=true; fi
+          # macOS: always in the queue; on a PR only with the label, a change to CI itself or a changed
+          # `target_os = "macos"` line.
           macos=false
-          if has macos || { [ "$rust" = true ] && { [ "$EVENT" = merge_group ] || printf '%s\n' "$files" | grep -qE '^\.github/'; }; }; then macos=true; fi
+          if has macos || { [ "$rust" = true ] && { [ "$EVENT" = merge_group ] || printf '%s\n' "$cfg" | grep -qx macos \
+            || printf '%s\n' "$files" | grep -qE '^\.github/'; }; }; then macos=true; fi
           # Bundles run for the release PR only, never in the queue (the tag builds its own; a dispatch builds them).
           out "$code" "$rust" "$macos" "$windows" "$release"
 
@@ -194,6 +209,7 @@ jobs:
       - run: scripts/check-action-pins.sh
       - run: scripts/check-labels.test.sh
       - run: scripts/check-labels.sh
+      - run: scripts/platform-cfg.test.sh
       - name: The pull request adds a changelog fragment
         env:
           GH_TOKEN: ${{ github.token }}

@@ -118,8 +118,8 @@ names another (below, "Runners").
 | lint (linux) | version sync, fmt, clippy (pdtd also without integration features, and with each one alone) | a Rust change | unless docs only |
 | test (linux) | nextest at the stand-in version 9.9.9 (pdtd also without integration features); generated files are committed | a Rust change | unless docs only |
 | web (linux) | web typecheck, knip and build; vitest in 4 shards (`PDT_WEB_SHARDS`) | a web change | unless docs only |
-| build (macos-latest) | clippy, nextest, desktop crate clippy and test | `macos` label, or a `.github/` change | unless docs only |
-| build (windows-latest) | clippy, nextest | `windows` label, or a Rust change to `windows/`, `*.ps1`, `*.cmd`, `.github/` | unless docs only |
+| build (macos-latest) | clippy, nextest, desktop crate clippy and test | `macos` label, a `.github/` change, or a changed `target_os = "macos"` line | unless docs only |
+| build (windows-latest) | clippy, nextest | `windows` label, a Rust change to `windows/`, `*.ps1`, `*.cmd`, `.github/`, or a changed platform `cfg` line | unless docs only |
 | site | the install scripts' lint, the website's tests (the docs check included) and build | a change to `site/`, `docs/`, the pnpm lockfile or workspace, `ci.yml` or `pages.yml` | same |
 | secrets | gitleaks over the commits the PR (or the queued group) adds | always | always |
 | changelog | a fragment or the `no-changelog` label; the scripts' tests; action pins and labels | unless docs only | skipped |
@@ -145,6 +145,11 @@ names another (below, "Runners").
   shows when the PR enters the queue. Label a PR `macos` to see it earlier.
 - **Windows waits for the queue** like macOS: a Windows-only break in a PR without the `windows` label or Windows files
   shows when the PR enters the queue. Label any path, process or file-system change `windows` to see it earlier.
+- **Platform `cfg` lines run those checks on the PR**: a PR whose `*.rs` diff adds or removes a line with
+  `cfg(unix)`, `cfg(windows)` (or `cfg(not(…))` of either), `target_os`, `target_family` or `cfg!(` runs the Windows
+  checks without the label, and one with `target_os = "macos"` the macOS checks too (`scripts/platform-cfg.sh`,
+  tested by `scripts/platform-cfg.test.sh`). Code that only uses something gated elsewhere isn't caught: the label
+  is still the way to ask.
 - **Bundles by hand**: `gh workflow run ci --ref <branch>` (or Actions → ci → Run workflow, "Build bundles") runs
   every check and builds every bundle at `<version>-local`, kept as artifacts for 5 days and published nowhere: use
   it to try a packaging change.

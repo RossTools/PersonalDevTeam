@@ -60,6 +60,7 @@ check_changelog() {
   step scripts/notarize-macos.test.sh
   step scripts/check-action-pins.sh
   step scripts/check-labels.test.sh
+  step scripts/platform-cfg.test.sh
   step scripts/check-labels.sh
 }
 
