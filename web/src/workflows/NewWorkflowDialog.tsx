@@ -3,7 +3,7 @@
 // enabled. PDT's built-in workflows sit in their own collapsed group at the end, to add one back (or copy it).
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Badge, Button, ChoiceCard, Dialog, Disclosure, EmptyState, Field, Input, Link, List, ListRow, SearchInput, SectionLabel, Select, Sheet, Skeleton, Switch, Textarea, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
+import { Alert, Badge, Button, ChoiceCard, Dialog, Disclosure, EmptyState, Field, Input, Link, List, ListRow, PillStrip, SearchInput, SectionLabel, Select, Sheet, Skeleton, Switch, Textarea, PHONE_QUERY, useMediaQuery, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import { ConnectionPicker } from '../connections/ConnectionPicker';
@@ -185,13 +185,13 @@ export function NewWorkflowDialog({ projects, templateId, onClose, onCreated, on
     ...g.counts.categories,
   ];
   const nav = phone ? (
-    <div role="group" aria-label="Categories" className="flex gap-1.5 overflow-x-auto pb-2">
-      {[...filters, { id: 'builtin' as const, label: 'Built-in', count: g.counts.builtin }].map((f) => (
-        <Button key={f.id} size="sm" variant={filter === f.id ? 'primary' : 'secondary'} aria-pressed={filter === f.id} onClick={() => setFilter(f.id)}>
-          {f.label}
-        </Button>
-      ))}
-    </div>
+    <PillStrip
+      aria-label="Categories"
+      options={[...filters, { id: 'builtin' as const, label: 'Built-in', count: g.counts.builtin }].map((f) => ({ value: f.id, label: f.label, count: f.count }))}
+      value={filter}
+      onChange={setFilter}
+      className="mb-1.5"
+    />
   ) : (
     <nav aria-label="Categories" className="flex flex-col gap-0.5 overflow-auto border-r border-border pr-2">
       <List aria-label="Categories" onAction={(id) => setFilter(id as GalleryFilter)}>

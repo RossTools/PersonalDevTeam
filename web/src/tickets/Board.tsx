@@ -2,12 +2,12 @@
 // tickets wait in the backlog until they are moved to To do. Rows are lanes (PDT-38): tickets that are not parts
 // first, then one lane per parent with its parts, under a header that tracks the parent. With a pipeline workflow at
 // work, In progress splits into its stages: Code, Review, QA, Accept and Merge.
-import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type Ref, type TouchEvent } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type DragEvent, type ReactNode, type TouchEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ChevronDown, ChevronRight, GitBranch } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
 import {
-  Badge, Button, ContextMenu, dragData, EmptyState, IconButton, MenuButton, parseDragData, Skeleton, useCoarsePointer, useConfirm, useStoredState, type MenuEntry,
+  Button, ContextMenu, dragData, EmptyState, IconButton, MenuButton, parseDragData, PillStrip, Skeleton, useCoarsePointer, useConfirm, useStoredState, type MenuEntry,
   LoadError,
 } from '@ui';
 import type { Session } from '../api/gen/Session';
@@ -493,50 +493,6 @@ const SWIPE_PX = 60;
 const EDGE_PX = 24;
 
 /**
- * Phones: the board's columns as a row of chips with their counts, scrolling sideways when they don't fit; the chosen
- * one is kept in view.
- */
-function ColumnChips({ ref, columns, counts, value, onChange }: {
-  ref?: Ref<HTMLDivElement>;
-  columns: DisplayColumn[];
-  counts: Record<string, number | undefined>;
-  value: string;
-  onChange: (id: string) => void;
-}) {
-  const strip = useRef<HTMLDivElement | null>(null);
-  const setStrip = (el: HTMLDivElement | null) => {
-    strip.current = el;
-    if (typeof ref === 'function') ref(el);
-    else if (ref) ref.current = el;
-  };
-  useEffect(() => {
-    strip.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
-  }, [value]);
-  return (
-    <div ref={setStrip} role="group" aria-label="Board column" className="-mx-2 flex shrink-0 gap-1.5 overflow-x-auto px-2 pb-0.5 md:-mx-3 md:px-3">
-      {columns.map((c) => {
-        const n = counts[c.id];
-        const on = c.id === value;
-        return (
-          <Button
-            key={c.id}
-            size="sm"
-            variant={on ? 'primary' : 'secondary'}
-            aria-pressed={on}
-            aria-label={n !== undefined ? `${c.title} (${n})` : c.title}
-            className="shrink-0 rounded-full"
-            onClick={() => onChange(c.id)}
-          >
-            {c.title}
-            {n !== undefined && <Badge count={n} max={999} size="sm" />}
-          </Button>
-        );
-      })}
-    </div>
-  );
-}
-
-/**
  * To do / In progress / Done side by side, each its own paged, polled query; drag a card to another column of its lane
  * to move it (desktop); dragging one that can start into In progress (or a pipeline stage) opens the Start dialog.
  * Columns share the width down to a card's minimum and scroll sideways past it; a pipeline stage with no cards folds
@@ -695,12 +651,14 @@ export function Board({ projectId, filters = NO_FILTERS, onPeek, phone }: {
       {...(phone ? { onTouchStart, onTouchEnd, onTouchCancel: () => { swipe.current = null; } } : {})}
     >
       {phone && (
-        <ColumnChips
+        // The board's columns as pills with their counts.
+        <PillStrip
           ref={chips}
-          columns={all}
-          counts={Object.fromEntries(all.map((c) => [c.id, columnCount(c)]))}
+          aria-label="Board column"
+          options={all.map((c) => ({ value: c.id, label: c.title, count: columnCount(c) }))}
           value={current.id}
           onChange={setShown}
+          className="-mx-2 px-2 md:-mx-3 md:px-3"
         />
       )}
       {!withLanes ? (
