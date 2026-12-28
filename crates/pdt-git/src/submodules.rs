@@ -4,7 +4,11 @@
 //! (`repo_config`). So PDT's git never goes into a submodule: `PDT_GIT_CONFIG` turns recursion off for every command,
 //! and [`no_recursion`] adds the option that beats a submodule's own setting (`submodule.<name>.fetchRecurseSubmodules`,
 //! `submodule.<name>.ignore`, in `.git/config` or `.gitmodules`). A changed submodule commit still shows on a read,
-//! as git reads it from the submodule's refs without running anything there.
+//! as git reads it from the submodule's refs without running anything there. `git add` has no such option and, over a
+//! submodule's path, runs `git status` inside it, so [`keep_add_out`] leaves the submodules out of its pathspecs: PDT
+//! never stages a submodule's new commit.
+
+use std::path::Path;
 
 /// The option that keeps the git command `sub` out of submodules, if it would go into them.
 fn option(sub: &str) -> Option<&'static str> {
@@ -26,10 +30,36 @@ pub(crate) fn no_recursion(args: &[&str]) -> Vec<String> {
     out
 }
 
+/// For a `git add`: `args` with an `:(exclude)` pathspec for each submodule in the index of the checkout at `dir`
+/// (`ls-files` runs nothing in them). Pathspecs that only exclude stand for the whole folder, as none do.
+pub(crate) fn keep_add_out(dir: &Path, args: &mut Vec<String>) {
+    let listing = crate::run(dir, &["ls-files", "--stage", "--full-name", "-z", "--", ":/"]).unwrap_or_default();
+    let gitlinks = gitlinks(&listing);
+    if gitlinks.is_empty() {
+        return;
+    }
+    if !args.iter().any(|a| a == "--") {
+        args.push("--".into());
+    }
+    args.extend(gitlinks.into_iter().map(|p| format!(":(top,literal,exclude){p}")));
+}
+
+/// The paths of the submodules (mode 160000) in `git ls-files --stage -z` output.
+fn gitlinks(listing: &str) -> Vec<&str> {
+    let mut out: Vec<&str> = listing
+        .split('\0')
+        .filter_map(|e| e.strip_prefix("160000 "))
+        .filter_map(|e| e.split_once('\t').map(|(_, path)| path))
+        .collect();
+    // A conflicted submodule is listed once per stage.
+    out.dedup();
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
     use std::process::Command;
 
     #[test]
@@ -45,6 +75,13 @@ mod tests {
         assert_eq!(no_recursion(&["push", "origin"]), ["push", "--recurse-submodules=no", "origin"]);
         assert_eq!(no_recursion(&["diff-index", "HEAD"]), ["diff-index", "--ignore-submodules=dirty", "HEAD"]);
         assert_eq!(no_recursion(&["log", "status"]), ["log", "status"]);
+    }
+
+    #[test]
+    fn lists_the_submodules_in_the_index() {
+        let l = ["100644 aa 0\tf", "160000 bb 1\tsub", "160000 cc 2\tsub", "160000 dd 0\tdir/s t", ""].join("\0");
+        assert_eq!(gitlinks(&l), ["sub", "dir/s t"]);
+        assert!(gitlinks("").is_empty());
     }
 
     fn git(dir: &Path, args: &[&str]) {
@@ -102,6 +139,32 @@ mod tests {
         git(&sub, &["commit", "-q", "--allow-empty", "-m", "b"]);
         assert!(crate::is_dirty(&clone).unwrap(), "a new submodule commit shows");
         assert_eq!(crate::status(&clone, "").unwrap(), [("sub".to_string(), "M".to_string())]);
+    }
+
+    /// Staging everything (`stage_globs` with `**`, `commit_all`) stages the outer repository's files and leaves the
+    /// submodule out, so its planted filter never runs.
+    #[test]
+    fn a_submodules_planted_filter_never_runs_on_an_add() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, _, clone) = with_submodule(tmp.path());
+        let sub = clone.join("sub");
+        let marker = tmp.path().join("ran");
+        git(&sub, &["config", "filter.x.clean", &planted(&marker, "cat")]);
+        std::fs::write(clone.join(".git/modules/sub/info/attributes"), "* filter=x\n").unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        std::fs::write(sub.join("f"), "a\n").unwrap();
+        std::fs::write(clone.join("g"), "g\n").unwrap();
+
+        crate::stage_globs(&clone, &["**".to_string()]).unwrap();
+        assert!(!marker.exists(), "the submodule's planted filter didn't run");
+        crate::stage_globs(&clone, &["sub".to_string()]).unwrap();
+        assert!(!marker.exists(), "nor when the glob names the submodule");
+        assert_eq!(crate::status(&clone, "").unwrap(), [("g".to_string(), "A".to_string())]);
+
+        std::fs::write(clone.join("h"), "h\n").unwrap();
+        crate::commit_all(&clone, "h").unwrap();
+        assert!(!marker.exists(), "the submodule's planted filter didn't run");
+        assert!(!crate::is_dirty(&clone).unwrap(), "the outer repository's files are committed");
     }
 
     /// A fetch that moves the submodule's commit doesn't fetch in the submodule, whatever the repository's settings

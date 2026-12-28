@@ -113,6 +113,9 @@ pub fn allow_repo_commands(repo: &Path, allowed: Vec<RepoCommand>) {
 /// so does what keeps any command out of submodules, `submodules`).
 pub(crate) fn guard(cmd: &mut Command, dir: &Path, args: &[&str]) -> Vec<String> {
     let mut out = crate::submodules::no_recursion(args);
+    if crate::repo_config::subcommand(args) == Some("add") {
+        crate::submodules::keep_add_out(dir, &mut out);
+    }
     let Some(sub) = crate::repo_config::subcommand(args).filter(|s| GUARDED.contains(s)) else { return out };
     let read = read(dir, false);
     let allowed = read.0.as_ref().and_then(|c| ALLOWED.lock().unwrap().get_or_insert_default().get(c).cloned());
