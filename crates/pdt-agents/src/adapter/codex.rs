@@ -2,6 +2,7 @@
 //! capability token (the real TUI can attach to it with `--remote`), one client connection multiplexing every thread,
 //! and a `CodexLive` per conversation. The frame mapping is pdt-core's `CodexMapper`.
 
+use super::spawn::{AgentProcess, Pipes};
 use super::stderr::{STDERR_TAIL, stderr_tail};
 use super::{
     AdapterError, AdapterOutput, AgentAdapter, AgentInfo, EventSink, LiveConversation, OpenSpec, Outgoing,
@@ -245,25 +246,15 @@ impl CodexServer {
             "--ws-token-file".into(),
             token_file.to_string_lossy().into_owned(),
         ];
-        let resolved = crate::launch::find_launch(&self.config.program, &args, self.config.search_path.as_deref())
-            .await
-            .map_err(|_| AdapterError::ProgramNotFound(self.config.program.clone()))?;
-        let mut cmd = tokio::process::Command::new(&resolved.program);
-        cmd.args(&resolved.args)
-            .current_dir(&self.config.dir)
-            .stdin(std::process::Stdio::null())
-            .stdout(std::process::Stdio::null())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        for k in &self.config.env_remove {
-            cmd.env_remove(k);
-        }
-        cmd.envs(self.config.env.iter().map(|(k, v)| (k, v)));
-        #[cfg(unix)]
-        cmd.process_group(0);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = crate::launch::spawn_child(cmd).await.map_err(|e| AdapterError::Spawn(e.to_string()))?;
+        let process = AgentProcess {
+            program: &self.config.program,
+            args: &args,
+            search_path: self.config.search_path.as_deref(),
+            cwd: &self.config.dir,
+            env: &self.config.env,
+            env_remove: &self.config.env_remove,
+        };
+        let mut child = super::spawn::spawn_agent(process, [], Pipes::Stderr).await?;
         let pid = child.id();
         let stderr_tail = match child.stderr.take() {
             Some(err) => stderr_tail(err, STDERR_TAIL).0,

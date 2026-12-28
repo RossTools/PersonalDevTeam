@@ -4,6 +4,7 @@
 #[cfg(test)]
 use super::SessionInstructions;
 use super::lines::{CappedLines, MAX_LINE};
+use super::spawn::{AgentProcess, Pipes};
 use super::stderr::{STDERR_TAIL, stderr_tail};
 use super::{
     AdapterError, AdapterOutput, AgentAdapter, AgentInfo, EventSink, LiveConversation, OpenSpec, Outgoing,
@@ -270,32 +271,8 @@ impl AgentAdapter for ClaudeAdapter {
 
     async fn draft(&self, spec: OpenSpec, prompt: &str, schema: &Value) -> Result<Value, AdapterError> {
         let args = claude_draft_args(&spec, schema);
-        let resolved = crate::launch::find_launch(&spec.program, &args, spec.search_path.as_deref())
-            .await
-            .map_err(|_| AdapterError::ProgramNotFound(spec.program.clone()))?;
-        let mut cmd = tokio::process::Command::new(&resolved.program);
-        cmd.args(&resolved.args)
-            .current_dir(&spec.cwd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        for k in &spec.env_remove {
-            cmd.env_remove(k);
-        }
-        cmd.envs(spec.env.iter().map(|(k, v)| (k, v)));
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = crate::launch::spawn_child(cmd).await.map_err(|e| AdapterError::Spawn(e.to_string()))?;
-        if let Some(mut stdin) = child.stdin.take() {
-            stdin.write_all(prompt.as_bytes()).await.map_err(|e| AdapterError::Spawn(e.to_string()))?;
-            // Dropped here: stdin closes, so Claude reads the whole prompt.
-        }
-        // Dropping the future on a timeout kills the process (kill_on_drop).
-        let out = tokio::time::timeout(super::DRAFT_TIMEOUT, child.wait_with_output())
-            .await
-            .map_err(|_| AdapterError::Timeout)?
-            .map_err(|e| AdapterError::Spawn(e.to_string()))?;
+        let child = super::spawn::spawn_agent(process(&spec, &args), [], Pipes::All).await?;
+        let out = super::spawn::run_to_end(child, prompt.as_bytes(), super::DRAFT_TIMEOUT).await?;
         let stdout = String::from_utf8_lossy(&out.stdout);
         match draft_answer(&stdout) {
             Err(AdapterError::Refused(why)) if why == "Claude gave no answer" && !out.status.success() => {
@@ -312,30 +289,22 @@ impl AgentAdapter for ClaudeAdapter {
     }
 }
 
+fn process<'a>(spec: &'a OpenSpec, args: &'a [String]) -> AgentProcess<'a> {
+    AgentProcess {
+        program: &spec.program,
+        args,
+        search_path: spec.search_path.as_deref(),
+        cwd: &spec.cwd,
+        env: &spec.env,
+        env_remove: &spec.env_remove,
+    }
+}
+
 impl ClaudeLive {
     pub async fn spawn(spec: OpenSpec, sink: EventSink) -> Result<Self, AdapterError> {
         let args = claude_args(&spec);
-        let resolved = crate::launch::find_launch(&spec.program, &args, spec.search_path.as_deref())
-            .await
-            .map_err(|_| AdapterError::ProgramNotFound(spec.program.clone()))?;
-        let mut cmd = tokio::process::Command::new(&resolved.program);
-        cmd.args(&resolved.args)
-            .current_dir(&spec.cwd)
-            .stdin(std::process::Stdio::piped())
-            .stdout(std::process::Stdio::piped())
-            .stderr(std::process::Stdio::piped())
-            .kill_on_drop(true);
-        for k in &spec.env_remove {
-            cmd.env_remove(k);
-        }
-        cmd.envs(spec.env.iter().map(|(k, v)| (k, v)));
         // So an asking tool's call can wait for the user (PDT-589).
-        cmd.envs(crate::mcp::claude_env());
-        #[cfg(unix)]
-        cmd.process_group(0);
-        #[cfg(windows)]
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-        let mut child = crate::launch::spawn_child(cmd).await.map_err(|e| AdapterError::Spawn(e.to_string()))?;
+        let mut child = super::spawn::spawn_agent(process(&spec, &args), crate::mcp::claude_env(), Pipes::All).await?;
         let (Some(stdin), Some(stdout), Some(stderr)) = (child.stdin.take(), child.stdout.take(), child.stderr.take())
         else {
             return Err(AdapterError::Spawn("the agent's pipes were not available".into()));

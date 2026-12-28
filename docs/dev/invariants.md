@@ -538,6 +538,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   whose store lags pauses reading the agent's pipe (Codex: the whole app-server connection). Read lines with
   `adapter/lines.rs` `CappedLines` (an overlong line is skipped), never `lines()`. The `unstored` queue gives up its
   oldest events past a count and a byte bound; PTY input waiting for a terminal that doesn't read it is bounded too.
+- **Every piped agent process starts through `adapter/spawn.rs` `spawn_agent`**, so each leads its own process group
+  (no console window on Windows) and `proc::kill_group` ends the MCP servers and tools it started too. A one-shot
+  request (Claude's draft) waits with `run_to_end`, which kills the whole group on a timeout, not just the agent.
 - **A step's setup error is never retried.** An error that waiting won't fix (no project, a bad repository) is made
   with `setup_error` (pdt-api `workflow/catalog.rs`; `repo_for_step` in `nodes/repo_of.rs`), and `fail_step` skips the
   node's retries for it. A kind that works on the run's project says so in `NodeKind::needs_project`, so a manual start
