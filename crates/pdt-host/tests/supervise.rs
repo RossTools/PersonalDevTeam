@@ -82,6 +82,7 @@ fn config(install: &Path, data: &Path, port: u16) -> HostConfig {
         dev: true,
         health_timeout: Duration::from_secs(30),
         watch: Duration::from_secs(3),
+        end_watch: None,
         backoff: Backoff {
             initial: Duration::from_millis(100),
             max: Duration::from_millis(500),
@@ -685,7 +686,9 @@ fn a_result_dismissed_during_the_health_window_stays_dismissed() {
     let data = tmp.path().join("data");
     let port = free_port();
     let mut cfg = config(&install, &data, port);
-    cfg.watch = Duration::from_secs(10); // the test acts inside it, then waits for it to end
+    cfg.watch = Duration::from_secs(600); // never reached: the test acts inside it, then ends it
+    let end_watch = Arc::new(AtomicBool::new(false));
+    cfg.end_watch = Some(end_watch.clone());
     let _h = supervise(cfg.clone(), tmp.path().join("backup"));
     wait_version(port, "0.1.5", Duration::from_secs(20));
     request(&data, "0.1.6", &asset);
@@ -693,6 +696,7 @@ fn a_result_dismissed_during_the_health_window_stays_dismissed() {
     wait_log(&cfg, "v0.1.6 answered its health check");
     assert!(marker_path(&data).exists(), "still inside the health window");
     std::fs::remove_file(result_path(&data)).unwrap(); // what Dismiss does
+    end_watch.store(true, Ordering::SeqCst);
     wait_for_marker_gone(&data);
     assert!(!result_path(&data).exists(), "the dismissed result was not resurrected");
 }

@@ -1,6 +1,8 @@
 use pdt_core::brand::{DAEMON_BIN, Profile};
 use pdt_core::network::{NetworkSettings, PORT_FROM_SETTING_ENV, network_path};
 use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use crate::supervise::Backoff;
@@ -26,6 +28,8 @@ pub struct HostConfig {
     /// How long a new version must keep running once it has answered its health check: one that crashes within
     /// this time counts as failed and is rolled back.
     pub watch: Duration,
+    /// Tests only: setting it ends the health window early, as if `watch` had run out (never set outside tests).
+    pub end_watch: Option<Arc<AtomicBool>>,
     pub backoff: Backoff,
     /// How often a running pdtd is checked.
     pub poll: Duration,
@@ -67,6 +71,7 @@ impl HostConfig {
             dev: profile == Profile::Dev,
             health_timeout: Duration::from_secs(60),
             watch: Duration::from_secs(60),
+            end_watch: None,
             backoff: Backoff::default(),
             poll: Duration::from_secs(2),
             stop_timeout: Duration::from_secs(30),
