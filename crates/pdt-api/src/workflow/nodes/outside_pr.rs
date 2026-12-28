@@ -779,6 +779,13 @@ async fn label_refusal(
     let lock = || checks.lock().unwrap_or_else(|e| e.into_inner());
     let mut done = {
         let mut all = lock();
+        // Checks that have run out and aren't running again are dropped (steps edited or deleted leave theirs
+        // behind), except this one's: its last answer stands while the next is asked.
+        all.retain(|k, e| {
+            *k == key
+                || e.running.is_some()
+                || e.checked.as_ref().is_some_and(|(at, _)| at.elapsed() < LABELS_CHECKED_FOR)
+        });
         let e = all.entry(key.clone()).or_default();
         if let Some((at, refused)) = &e.checked
             && at.elapsed() < LABELS_CHECKED_FOR

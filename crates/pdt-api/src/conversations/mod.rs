@@ -264,13 +264,12 @@ fn unknown_agent(agent: AgentKind) -> ApiError {
 pub(crate) async fn acp_agent(st: &AppState, agent: AgentKind) -> Result<AcpAgentDef, ApiError> {
     let s = st.store.get_host_settings().await?;
     let def = s.acp_agent(agent).ok_or_else(|| unknown_agent(agent))?;
-    Ok(crate::toolchains::launch_def(
-        &st.data_dir,
-        st.home_dir.get().as_deref(),
-        &s,
-        def,
-        st.host_env.acp_program.as_deref(),
-    ))
+    // Reads the installed toolchains' folder and manifests: off the runtime threads.
+    let (data_dir, home, env_program) = (st.data_dir.clone(), st.home_dir.get(), st.host_env.acp_program.clone());
+    crate::routes::blocking(move || {
+        crate::toolchains::launch_def(&data_dir, home.as_deref(), &s, def, env_program.as_deref())
+    })
+    .await
 }
 
 pub(crate) fn adapter_error(e: AdapterError) -> ApiError {

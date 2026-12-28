@@ -50,7 +50,8 @@ async fn load(
     let wt = st.store.get_worktree(worktree_id).await?.or_404("worktree")?;
     let project = st.project(&wt.project_id).await?;
     let remote = crate::exec::worktree_instance(st, &wt).await?;
-    if remote.is_none() && !PathBuf::from(&wt.path).is_dir() {
+    let path = PathBuf::from(&wt.path);
+    if remote.is_none() && !crate::routes::blocking(move || path.is_dir()).await? {
         return Err(missing());
     }
     let attempt = st.store.attempt_for_worktree(worktree_id).await?;

@@ -253,14 +253,25 @@ pub fn claude_transcript(config_dir: &Path, cwd: &str, session_id: &str) -> Opti
         return Some(direct);
     }
     // A scan of hundreds of folders, once per transcript and pdtd (PDT-619).
-    let found = SCANNED.lock().unwrap_or_else(|e| e.into_inner()).get(&(root.clone(), file.clone())).cloned();
+    let key = (root, file);
+    let scanned = || SCANNED.lock().unwrap_or_else(|e| e.into_inner());
+    let found = scanned().get(&key).cloned();
     if let Some(p) = found.filter(|p| p.is_file()) {
         return Some(p);
     }
-    let p = std::fs::read_dir(&root).ok()?.flatten().map(|d| d.path().join(&file)).find(|p| p.is_file())?;
-    SCANNED.lock().unwrap_or_else(|e| e.into_inner()).insert((root, file), p.clone());
+    // Moved or gone: forgotten, so the map holds only transcripts still there.
+    scanned().remove(&key);
+    let p = std::fs::read_dir(&key.0).ok()?.flatten().map(|d| d.path().join(&key.1)).find(|p| p.is_file())?;
+    let mut all = scanned();
+    if all.len() >= SCANNED_MAX {
+        all.clear();
+    }
+    all.insert(key, p.clone());
     Some(p)
 }
+
+/// How many scans' answers [`SCANNED`] keeps: past it they are dropped and found again by scanning.
+const SCANNED_MAX: usize = 1024;
 
 /// Where [`claude_transcript`]'s scans found transcripts, by projects folder and file name.
 static SCANNED: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<(PathBuf, String), PathBuf>>> =
@@ -448,6 +459,9 @@ mod tests {
         assert_eq!(claude_transcript(dir.path(), "/work/repo", "def"), Some(third.join("def.jsonl")));
         std::fs::remove_file(third.join("def.jsonl")).unwrap();
         assert_eq!(claude_transcript(dir.path(), "/work/repo", "def"), None);
+        // A transcript that is gone leaves nothing behind in the scan's memory.
+        let key = (projects.clone(), "def.jsonl".to_string());
+        assert!(!SCANNED.lock().unwrap().contains_key(&key));
     }
 
     #[tokio::test]

@@ -14,7 +14,7 @@ use pdt_core::session::{
 use pdt_core::ticket::{AttemptState, SessionTicket};
 use pdt_core::workspace::TabPlacement;
 use pdt_store::Store;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path as FsPath, PathBuf};
 
 /// The sessions' state in this daemon run (`AppState::sessions`): their locks, exit recorders, resume bookkeeping and
@@ -472,15 +472,29 @@ async fn bind_codex_with(
     }
     let fresh = s.fresh_started_at?;
     let home = codex_home?.to_path_buf();
-    let folder = pdt_agents::launch::canonical_folder_key(&s.cwd);
-    let peers: Vec<i64> = store
+    let others: Vec<(String, i64)> = store
         .list_codex_sessions()
         .await
         .ok()?
-        .iter()
-        .filter(|p| p.id != s.id && pdt_agents::launch::canonical_folder_key(&p.cwd) == folder)
-        .filter_map(|p| p.fresh_started_at)
+        .into_iter()
+        .filter(|p| p.id != s.id)
+        .filter_map(|p| Some((p.cwd, p.fresh_started_at?)))
         .collect();
+    // Canonicalizing touches the disk (a hung mount stalls it): once per distinct folder, on a blocking thread.
+    let cwd = s.cwd.clone();
+    let peers: Vec<i64> = tokio::task::spawn_blocking(move || {
+        let mut keys: HashMap<String, String> = HashMap::new();
+        let folder = pdt_agents::launch::canonical_folder_key(&cwd);
+        others
+            .into_iter()
+            .filter(|(c, _)| {
+                *keys.entry(c.clone()).or_insert_with(|| pdt_agents::launch::canonical_folder_key(c)) == folder
+            })
+            .map(|(_, at)| at)
+            .collect()
+    })
+    .await
+    .ok()?;
     let gap = i64::try_from(spacing.as_millis()).unwrap_or(i64::MAX);
     if peers.iter().any(|p| (p - fresh).abs() < gap) {
         tracing::warn!(session = %id, "another Codex session in this folder was launched too close in time; not binding");
