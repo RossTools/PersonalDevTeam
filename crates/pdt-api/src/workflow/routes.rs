@@ -58,10 +58,25 @@ pub(crate) async fn doc_issues(st: &AppState, doc: &WorkflowDoc) -> Vec<Issue> {
     issues
 }
 
+/// The workflow with its issues. Its label steps' warnings are those already known: GitHub is asked in the background
+/// (PDT-1022), as the page polls.
 pub(crate) async fn detail(st: &AppState, w: Workflow) -> Result<WorkflowDetail, ApiError> {
+    detail_waiting(st, w, None).await
+}
+
+/// [`detail`] after a save: it waits a while for its label steps' check, so the answer has their warnings.
+async fn saved_detail(st: &AppState, w: Workflow) -> Result<WorkflowDetail, ApiError> {
+    detail_waiting(st, w, Some(super::nodes::outside_pr::LABELS_WAIT_ON_SAVE)).await
+}
+
+async fn detail_waiting(
+    st: &AppState,
+    w: Workflow,
+    wait: Option<std::time::Duration>,
+) -> Result<WorkflowDetail, ApiError> {
     let doc = st.store.workflow_doc(&w.id, w.version).await?.or_404("workflow version")?;
     let mut issues = doc_issues(st, &doc).await;
-    issues.extend(super::nodes::outside_pr::label_issues(st, w.project_id.as_deref(), &doc).await);
+    issues.extend(super::nodes::outside_pr::label_issues(st, w.project_id.as_deref(), &doc, wait).await);
     let needs_project = w.project_id.is_none() && super::catalog::doc_needs_project(st.registry().catalog(), &doc);
     Ok(WorkflowDetail { workflow: w, doc, issues, needs_project })
 }
@@ -147,7 +162,7 @@ pub(crate) async fn create_workflow(
         updated_at: now,
     };
     st.store.insert_workflow(&w, doc, author, note).await?;
-    detail(st, load(st, &w.id).await?).await
+    saved_detail(st, load(st, &w.id).await?).await
 }
 
 pub(crate) async fn get_one(
@@ -196,7 +211,7 @@ pub(crate) async fn save(
     } else {
         st.store.save_workflow_version(&id, &doc, Author::User, &s.note, now_ms()).await?;
     }
-    Ok(Json(detail(&st, load(&st, &id).await?).await?))
+    Ok(Json(saved_detail(&st, load(&st, &id).await?).await?))
 }
 
 async fn proposal(st: &AppState, id: &str, v: u32) -> Result<WorkflowDoc, ApiError> {
@@ -223,7 +238,7 @@ pub(crate) async fn accept(
             format!("version {v} is not a proposal waiting for review"),
         ));
     }
-    Ok(Json(detail(&st, load(&st, &id).await?).await?))
+    Ok(Json(saved_detail(&st, load(&st, &id).await?).await?))
 }
 
 /// `POST /api/workflows/{id}/versions/{v}/discard`: sets the proposal aside.
