@@ -589,6 +589,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `.git` and off symlinks (pdt-api `vault.rs` `session_path`; `write_in` writes through a cap-std `Dir` on the
   session's folder, never by path, opening each folder on the way without following a link and refusing `.git` by
   name (`open_parent`), or a swapped symlink races the check). Don't mark them non-asking or let the PM act for them.
+- **Local documents never follow a symlink.** A documents folder can be a repository, which can commit links.
+  `documents::local::path_of` refuses a reference that is a link (`symlink_metadata`, not `is_file`), `write_atomic`
+  writes a new randomly named temp file with `create_new` (never `fs::write` to a fixed `<doc>.tmp`), and a doc's
+  `.assets` folder and images are read or written only when they aren't links (`plain_dir`, `plain_file`,
+  `write_new`); the search skips links. A new read or write of a local document's file goes through these.
 - **What a linked owner sends is checked before it names a folder or a command.** On the remote instance a session id
   is a UUID before it becomes `<data>/sessions/<id>` (`exec::remote::session_dir`), a run id is a UUID or a CI run's
   `local-ci-<n>` before it names `<data>/runs/scripts/<id>` and the run's logs (`exec::ci::valid_run_id`), joining refuses a link or project
@@ -733,7 +738,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   instance reported, for display: it may name any folder here. Never check, read, clean or run in it here: take a
   folder from `Worktree::local_path` or `AttemptInfo::local_worktree` (None for a remote one), or ask
   `exec::worktree_instance` first and go through the link (a review comment's quoted lines come from its Files route;
-  `submitted`'s pushed check is skipped; a command step's `attempt` folder is refused).
+  `submitted`'s pushed check is skipped; a command step's `attempt` folder is refused; Storage neither measures
+  nor marks missing a remote one).
 - **A remote project's checkout stays where it was made.** Every worktree, session row and run of the link is inside
   `exec::checkout_dir`, which is worked out again on each call: `remote_projects` refuses a new folder once
   `has_checkout`, and pairing again carries the replaced link's checkout over (the default folder is keyed by the

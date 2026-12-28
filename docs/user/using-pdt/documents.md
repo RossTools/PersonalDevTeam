@@ -192,7 +192,8 @@ data folder). **Settings › the project › Documents** sets the same for one p
 
 A local doc is a `.md` file (its pictures in a `.assets` folder beside it), a local sheet a `.xlsx` you can open in
 Excel, LibreOffice or Google Sheets; comments and charts are in PDT's database. Changes made to a file outside PDT
-show within a few seconds while it's open. The default folder is inside PDT's data folder, so backing that up
+show within a few seconds while it's open. PDT doesn't follow symbolic links: a doc, sheet, `.assets` folder or
+picture that is a link isn't opened, listed or written through. The default folder is inside PDT's data folder, so backing that up
 includes your documents ([Your data](../your-machine/your-data.md#backups)); back up a folder elsewhere too.
 
 ## Google Docs and Sheets

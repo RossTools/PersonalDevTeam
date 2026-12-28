@@ -148,7 +148,7 @@ pub fn folder_trash(folder: PathBuf) -> Trash {
             let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             let mut to = folder.join(&name);
             let mut n = 2;
-            while to.exists() {
+            while taken(&to) {
                 to = folder.join(format!("{n} {name}"));
                 n += 1;
             }
@@ -220,11 +220,12 @@ fn io_failed(e: std::io::Error) -> ProviderError {
     ProviderError::local(ApiError::io("reading the document", e))
 }
 
-/// The file a reference names, checked to be a doc or sheet that exists.
+/// The file a reference names, checked to be a doc or sheet that exists and is no symlink: a commit that turns an
+/// imported doc into a link to a file elsewhere isn't read or written through it (PDT-994).
 fn path_of(reference: &str) -> ProviderResult<(PathBuf, DocumentKind)> {
     let p = PathBuf::from(reference);
     let kind = kind_of(&p).ok_or(ProviderError::NotFound)?;
-    if !p.is_absolute() || !p.is_file() {
+    if !p.is_absolute() || !plain_file(&p) {
         return Err(ProviderError::NotFound);
     }
     Ok((p, kind))
@@ -264,13 +265,28 @@ pub fn file_stem(title: &str) -> String {
     if s.is_empty() { "Untitled".into() } else { s }
 }
 
+/// Whether `p` is a file itself, not a symlink (to a file or not).
+fn plain_file(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_file())
+}
+
+/// Whether `p` is a folder itself, not a symlink to one.
+fn plain_dir(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir())
+}
+
+/// Whether anything is at `p`, a dangling symlink included.
+fn taken(p: &Path) -> bool {
+    std::fs::symlink_metadata(p).is_ok()
+}
+
 /// A path in `folder` for a new file named after `stem` that doesn't exist yet (`Plan.md`, `Plan 2.md`, …).
 fn free_path(folder: &Path, stem: &str, ext: &str) -> PathBuf {
     let mut n = 1;
     loop {
         let name = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem} {n}.{ext}") };
         let p = folder.join(name);
-        if !p.exists() && !assets_dir(&p).exists() {
+        if !taken(&p) && !taken(&assets_dir(&p)) {
             return p;
         }
         n += 1;
@@ -283,14 +299,23 @@ fn assets_dir(doc: &Path) -> PathBuf {
     doc.with_file_name(format!("{stem}.assets"))
 }
 
-/// Writes beside the file, then renames over it, so a reader never sees half a file.
+/// Writes beside the file, then renames over it, so a reader never sees half a file. The file beside it has a fresh
+/// random name and is made new (`create_new` never opens a symlink), so a `<doc>.tmp` link a repository commits
+/// can't send the text elsewhere (PDT-994); the rename replaces a link at `path` itself, never its target.
 fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let tmp = path.with_extension(format!(
-        "{}.tmp",
-        path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default()
-    ));
-    std::fs::write(&tmp, bytes)?;
-    std::fs::rename(&tmp, path)
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let tmp = path.with_file_name(format!(".{name}.{}.tmp", uuid::Uuid::new_v4().simple()));
+    let written = write_new(&tmp, bytes).and_then(|()| std::fs::rename(&tmp, path));
+    if written.is_err() {
+        let _ = std::fs::remove_file(&tmp);
+    }
+    written
+}
+
+/// Writes a file that doesn't exist yet: fails on anything already there, a symlink included.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write;
+    std::fs::OpenOptions::new().write(true).create_new(true).open(path)?.write_all(bytes)
 }
 
 fn number(v: &Value) -> Option<f64> {
@@ -487,7 +512,7 @@ impl Files {
                 let doc = self.doc_lock(reference);
                 let _held = lock(&doc);
                 // Deleted meanwhile: it isn't written back.
-                if !path.is_file() {
+                if !plain_file(&path) {
                     return Err(ProviderError::NotFound);
                 }
                 still(&path)?;
@@ -684,20 +709,23 @@ impl Files {
         // Under the doc's lock, so an image never lands beside a doc deleted at the same moment.
         let doc = self.doc_lock(reference);
         let _held = lock(&doc);
-        if !path.is_file() {
+        if !plain_file(&path) {
             return Err(ProviderError::NotFound);
         }
         let dir = assets_dir(&path);
-        std::fs::create_dir_all(&dir).map_err(saving)?;
+        if !plain_dir(&dir) {
+            // Made here, or refused when a symlink (or a file) has the name.
+            std::fs::create_dir(&dir).map_err(saving)?;
+        }
         let mut n = 1;
         let file = loop {
             let f = if n == 1 { format!("{stem}.{ext}") } else { format!("{stem}-{n}.{ext}") };
-            if !dir.join(&f).exists() {
+            if !taken(&dir.join(&f)) {
                 break f;
             }
             n += 1;
         };
-        std::fs::write(dir.join(&file), bytes).map_err(saving)?;
+        write_new(&dir.join(&file), bytes).map_err(saving)?;
         let folder = dir.file_name().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
         Ok(format!("{}/{file}", folder.replace(' ', "%20")))
     }
@@ -711,6 +739,10 @@ impl Files {
         };
         let dir = assets_dir(&path);
         if dir.file_name().map(|n| n.to_string_lossy() != folder).unwrap_or(true) || !plain_file_name(file) {
+            return Err(ProviderError::NotFound);
+        }
+        // Neither the folder nor the image is followed when it is a symlink.
+        if !plain_dir(&dir) || !plain_file(&dir.join(file)) {
             return Err(ProviderError::NotFound);
         }
         let bytes = std::fs::read(dir.join(file)).map_err(io_failed)?;
@@ -865,7 +897,7 @@ impl Files {
         };
         let mut paths = vec![path.clone()];
         let assets = assets_dir(&path);
-        if assets.is_dir() {
+        if plain_dir(&assets) {
             paths.push(assets);
         }
         let doc = self.doc_lock(reference);
@@ -876,7 +908,7 @@ impl Files {
             DocumentKind::Sheet => Some(lock(&self.live).entry(reference.to_string()).or_default().clone()),
         };
         let mut live = slot.as_deref().map(lock);
-        if !path.is_file() {
+        if !plain_file(&path) {
             return Err(ProviderError::NotFound);
         }
         match trash {
@@ -941,7 +973,7 @@ impl Files {
                 let title = p.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
                 if kind.is_some_and(|w| w != k)
                     || !q.split_whitespace().all(|w| title.to_lowercase().contains(w))
-                    || !p.is_file()
+                    || !ft.is_file()
                 {
                     continue;
                 }
@@ -1660,6 +1692,57 @@ mod tests {
         assert!(trash.join("Notes.assets").join("a.png").is_file());
         assert!(trash.join("Costs.xlsx").is_file());
         assert!(!lock(&files.live).contains_key(&sheet));
+    }
+
+    /// PDT-994: a repository used as a documents folder can commit symlinks. An edit never writes through a
+    /// `<doc>.tmp` link, a doc that became a link (or a link to an image folder or image) is neither read nor written,
+    /// and the search doesn't list a linked doc.
+    #[cfg(unix)]
+    #[test]
+    fn local_documents_never_follow_symlinks() {
+        use std::os::unix::fs::symlink;
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let secret = outside.path().join("secret.md");
+        std::fs::write(&secret, "secret\n").unwrap();
+        let files = Files::default();
+
+        let plan = dir.path().join("Plan.md");
+        std::fs::write(&plan, "Plan.\n").unwrap();
+        symlink(&secret, dir.path().join("Plan.md.tmp")).unwrap();
+        let reference = plan.to_string_lossy().into_owned();
+        files.apply_text(&reference, &[DocumentEdit::AppendText { markdown: "More.".into() }]).unwrap();
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "secret\n", "the link's target is untouched");
+        assert!(plain_file(&plan), "the doc is still a file, not the link");
+        assert!(std::fs::read_to_string(&plan).unwrap().contains("More."));
+        let leftovers: Vec<_> = std::fs::read_dir(dir.path())
+            .unwrap()
+            .flatten()
+            .map(|e| e.file_name().to_string_lossy().into_owned())
+            .filter(|n| n.ends_with(".tmp") && n != "Plan.md.tmp")
+            .collect();
+        assert!(leftovers.is_empty(), "{leftovers:?}");
+
+        // A doc that a later commit turns into a link to a file elsewhere.
+        let linked = dir.path().join("Linked.md");
+        symlink(&secret, &linked).unwrap();
+        let linked = linked.to_string_lossy().into_owned();
+        assert!(matches!(files.read_now(&linked), Err(ProviderError::NotFound)));
+        let e = files.apply_text(&linked, &[DocumentEdit::AppendText { markdown: "x".into() }]).unwrap_err();
+        assert!(matches!(e, ProviderError::NotFound), "{e:?}");
+        assert_eq!(std::fs::read_to_string(&secret).unwrap(), "secret\n");
+        let found = Files::search(&[dir.path().to_path_buf()], "linked", None);
+        assert!(found.files.is_empty(), "{:?}", found.files);
+
+        // An image folder, or an image, that is a link.
+        symlink(outside.path(), dir.path().join("Plan.assets")).unwrap();
+        assert!(matches!(files.asset(&reference, "Plan.assets/secret.md"), Err(ProviderError::NotFound)));
+        assert!(files.save_image(&reference, "shot.png", b"png").is_err());
+        assert!(!outside.path().join("shot.png").exists(), "nothing written through the folder link");
+        std::fs::remove_file(dir.path().join("Plan.assets")).unwrap();
+        std::fs::create_dir(dir.path().join("Plan.assets")).unwrap();
+        symlink(&secret, dir.path().join("Plan.assets").join("a.png")).unwrap();
+        assert!(matches!(files.asset(&reference, "Plan.assets/a.png"), Err(ProviderError::NotFound)));
     }
 
     /// PDT-1025: a trash that can't take the file (no desktop trash, a share without one) is `trash_unavailable`
