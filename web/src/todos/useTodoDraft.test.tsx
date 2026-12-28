@@ -1,4 +1,4 @@
-import { QueryClientProvider } from '@tanstack/react-query';
+import { QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -81,6 +81,25 @@ describe('useTodoDraft', () => {
     // The server trimmed it; the poll brings that back, but the text being edited here stays as typed.
     rerender({ t: todo({ body: 'note' }) });
     expect(result.current.body).toBe('note ');
+  });
+
+  it('a poll that set out before a save never puts the older copy back', async () => {
+    let land: () => void = () => {};
+    stubApi({ 'PATCH /api/todos/a': echo });
+    const qc = createQueryClient({ defaultOptions: { queries: { retry: false } } });
+    qc.setQueryData(todoKeys.all, [todo()]);
+    const wrapper = ({ children }: { children: ReactNode }) => <QueryClientProvider client={qc}>{children}</QueryClientProvider>;
+    // The list as the view polls it: the poll that goes out answers with the copy from before the save.
+    const { result } = renderHook(() => {
+      const list = useQuery({ queryKey: todoKeys.all, queryFn: () => new Promise<Todo[]>((r) => { land = () => r([todo()]); }), staleTime: Infinity });
+      return useTodoDraft(list.data?.[0]);
+    }, { wrapper });
+    act(() => result.current.setBody('2 litres'));
+    void qc.refetchQueries({ queryKey: todoKeys.all });
+    await act(() => result.current.flush());
+    await act(async () => land());
+    expect(result.current.body).toBe('2 litres');
+    expect(qc.getQueryData<Todo[]>(todoKeys.all)?.[0].body).toBe('2 litres');
   });
 
   it('typing during a save saves again once it lands', async () => {

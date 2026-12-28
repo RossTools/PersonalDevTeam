@@ -110,6 +110,8 @@ export function useNoteDraft(initialId: string | null, newNote: NewNoteOptions) 
       }
       baseline.current = { title, body };
       sent.current = { title: n.title, body: n.body };
+      // A poll already on its way has the copy from before the save: it would land after this and put that text back.
+      await qc.cancelQueries({ queryKey: pmKeys.note(n.id) });
       qc.setQueryData(pmKeys.note(n.id), n);
       if (mounted.current) {
         if (!id) {
