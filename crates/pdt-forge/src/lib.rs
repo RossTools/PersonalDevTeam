@@ -427,6 +427,11 @@ impl ForgeError {
             Self::NotReady(m) => Self::NotReady(f(m)),
         }
     }
+    /// The same error, saying what had already changed when a call fails after the first change (PDT-922, PDT-969):
+    /// the caller then knows what not to do again.
+    pub fn already_done(self, done: &[String]) -> Self {
+        if done.is_empty() { self } else { self.map_message(|m| format!("{m} (already done: {})", done.join(", "))) }
+    }
 }
 
 fn unsupported<T>(forge: &str, what: &str) -> Result<T, ForgeError> {

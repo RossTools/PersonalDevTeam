@@ -670,7 +670,7 @@ impl Forge for GitlabApi {
         Ok(diffs.map(|d| d.iter().filter_map(parse_diff).collect()))
     }
     /// An approval, with the body as a comment; GitLab's API can't request changes, so that review (and a plain one)
-    /// is a comment.
+    /// is a comment. A comment that fails after the approval says the approval landed (PDT-1029).
     fn review_change_request(
         &self,
         repo: &str,
@@ -679,18 +679,21 @@ impl Forge for GitlabApi {
         body: &str,
     ) -> Result<String, ForgeError> {
         let mr = Self::mr_path(repo, number);
+        let mut done = vec![];
         let body = match verdict {
             ReviewVerdict::Approve => {
                 self.send_json("POST", &format!("{mr}/approve"), json!({}))?;
                 if body.trim().is_empty() {
                     return Ok(self.mr_url(repo, number));
                 }
+                done.push("approved".to_string());
                 body.to_string()
             }
             ReviewVerdict::RequestChanges => format!("**Changes requested**\n\n{body}"),
             ReviewVerdict::Comment => body.to_string(),
         };
-        Ok(self.post_note(repo, "merge_requests", number.into(), &body)?)
+        self.post_note(repo, "merge_requests", number.into(), &body)
+            .map_err(|e| ForgeError::from(e).already_done(&done))
     }
     fn close_change_request(&self, repo: &str, number: u32) -> Result<(), ForgeError> {
         self.send_json("PUT", &Self::mr_path(repo, number), json!({"state_event": "close"}))?;
