@@ -323,7 +323,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `status` and the `diff`s `--ignore-submodules=dirty` (they beat a submodule's own `fetchRecurseSubmodules` or
   `ignore`). `git add` has no such option and runs `git status` in a submodule its pathspec covers, so every `add`
   excludes the submodules the index lists (`:(exclude)<path>`): PDT never stages a submodule's new commit (pdt-git
-  `submodules`). PDT's own commits
+  `submodules`). `checkout`, `add` and `rm --cached` over a conflicted submodule would go into it too, so
+  `take_theirs` resolves one with `update-index` alone (`--cacheinfo` the base's commit, or `--force-remove`). A
+  submodule one side made a file is no deletion: git moves the file to `<path>~<side>`, and both stay conflicted. PDT's own commits
   (`PDT_COMMIT_CONFIG`) run no hooks, and a branch, base or commit from a request or a forge goes after
   `--end-of-options`. Bases are checked before they are stored: a project's base names a branch of its repository
   (pdt-api `projects::valid_base`), a Start's base a commit, and a forge's head SHA is used only when it is a full
