@@ -10,6 +10,11 @@ export function focusLost(): boolean {
   return el === null || el === document.body;
 }
 
+/** Whether focus is in an overlay that is animating out (React Aria marks it `data-exiting`). */
+function inClosingOverlay(): boolean {
+  return document.activeElement?.closest('[data-exiting]') != null;
+}
+
 type Refocus = { from: Element; to: () => HTMLElement | null | undefined };
 
 /**
@@ -25,9 +30,15 @@ export function useKeepFocus(): (from: Element | null | undefined, to: Refocus['
     if (!p || p.from.isConnected) return;
     pending.current = null;
     // What takes focus may render a pass later (a List's new rows do), or still be disabled while its save finishes:
-    // look for a few frames.
+    // look for a few frames. A confirm dialog that is animating out still holds focus when the row goes, and drops it
+    // on the body only once it unmounts: wait for it (a couple of seconds at most).
     let tries = 10;
+    let closing = 120;
     const look = () => {
+      if (inClosingOverlay() && --closing > 0) {
+        requestAnimationFrame(look);
+        return;
+      }
       if (!focusLost()) return;
       p.to()?.focus({ preventScroll: true });
       if (focusLost() && --tries > 0) requestAnimationFrame(look);
