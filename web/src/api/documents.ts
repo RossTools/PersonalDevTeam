@@ -47,9 +47,9 @@ export const documentsApi = {
     request<Document>('/api/documents/import', { method: 'POST', body: JSON.stringify({ ...d, by: 'user' } satisfies ImportDocument) }),
   renameDocument: (id: string, title: string) =>
     request<Document>(`/api/documents/${enc(id)}`, { method: 'PATCH', body: JSON.stringify({ title }) }),
-  /** Forgets it; with `file`, deletes it where it is kept too. */
-  deleteDocument: (id: string, file = false) =>
-    request<void>(`/api/documents/${enc(id)}${file ? '?file=true' : ''}`, { method: 'DELETE' }),
+  /** Forgets it; with `file`, deletes it where it is kept too (to the trash, or with `permanent` for good). */
+  deleteDocument: (id: string, file = false, permanent = false) =>
+    request<void>(`/api/documents/${enc(id)}${file ? `?file=true${permanent ? '&permanent=true' : ''}` : ''}`, { method: 'DELETE' }),
   linkDocument: (id: string, l: DocumentLinkInput) =>
     request<Document>(`/api/documents/${enc(id)}/links`, { method: 'POST', body: JSON.stringify(l) }),
   unlinkDocument: (id: string, l: DocumentLinkInput) =>

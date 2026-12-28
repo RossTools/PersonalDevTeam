@@ -856,7 +856,9 @@ older copies trimmed (`prune_document_backups`). It sets the change's version an
 unless that backup is recorded: a failed read or record fails the request, and a document too large to back up
 answers 409 `restore_not_kept` unless `?force=true` (the UI asks again, saying it can't be undone). Other providers keep no copy: their own history has the versions. `DELETE /api/documents/{id}?file=true` of a local
 document moves its file and `.assets` folder to the trash (`LocalProvider::set_trash`: pdtd sets the OS trash,
-`os_trash`; a test state moves them to `deleted documents` in its data folder), under the doc's lock or the live
+`os_trash`; a test state moves them to `deleted documents` in its data folder); a trash that fails is 409
+`trash_unavailable` with the files left, and `&permanent=true` deletes them for good instead
+(`DocumentProvider::delete_permanently`; the dialog asks again first), under the doc's lock or the live
 sheet's (whose slot it empties), so an edit, image or restore landing at the same moment finds the file gone rather
 than writing it back; the record, its comments and its kept copies then go with the row (`ON DELETE CASCADE`). A document's title, content and comments
 come fenced as outside input (pdt-core `fence::Outside`: one fence per call, `outsideText` when it was used; a sheet's content as JSON
