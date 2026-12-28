@@ -17,6 +17,7 @@ mod repo_commands;
 mod repo_config;
 mod review;
 mod ssh;
+mod submodules;
 mod update;
 pub use bounded::{MERGE_TIMEOUT, WORKTREE_ADD_TIMEOUT};
 pub use bundle::*;
@@ -124,8 +125,20 @@ fn identity_with_env(dir: &Path, env: &[(&str, &str)]) -> Result<Identity, GitEr
 /// filters are turned off on reads too (`repo_config`), and its diff drivers by `--no-ext-diff --no-textconv` (PDT-890);
 /// the commands its settings name for fetches, pushes, merges and other writes run once the user approves them
 /// (`repo_commands`). `log.showSignature` would run the signing program (a repository's own `gpg.program`) on every
-/// `git log` of a signed commit (PDT-939); PDT reads none of what it prints.
-const PDT_GIT_CONFIG: [&str; 4] = ["-c", "core.fsmonitor=false", "-c", "log.showSignature=false"];
+/// `git log` of a signed commit (PDT-939); PDT reads none of what it prints. Git never goes into a submodule, whose own
+/// config and hooks PDT doesn't guard (PDT-987, `submodules`).
+const PDT_GIT_CONFIG: [&str; 10] = [
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "log.showSignature=false",
+    "-c",
+    "submodule.recurse=false",
+    "-c",
+    "fetch.recurseSubmodules=false",
+    "-c",
+    "push.recurseSubmodules=no",
+];
 
 /// Whether `s` is a full commit id (SHA-1 or SHA-256, lowercase hex), as a forge reports one.
 pub fn is_commit_id(s: &str) -> bool {
