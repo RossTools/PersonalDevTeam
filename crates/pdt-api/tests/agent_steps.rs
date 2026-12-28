@@ -303,6 +303,46 @@ async fn pdt_mcp_needs_the_session_token_and_lists_its_tools() {
     );
 }
 
+/// PDT-1023: an agent's comment on a long range goes through, its lines (read by PDT) cut to 8 KB.
+#[tokio::test]
+async fn an_agent_comment_on_a_long_range_keeps_the_start_of_its_lines() {
+    let env = setup().await;
+    let t = ticket(&env, "Big file").await;
+    let (s, started) = call(
+        &env.app,
+        "POST",
+        &format!("/api/tickets/{t}/start"),
+        Some(json!({"agent": "claude", "sessionMode": "conversation"})),
+    )
+    .await;
+    assert_eq!(s, StatusCode::CREATED, "{started}");
+    let session = started["session"]["id"].as_str().unwrap().to_string();
+    let wt = started["attempt"]["worktreeId"].as_str().unwrap();
+    let path = env.state.store.get_worktree(wt).await.unwrap().unwrap().path;
+    let big: String = (1..=400).map(|i| format!("line {i} of a new file that is long enough\n")).collect();
+    std::fs::write(std::path::Path::new(&path).join("big.txt"), &big).unwrap();
+    let first = wait_until("the agent to start", async || {
+        let said = agent_says(&env, &session).await;
+        if said.is_empty() { Err(said) } else { Ok(said.len()) }
+    })
+    .await;
+    let text = r#"mcp: add_review_comment {"file": "big.txt", "line": 1, "endLine": 400, "body": "Split it."}"#;
+    let (s, v) =
+        call(&env.app, "POST", &format!("/api/sessions/{session}/messages"), Some(json!({"text": text}))).await;
+    assert_eq!(s, StatusCode::ACCEPTED, "{v}");
+    let said = wait_until("the comment's answer", async || {
+        let said = agent_says(&env, &session).await;
+        if said.len() > first { Ok(said) } else { Err(said) }
+    })
+    .await;
+    assert!(said.last().unwrap().starts_with("mcp add_review_comment:"), "{said:?}");
+    let (_, comments) = call(&env.app, "GET", &format!("/api/worktrees/{wt}/comments"), None).await;
+    let c = &comments.as_array().unwrap()[0];
+    let lines = c["lineText"].as_str().unwrap();
+    assert!(big.len() > 8 * 1024 && lines.len() <= 8 * 1024 && big.starts_with(lines), "{} bytes", lines.len());
+    assert_eq!((c["line"].as_u64(), c["endLine"].as_u64()), (Some(1), Some(400)));
+}
+
 /// PDT-414: a public-posting tool (a forge comment) runs in the workflow step that expects it; the same call from a
 /// session outside a step asks in the Inbox first.
 #[tokio::test]

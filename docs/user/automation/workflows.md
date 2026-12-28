@@ -191,7 +191,7 @@ listed in full in the step's settings.
 run** and **Longest run**. **Esc** or **✕** closes the panel, whether it shows a step or the details.
 
 Changes collect in the **Unsaved changes** bar: **Save** (with an optional note of up to 500 characters) makes a
-new version, unless the workflow ends up as it was, **Discard** drops them. **Versions** lists every saved version with who saved it and what changed; **Restore this version** brings
+new version (none when the workflow ends up as it was); **Discard** drops them. **Versions** lists every saved version with who saved it and what changed; **Restore this version** brings
 one back.
 
 ### Try it before turning it on

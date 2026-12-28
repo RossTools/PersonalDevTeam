@@ -485,6 +485,8 @@ pub(crate) async fn add_review_comment(
         .take(usize::try_from(end - c.line + 1).unwrap_or(1))
         .collect::<Vec<_>>()
         .join("\n");
+    // The agent never sent these lines, so a long range is cut short rather than refused (PDT-1023).
+    let line_text = pdt_core::text::head_bytes(&line_text, pdt_core::review::MAX_LINE_TEXT_BYTES).to_string();
     let input = NewReviewComment {
         path: file,
         side: CommentSide::New,
