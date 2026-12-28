@@ -315,3 +315,14 @@ async fn every_foreign_key_has_a_child_index() {
         assert!(scans(&plan).is_empty(), "{sql}\n{plan:#?}");
     }
 }
+
+/// The backup budget read in every backed-up document edit's write transaction (PDT-999) walks only the changes that
+/// keep a backup, in order, never the whole change history.
+#[tokio::test]
+async fn the_backup_budget_reads_only_kept_backups() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = Store::open(&tmp.path().join("pdt.db")).await.unwrap();
+    let plan = plan(&store, crate::documents::KEPT_BACKUPS_SQL).await;
+    assert_eq!(scans(&plan), ["SCAN document_changes USING INDEX document_changes_backups"], "{plan:#?}");
+    assert!(!plan.iter().any(|d| d.starts_with("USE TEMP B-TREE")), "{plan:#?}");
+}
