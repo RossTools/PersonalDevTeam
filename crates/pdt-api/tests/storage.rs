@@ -174,6 +174,46 @@ async fn the_storage_view_measures_worktrees_and_their_build_output() {
     assert_eq!((v["lowDiskGb"].as_u64(), v["criticalDiskGb"].as_u64()), (Some(20), Some(5)));
 }
 
+/// PDT-995: a remote worktree's reported path is never measured or looked for here, even when it names a folder on
+/// this machine (the project's own repository, with uncommitted changes).
+#[tokio::test]
+async fn a_remote_worktrees_reported_path_is_never_measured_here() {
+    let env = setup().await;
+    let (local, _) = worktree(&env, "feature").await;
+    fill(&env.repo);
+    std::fs::write(env.repo.join("a.txt"), "changed\n").unwrap();
+    let remote = pdt_core::worktree::Worktree {
+        id: "remote-wt".into(),
+        project_id: env.project.clone(),
+        branch: "elsewhere".into(),
+        path: env.repo.to_string_lossy().into(),
+        base_commit: "abc".into(),
+        created_at: 1,
+        missing: false,
+        instance: Some(pdt_core::placement::InstanceRef { id: "i1".into(), name: "mini".into(), last_seen_at: None }),
+    };
+    env.state.store.insert_worktree(&remote).await.unwrap();
+    let gone = pdt_core::worktree::Worktree {
+        id: "remote-gone".into(),
+        branch: "gone".into(),
+        path: env.repo.join("no/such/folder").to_string_lossy().into(),
+        ..remote
+    };
+    env.state.store.insert_worktree(&gone).await.unwrap();
+    let (s, _) = call(&env.app, "POST", "/api/storage/refresh", None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    let v = wait_until("the local worktree measured", async || {
+        let v = storage(&env).await;
+        if worktree_of(&v, &local)["size"].is_object() && v["measuring"] == false { Ok(v) } else { Err(v) }
+    })
+    .await;
+    for id in ["remote-wt", "remote-gone"] {
+        let w = worktree_of(&v, id);
+        assert_eq!((w["size"].clone(), w["missing"].clone()), (Value::Null, json!(false)), "{w}");
+    }
+    assert_eq!(v["projects"][0]["total"], worktree_of(&v, &local)["size"]["total"]);
+}
+
 #[tokio::test]
 async fn clean_removes_only_the_declared_build_output_git_ignores() {
     let env = setup().await;
