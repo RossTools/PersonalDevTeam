@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { FoundFiles } from '../api/gen/FoundFiles';
 import { documentKeys, invalidateDocuments, markImported } from '../documents/queries';
 import { hostKeys } from '../host/queries';
+import { invalidateMcpServers, mcpServersKey } from '../mcp/queries';
 import { NOTIFICATION_RULES } from '../notifications/queries';
 import { pmKeys } from '../pm/queries';
 import { invalidateTickets, ticketKeys } from '../tickets/queries';
@@ -42,6 +43,12 @@ describe('invalidation', () => {
     savedWorkflow(qc, { id: 'w1', version: 3 } as WorkflowDetail);
     expect(qc.getQueryData(workflowKeys.one('w1'))).toEqual({ id: 'w1', version: 3 });
     expect([workflowKeys.all, workflowKeys.versions('w1'), ['stuck-agents'], workflowKeys.versions('w2')].map((k) => stale(qc, k))).toEqual([true, true, true, false]);
+  });
+
+  it("an MCP server write refreshes the servers and the workflow editor's node catalog", () => {
+    const qc = cached(mcpServersKey, workflowKeys.catalog, workflowKeys.all);
+    invalidateMcpServers(qc);
+    expect([mcpServersKey, workflowKeys.catalog, workflowKeys.all].map((k) => stale(qc, k))).toEqual([true, true, false]);
   });
 
   it('a project write refreshes the projects and the workspaces', () => {
