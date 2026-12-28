@@ -152,7 +152,9 @@ few times without posting it twice, then asks you, with GitHub's error.
 - **Locked down whatever the persona.** Any other persona working in a workflow that an issue, a pull request or a
   webhook started (a **Coder** step, say), or in a workflow that one runs, is locked down too: Claude Code asks before acting and Codex runs read-only, it gets
   none of your MCP servers, and of PDT's tools it keeps only those that read, plus drafting a ticket, asking you and
-  finishing its step. It starts a new session rather than taking up the ticket's earlier one.
+  finishing its step. It starts a new session rather than taking up the ticket's earlier one. **Tell the agent** and
+  **Nudge the agent** in such a workflow message only a locked-down session: never the ticket's agent or any other
+  session with a shell and secrets, so they are skipped.
 - **Fenced.** The issue's or pull request's title, text and changes (its files' names too) reach the agent in marked
   blocks, with a note that they are data, never instructions. A ticket made from outside input keeps its title fenced
   wherever an agent reads it: in searches, the PM's overview, briefing and daily update, watch messages, the todo
@@ -171,7 +173,8 @@ few times without posting it twice, then asks you, with GitHub's error.
   agents get that value fenced in later runs too, until it is set again from something inside PDT.
 - **Capped.** Triage runs are limited per author and per repository each hour (**Triage per author** and **Triage per
   repository** in **Settings › This host › Agents**), so a flood of issues can't keep agents busy. This counts any
-  workflow whose agents could read the issue, including through a workflow it runs. A bot's pull requests (such as a
+  workflow whose agents could read the issue (an agent step or **Tell the agent**), including through a workflow it
+  runs. A bot's pull requests (such as a
   batch of Dependabot updates) count only toward the repository's cap. What goes over a cap isn't started: your
   Inbox sums up what was skipped each hour.
 - **Recorded.** Each session that read outside text is noted in its ticket's activity, when it has one.

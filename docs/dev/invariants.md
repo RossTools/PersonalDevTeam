@@ -103,8 +103,13 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   fenced parts are cut, with a note after the block. A sub-workflow's run
   inherits its `workflow.call` chain's first run (`untrusted::origin`, `StepCx::origin`): when that run's trigger
   carries outside text, all of the child's `{{trigger…}}` is fenced, its sessions are locked down and
-  outsiders' text is refused as in the caller; the triage cap counts a workflow whose calls reach an agent step
-  (`engine::reaches_agent`). Outside text can't be laundered through a step that isn't an agent's: a step whose input
+  outsiders' text is refused as in the caller; the triage cap counts a workflow whose calls reach an agent step, or
+  a step that messages a session (`session.send`, `agent.nudge`: `engine::reaches_agent`). A run that outside input
+  started (`untrusted::started_by_outside`: its or its origin's trigger, or a call with outside text) sends a message
+  only into a session `untrusted::triaging` says is locked down (`untrusted::unlocked_refusal`): `session.send` to an
+  attempt (its agent has its shell and secrets) or to any other session is `skipped`, a nudge is `no_session`.
+  `started_by_outside` leaves out `untrusted_run`'s fenced step inputs, so a collaborator's PR comment still reaches
+  the Coder. Outside text can't be laundered through a step that isn't an agent's: a step whose input
   takes some in (`engine::carries_outside`, `StepCx::outside_input`) passes the mark on. `state.set` marks its key
   (`_pdt.outside.<key>`, cleared when the key is set again from inside PDT), so `{{state.<key>}}` is fenced in this
   run and later ones (`engine::outside_paths`); `workflow.call` records it in its wait (`call::OUTSIDE`), so the child
