@@ -309,7 +309,9 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   drivers, `protocol.ext.allow` / `protocol.allow`, which let an `ext::` remote URL or `insteadOf` rewrite run its
   command, `core.alternateRefsCommand`, the signing programs `gpg.program`, `gpg.<format>.program` and
   `gpg.ssh.defaultKeyCommand`) and its own hooks (`.git/hooks`, or a `core.hooksPath` its own config sets; listed as
-  `hook:<name>`, all turned off while any waits) until the user approves them (pdt-git `repo_commands`); a new git
+  `hook:<name>`, valued as the folder the config names joined with the name and the hash of the file's contents, not its
+  absolute path, so one approval covers a relative `core.hooksPath` in every worktree and a changed script asks again;
+  all turned off while any waits) until the user approves them (pdt-git `repo_commands`); a new git
   command PDT runs that can run one goes in `GUARDED`: pdt-api's `command_trust::sync_git_settings` hands pdt-git the approved ones (as
   run-configuration commands are approved) when a project is added, on an approval and every five minutes, so a
   setting changed since is left out until then. PDT's git never goes into a submodule, whose own config and hooks
