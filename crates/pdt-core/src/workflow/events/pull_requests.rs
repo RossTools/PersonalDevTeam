@@ -29,6 +29,10 @@ pub struct PrEvent {
     /// An agent step is working on the attempt (a workflow already has an agent on it).
     #[serde(default)]
     pub agent_working: bool,
+    /// `pr.queue_left`: the merge queue dropped it for its own failed check (its merge-queue CI failed), not a
+    /// conflict: merging the base in alone would re-run the same failure (PDT-1039).
+    #[serde(default)]
+    pub queue_ci_failed: bool,
 }
 
 /// `pr.commented`.

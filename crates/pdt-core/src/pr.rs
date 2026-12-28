@@ -490,7 +490,7 @@ pub fn notices(now: &PullRequestStatus, branch: &str) -> Vec<Notice> {
         && !now.in_merge_queue
         && !now.auto_merge
     {
-        let queue_failed = now.queue_ci.as_ref().filter(|q| q.state == CiState::Failed);
+        let queue_failed = queue_ci_of(now);
         let (why, url, jobs) = match (&r.reason, queue_failed) {
             (QueueRemovalReason::Conflict, _) => (format!("it conflicts with {base}"), now.url.clone(), vec![]),
             (_, Some(q)) => {
@@ -526,6 +526,24 @@ pub fn notices(now: &PullRequestStatus, branch: &str) -> Vec<Notice> {
         });
     }
     out
+}
+
+/// The PR's failed merge-queue CI run, when it has one.
+fn queue_ci_of(now: &PullRequestStatus) -> Option<&CiStatus> {
+    now.queue_ci.as_ref().filter(|q| q.state == CiState::Failed)
+}
+
+/// Whether the merge queue dropped the PR for its own failed check (its merge-queue CI failed), not a conflict or
+/// another reason: merging the base in alone re-runs the same failure, so it needs an agent (PDT-1039).
+pub fn queue_ci_failed(now: &PullRequestStatus) -> bool {
+    now.queue_removal.as_ref().is_some_and(|r| {
+        r.by_queue
+            && match r.reason {
+                QueueRemovalReason::Conflict | QueueRemovalReason::Merged => false,
+                QueueRemovalReason::FailedChecks => true,
+                QueueRemovalReason::Other(_) => queue_ci_of(now).is_some(),
+            }
+    })
 }
 
 /// An open PR with auto-merge on, not in a merge queue, that is behind its base: it can't merge until the base is
@@ -1201,6 +1219,27 @@ pub(crate) mod tests {
         p.queue_removal = removal("RFMQE_10", QueueRemovalReason::Other("timeout".into()));
         p.queue_ci = None;
         assert!(notices(&p, "b")[0].text.contains("the merge queue says `timeout`"));
+    }
+
+    #[test]
+    fn a_queue_drop_is_its_own_ci_failing_only_for_failed_checks() {
+        let mut p = pr();
+        p.auto_merge = false;
+        assert!(!queue_ci_failed(&p), "never dropped");
+        p.queue_removal = removal("R1", QueueRemovalReason::FailedChecks);
+        assert!(queue_ci_failed(&p));
+        let mut q = run(9, "ci", "queuesha", "t", CiState::Failed);
+        q.failed_jobs = vec!["clippy".into()];
+        p.queue_ci = CiStatus::of(&[q], "queuesha");
+        p.queue_removal = removal("R2", QueueRemovalReason::Conflict);
+        assert!(!queue_ci_failed(&p), "a conflict, whatever its CI did");
+        p.queue_removal = removal("R3", QueueRemovalReason::Other("timeout".into()));
+        assert!(queue_ci_failed(&p), "another reason with its queue CI failed");
+        p.queue_ci = None;
+        assert!(!queue_ci_failed(&p));
+        p.queue_removal =
+            Some(QueueRemoval { by_queue: false, ..removal("R4", QueueRemovalReason::FailedChecks).unwrap() });
+        assert!(!queue_ci_failed(&p), "taken out by hand");
     }
 
     #[test]

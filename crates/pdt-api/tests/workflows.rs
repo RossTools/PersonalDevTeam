@@ -534,6 +534,57 @@ async fn a_dry_run_covers_each_case_of_a_pr_set_to_merge() {
         ["count:out", "over:false", "stale:true", "update:current", "fix:submitted", "remerge:queued", "merging:-"],
         "{run}"
     );
+    // A drop for its own failed merge-queue CI (PDT-1039): after the base merges in (or its conflicts are resolved)
+    // the Coder fixes it, never straight back into the queue, where the same failure would only recur.
+    let own = json!({"mergeRequested": true, "notice": notice, "queueCiFailed": true});
+    let dry_with = async |extra: Value, answers: Value| {
+        let mut payload = json!({"attemptId": "a1", "ticketId": "t1", "pr": 12});
+        for (k, v) in extra.as_object().unwrap() {
+            payload[k] = v.clone();
+        }
+        let event = json!({"type": "pr.queue_left", "payload": payload});
+        let body = json!({"workflowId": id, "event": event, "answers": answers});
+        let (s, r) = call(&env.app, "POST", "/api/workflows/dry-run", Some(body)).await;
+        assert_eq!(s, StatusCode::OK, "{r}");
+        r["run"].clone()
+    };
+    let run = dry_with(own.clone(), json!({"update": "updated"})).await;
+    assert_eq!(
+        path(&run)[3..],
+        [
+            "count:out",
+            "over:false",
+            "stale:true",
+            "update:updated",
+            "own_ci:true",
+            "fix:submitted",
+            "remerge:queued",
+            "merging:-"
+        ],
+        "{run}"
+    );
+    let run = dry_with(own.clone(), json!({"update": "conflict"})).await;
+    assert_eq!(
+        path(&run)[6..],
+        ["update:conflict", "resolve:submitted", "own_ci:true", "fix:submitted", "remerge:queued", "merging:-"],
+        "{run}"
+    );
+    let run = dry_with(own.clone(), json!({})).await;
+    assert_eq!(path(&run)[6..], ["update:current", "fix:submitted", "remerge:queued", "merging:-"], "{run}");
+    // A drop for a conflict or a moved base: the base merged in, it goes back to the queue with no agent. The same
+    // failure coming back after that update is its own CI failing: the Coder this time.
+    let base = json!({"mergeRequested": true, "notice": notice});
+    let run = dry_with(base, json!({"update": "updated"})).await;
+    assert_eq!(path(&run)[6..], ["update:updated", "own_ci:false", "remerge:queued", "merging:-"], "{run}");
+    env.state.store.set_workflow_state(&id, "tries.a1", &json!(1), false, 1).await.unwrap();
+    let run = dry_with(own, json!({"update": "updated"})).await;
+    assert_eq!(
+        path(&run)[6..],
+        ["update:updated", "own_ci:true", "fix:submitted", "remerge:queued", "merging:-"],
+        "{run}"
+    );
+    env.state.store.set_workflow_state(&id, "tries.a1", &json!(0), false, 1).await.unwrap();
+
     // An agent is on it already: it hears the news instead of a second step.
     let run = dry("pr.conflict", json!({"mergeRequested": true, "agentWorking": true})).await;
     assert_eq!(path(&run), ["conflict:out", "defer:now", "asked:true", "busy:yes", "tell:sent"], "{run}");
