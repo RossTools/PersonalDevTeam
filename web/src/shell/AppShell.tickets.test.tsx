@@ -72,7 +72,7 @@ describe('tickets', () => {
     renderWithQuery(<AppShell />);
     expect(await screen.findByRole('tab', { name: /Claude D/ })).toHaveAttribute('aria-selected', 'true');
     expect(await screen.findByRole('button', { name: 'Move to Done and remove the worktree' })).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('tab', { name: 'ALP-1 · Fix login' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Fix login' }));
     expect(await within(screen.getByRole('main')).findByRole('heading', { name: /Fix login/ })).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Move to Done and remove the worktree' })).toHaveLength(1);
     // Another workspace: no banner.

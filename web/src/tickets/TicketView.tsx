@@ -110,7 +110,7 @@ function TicketHeader({ ticket, onDeleted, partsShown }: { ticket: Ticket; onDel
           <PriorityIcon priority={ticket.priority} />
           <TicketBadges ticket={ticket} />
           {ticket.parts && !partsShown && <PartsStepper parts={ticket.parts} showCount className="hidden w-28 sm:flex" />}
-          <LabelChips labels={ticket.labels} className="hidden sm:flex" />
+          <LabelChips labels={ticket.labels} fit className="hidden sm:flex" />
           {attempt && (
             <BranchChip
               branch={attempt.branch}
