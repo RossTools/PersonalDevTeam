@@ -8,7 +8,7 @@ import { inboxKeys } from './queries';
 
 /**
  * The Inbox, polled with the rest of the UI. The rail's count reads the same query. Items whose answers wait out
- * their Undo window (PDT-623) are left out, as if answered. Only the shell polls (`poll`); the other views read its
+ * their Undo window (PDT-623) are left out, as if answered, snoozed ones too (a run's page answers those). Only the shell polls (`poll`); the other views read its
  * answers.
  */
 export function useInbox({ poll = false } = {}) {
@@ -18,7 +18,8 @@ export function useInbox({ poll = false } = {}) {
   const shown = useMemo(() => {
     if (!data || held.size === 0) return data;
     const items = data.items.filter((i) => !held.has(i.id));
-    return { ...data, items, total: Math.max(0, data.total - (data.items.length - items.length)) };
+    const snoozed = data.snoozed?.filter((i) => !held.has(i.id));
+    return { ...data, items, snoozed, total: Math.max(0, data.total - (data.items.length - items.length)) };
   }, [data, held]);
   return shown === data ? q : { ...q, data: shown };
 }

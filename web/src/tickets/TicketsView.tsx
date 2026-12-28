@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, 
 import { useQuery, useQueryClient, type InfiniteData, type QueryClient, type QueryKey } from '@tanstack/react-query';
 import { Check, ChevronDown, Plus } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
+import { useKeepFocus } from '@ui/lib/focusLost';
 import {
   Badge, BulkActionBar, Button, Checkbox, DataList, DataListRow, EmptyState, FilterBar, Input, MenuButton, Popover,
   RelativeTime, SegmentedControl, Sheet, Skeleton, useConfirm, useMenuAt, ViewHeader, type MenuEntry,
@@ -326,6 +327,9 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
   const [accepting, setAccepting] = useState(false);
   const { busy: answering, answer } = useAnswer(accept, () => setAccepting(false));
   const acceptChoice = accept?.choices.find((c) => c.primary)?.id ?? null;
+  // Accepted, Accept… goes from the footer: focus goes on to the footer's new primary action, not to the page.
+  const keep = useKeepFocus();
+  const acceptButton = useRef<HTMLButtonElement>(null);
   useCheckMerge(t);
   useEffect(() => {
     if (t) onLoaded(t);
@@ -362,7 +366,7 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
       {t.parts && !isClosed(t.stage) && <Button onClick={() => void runAction(() => startNextPart(start, t))}>Start next part</Button>}
       {primary === 'refine' && refine}
       {primary === 'start' && <Button variant="primary" onClick={() => start(t)}>Start</Button>}
-      {primary === 'accept' && <Button variant="primary" aria-haspopup="dialog" onClick={() => setAccepting(true)}>Accept…</Button>}
+      {primary === 'accept' && <Button ref={acceptButton} variant="primary" aria-haspopup="dialog" onClick={() => setAccepting(true)}>Accept…</Button>}
     </>
   );
   const body = (
@@ -407,7 +411,10 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
     {makeParts}
     {accepting && accept && acceptChoice && (
       <MergeConfirm item={accept} choice={acceptChoice} busy={answering} onCancel={() => setAccepting(false)}
-        onConfirm={() => void answer({ choice: acceptChoice })} />
+        onConfirm={() => {
+          keep(acceptButton.current, footerPrimary(acceptButton.current));
+          void answer({ choice: acceptChoice });
+        }} />
     )}
     <Sheet
       side="right"
@@ -426,6 +433,12 @@ function TicketPeek({ ticketId, open: shown, missing, onClose, onDeleted, onDirt
     </Sheet>
     </>
   );
+}
+
+/** For `useKeepFocus`: the peek footer's primary button once `from` has gone from it, else its first. */
+function footerPrimary(from: Element | null): () => HTMLElement | null | undefined {
+  const bar = from?.parentElement;
+  return () => (bar?.isConnected ? bar.querySelector<HTMLElement>('button[data-variant="default"]') ?? bar.querySelector<HTMLElement>('button') : null);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

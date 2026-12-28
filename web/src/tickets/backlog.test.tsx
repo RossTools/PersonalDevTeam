@@ -1,6 +1,8 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from '@ui';
+import { holdTiming } from '../inbox/held';
 import { renderWithQuery, stubApi, type Call } from '../test-utils';
 import { OpenTicketContext } from './actions';
 import { event, page, params, project, STAGE_ACTIONS, stageTicket, summary, ticket } from './fixtures';
@@ -315,6 +317,32 @@ describe('backlog', () => {
     await userEvent.click(within(sheet).getByRole('button', { name: 'Accept…' }));
     expect(await screen.findByRole('dialog', { name: 'Merge ALP-1?' })).toBeInTheDocument();
     expect(calls.some((c) => c.method === 'POST' && c.path.startsWith('/api/inbox'))).toBe(false);
+  });
+
+  it('keeps focus in the peek once Accept… goes with the answer', async () => {
+    // Held for Undo through the test: the stub would list the gate again once the answer went out.
+    holdTiming.undoMs = 60_000;
+    stub({
+      'GET /api/tickets/t1': stageTicket('in_progress'),
+      'GET /api/inbox': {
+        total: 1,
+        items: [{
+          id: 'g1', kind: 'gate', group: 'accept', status: 'open', projectId: project.id, ticketId: 't1', ticketKey: 'ALP-1', ticketTitle: 'Ticket 1',
+          attemptId: 'a1', sessionId: null, runId: 'r1', stepId: null, personaId: null, personaName: null, changeRequest: null, title: 'Accept ALP-1?', body: {},
+          choices: [{ id: 'reject', title: 'reject', primary: false }, { id: 'merge', title: 'merge', primary: true }], resolution: null, createdAt: 1, resolvedAt: null,
+        }],
+      },
+    });
+    renderWithQuery(<Harness />);
+    await userEvent.click(within(await screen.findByRole('grid', { name: 'Tickets' })).getByRole('row', { name: /ALP-1 / }));
+    const sheet = await screen.findByRole('dialog', { name: 'ALP-1 · Ticket 1' });
+    await userEvent.click(await within(sheet).findByRole('button', { name: 'Accept…' }));
+    const confirm = await screen.findByRole('dialog', { name: 'Merge ALP-1?' });
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Merge' }));
+    await waitFor(() => expect(within(sheet).queryByRole('button', { name: 'Accept…' })).toBeNull());
+    await waitFor(() => expect(within(sheet).getByRole('button', { name: 'Open in workspace' })).toHaveFocus());
+    // Its Undo toast stays up: the next test finds only its own.
+    act(() => { toast.dismiss(); });
   });
 
   it('shows the ticket’s own attachments in the peek', async () => {
