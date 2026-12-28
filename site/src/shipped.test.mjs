@@ -18,13 +18,17 @@ test("every claim is in the checkout's docs, so it shows once a release ships th
 });
 
 test('a claim waits while the published docs lack its page or text', () => {
+  const claims = {
+    watchDocuments: { path: 'user/using-pdt/documents.md', text: '## Watch a document' },
+    remoteProjects: { path: 'user/your-machine/remote-projects.md' },
+  };
   const docs = { 'user/using-pdt/documents.md': '# Documents\n\n## Comment\n' };
   const read = (path) => docs[path] ?? null;
-  assert.ok(!shipped('watchDocuments', read));
-  assert.ok(!shipped('remoteProjects', read));
+  assert.ok(!shipped('watchDocuments', read, claims));
+  assert.ok(!shipped('remoteProjects', read, claims));
   docs['user/using-pdt/documents.md'] += '\n## Watch a document\n';
   docs['user/your-machine/remote-projects.md'] = '# Remote projects\n';
-  assert.ok(shipped('watchDocuments', read));
-  assert.ok(shipped('remoteProjects', read));
-  assert.throws(() => shipped('nope', read), /unknown claim/);
+  assert.ok(shipped('watchDocuments', read, claims));
+  assert.ok(shipped('remoteProjects', read, claims));
+  assert.throws(() => shipped('nope', read, claims), /unknown claim/);
 });
