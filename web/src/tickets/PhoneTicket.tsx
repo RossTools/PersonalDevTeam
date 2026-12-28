@@ -41,7 +41,8 @@ import { plural } from '../common/text';
 /** The field being edited, with its draft: Cancel and Save are in the top bar meanwhile. */
 type Editing = { field: 'title' | 'description'; draft: string };
 
-export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDeleted: () => void }) {
+/** `mergedBanner` false leaves the merged banner out where the screen shows its own (a workspace's). */
+export function PhoneTicket({ ticket: t, onDeleted, mergedBanner = true }: { ticket: Ticket; onDeleted: () => void; mergedBanner?: boolean }) {
   const qc = useQueryClient();
   const attachments = useTicketAttachments(t.id).data ?? [];
   const documents = useDocuments({ ticket: t.id }).data ?? [];
@@ -131,7 +132,7 @@ export function PhoneTicket({ ticket: t, onDeleted }: { ticket: Ticket; onDelete
         <StateLine ticket={t} />
         {t.parts && <PartsStepper parts={t.parts} showCount className="w-40" />}
       </header>
-      <MergedBanner ticket={t} className="border-y" />
+      {mergedBanner && <MergedBanner ticket={t} className="border-y" />}
       <HeldBanner ticket={t} className="border-y" />
       <HubTabs
         ticket={t}

@@ -407,3 +407,15 @@ describe('Create GitHub issue (PDT-221)', () => {
     expect(await within(dialog).findByText('GitHub is not connected')).toBeInTheDocument();
   });
 });
+
+describe('ticket tab on a phone', () => {
+  it('shows the phone ticket screen: the full title, the stage pill and the bottom bar', async () => {
+    stub({ 'GET /api/inbox': { items: [], total: 0 } });
+    renderWithQuery(<TicketView ticketId="t1" phone />);
+    expect(await screen.findByRole('button', { name: 'Edit title: Fix login' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Stage: Draft' })).toBeInTheDocument();
+    expect(within(screen.getByRole('group', { name: 'Ticket actions' })).getByRole('button', { name: 'Comment…' })).toBeInTheDocument();
+    // Not the desktop layout: no side-by-side composer, no Details aside.
+    expect(screen.queryByRole('complementary', { name: 'Ticket details' })).not.toBeInTheDocument();
+  });
+});
