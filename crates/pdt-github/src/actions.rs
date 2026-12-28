@@ -154,7 +154,8 @@ impl CiProvider for GithubActions {
         self.retry(repo, run, true)?;
         Ok(())
     }
-    /// `workflow_dispatch`: the workflow must declare it, and the token needs the Actions write permission.
+    /// `workflow_dispatch`: the workflow must declare it, and the token needs the Actions write permission. `workflow`
+    /// is its file, id or name (a run's, PDT-984).
     fn trigger(
         &self,
         repo: &str,
@@ -162,7 +163,8 @@ impl CiProvider for GithubActions {
         workflow: &str,
         inputs: &BTreeMap<String, String>,
     ) -> Result<(), ForgeError> {
-        let path = format!("repos/{repo}/actions/workflows/{}/dispatches", encode(workflow));
+        let id = self.workflow_id(repo, workflow)?;
+        let path = format!("repos/{repo}/actions/workflows/{}/dispatches", encode(&id));
         match self.api.send_json("POST", &path, json!({"ref": git_ref, "inputs": inputs})) {
             Ok(_) => Ok(()),
             Err(GhError::Status(404, m)) => Err(ForgeError::Failed(format!(

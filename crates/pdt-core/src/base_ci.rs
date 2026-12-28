@@ -145,6 +145,73 @@ pub fn base_sha(checks: &[String], base: &[CiRun]) -> Option<String> {
         .map(|r| r.head_sha.clone())
 }
 
+/// Whether a run on `run_branch` is the merge queue's for `base` (GitHub's `gh-readonly-queue/main/pr-12-<sha>`). The
+/// queue checks the base's head with a pull request on top, so its runs count as the base's CI (PDT-984): a base
+/// checked only through its merge queue has no other recent runs.
+pub fn queue_of(run_branch: &str, base: &str) -> bool {
+    run_branch
+        .strip_prefix("gh-readonly-queue/")
+        .and_then(|r| r.strip_prefix(base))
+        .is_some_and(|r| r.starts_with("/pr-"))
+}
+
+/// How long the base's latest run of a workflow stands for the base now (a day): a new advisory breaks an audit
+/// overnight with no change to the base.
+pub const BASE_FRESH_MS: i64 = 24 * 60 * 60_000;
+
+/// The base's out-of-date answers to read again before failures count as a pull request's own ([`recheck`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recheck {
+    /// Workflows to start on the base again.
+    pub start: Vec<String>,
+    /// Workflows with a run going on the base since its latest finished one: wait for it.
+    pub running: Vec<String>,
+}
+
+impl Recheck {
+    pub fn is_empty(&self) -> bool {
+        self.start.is_empty() && self.running.is_empty()
+    }
+}
+
+/// Whether time `a` is before `b`, both RFC 3339 (else compared as text).
+fn before(a: &str, b: &str) -> bool {
+    match (a.parse::<jiff::Timestamp>(), b.parse::<jiff::Timestamp>()) {
+        (Ok(a), Ok(b)) => a < b,
+        _ => a < b,
+    }
+}
+
+/// Whether a pull request's own failures (`own`, as [`split`] gives them, from its head's runs `head`) may be only the
+/// base's, not yet seen there (PDT-984): every one's workflow's latest finished run on the base (`base`) started before
+/// `cutoff` ([`BASE_FRESH_MS`] ago), or, for a failure that depends on when it ran (`advised`: its log names an
+/// advisory), before the head's failing run of it, so the base hasn't been checked since what broke it. Those
+/// workflows are read on the base again before the failures count as the pull request's: one with a run going there
+/// since waits for it (`running`), any other is started (`start`). Nothing when one failure is the pull request's for
+/// sure (the base passed it within the day, and since the head failed it where that counts) or never ran on the base.
+pub fn recheck(own: &[String], advised: &[String], head: &[CiRun], base: &[CiRun], cutoff: &str) -> Recheck {
+    let (head_latest, base_latest) = (latest_finished(head), latest_finished(base));
+    let workflow = |c: &str| c.split_once(": ").map_or(c, |(w, _)| w).to_string();
+    let mut out = Recheck::default();
+    for c in own {
+        let w = workflow(c);
+        let Some(on_base) = base_latest.iter().find(|r| r.name == w) else { return Recheck::default() };
+        let failed_at = head_latest.iter().find(|r| r.name == w).map_or("", |r| r.created_at.as_str());
+        let since_failure = advised.contains(c) && before(&on_base.created_at, failed_at);
+        if !(before(&on_base.created_at, cutoff) || since_failure) {
+            return Recheck::default();
+        }
+        if out.start.contains(&w) || out.running.contains(&w) {
+            continue;
+        }
+        let going = base
+            .iter()
+            .any(|r| r.name == w && matches!(r.state, CiState::Queued | CiState::Running) && r.order(on_base).is_gt());
+        if going { out.running.push(w) } else { out.start.push(w) }
+    }
+    out
+}
+
 /// Advisory ids in a CI log: RustSec's `RUSTSEC-2026-0592`, GitHub's `GHSA-xxxx-xxxx-xxxx` and `CVE-2026-1234`,
 /// upper-cased, each once, in order.
 pub fn advisories(log: &str) -> Vec<String> {
@@ -323,6 +390,60 @@ mod tests {
         let other_job = [run("CI", CiState::Failed, &["test"], "3", "m2")];
         assert_eq!(base_now(&checks, &other_job), BaseNow::Fixed, "the audit passed; something else broke");
         assert_eq!(base_now(&checks, &[]), BaseNow::Pending);
+    }
+
+    #[test]
+    fn merge_queue_runs_are_the_bases() {
+        assert!(queue_of("gh-readonly-queue/main/pr-992-0123abcd", "main"));
+        assert!(!queue_of("gh-readonly-queue/main-2/pr-992-0123abcd", "main"));
+        assert!(!queue_of("gh-readonly-queue/dev/pr-992-0123abcd", "main"));
+        assert!(!queue_of("main", "main"));
+    }
+
+    #[test]
+    fn a_base_not_checked_since_the_failure_or_for_a_day_is_checked_again() {
+        let cutoff = "2026-12-27T12:00:00Z";
+        let own = vec!["audit: audit (cargo deny)".to_string()];
+        let head = [run("audit", CiState::Failed, &["audit (cargo deny)"], "2026-12-28T10:00:00Z", "h")];
+        let start = Recheck { start: vec!["audit".into()], running: vec![] };
+
+        // Main's audit passed this morning, before an advisory (named in the failure's log) broke it.
+        let morning = run("audit", CiState::Passed, &[], "2026-12-28T05:41:00Z", "m");
+        assert_eq!(recheck(&own, &own, &head, std::slice::from_ref(&morning), cutoff), start);
+        // A failure naming no advisory: main passed it this morning, so it is the pull request's.
+        assert!(recheck(&own, &[], &head, std::slice::from_ref(&morning), cutoff).is_empty());
+        // Main's last run was in October: checked again whatever failed.
+        let october = run("audit", CiState::Passed, &[], "2026-10-28T05:41:00Z", "m");
+        assert_eq!(recheck(&own, &[], &head, std::slice::from_ref(&october), cutoff), start);
+        // A run started since: wait for it.
+        let going = [morning.clone(), run("audit", CiState::Queued, &[], "2026-12-28T10:05:00Z", "m")];
+        let running = Recheck { start: vec![], running: vec!["audit".into()] };
+        assert_eq!(recheck(&own, &own, &head, &going, cutoff), running);
+        // That run passed: the failure is the pull request's own.
+        let passed = [morning, run("audit", CiState::Passed, &[], "2026-12-28T10:05:00Z", "m")];
+        assert!(recheck(&own, &own, &head, &passed, cutoff).is_empty());
+        // Never ran on main: nothing to check again.
+        assert!(recheck(&own, &own, &head, &[], cutoff).is_empty());
+    }
+
+    #[test]
+    fn one_failure_the_base_passed_since_is_the_prs_own_with_no_recheck() {
+        let cutoff = "2026-12-27T12:00:00Z";
+        let own = vec!["audit: audit (cargo deny)".to_string(), "ci: test".to_string(), "ci: lint".to_string()];
+        let head = [
+            run("audit", CiState::Failed, &["audit (cargo deny)"], "2026-12-28T10:00:00Z", "h"),
+            run("ci", CiState::Failed, &["lint", "test"], "2026-12-28T10:00:00Z", "h"),
+        ];
+        let base = [
+            run("audit", CiState::Passed, &[], "2026-12-28T05:41:00Z", "m"),
+            run("ci", CiState::Passed, &[], "2026-12-28T11:00:00Z", "q"),
+        ];
+        assert!(
+            recheck(&own, &own, &head, &base, cutoff).is_empty(),
+            "main passed its tests after the head failed them"
+        );
+        let stale = [base[0].clone(), run("ci", CiState::Passed, &[], "2026-12-28T09:00:00Z", "q")];
+        assert_eq!(recheck(&own, &own, &head, &stale, cutoff).start, ["audit", "ci"], "each workflow once");
     }
 
     #[test]

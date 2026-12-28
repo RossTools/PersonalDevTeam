@@ -32,4 +32,8 @@ note: string,
 /**
  * When a wait for the base ends (ms since the epoch), with `waitMs`.
  */
-until?: number, };
+until?: number, 
+/**
+ * The workflows being run on the base again before its failures are called its own (`checking`).
+ */
+rechecking?: Array<string>, };

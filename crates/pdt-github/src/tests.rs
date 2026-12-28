@@ -944,6 +944,15 @@ fn reads_releases_and_starts_workflows() {
     );
     let e = ci.trigger("o/r", "main", "nope.yml", &inputs).unwrap_err();
     assert!(matches!(&e, ForgeError::Failed(m) if m.contains("no workflow nope.yml")), "{e:?}");
+    // By a run's name: the workflow's id is looked up.
+    t.ok(
+        "GET",
+        &format!("{API}/repos/o/r/actions/workflows?per_page=100"),
+        r#"{"workflows":[{"id":5,"name":"audit"}]}"#,
+    );
+    t.on("POST", &format!("{API}/repos/o/r/actions/workflows/5/dispatches"), Response::new(204, ""));
+    ci.trigger("o/r", "main", "audit", &BTreeMap::new()).unwrap();
+    assert_eq!(t.sent().last().unwrap().url, format!("{API}/repos/o/r/actions/workflows/5/dispatches"));
 }
 
 #[test]

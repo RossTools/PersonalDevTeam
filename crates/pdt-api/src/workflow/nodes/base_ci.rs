@@ -27,20 +27,58 @@ fn fill_jobs(p: &dyn CiProvider, repo: &str, runs: &mut [CiRun]) {
 }
 
 /// A branch's latest finished run of each workflow, from every provider, failed jobs filled in (a failed run whose
-/// jobs can't be read is left out: [`base_ci::base_runs`]).
+/// jobs can't be read is left out: [`base_ci::base_runs`]), and its runs still going. A provider's merge-queue runs
+/// into the branch count as its own (PDT-984: a base checked only through its merge queue).
 async fn branch_runs(ci: &[Arc<dyn CiProvider>], repo: &str, branch: &str) -> Result<Vec<CiRun>, String> {
     let mut all = vec![];
     for p in ci {
-        let (r, b) = (repo.to_string(), branch.to_string());
+        let (r, b, queue) = (repo.to_string(), branch.to_string(), p.capabilities().merge_queue);
         let runs = ci_call(p, move |p| {
-            let runs = p.runs(&r, &b, None)?;
+            let mut runs = p.runs(&r, &b, None)?;
+            // The queue's runs are a help, not needed: a branch's own runs answer without them.
+            if queue && let Ok(q) = p.queue_runs(&r) {
+                runs.extend(q.into_iter().filter(|run| base_ci::queue_of(&run.branch, &b)));
+            }
+            let going: Vec<CiRun> =
+                runs.iter().filter(|r| matches!(r.state, CiState::Queued | CiState::Running)).cloned().collect();
             let latest: Vec<CiRun> = base_ci::latest_finished(&runs).into_iter().cloned().collect();
-            Ok(base_ci::base_runs(latest, |run| pdt_forge::ci::failed_job_names(p, &r, run)))
+            let mut out = base_ci::base_runs(latest, |run| pdt_forge::ci::failed_job_names(p, &r, run));
+            out.extend(going);
+            Ok(out)
         })
         .await?;
         all.extend(runs);
     }
     Ok(all)
+}
+
+/// [`base_ci::BASE_FRESH_MS`] before now, RFC 3339: a base run older says nothing about the base now.
+fn fresh_cutoff() -> String {
+    let ms = crate::routes::now_ms().saturating_sub(base_ci::BASE_FRESH_MS);
+    jiff::Timestamp::from_millisecond(ms).map(|t| t.to_string()).unwrap_or_default()
+}
+
+/// Starts `workflows` on `branch` again, each with the provider whose run of it is in `runs` (where it can start
+/// one): the ones it started. One that can't be started (its workflow can't be run by hand) is left as it stands.
+async fn start_on(
+    ci: &[Arc<dyn CiProvider>],
+    repo: &str,
+    branch: &str,
+    workflows: &[String],
+    runs: &[CiRun],
+) -> Vec<String> {
+    let mut started = vec![];
+    for w in workflows {
+        let Some(run) = runs.iter().find(|r| &r.name == w) else { continue };
+        let Some(p) = ci.iter().find(|p| p.id() == run.provider && p.capabilities().trigger) else { continue };
+        let (r, b, name) = (repo.to_string(), branch.to_string(), w.clone());
+        let res = ci_call(p, move |p| p.trigger(&r, &b, &name, &Default::default())).await;
+        match res {
+            Ok(()) => started.push(w.clone()),
+            Err(e) => tracing::info!("couldn't start {w} on {branch} of {repo} again: {e}"),
+        }
+    }
+    started
 }
 
 /// A commit's newest run of each workflow, from every provider, failed jobs filled in.
@@ -59,11 +97,17 @@ async fn commit_runs(ci: &[Arc<dyn CiProvider>], repo: &str, branch: &str, sha: 
     Ok(all)
 }
 
-/// The advisories the base's failed jobs of `checks` name in their logs (a few jobs, where the provider has logs).
-async fn base_advisories(ci: &[Arc<dyn CiProvider>], repo: &str, base: &[CiRun], checks: &[String]) -> Vec<String> {
+/// The advisories the failed jobs of `checks` in `runs` name in their logs, by check (a few jobs, where the provider
+/// has logs).
+async fn advisories_by_check(
+    ci: &[Arc<dyn CiProvider>],
+    repo: &str,
+    runs: &[CiRun],
+    checks: &[String],
+) -> Vec<(String, Vec<String>)> {
     let mut out = vec![];
     for p in ci.iter().filter(|p| p.capabilities().logs) {
-        let runs: Vec<CiRun> = base
+        let runs: Vec<CiRun> = runs
             .iter()
             .filter(|r| r.provider == p.id() && r.state == CiState::Failed)
             .filter(|r| checks.iter().any(|c| c == &r.name || c.starts_with(&format!("{}: ", r.name))))
@@ -77,7 +121,7 @@ async fn base_advisories(ci: &[Arc<dyn CiProvider>], repo: &str, base: &[CiRun],
                 let failed = jobs.iter().filter(|j| j.state == CiState::Failed);
                 for job in failed.filter(|j| checks.contains(&format!("{}: {}", run.name, j.name))).take(3) {
                     if let Ok(log) = p.job_log_tail(&r, run, job, pdt_forge::ci::LOG_LINES) {
-                        found.extend(base_ci::advisories(&log));
+                        found.push((format!("{}: {}", run.name, job.name), base_ci::advisories(&log)));
                     }
                 }
             }
@@ -87,6 +131,13 @@ async fn base_advisories(ci: &[Arc<dyn CiProvider>], repo: &str, base: &[CiRun],
         .unwrap_or_default();
         out.extend(found);
     }
+    out
+}
+
+/// The advisories the base's failed jobs of `checks` name in their logs.
+async fn base_advisories(ci: &[Arc<dyn CiProvider>], repo: &str, base: &[CiRun], checks: &[String]) -> Vec<String> {
+    let mut out: Vec<String> =
+        advisories_by_check(ci, repo, base, checks).await.into_iter().flat_map(|(_, a)| a).collect();
     out.dedup();
     out
 }
@@ -165,6 +216,10 @@ pub struct BaseCiOutput {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional, type = "number")]
     pub until: Option<i64>,
+    /// The workflows being run on the base again before its failures are called its own (`checking`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[ts(as = "Option<Vec<String>>", optional)]
+    pub rechecking: Vec<String>,
 }
 
 pub struct BaseCi;
@@ -184,11 +239,16 @@ impl NodeKind for BaseCi {
              finished run of each, through the project's CI providers. Every failure fails on the base too: \
              `inherited`, with `checks`, the open ticket that looks like the fix (`fix`: one that mentions an \
              advisory in the base's failed logs, or a failed job), `note` (`Waiting on main · PDT-639`) and, with \
-             `waitMs`, `until` (when a wait for the base ends). Any that passes there, or never ran there: `own`, with \
-             `own`. Nothing failing on its head: `none`. Closed, merged or gone: `gone`.",
+             `waitMs`, `until` (when a wait for the base ends). The base's runs include its merge queue's. Any that \
+             passes there, or never ran there: `own`, with `own`; but when every one of those last ran on the base \
+             over a day ago, or (for a failure whose log names an advisory) before the head failed it, the base is read \
+             again first: `checking`, with \
+             `rechecking`, the workflows started there (or already running) to come back to this step for. Nothing \
+             failing on its head: `none`. Closed, merged or gone: `gone`.",
             &[
                 ("inherited", "Only the base's failures"),
                 ("own", "Its own failures"),
+                ("checking", "Checking the base again"),
                 ("none", "Nothing failing"),
                 ("gone", "Not open"),
             ],
@@ -237,12 +297,29 @@ impl NodeKind for BaseCi {
                 until: c
                     .wait_ms
                     .map(|ms| crate::routes::now_ms().saturating_add(i64::try_from(ms).unwrap_or(i64::MAX))),
+                rechecking: vec![],
             };
             if split.inherited.is_empty() && split.own.is_empty() {
                 return Ok(Outcome::next("none", out));
             }
             if !split.all_inherited() {
                 out.listed = listed(&split.own);
+                // The base's answer may be out of date (PDT-984: an advisory since its last run): read it again.
+                // A failure naming an advisory may be one published since the base last ran (PDT-984).
+                let advised: Vec<String> = advisories_by_check(&ci, &repo, &head, &split.own)
+                    .await
+                    .into_iter()
+                    .filter(|(_, a)| !a.is_empty())
+                    .map(|(c, _)| c)
+                    .collect();
+                let again = base_ci::recheck(&split.own, &advised, &head, &base_runs, &fresh_cutoff());
+                let mut rechecking = again.running;
+                rechecking.extend(start_on(&ci, &repo, &base, &again.start, &head).await);
+                if !rechecking.is_empty() {
+                    out.note = format!("Checking {base} again: {}", rechecking.join(", "));
+                    out.rechecking = rechecking;
+                    return Ok(Outcome::next("checking", out));
+                }
                 return Ok(Outcome::next("own", out));
             }
             out.listed = listed(&split.inherited);
@@ -319,7 +396,8 @@ impl NodeKind for BranchChecks {
             "Checks on a branch",
             "Reads how a branch stands on `checks` (`workflow: job`), from the latest finished run of each workflow \
              there, through the project's CI providers: `fixed` when every one passes, `failing` while one fails, \
-             `pending` while one has no finished run yet. Output: `sha`, the commit those runs ran on.",
+             `pending` while one has no finished run yet. The branch's runs include its merge queue's; a failing run \
+             over a day old is started again (`rechecking`). Output: `sha`, the commit those runs ran on.",
             &[("fixed", "All pass"), ("failing", "One fails"), ("pending", "Not known yet")],
             false,
         )
@@ -354,7 +432,20 @@ impl NodeKind for BranchChecks {
                 BaseNow::Pending => "pending",
             };
             let sha = base_ci::base_sha(&checks, &runs).unwrap_or_default();
-            Ok(Outcome::next(port, json!({"sha": sha, "branch": branch, "checks": checks, "quiet": true})))
+            // A failure over a day old may be fixed by now with no run to say so (PDT-984): run it again.
+            let mut rechecking = vec![];
+            if port == "failing" {
+                let latest = base_ci::latest_finished(&runs);
+                let failing: Vec<String> =
+                    checks.iter().filter(|c| base_ci::on_base(c, &latest) == base_ci::OnBase::Fails).cloned().collect();
+                let again = base_ci::recheck(&failing, &[], &[], &runs, &fresh_cutoff());
+                rechecking = again.running;
+                rechecking.extend(start_on(&ci, &repo, &branch, &again.start, &runs).await);
+            }
+            Ok(Outcome::next(
+                port,
+                json!({"sha": sha, "branch": branch, "checks": checks, "rechecking": rechecking, "quiet": true}),
+            ))
         })
     }
 

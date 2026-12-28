@@ -104,12 +104,12 @@
           "title": "The user's approval of a pull request"
         },
         {
-          "description": "Reads the pull request's failed checks (`workflow: job`) on its head and the base branch's latest finished run of each, through the project's CI providers. Every failure fails on the base too: `inherited`, with `checks`, the open ticket that looks like the fix (`fix`: one that mentions an advisory in the base's failed logs, or a failed job), `note` (`Waiting on main · PDT-639`) and, with `waitMs`, `until` (when a wait for the base ends). Any that passes there, or never ran there: `own`, with `own`. Nothing failing on its head: `none`. Closed, merged or gone: `gone`.",
+          "description": "Reads the pull request's failed checks (`workflow: job`) on its head and the base branch's latest finished run of each, through the project's CI providers. Every failure fails on the base too: `inherited`, with `checks`, the open ticket that looks like the fix (`fix`: one that mentions an advisory in the base's failed logs, or a failed job), `note` (`Waiting on main · PDT-639`) and, with `waitMs`, `until` (when a wait for the base ends). The base's runs include its merge queue's. Any that passes there, or never ran there: `own`, with `own`; but when every one of those last ran on the base over a day ago, or (for a failure whose log names an advisory) before the head failed it, the base is read again first: `checking`, with `rechecking`, the workflows started there (or already running) to come back to this step for. Nothing failing on its head: `none`. Closed, merged or gone: `gone`.",
           "id": "github.pr.base_ci",
           "title": "Failures from the base branch?"
         },
         {
-          "description": "Reads how a branch stands on `checks` (`workflow: job`), from the latest finished run of each workflow there, through the project's CI providers: `fixed` when every one passes, `failing` while one fails, `pending` while one has no finished run yet. Output: `sha`, the commit those runs ran on.",
+          "description": "Reads how a branch stands on `checks` (`workflow: job`), from the latest finished run of each workflow there, through the project's CI providers: `fixed` when every one passes, `failing` while one fails, `pending` while one has no finished run yet. The branch's runs include its merge queue's; a failing run over a day old is started again (`rechecking`). Output: `sha`, the commit those runs ran on.",
           "id": "ci.branch_checks",
           "title": "Checks on a branch"
         },

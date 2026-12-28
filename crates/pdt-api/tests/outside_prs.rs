@@ -116,8 +116,15 @@ async fn setup_params(template: Option<Value>) -> Env {
     env
 }
 
+/// `minute` past an hour of today (two hours ago, the same for the whole test): CI within the day is the base's now
+/// (PDT-984).
 fn at(minute: u32) -> String {
-    format!("2026-10-29T10:{minute:02}:00Z")
+    static HOUR: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    let hour = HOUR.get_or_init(|| {
+        let t = jiff::Timestamp::now() - jiff::SignedDuration::from_hours(2);
+        t.strftime("%Y-%m-%dT%H").to_string()
+    });
+    format!("{hour}:{minute:02}:00Z")
 }
 
 /// An open pull request #`n` by `author` from `branch` (a fork's unless a bot's).
@@ -173,7 +180,7 @@ fn ci(branch: &str, sha: &str, state: CiState) -> CiRun {
         url: format!("https://github.com/{RELEASE_REPO}/actions/runs/1"),
         head_sha: sha.into(),
         branch: branch.into(),
-        created_at: "2026-10-29T10:00:00Z".into(),
+        created_at: at(0),
         failed_jobs: vec![],
         stopped_by_user: false,
     }
@@ -1412,6 +1419,97 @@ async fn a_failure_main_passes_still_asks() {
     let gate = gates(&env).await.into_iter().next().expect("asked");
     assert!(gate["body"]["question"].as_str().unwrap().contains("CI: test (linux)"), "{gate}");
     assert!(env.gh.change_comments_added.lock().unwrap().is_empty(), "not asked to rebase");
+}
+
+/// The workflows started on main (by name).
+fn started_on_main(env: &Env) -> Vec<String> {
+    env.gh.ci.triggered.lock().unwrap().iter().filter(|t| t.2 == "main").map(|t| t.1.clone()).collect()
+}
+
+/// PDT-984: a new advisory fails the pull request's audit after main's last run passed it. Main's CI is run again
+/// before the failure counts as the pull request's own; it fails there too, so the pull request waits for main with
+/// nothing in the Inbox, and is brought up to date once main is fixed.
+#[tokio::test]
+async fn a_new_advisory_main_hasnt_run_since_is_checked_on_main_first() {
+    let env = setup_with(Some(None)).await;
+    let branch = "dependabot/cargo/serde";
+    let bump = outside(44, "dependabot[bot]", "Bump serde from 1.0.1 to 1.0.2", branch, 1);
+    look(&env, vec![bump]).await;
+    let id = newest_run(&env).await;
+    let morning = ci_run(&env, "main", "m1", "20", CiState::Passed, &[], 1);
+    env.gh.set_runs("main", vec![morning.clone()]);
+    env.gh.set_runs(branch, vec![ci_run(&env, branch, "sha-44", "10", CiState::Failed, &[AUDIT], 2)]);
+    env.gh.ci.logs.lock().unwrap().insert("10-0".into(), "error[vulnerability]: url\n  ID: RUSTSEC-2026-0724".into());
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_check");
+    assert_eq!(started_on_main(&env), ["CI"]);
+    assert_eq!(note(&env, &id).await, "Checking main again: CI");
+    assert!(gates(&env).await.is_empty(), "nothing in the Inbox while main is checked");
+
+    // Its run is going: waited for, not started again.
+    env.gh.set_runs("main", vec![morning.clone(), ci_run(&env, "main", "m1", "21", CiState::Queued, &[], 3)]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_check");
+    assert_eq!(started_on_main(&env), ["CI"]);
+
+    // Main fails the audit too: the pull request waits for main.
+    let failing = ci_run(&env, "main", "m1", "21", CiState::Failed, &[AUDIT], 3);
+    env.gh.set_runs("main", vec![morning.clone(), failing.clone()]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_base");
+    assert!(gates(&env).await.is_empty());
+
+    env.gh.set_runs("main", vec![morning, failing, ci_run(&env, "main", "m2", "22", CiState::Passed, &[], 4)]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_update");
+    let rebases: Vec<String> =
+        env.gh.change_comments_added.lock().unwrap().iter().filter(|c| c.0 == 44).map(|c| c.2.clone()).collect();
+    assert_eq!(rebases, ["@dependabot rebase"]);
+}
+
+/// PDT-984: a main checked only through its merge queue: the queue's runs are main's CI.
+#[tokio::test]
+async fn the_merge_queues_runs_are_mains_ci() {
+    let env = setup_with(Some(None)).await;
+    let branch = "dependabot/cargo/serde";
+    let bump = outside(45, "dependabot[bot]", "Bump serde from 1.0.1 to 1.0.2", branch, 1);
+    look(&env, vec![bump]).await;
+    let id = newest_run(&env).await;
+    let queued = ci_run(&env, "gh-readonly-queue/main/pr-990-abc", "q1", "20", CiState::Failed, &[AUDIT], 1);
+    let elsewhere = ci_run(&env, "gh-readonly-queue/dev/pr-991-abd", "q2", "21", CiState::Passed, &[], 2);
+    *env.gh.ci.queue.lock().unwrap() = vec![queued, elsewhere];
+    env.gh.set_runs(branch, vec![ci_run(&env, branch, "sha-45", "10", CiState::Failed, &[AUDIT], 2)]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_base");
+    assert!(gates(&env).await.is_empty());
+    assert!(started_on_main(&env).is_empty(), "the queue's run is fresh");
+}
+
+/// PDT-984: main's CI over a day old is run again before a failure counts as the pull request's own; once it passes
+/// there, the user is asked.
+#[tokio::test]
+async fn main_ci_over_a_day_old_is_run_again_then_a_failure_of_its_own_asks() {
+    let env = setup_with(Some(None)).await;
+    let branch = "dependabot/cargo/serde";
+    let bump = outside(46, "dependabot[bot]", "Bump serde from 1.0.1 to 1.0.2", branch, 1);
+    look(&env, vec![bump]).await;
+    let id = newest_run(&env).await;
+    let old = CiRun {
+        created_at: "2026-10-28T05:41:00Z".into(),
+        ..ci_run(&env, "main", "m0", "20", CiState::Passed, &[], 0)
+    };
+    env.gh.set_runs("main", vec![old.clone()]);
+    env.gh.set_runs(branch, vec![ci_run(&env, branch, "sha-46", "10", CiState::Failed, &["test (linux)"], 2)]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "wait_check");
+    assert_eq!(started_on_main(&env), ["CI"]);
+
+    env.gh.set_runs("main", vec![old, ci_run(&env, "main", "m1", "21", CiState::Passed, &[], 3)]);
+    time_passes(&env, &id).await;
+    assert_eq!(waiting(&env, &id).await.0, "blocked");
+    let gate = gates(&env).await.into_iter().next().expect("asked");
+    assert!(gate["body"]["question"].as_str().unwrap().contains("CI: test (linux)"), "{gate}");
+    assert_eq!(started_on_main(&env), ["CI"], "started once");
 }
 
 /// Request changes after an approval takes it back: a later push with the same own diff (a rebase) is reviewed and

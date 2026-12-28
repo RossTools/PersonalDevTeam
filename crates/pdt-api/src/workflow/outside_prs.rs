@@ -49,6 +49,10 @@ const BASE_POLL_MS: u64 = 15 * 60_000;
 const BASE_WAIT_MS: u64 = 7 * 24 * 60 * 60_000;
 /// The base wait's loop limit, only a backstop to its deadline: a week of polls, and as many merges into the base.
 const BASE_VISITS: u32 = 2 * 4 * 24 * 7;
+/// How often a base read again before a pull request's failures count as its own (its CI over a day old, or older
+/// than the failure, PDT-984) is looked at for that run, and how many times (2 hours) before the user is asked.
+const CHECK_POLL_MS: u64 = 5 * 60_000;
+const CHECK_POLLS: u32 = 24;
 /// How long one brought up to date waits for the push that does it before CI is read again (2 hours).
 const UPDATE_WAIT_MS: u64 = 2 * 60 * 60_000;
 /// How long Dependabot has to act on Ignore this version (close it) or Recreate (push), before the user is asked
@@ -180,7 +184,7 @@ const BLOCKED: &str = "**[{{trigger.repo}}#{{trigger.number}}]({{trigger.url}})*
 merge: {{trigger.title}}\n\nCI on its head: {{steps.why.ci}}{{steps.why.error}} {{steps.why.ciUrl}}\n\
 {{steps.why.failedJobs}}\n\n{{steps.why.mergeNote}} {{pass.merge.reason}} {{pass.update.reason}} \
 {{pass.ci_limit.value}}{{pass.labels_limit.value}}{{pass.watch_limit.value}}{{pass.base_limit.value}}\
-{{pass.ignore_limit.value}}{{pass.recreate_limit.value}}{{pass.fix_limit.value}}{{pass.fix_done.value}}\n\n\
+{{pass.check_limit.value}}{{pass.ignore_limit.value}}{{pass.recreate_limit.value}}{{pass.fix_limit.value}}{{pass.fix_done.value}}\n\n\
 {{pass.check_ci.error}} {{pass.base.error}} {{pass.base_now.error}} {{pass.update.error}} \
 {{pass.still_approved.error}} {{pass.merge.error}} {{pass.watch.error}} {{pass.labels.error}} \
 {{pass.ignore.error}} {{pass.recreate.error}} {{pass.fix_ticket.error}}\n\n\
@@ -637,6 +641,18 @@ pub fn doc_with(trigger: Value, tickets: bool, full_ci: bool) -> WorkflowDoc {
         },
         {
             let mut n = node(
+                "wait_check",
+                "wait",
+                1840,
+                -860,
+                "Wait for the base's check",
+                json!({"ms": CHECK_POLL_MS, "note": "{{steps.base.note}}"}),
+            );
+            n["maxVisits"] = json!(CHECK_POLLS);
+            n
+        },
+        {
+            let mut n = node(
                 "this_pr",
                 "condition",
                 2360,
@@ -715,6 +731,13 @@ pub fn doc_with(trigger: Value, tickets: bool, full_ci: bool) -> WorkflowDoc {
             -860,
             "Base not fixed in time",
             "It waited a week for {{steps.base.base}} to be fixed, and it still fails the same checks.",
+        ),
+        limit(
+            "check_limit",
+            1840,
+            -980,
+            "Base not checked in time",
+            "{{steps.base.base}}'s CI, run again to see whether it fails the same checks, hadn't finished after 2 hours.",
         ),
         request(
             "blocked_request",
@@ -1023,6 +1046,11 @@ pub fn doc_with(trigger: Value, tickets: bool, full_ci: bool) -> WorkflowDoc {
         json!({"from": "head_failed", "port": "false", "to": "why"}),
         json!({"from": "base", "port": "inherited", "to": "wait_base"}),
         json!({"from": "base", "port": "own", "to": "why"}),
+        // The base's CI was out of date: it is run again there, then the failures are compared again (PDT-984).
+        json!({"from": "base", "port": "checking", "to": "wait_check"}),
+        json!({"from": "wait_check", "port": "done", "to": "base"}),
+        json!({"from": "wait_check", "port": "error", "to": "check_limit"}),
+        json!({"from": "check_limit", "port": "default", "to": "why"}),
         json!({"from": "base", "port": "none", "to": "wait_ci"}),
         json!({"from": "base", "port": "gone", "to": "gone"}),
         json!({"from": "wait_base", "port": "event", "to": "this_pr"}),
@@ -1229,7 +1257,8 @@ pub fn doc_with(trigger: Value, tickets: bool, full_ci: bool) -> WorkflowDoc {
          asks you to retry it. \
          One set to merge is watched until it merges: if the merge queue drops it, CI fails or it hasn't merged in 12 \
          hours, your Inbox asks again. One whose only failures fail on its base branch too waits for the base, with \
-         nothing in your Inbox; once the base is fixed it is brought up to date, and your approval holds while its own \
+         nothing in your Inbox (when the base's CI is over a day old, or older than the failure, it is run on the base \
+         again first); once the base is fixed it is brought up to date, and your approval holds while its own \
          changes are the same (Dependabot's is asked to rebase; any other gets its base merged in, where GitHub allows \
          it), for up to 30 days, until it is closed or you request changes on it. One merged or closed on GitHub \
          finishes its ticket to match."
@@ -1245,7 +1274,8 @@ pub fn doc_with(trigger: Value, tickets: bool, full_ci: bool) -> WorkflowDoc {
          The reviewer's suggestion leads. Nothing is posted on the pull request until you choose, and nothing is pushed to \
          its branch but its base (below). A review that fails asks you to retry it. One set to merge is watched until it merges: if the \
          merge queue drops it, CI fails or it hasn't merged in 12 hours, your Inbox asks again. One whose only \
-         failures fail on its base branch too waits for the base, with nothing in your Inbox; once the base is fixed \
+         failures fail on its base branch too waits for the base, with nothing in your Inbox (when the base's CI is \
+         over a day old, or older than the failure, it is run on the base again first); once the base is fixed \
          it is brought up to date, and your approval holds while its own changes are the same (Dependabot's is asked \
          to rebase; any other gets its base merged in, where GitHub allows it), for up to 30 days, until it is closed \
          or you request changes on it."
@@ -1606,6 +1636,7 @@ mod tests {
                 ("watch_wait", "error", "watch_limit"),
                 ("wait_base", "done", "base_limit"),
                 ("wait_base", "error", "base_limit"),
+                ("wait_check", "error", "check_limit"),
                 ("wait_ignore", "timeout", "ignore_limit"),
                 ("wait_recreate", "timeout", "recreate_limit"),
                 ("wait_fix", "timeout", "fix_limit"),
@@ -1627,6 +1658,9 @@ mod tests {
         use crate::workflow::nodes::wait::wait_matches;
         let d = fill(&values(false)).unwrap();
         assert_eq!(d.node("base").unwrap().config["waitMs"], json!(BASE_WAIT_MS));
+        // PDT-984: a base whose CI is out of date is run again, then compared again.
+        assert_eq!(d.next("base", "checking"), ["wait_check"]);
+        assert_eq!(d.next("wait_check", "done"), ["base"]);
         let w = &d.node("wait_base").unwrap().config;
         assert_eq!(w["until"], "{{steps.base.until}}");
         let ctx =
