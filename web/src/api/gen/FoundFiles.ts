@@ -8,4 +8,9 @@ export type FoundFiles = { files: Array<FoundFile>,
 /**
  * The provider stopped looking before the end: a file it holds may be missing from the list.
  */
-cutShort: boolean, };
+cutShort: boolean, 
+/**
+ * It found more than the list holds: these are the first in the provider's order (the newest), and a narrower
+ * search finds the rest.
+ */
+capped: boolean, };

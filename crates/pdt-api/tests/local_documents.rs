@@ -385,7 +385,10 @@ async fn a_chart_over_whole_columns_reads_the_rows_in_use_and_no_more_than_it_dr
     let chart = r["charts"][0].as_str().unwrap().to_string();
     let (_, charts) = call(&env.app, "GET", &format!("/api/documents/{id}/charts"), None).await;
     assert_eq!(charts[0]["labels"].as_array().unwrap().len(), 100, "only the rows in use");
-    assert_eq!((&charts[0]["series"][0]["name"], &charts[0]["truncated"]), (&json!("Double"), &json!(false)));
+    assert_eq!(
+        (&charts[0]["series"][0]["name"], &charts[0]["cut"]),
+        (&json!("Double"), &json!({"rows": false, "series": false}))
+    );
 
     // The data grows past what a chart draws: it draws the first of it and says so.
     let (s, r) =
@@ -394,7 +397,10 @@ async fn a_chart_over_whole_columns_reads_the_rows_in_use_and_no_more_than_it_dr
     assert_eq!(s, StatusCode::OK, "{r}");
     let (_, charts) = call(&env.app, "GET", &format!("/api/documents/{id}/charts"), None).await;
     let values = charts[0]["series"][0]["values"].as_array().unwrap();
-    assert_eq!((values.len(), &values[4999], &charts[0]["truncated"]), (5000, &json!(10000.0), &json!(true)));
+    assert_eq!(
+        (values.len(), &values[4999], &charts[0]["cut"]),
+        (5000, &json!(10000.0), &json!({"rows": true, "series": false}))
+    );
 
     // A new or changed chart over more than that is refused.
     for e in [
@@ -558,7 +564,7 @@ async fn the_local_provider_finds_files_in_the_home_the_state_has() {
     assert_eq!((s, &d["title"]), (StatusCode::CREATED, &json!("Field notes")), "{d}");
 }
 
-/// The import search lists at most 200 files, says it stopped short past them, and marks the ones PDT has (PDT-946).
+/// The import search lists at most 200 files, says it capped the list (not that it stopped looking) past them, and marks the ones PDT has (PDT-946).
 #[tokio::test]
 async fn the_import_search_lists_a_capped_number_of_files() {
     let env = setup().await;
@@ -575,10 +581,11 @@ async fn the_import_search_lists_a_capped_number_of_files() {
             .await;
     assert_eq!(s, StatusCode::CREATED, "{d}");
     let (_, all) = call(&env.app, "GET", "/api/documents/providers/local/files?q=note", None).await;
-    assert_eq!((all["files"].as_array().unwrap().len(), &all["cutShort"]), (200, &json!(true)));
+    let counted = (all["files"].as_array().unwrap().len(), &all["capped"], &all["cutShort"]);
+    assert_eq!(counted, (200, &json!(true), &json!(false)), "it went through the whole folder");
     let (_, one) = call(&env.app, "GET", "/api/documents/providers/local/files?q=note+7", None).await;
     let files = one["files"].as_array().unwrap();
-    assert_eq!(one["cutShort"], false, "{one}");
+    assert_eq!((&one["cutShort"], &one["capped"]), (&json!(false), &json!(false)), "{one}");
     let seven = files.iter().find(|f| f["reference"] == json!(reference)).expect("Note 7");
     assert_eq!(seven["documentId"], d["id"], "{one}");
     assert!(files.iter().filter(|f| f["reference"] != json!(reference)).all(|f| f["documentId"].is_null()), "{one}");

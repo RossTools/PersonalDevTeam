@@ -157,7 +157,7 @@ const FOUND_FILES: usize = 200;
 
 /// `GET /api/documents/providers/{id}/files?q=&kind=`: the provider's files to import (its picker), each with PDT's
 /// document for it and that document's tickets, when PDT has one; `cutShort` when the provider stopped looking before
-/// the end, or found more than [`FOUND_FILES`].
+/// the end, `capped` when it found more than [`FOUND_FILES`].
 pub(crate) async fn search(
     State(st): State<AppState>,
     ApiPath(id): ApiPath<String>,
@@ -166,10 +166,8 @@ pub(crate) async fn search(
     let p = need(&provider(&st, &id), &id)?;
     let mut searched = p.search(q.q.trim(), q.kind).await?;
     // The first in the provider's order (the local folder's newest first): the rest wait for a narrower search (PDT-946).
-    if searched.files.len() > FOUND_FILES {
-        searched.files.truncate(FOUND_FILES);
-        searched.cut_short = true;
-    }
+    let capped = searched.files.len() > FOUND_FILES;
+    searched.files.truncate(FOUND_FILES);
     let refs: Vec<String> = searched.files.iter().map(|f| f.reference.clone()).collect();
     let mut docs = st.store.documents_by_refs(&id, &refs).await?;
     let found = searched
@@ -184,7 +182,7 @@ pub(crate) async fn search(
             }
         })
         .collect();
-    Ok(Json(FoundFiles { files: found, cut_short: searched.cut_short }))
+    Ok(Json(FoundFiles { files: found, cut_short: searched.cut_short, capped }))
 }
 
 /// `GET /api/documents?project=&ticket=&kind=&provider=&q=`: the most recently changed first. `project` and

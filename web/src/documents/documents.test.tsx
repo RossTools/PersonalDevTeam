@@ -38,7 +38,7 @@ const found = (reference: string, title: string, over: object = {}) => ({
   reference, title, kind: 'doc', url: null, version: null, modified: null, documentId: null, ticketIds: [], ...over,
 });
 /** A provider's search that found nothing. */
-const noFiles = { files: [], cutShort: false };
+const noFiles = { files: [], cutShort: false, capped: false };
 const project = { id: 'p1', name: 'PDT', key: 'PDT', repoPath: '/r', baseBranch: 'main', createdAt: 0, kind: 'repo' };
 
 function doc(id: string, title: string, over: Partial<Document> = {}): Document {
@@ -721,7 +721,7 @@ describe('documents', () => {
   it('under the files found, says what the search misses and that the picker has the rest', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false },
+      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false, capped: false },
       'GET /api/drive/accounts': [account({ picker: true })],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -731,7 +731,7 @@ describe('documents', () => {
   it('under the files found, says only what the search misses when no account opens the picker', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: textPicker }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false },
+      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false, capped: false },
       'GET /api/drive/accounts': [account({})],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -743,7 +743,7 @@ describe('documents', () => {
   it('a provider without a search note adds no line under its files', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'drive', label: 'Drive', capabilities: all, picker: { ...textPicker, searchNote: null } }], default: 'drive' },
-      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false },
+      'GET /api/documents/providers/drive/files': { files: [foundFile], cutShort: false, capped: false },
       'GET /api/drive/accounts': [account({})],
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
@@ -775,20 +775,31 @@ describe('documents', () => {
   it('a local search that stopped before the end says so, and points at the drop zone', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }], default: 'local' },
-      'GET /api/documents/providers/local/files': { files: [found('r1', 'Release plan')], cutShort: true },
+      'GET /api/documents/providers/local/files': { files: [found('r1', 'Release plan')], cutShort: true, capped: false },
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
     expect(await screen.findByText(/PDT stopped looking before the end.*Drop a file below to bring in one not listed/)).toBeInTheDocument();
+    expect(screen.queryByText(/type more of the name/)).toBeNull();
+  });
+
+  it('a search that found more than it lists says to type more of the name, not that it stopped looking', async () => {
+    stubApi({
+      'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }], default: 'local' },
+      'GET /api/documents/providers/local/files': { files: [found('r1', 'Release plan'), found('r2', 'Roadmap')], cutShort: false, capped: true },
+    });
+    renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
+    expect(await screen.findByText('Showing the 2 newest: type more of the name to narrow it.')).toBeInTheDocument();
+    expect(screen.queryByText(/PDT stopped looking/)).toBeNull();
   });
 
   it('a search that went through everything says nothing of it', async () => {
     stubApi({
       'GET /api/documents/providers': { ...providers, providers: [{ id: 'local', label: 'Local', capabilities: all, picker: null }], default: 'local' },
-      'GET /api/documents/providers/local/files': { files: [found('r1', 'Release plan')], cutShort: false },
+      'GET /api/documents/providers/local/files': { files: [found('r1', 'Release plan')], cutShort: false, capped: false },
     });
     renderWithQuery(<ImportDocumentDialog onClose={() => {}} onImported={() => {}} />);
     await screen.findByText('Release plan');
-    expect(screen.queryByText(/PDT stopped looking/)).toBeNull();
+    expect(screen.queryByText(/PDT stopped looking|type more of the name/)).toBeNull();
   });
 
   it('the provider block names the account, and with several the browse button is a menu of them', async () => {
@@ -826,7 +837,7 @@ describe('documents', () => {
     const calls = stubApi({
       'GET /api/documents/providers': providers,
       'GET /api/projects': [project],
-      'GET /api/documents/providers/fake/files': { cutShort: false, files: [
+      'GET /api/documents/providers/fake/files': { cutShort: false, capped: false, files: [
         found('r1', 'Release plan', { modified: Date.now() - 2 * 3_600_000 }),
         found('r2', 'Launch checklist', { documentId: 'd2', ticketIds: ['t9'], url: 'https://example.com/r2' }),
         found('r3', 'Runner costs', { kind: 'sheet', documentId: 'd3', ticketIds: ['other'] }),

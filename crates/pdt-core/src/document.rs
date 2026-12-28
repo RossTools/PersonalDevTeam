@@ -441,6 +441,10 @@ pub struct FoundFiles {
     pub files: Vec<FoundFile>,
     /// The provider stopped looking before the end: a file it holds may be missing from the list.
     pub cut_short: bool,
+    /// It found more than the list holds: these are the first in the provider's order (the newest), and a narrower
+    /// search finds the rest.
+    #[serde(default)]
+    pub capped: bool,
 }
 
 /// A provider's file as the import dialog lists it: with PDT's record of it, when PDT has one.
@@ -969,9 +973,25 @@ pub struct ChartView {
     /// The category labels, as the cells show them.
     pub labels: Vec<String>,
     pub series: Vec<ChartSeriesView>,
-    /// Its data range held more categories or series than a chart draws: these are the first of them.
+    /// Which of a chart's limits its data range went past: it draws the first of those rows or series.
     #[serde(default)]
-    pub truncated: bool,
+    pub cut: ChartCut,
+}
+
+/// Which limits cut a chart's data range: more rows of categories than a chart draws, more series, or both.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ChartCut {
+    pub rows: bool,
+    pub series: bool,
+}
+
+impl ChartCut {
+    /// Either limit cut it.
+    pub fn any(self) -> bool {
+        self.rows || self.series
+    }
 }
 
 /// One series of a chart: its name and its values (none where a cell holds no number).

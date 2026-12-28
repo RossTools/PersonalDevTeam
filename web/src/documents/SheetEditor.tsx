@@ -134,10 +134,13 @@ const KINDS: { value: ChartKind; label: string }[] = [
   { value: 'scatter', label: 'Scatter' },
 ];
 
-function SheetChart({ view, onEdit }: { view: ChartView; onEdit: (e: DocumentEdit) => void }) {
+export function SheetChart({ view, onEdit }: { view: ChartView; onEdit: (e: DocumentEdit) => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const chart = useRef<{ destroy(): void } | null>(null);
   const { spec, id } = view.chart;
+  // Only the limits its data went past (PDT-1026): pdtd's CHART_POINTS and CHART_SERIES.
+  const cut = [view.cut.rows && '5,000 rows', view.cut.series && '50 series'].filter(Boolean);
+  const cutNote = cut.length ? `Showing the first ${cut.join(' and ')}` : null;
   useEffect(() => {
     const colors = [1, 2, 3, 4, 5, 6].map((i) => cssVar(`--pdt-chart-${i}`));
     const text = cssVar('--pdt-fg');
@@ -188,7 +191,7 @@ function SheetChart({ view, onEdit }: { view: ChartView; onEdit: (e: DocumentEdi
   return (
     <figure aria-label={spec.title || 'Chart'} className="relative h-full w-full rounded-md border border-border bg-card p-2 shadow-card">
       <canvas ref={canvas} />
-      {view.truncated && <figcaption className="absolute bottom-1 left-2 text-xs text-muted-foreground">Showing the first 5,000 rows and 50 series</figcaption>}
+      {cutNote && <figcaption className="absolute bottom-1 left-2 text-xs text-muted-foreground">{cutNote}</figcaption>}
       <MenuButton label="Chart actions" entries={entries} placement="bottom end" className="absolute top-1 right-1" />
     </figure>
   );

@@ -41,7 +41,7 @@ rows and several sheets (the tabs at the bottom). Every change is saved as you m
   is a series named by its header. Pick **Column**, **Bar**, **Line**, **Area**, **Pie** or **Scatter** and a title.
   The chart floats beside the cells and redraws when they change; its **⋯** menu changes its kind or removes it.
   A chart draws the rows in use, at most 5,000 categories and 50 series; past that it shows the first of them and
-  says so, and a new chart over more is refused.
+  says which limit it hit, and a new chart over more is refused.
 
 An agent's change to an open sheet shows at once, its formulas recalculated. If you and an agent change it at the
 same moment, the last change wins and a notice says the sheet now shows both.
@@ -63,9 +63,9 @@ answer and resolve comments too.
   the ticket already, **In PDT** when PDT has it elsewhere, and **Open** to see it at the provider. **Local** lists the
   `.md` and `.xlsx` files in the local documents folders and their subfolders (not hidden ones), up to four folders
   down; in a folder holding a large tree it stops after 20,000 files and folders. The list shows at most 200 files
-  (for **Local**, the most recently edited); type more of a name to narrow it. When it stopped before the end, or had
-  more to show, the dialog says so under the list: a file it doesn't list can still be dropped below. To bring in a
-  `.csv`, drop it below.
+  (for **Local**, the most recently edited); type more of a name to narrow it. When it had more to show, the dialog says
+  so under the list (type more of the name); when it stopped looking before the end, it says a file may be missing,
+  and a file it doesn't list can still be dropped below. To bring in a `.csv`, drop it below.
 - **From your computer** (in **Import a document**): drop a file anywhere on the dialog, or click **Choose file…**. A
   `.md` file becomes a doc, a `.xlsx` or `.csv` file a sheet, copied into the local documents folder. A spreadsheet's
   charts, pictures and pivot tables aren't kept; PDT says so. PDT refuses a file larger than 50 MB, a spreadsheet with
