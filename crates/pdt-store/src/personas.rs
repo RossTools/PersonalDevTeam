@@ -193,8 +193,12 @@ impl Store {
         rows.iter().map(to_persona).collect()
     }
 
+    /// Removes a persona; MCP servers' access forgets it in the same transaction.
     pub async fn delete_persona(&self, id: &str) -> Result<bool, StoreError> {
-        let r = sqlx::query("DELETE FROM personas WHERE id = ?").bind(id).execute(&self.pool).await?;
+        let mut tx = self.write_tx().await?;
+        let r = sqlx::query("DELETE FROM personas WHERE id = ?").bind(id).execute(&mut *tx).await?;
+        crate::workflows::prune_mcp_access(&mut tx).await?;
+        tx.commit().await?;
         Ok(r.rows_affected() > 0)
     }
 
@@ -332,5 +336,52 @@ mod tests {
             ["get_ticket"],
             "a list kept as it was"
         );
+    }
+
+    /// PDT-1027: deleting a project or persona takes it out of every MCP server's access, and opening the store drops
+    /// ids that went before that.
+    #[tokio::test]
+    async fn deleting_a_project_or_persona_prunes_mcp_servers_access() {
+        use pdt_core::workflow::api::Connection;
+        let tmp = tempfile::tempdir().unwrap();
+        let store = store_with_project(tmp.path()).await;
+        let q = pdt_core::project::Project {
+            id: "q".into(),
+            repo_path: "/q".into(),
+            key: "Q".into(),
+            ..store.get_project("p").await.unwrap().unwrap()
+        };
+        store.insert_project(&q).await.unwrap();
+        for id in ["r1", "r2"] {
+            store.insert_persona(&persona(id, id), PersonaAuthor::User, "").await.unwrap();
+        }
+        let agents = |c: &Connection| c.config["agents"].clone();
+        let server = Connection {
+            id: "m".into(),
+            name: "notes".into(),
+            kind: "mcp".into(),
+            url: String::new(),
+            config: serde_json::json!({ "command": "notes-mcp", "agents": { "projects": ["p", "q"], "offIn": ["q"], "personas": ["r1", "r2"] } }),
+            has_secret: false,
+            created_at: 1,
+            updated_at: 1,
+            last_error: None,
+            last_error_at: None,
+        };
+        store.insert_connection(&server).await.unwrap();
+
+        assert!(store.delete_project("q").await.unwrap());
+        assert!(store.delete_persona("r2").await.unwrap());
+        let got = store.get_connection("m").await.unwrap().unwrap();
+        assert_eq!(agents(&got), serde_json::json!({ "projects": ["p"], "offIn": [], "personas": ["r1"] }));
+        assert_eq!(got.config["command"], "notes-mcp", "the rest of the config stays");
+
+        // Ids left from before: gone when the store opens.
+        let stale = serde_json::json!({ "agents": { "projects": ["p", "gone"], "offIn": ["gone"], "personas": [] } });
+        store.update_connection(&Connection { config: stale, ..server }).await.unwrap();
+        store.close().await;
+        let store = Store::open(&tmp.path().join("pdt.db")).await.unwrap();
+        let got = store.get_connection("m").await.unwrap().unwrap();
+        assert_eq!(agents(&got), serde_json::json!({ "projects": ["p"], "offIn": [], "personas": [] }));
     }
 }

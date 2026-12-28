@@ -268,6 +268,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
 - **Tool lists fail closed** (pdt-api `mcp::session_tools`, pdt-core `PersonaSetup::tool_set`): an empty persona tool
   list is no tools, and a persona version that can't be read gives none. Only a session with no persona gets
   `DEFAULT_TOOLS`.
+- **An MCP server's "only" lists never widen when what they name is deleted** (pdt-core
+  `mcp_servers::prune_access`, run by pdt-store's `delete_project`, `delete_persona` and `Store::open`): deleted ids
+  leave `projects`, `offIn` and `personas`, except that an "only" list whose every id is gone keeps them, since an
+  empty one means every project or persona. The Access dialog shows such a list as an empty Only, which can't be saved.
 - **Fresh Codex launches in one folder stay at least 5 s apart**, or PDT can't tell their conversations apart.
 
 ## Tabs, tickets and attempts

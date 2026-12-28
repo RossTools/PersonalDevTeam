@@ -1251,6 +1251,28 @@ async fn put_step(conn: &mut sqlx::SqliteConnection, r: &Redactor, s: &Step) -> 
     Ok(())
 }
 
+/// Drops deleted projects' and personas' ids from every MCP server's access (`pdt_core::mcp_servers::prune_access`),
+/// inside the caller's transaction: after a project or persona is deleted, and once when the store opens.
+pub(crate) async fn prune_mcp_access(tx: &mut sqlx::SqliteConnection) -> Result<(), StoreError> {
+    let projects: std::collections::HashSet<String> =
+        sqlx::query_scalar("SELECT id FROM projects").fetch_all(&mut *tx).await?.into_iter().collect();
+    let personas: std::collections::HashSet<String> =
+        sqlx::query_scalar("SELECT id FROM personas").fetch_all(&mut *tx).await?.into_iter().collect();
+    let servers: Vec<(String, String)> =
+        sqlx::query_as("SELECT id, config FROM connections WHERE kind = 'mcp'").fetch_all(&mut *tx).await?;
+    for (id, config) in servers {
+        let Ok(mut config) = serde_json::from_str::<Value>(&config) else { continue };
+        if pdt_core::mcp_servers::prune_access(&mut config, |p| projects.contains(p), |p| personas.contains(p)) {
+            sqlx::query("UPDATE connections SET config = ? WHERE id = ?")
+                .bind(config.to_string())
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

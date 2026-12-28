@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithQuery, stubApi } from '../test-utils';
 import type { McpServerView } from '../api/gen/McpServerView';
-import { McpServersPage, accessProblem, accessSummary, audience, oneProjectRule, pairsOf, pairsValue, signInUrlOk } from './McpServersPage';
+import { McpServersPage, accessProblem, accessSummary, audience, knownAccess, oneProjectRule, pairsOf, pairsValue, removedNote, signInUrlOk } from './McpServersPage';
 
 const access = { enabled: true, pm: true, tickets: true, personas: [], user: true, projects: [], offIn: [], tools: { default: 'ask' as const, overrides: {} } };
 
@@ -165,6 +165,39 @@ describe('MCP servers', () => {
     await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
     const agents = (calls.find((c) => c.method === 'PATCH')!.body as { config: { agents: typeof access } }).config.agents;
     expect(agents).toMatchObject({ projects: ['p2'], offIn: [] });
+  });
+
+  it('drops a deleted project from Access, and asks for a pick when Only is left empty', async () => {
+    const stale = { ...slack, access: { ...access, projects: ['gone'] } };
+    const calls = stubApi({
+      ...base,
+      'GET /api/projects': [{ id: 'p1', name: 'Sample App', kind: 'repo' }, { id: 'p2', name: 'Sample Library', kind: 'repo' }],
+      'GET /api/mcp-servers': { servers: [stale], onlyPdt: false },
+      'PATCH /api/connections/c1': slack.connection,
+    });
+    renderWithQuery(<McpServersPage />);
+    expect(await screen.findByText('For the PM, ticket agents, your sessions in no project')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('1 deleted project removed from its access.')).toBeInTheDocument();
+    expect(within(dialog).getByText(/Pick at least one project/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Save' })).toBeDisabled();
+    await userEvent.click(within(dialog).getByRole('button', { name: /Access/ }));
+    expect(within(dialog).getByText('Every agent · no project picked · Ask')).toBeInTheDocument();
+    expect(within(dialog).getByRole('radio', { name: 'Only' })).toBeChecked();
+    expect(within(dialog).getByRole('checkbox', { name: 'Sample App' })).not.toBeChecked();
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Sample Library' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(calls.some((c) => c.method === 'PATCH')).toBe(true));
+    const agents = (calls.find((c) => c.method === 'PATCH')!.body as { config: { agents: typeof access } }).config.agents;
+    expect(agents).toMatchObject({ projects: ['p2'], offIn: [] });
+  });
+
+  it('keeps only projects and personas that exist', () => {
+    const a = { ...access, projects: ['p1', 'gone'], offIn: ['gone'], personas: ['coder', 'old'] };
+    expect(knownAccess(a, ['p1'], ['coder'])).toMatchObject({ projects: ['p1'], offIn: [], personas: ['coder'] });
+    expect(removedNote(a, ['p1'], ['coder'])).toBe('1 deleted project and 1 deleted persona removed from its access.');
+    expect(removedNote(a, ['p1', 'gone'], ['coder', 'old'])).toBeNull();
   });
 
   it('blocks Choose… with no kind of agent ticked', () => {

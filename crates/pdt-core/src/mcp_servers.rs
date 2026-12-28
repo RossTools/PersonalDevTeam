@@ -113,6 +113,34 @@ impl AgentAccess {
     }
 }
 
+/// Drops the ids of projects and personas that are gone from a connection's `config.agents` (the rest of the config
+/// is left as it is). True when it changed anything.
+///
+/// An "only" list (`projects`, `personas`) whose every id is gone keeps them: an empty one would mean every project
+/// or persona, so the server stays out of all of them until the user picks again. `offIn` ids always go.
+pub fn prune_access(
+    config: &mut Value,
+    known_project: impl Fn(&str) -> bool,
+    known_persona: impl Fn(&str) -> bool,
+) -> bool {
+    let Some(agents) = config.get_mut(AGENTS_KEY).and_then(Value::as_object_mut) else { return false };
+    let mut changed = false;
+    for (key, known, only) in [
+        ("projects", &known_project as &dyn Fn(&str) -> bool, true),
+        ("offIn", &known_project, false),
+        ("personas", &known_persona as &dyn Fn(&str) -> bool, true),
+    ] {
+        let Some(ids) = agents.get_mut(key).and_then(Value::as_array_mut) else { continue };
+        let kept: Vec<Value> = ids.iter().filter(|v| v.as_str().is_some_and(known)).cloned().collect();
+        if kept.len() == ids.len() || (only && kept.is_empty()) {
+            continue;
+        }
+        *ids = kept;
+        changed = true;
+    }
+    changed
+}
+
 /// The name agents see a server under: letters, digits, `_` and `-` (Claude's `mcp__<name>__<tool>`, Codex's
 /// `mcp_servers.<name>`), other characters as `_`, lower case. Never pdt-mcp's own.
 pub fn agent_name(name: &str) -> String {
@@ -484,6 +512,31 @@ pub struct TokenResponse {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn prune_drops_gone_ids_but_never_empties_an_only_list() {
+        let known = |id: &str| id.starts_with("live");
+        let mut c = json!({ "command": "x", "agents": {
+            "enabled": true, "projects": ["live1", "gone1"], "offIn": ["gone2", "live2"], "personas": ["gone3"], "pm": true,
+        } });
+        assert!(prune_access(&mut c, known, known));
+        assert_eq!(
+            c,
+            json!({ "command": "x", "agents": {
+                "enabled": true, "projects": ["live1"], "offIn": ["live2"], "personas": ["gone3"], "pm": true,
+            } })
+        );
+        assert!(!prune_access(&mut c, known, known), "nothing more to drop");
+
+        // Only P1, and P1 is gone: it still reaches no project, rather than every one.
+        let mut only_gone = json!({ "agents": { "projects": ["gone1"], "offIn": ["gone2"] } });
+        assert!(prune_access(&mut only_gone, known, known));
+        assert_eq!(only_gone, json!({ "agents": { "projects": ["gone1"], "offIn": [] } }));
+        assert!(!access_of(&only_gone).reaches(Audience::User, "live1"));
+
+        let mut none = json!({ "transport": "http" });
+        assert!(!prune_access(&mut none, known, known));
+    }
 
     #[test]
     fn only_https_or_loopback_http_endpoints_are_used() {
