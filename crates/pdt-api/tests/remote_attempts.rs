@@ -358,6 +358,32 @@ async fn unlabelled_tickets_still_run_on_the_owner() {
     assert!(p.checkout.join(".worktrees").join(branch).is_dir());
 }
 
+/// PDT-1028: a remote Start whose fetch of the base fails there says so, as a local one does: in its result and on the
+/// timeline, with git's error. The repository's settings here have nothing to do with it.
+#[tokio::test]
+async fn a_remote_start_whose_fetch_of_the_base_fails_there_says_so() {
+    let p = paired().await;
+    // win-box's checkout fetches from an origin behind a proxy that isn't there.
+    let t = ticket(&p, "Offline there", &["windows"]).await;
+    let start = json!({"agent": "claude", "noSession": true});
+    let (s, r) = call(&p.owner.app, "POST", &format!("/api/tickets/{t}/start"), Some(start.clone())).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    let f = &r["fetchFailed"];
+    assert_eq!((f["base"].as_str(), f["settingsWaiting"].as_bool()), (Some("main"), Some(false)), "{r}");
+    assert!(!f["error"].as_str().unwrap().is_empty(), "{f}");
+    let (_, ev) = call(&p.owner.app, "GET", &format!("/api/tickets/{t}/events"), None).await;
+    let started = ev["items"].as_array().unwrap().iter().find(|e| e["kind"] == "started").unwrap().clone();
+    assert_eq!(started["data"]["fetchFailed"], *f, "{started}");
+
+    // A fetch there that works says nothing.
+    let main = p.owner.tmp.path().join("valley");
+    git(&p.checkout, &["remote", "set-url", "origin", &main.to_string_lossy()]);
+    let t = ticket(&p, "Online there", &["windows"]).await;
+    let (s, r) = call(&p.owner.app, "POST", &format!("/api/tickets/{t}/start"), Some(start)).await;
+    assert_eq!(s, StatusCode::CREATED, "{r}");
+    assert!(r["fetchFailed"].is_null(), "{r}");
+}
+
 #[tokio::test]
 async fn a_remote_session_is_interactive_on_the_owner_and_a_dropped_link_loses_nothing() {
     let p = paired().await;
