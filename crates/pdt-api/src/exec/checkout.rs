@@ -82,20 +82,38 @@ pub(crate) fn has_checkout(dir: &Path) -> bool {
 /// One at a time per link: a second ticket waits for the first one's clone instead of finding it half made. git clones
 /// into a folder beside the checkout, which is renamed into place once it is complete.
 pub(super) async fn ensure_checkout(st: &AppState, link: &OwnerLink, base: &str) -> Result<PathBuf, ApiError> {
+    Ok(checkout_with_base(st, link, base).await?.0)
+}
+
+/// [`ensure_checkout`], and why its `base` may not be the newest, when getting it failed (the fetch's error, shortened,
+/// as Start tells the user; PDT-1028).
+async fn checkout_with_base(
+    st: &AppState,
+    link: &OwnerLink,
+    base: &str,
+) -> Result<(PathBuf, Option<String>), ApiError> {
     let lock =
         st.exec.checkouts.0.lock().unwrap_or_else(|e| e.into_inner()).entry(link.link_id.clone()).or_default().clone();
     let _one = lock.lock().await;
     let dir = checkout_dir(st, link);
     let (d, url, b) = (dir.clone(), link.repo_url.clone(), base.to_string());
-    let from_owner = crate::routes::blocking(move || -> Result<Option<bool>, ApiError> {
+    let (from_owner, failed) = crate::routes::blocking(move || -> Result<(Option<bool>, Option<String>), ApiError> {
         if has_checkout(&d) {
             if pdt_git::remote_url(&d, "origin").is_none() {
-                return Ok(Some(true));
+                return Ok((Some(true), None));
             }
-            if let Err(e) = pdt_git::fetch(&d, "origin", &b, pdt_git::QUICK_FETCH_TIMEOUT) {
-                tracing::info!(error = %e, "could not fetch the base branch; using the checkout's refs");
-            }
-            return Ok(None);
+            let failed = match pdt_git::fetch(&d, "origin", &b, pdt_git::QUICK_FETCH_TIMEOUT) {
+                Ok(()) => None,
+                Err(e) => {
+                    tracing::info!(error = %e, "could not fetch the base branch; using the checkout's refs");
+                    let said = match e {
+                        pdt_git::GitError::Command(m) => m,
+                        e => e.to_string(),
+                    };
+                    Some(pdt_core::start::short_git_error(&said))
+                }
+            };
+            return Ok((None, failed));
         }
         if d.read_dir().is_ok_and(|mut r| r.next().is_some()) {
             return Err(ApiError::conflict(
@@ -104,25 +122,30 @@ pub(super) async fn ensure_checkout(st: &AppState, link: &OwnerLink, base: &str)
             ));
         }
         let _ = std::fs::remove_dir(&d);
-        let Some(url) = url else { return Ok(Some(false)) };
+        let Some(url) = url else { return Ok((Some(false), None)) };
         let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "checkout".into());
         let staging = d.with_file_name(format!(".{name}.cloning"));
         let cancel = std::sync::atomic::AtomicBool::new(false);
         let watch = pdt_git::CloneWatch { stall: pdt_git::CLONE_STALL_TIMEOUT, cancel: &cancel, progress: &mut |_| {} };
         pdt_git::clone_watched(&url, &d, &staging, watch)?;
-        Ok(None)
+        Ok((None, None))
     })
     .await??;
-    match from_owner {
-        Some(true) => {
-            if let Err(e) = super::git_sync::sync_base(st, link, &dir, base).await {
+    let failed = match from_owner {
+        Some(true) => match super::git_sync::sync_base(st, link, &dir, base).await {
+            Ok(()) => failed,
+            Err(e) => {
                 tracing::info!(error = %e.message(), "could not catch up with the owner's base branch; using the checkout's refs");
+                Some(pdt_core::start::short_git_error(e.message()))
             }
+        },
+        Some(false) => {
+            super::git_sync::sync_base(st, link, &dir, base).await?;
+            failed
         }
-        Some(false) => super::git_sync::sync_base(st, link, &dir, base).await?,
-        None => {}
-    }
-    Ok(dir)
+        None => failed,
+    };
+    Ok((dir, failed))
 }
 
 pub(crate) async fn worktree_route(
@@ -130,7 +153,7 @@ pub(crate) async fn worktree_route(
     Signed(link, mut req): Signed<WorktreeReq>,
 ) -> Result<Json<WorktreeMade>, ApiError> {
     req.branch = valid_branch(&req.branch)?;
-    let repo = ensure_checkout(&st, &link, &req.base).await?;
+    let (repo, fetch_error) = checkout_with_base(&st, &link, &req.base).await?;
     let target = worktree_in(&repo, &req.branch)?;
     let (r, t, b, base) = (repo.clone(), target.clone(), req.branch.clone(), req.base.clone());
     let (base_commit, _) = crate::routes::blocking(move || {
@@ -139,7 +162,7 @@ pub(crate) async fn worktree_route(
         crate::worktrees::add_on_disk(&r, &t, &b, &from, req.existing_branch)
     })
     .await??;
-    Ok(Json(WorktreeMade { path: target.to_string_lossy().into_owned(), base_commit }))
+    Ok(Json(WorktreeMade { path: target.to_string_lossy().into_owned(), base_commit, fetch_error }))
 }
 
 pub(crate) async fn remove_worktree_route(

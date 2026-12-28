@@ -47,12 +47,18 @@ pub(crate) struct ListQuery {
     recent_done: Option<i64>,
 }
 
-/// `GET /api/todos?project=&done=&recentDone=`.
+/// How many done todos `GET /api/todos` returns without `recentDone` (the panel's Completed), and the most it takes.
+const RECENT_DONE: i64 = 200;
+const RECENT_DONE_MAX: i64 = 1000;
+
+/// `GET /api/todos?project=&done=&recentDone=`: every open todo and the `recentDone` latest done (default 200, at most
+/// 1000), of `project` when given.
 pub(crate) async fn list(
     State(st): State<AppState>,
     ApiQuery(q): ApiQuery<ListQuery>,
 ) -> Result<Json<Vec<Todo>>, ApiError> {
-    let f = TodoFilter { recent_done: q.recent_done, ..filter(&st, q.project.as_deref(), q.done).await? };
+    let recent_done = Some(q.recent_done.unwrap_or(RECENT_DONE).clamp(0, RECENT_DONE_MAX));
+    let f = TodoFilter { recent_done, ..filter(&st, q.project.as_deref(), q.done).await? };
     Ok(Json(st.store.list_todos(&f).await?))
 }
 

@@ -361,6 +361,9 @@ pub(crate) struct WorktreeReq {
 pub(crate) struct WorktreeMade {
     pub path: String,
     pub base_commit: String,
+    /// Why the worktree's base may not be the newest: getting it failed there (git's error, shortened; PDT-1028).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fetch_error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
