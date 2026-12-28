@@ -379,7 +379,9 @@ project's `resolve_conflicts` policy says so: it records a `merge_update` ticket
 set to merge after a conflict or a queue drop, start with `attempt.update_base`: in the attempt's worktree it fetches
 the base, merges it (pdt-git `update.rs`, with `rerere`), takes the base's side of files a `[[merge.regenerate]]` rule
 covers and runs the rule, commits, and pushes once; real conflicts leave the merge in progress and go to an agent step
-with the files, hunks and merged-since subjects (`merge_update::conflict_message`). Each result is a `merge_update`
+with the files, hunks and merged-since subjects (`merge_update::conflict_message`). A queue drop for the PR's own
+failed merge-queue CI (`pr.queue_left` with `queueCiFailed`, pdt-core `pr::queue_ci_failed`) goes on to PR notices'
+fix agent after the update, never straight back to the queue. Each result is a `merge_update`
 event (`how`: deferred, clean, regenerated, conflict, agent). Before Accept, the Pipeline's `attempt.has_changes`
 (`workflow/nodes/attempt.rs`) asks whether the attempt has anything to merge (a pull request, commits its base lacks,
 uncommitted changes); one without goes through its own Accept and `ticket.finish` (deleting the branch) instead of the
