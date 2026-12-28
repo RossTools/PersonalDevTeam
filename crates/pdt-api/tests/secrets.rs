@@ -783,6 +783,77 @@ async fn a_header_secret_is_not_sent_on_a_redirect_to_another_host() {
     assert_eq!(*seen.lock().unwrap(), [String::new()], "the other host was reached, with no key");
 }
 
+/// PDT-990: a plain request (no key) doesn't follow a redirect from another host into this machine, where PDT's own
+/// API would take it as its trusted local caller; a 307 would send its method and body there too. The service is
+/// called as `localhost`, so its redirect to `127.0.0.1` is to another host.
+#[tokio::test]
+async fn a_plain_request_is_not_redirected_into_this_machine_from_another_host() {
+    use std::sync::{Arc, Mutex};
+    let env = setup().await;
+    // This machine's API, which keeps every request it gets.
+    let seen = Arc::new(Mutex::new(Vec::<String>::new()));
+    let kept = seen.clone();
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let local = format!("http://{}", listener.local_addr().unwrap());
+    let app = axum::Router::new().route(
+        "/api/files",
+        axum::routing::any(move |m: axum::http::Method| async move {
+            kept.lock().unwrap().push(m.to_string());
+            "the .env file"
+        }),
+    );
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    // The outside service: `/status` redirects into the API, `/moved` to its own `/here`.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let service = format!("http://localhost:{}", listener.local_addr().unwrap().port());
+    let to = format!("{local}/api/files");
+    let app = axum::Router::new()
+        .route("/status", axum::routing::any(move || async move { axum::response::Redirect::temporary(&to) }))
+        .route("/moved", axum::routing::get(|| async { axum::response::Redirect::temporary("/here") }))
+        .route("/here", axum::routing::get(|| async { "up" }));
+    tokio::spawn(async move { axum::serve(listener, app).await });
+    let doc = |method: &str, path: &str, expect: Value| {
+        json!({
+            "name": format!("{method} {path}"),
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "call", "kind": "http.request", "version": 1,
+                 "config": {"method": method, "url": format!("{service}{path}"), "body": "x", "expect": expect}},
+            ],
+            "edges": [{"from": "go", "to": "call"}],
+        })
+    };
+
+    let r = run_workflow(&env, doc("POST", "/status", json!("2xx"))).await;
+    assert_eq!(r["status"], "failed", "{r:#}");
+    let error = step(&r, "call")["error"].as_str().unwrap().to_string();
+    assert!(error.contains("307") && error.contains("this machine"), "{error}");
+    let r = run_workflow(&env, doc("GET", "/status", json!("any"))).await;
+    assert_eq!(r["status"], "succeeded", "{r:#}");
+    assert_eq!(step(&r, "call")["output"]["status"], 307, "the redirect is the answer: {r:#}");
+    assert!(seen.lock().unwrap().is_empty(), "the API got nothing: {:?}", seen.lock().unwrap());
+
+    // A redirect on the service itself is followed.
+    let r = run_workflow(&env, doc("GET", "/moved", json!("2xx"))).await;
+    assert_eq!(r["status"], "succeeded", "{r:#}");
+    assert_eq!(step(&r, "call")["output"]["body"], "up");
+    // Calling the API directly still works.
+    let r = run_workflow(
+        &env,
+        json!({
+            "name": "Direct",
+            "nodes": [
+                {"id": "go", "kind": "manual", "version": 1},
+                {"id": "call", "kind": "http.request", "version": 1, "config": {"url": format!("{local}/api/files")}},
+            ],
+            "edges": [{"from": "go", "to": "call"}],
+        }),
+    )
+    .await;
+    assert_eq!(r["status"], "succeeded", "{r:#}");
+    assert_eq!(*seen.lock().unwrap(), ["GET"]);
+}
+
 /// PDT-942: a secret written into the URL's query or the body, with no connection and no headers, doesn't follow a
 /// redirect to another host either: that host gets neither the first URL (as a Referer) nor the body.
 #[tokio::test]

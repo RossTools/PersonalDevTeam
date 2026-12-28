@@ -61,6 +61,10 @@ the key never goes to a host you didn't name. The same goes for an MCP tool step
 a remote MCP server is followed only on its own address. Requests never send a `Referer` header, so a redirect that
 is followed doesn't pass on the address you called.
 
+No request follows a redirect from another host to an address on your computer or its private network (`localhost`,
+`127.0.0.1`, `192.168.…` and the like), where it could reach PDT itself or another local service; the redirect is the
+step's answer instead. A step that calls such an address directly still works.
+
 ## What's kept out
 
 PDT replaces every secret's value with `[secret:NAME]` everywhere it stores or shows text: conversations, ticket
