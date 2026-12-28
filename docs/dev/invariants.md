@@ -443,8 +443,10 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   reads its code from stdin (no script file or code flag: `sh`, `bash -s`, `python -`, `sh /dev/stdin`,
   `pwsh -Command -`, `ssh host`, `awk -f -`, or `xargs` starting an interpreter). `ssh`, `make`, `watch` and
   `parallel` refuse them in every arg, `awk` unless `-f` names a script. A wrapper (`env`, `timeout`, `nice`,
-  `xargs`, `sudo`, `find -exec`) refuses them in the args before the program it starts. They go through `env`. The
-  value of a flag that runs a command or reads settings (`command_value_flags`: `git -c`, `rsync -e`,
+  `xargs`, `sudo`, `find -exec`, `npx`, and a package runner after its subcommand: `pnpm dlx`, `uv run`, `go run`,
+  `runner_starts`) refuses them in the args before the program it starts, and a runner in its subcommand. They go through `env`. The
+  value of a flag that runs a command, reads settings or picks the folder they come from (`command_value_flags`:
+  `git -c`, `git -C`, `--git-dir`, `grep -O`, `send-email --to-cmd`, `wget --use-askpass`, `go -exec`, `rsync -e`,
   `tar --to-command`, `scp -o`, `curl -K`, `sed -e`, separate, joined or ending a cluster) refuses them too, as does
   `sed`'s script arg without `-e`/`-f`; add a program there when one turns up. So does any arg of `git config`,
   `git submodule foreach` or `git bisect run`, or one that picks git's subcommand (`git_command_arg_ref`). In a
