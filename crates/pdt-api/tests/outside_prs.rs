@@ -2637,6 +2637,44 @@ async fn saving_with_ci_labels_the_repository_lacks_warns() {
     assert_eq!(unknown(&saved), Vec::<String>::new(), "{saved}");
 }
 
+/// PDT-1022: reading a workflow never waits on GitHub for its label check. With GitHub slow, the page's reads answer at
+/// once, and however often it polls one check is under way; its warning shows once it is done.
+#[tokio::test]
+async fn reading_a_workflow_doesnt_wait_on_a_slow_label_check() {
+    let env = setup_params(Some(json!({"ciLabels": ["windows"]}))).await;
+    *env.gh.repo_labels.lock().unwrap() = Some(vec!["ci:windows".into(), "macos".into()]);
+    let w = env.state.store.get_workflow(&env.wf).await.unwrap().unwrap();
+    let mut doc = env.state.store.workflow_doc(&env.wf, w.version).await.unwrap().unwrap();
+    let node = doc.nodes.iter_mut().find(|n| n.id == "labels").unwrap();
+    node.config["labels"] = json!(["linux"]);
+    node.config["allowed"] = json!(["linux"]);
+    node.config["fallback"] = json!([]);
+    // Written straight to the store: nothing has checked these labels yet.
+    env.state.store.save_workflow_version(&env.wf, &doc, pdt_core::workflow::api::Author::User, "", 1).await.unwrap();
+    *env.gh.labels_delay.lock().unwrap() = Duration::from_secs(2);
+    let reads_before = *env.gh.label_reads.lock().unwrap();
+    let unknown = |w: &Value| w["issues"].as_array().unwrap().iter().filter(|i| i["code"] == "unknown_label").count();
+
+    let started = std::time::Instant::now();
+    for _ in 0..5 {
+        let (s, w) = call(&env.app, "GET", &format!("/api/workflows/{}", env.wf), None).await;
+        assert_eq!(s, StatusCode::OK, "{w}");
+        assert_eq!(unknown(&w), 0, "not checked yet: {w}");
+    }
+    assert!(started.elapsed() < Duration::from_millis(1500), "the reads waited: {:?}", started.elapsed());
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    loop {
+        let (_, w) = call(&env.app, "GET", &format!("/api/workflows/{}", env.wf), None).await;
+        if unknown(&w) == 1 {
+            break;
+        }
+        assert!(std::time::Instant::now() < deadline, "the check never finished: {w}");
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert_eq!(*env.gh.label_reads.lock().unwrap() - reads_before, 1, "one check, however many reads");
+}
+
 /// Dry runs follow each answer to the questions (`answers`), with the labels that run more CI.
 #[tokio::test]
 async fn dry_runs_follow_each_choice() {

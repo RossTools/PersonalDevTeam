@@ -287,6 +287,13 @@ async fn a_stop_of_remote_ci_that_cant_be_delivered_is_sent_again_after_a_restar
     let t = wait_for(&env, &id, |t| t["attempt"]["pr"]["ci"]["state"] == "running").await;
     let url = t["attempt"]["pr"]["ci"]["url"].as_str().unwrap();
     let run: i64 = url.trim_end_matches("/log").rsplit('/').next().unwrap().parse().unwrap();
+    // The run reads running before it is sent to win-box: taking the link down first would fail its start, and leave no
+    // stop to send (a slow runner).
+    wait_until("the run sent to win-box", async || {
+        let n = env.owner.state.link.calls_to("/api/link/exec/run/start");
+        if n > 0 { Ok(()) } else { Err(n) }
+    })
+    .await;
 
     // win-box can't be reached: the run stops here, and its stop waits in the store.
     let store = &env.owner.state.store;

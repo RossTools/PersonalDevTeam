@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use tokio::sync::watch;
 use ts_rs::TS;
 
 /// Runs a call on GitHub off the async threads: the run's project's forge when it is on GitHub, else GitHub's account.
@@ -704,18 +705,40 @@ fn refusal(f: &dyn Forge, repo: &str, labels: &[String]) -> Result<Option<String
     }
 }
 
-/// Label steps' labels checked against their repository ([`label_issues`]), by repository and labels: when, and the
-/// refusal if any (none when GitHub couldn't be read).
-pub type LabelChecks = Arc<Mutex<HashMap<String, (Instant, Option<String>)>>>;
+/// Label steps' labels checked against their repository ([`label_issues`]), by repository and labels.
+pub type LabelChecks = Arc<Mutex<HashMap<String, LabelCheck>>>;
+
+/// One entry of [`LabelChecks`].
+#[derive(Default)]
+pub struct LabelCheck {
+    /// When it was last checked, and the refusal if any (none when GitHub couldn't be read).
+    checked: Option<(Instant, Option<String>)>,
+    /// The check under way, which says when it is done: one at a time, however often the page polls (PDT-1022).
+    running: Option<watch::Receiver<bool>>,
+}
 
 /// How long a check in [`LabelChecks`] stands: the workflow's page polls, and a label added on GitHub shows soon.
 const LABELS_CHECKED_FOR: Duration = Duration::from_secs(5 * 60);
+
+/// How long a check waits on GitHub (which can page through the repository's labels) before it counts as unanswered.
+const LABEL_CHECK_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// How long saving a workflow waits for its checks, so its answer has their warnings: a read waits on none.
+pub(crate) const LABELS_WAIT_ON_SAVE: Duration = Duration::from_secs(5);
 
 /// Warnings for the labels a workflow's label steps name that their repository doesn't have (PDT-970): those written in
 /// the step (`labels`, `allowed`, `fallback`; a template's params are written in), checked against the step's `repo`,
 /// else the workflow's project's on GitHub. Found when the workflow is saved, not when a pull request the user approved
 /// reaches the step. Nothing when GitHub can't be read.
-pub(crate) async fn label_issues(st: &AppState, project: Option<&str>, doc: &WorkflowDoc) -> Vec<Issue> {
+///
+/// GitHub is asked in the background (PDT-1022): this waits up to `wait` for a check it needs, and otherwise answers
+/// from the last one (none before the first).
+pub(crate) async fn label_issues(
+    st: &AppState,
+    project: Option<&str>,
+    doc: &WorkflowDoc,
+    wait: Option<Duration>,
+) -> Vec<Issue> {
     let mut out = vec![];
     for n in doc.nodes.iter().filter(|n| n.kind == PR_LABEL) {
         let Ok(c) = serde_json::from_value::<PrLabelConfig>(n.config.clone()) else { continue };
@@ -730,26 +753,7 @@ pub(crate) async fn label_issues(st: &AppState, project: Option<&str>, doc: &Wor
         }
         let repo = Some(c.repo.trim().to_string()).filter(|r| !templated(r));
         let Ok(of) = super::repo_of::repo_for(st, project, &repo).await else { continue };
-        let key = format!("{}\n{}", of.repo, labels.join("\n"));
-        let cached = st.label_checks.lock().unwrap_or_else(|e| e.into_inner()).get(&key).cloned();
-        let refused = match cached {
-            Some((at, refused)) if at.elapsed() < LABELS_CHECKED_FOR => refused,
-            _ => {
-                let r = of.repo.clone();
-                let refused = super::forge_call::forge_call(&of.forge, move |f| refusal(f, &r, &labels))
-                    .await
-                    .unwrap_or_else(|e| {
-                        tracing::debug!(error = %e, "could not check a label step's labels");
-                        None
-                    });
-                st.label_checks
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .insert(key, (Instant::now(), refused.clone()));
-                refused
-            }
-        };
-        if let Some(m) = refused {
+        if let Some(m) = label_refusal(&st.label_checks, of.forge, of.repo, labels, wait).await {
             let step = if n.title.trim().is_empty() { &n.id } else { &n.title };
             out.push(Issue {
                 severity: Severity::Warning,
@@ -760,6 +764,62 @@ pub(crate) async fn label_issues(st: &AppState, project: Option<&str>, doc: &Wor
         }
     }
     out
+}
+
+/// Why `repo` would refuse `labels`, from [`LabelChecks`]: a check is started when the last one is stale and none is
+/// under way, and waited on up to `wait`.
+async fn label_refusal(
+    checks: &LabelChecks,
+    forge: Arc<dyn Forge>,
+    repo: String,
+    labels: Vec<String>,
+    wait: Option<Duration>,
+) -> Option<String> {
+    let key = format!("{repo}\n{}", labels.join("\n"));
+    let lock = || checks.lock().unwrap_or_else(|e| e.into_inner());
+    let mut done = {
+        let mut all = lock();
+        let e = all.entry(key.clone()).or_default();
+        if let Some((at, refused)) = &e.checked
+            && at.elapsed() < LABELS_CHECKED_FOR
+        {
+            return refused.clone();
+        }
+        match &e.running {
+            // A check whose task is gone (it panicked) is never done: another starts.
+            Some(rx) if rx.has_changed().is_ok() => rx.clone(),
+            _ => {
+                let (tx, rx) = watch::channel(false);
+                e.running = Some(rx.clone());
+                let (checks, key) = (checks.clone(), key.clone());
+                tokio::spawn(async move {
+                    let call = super::forge_call::forge_call(&forge, move |f| refusal(f, &repo, &labels));
+                    let refused = match tokio::time::timeout(LABEL_CHECK_TIMEOUT, call).await {
+                        Ok(Ok(refused)) => refused,
+                        Ok(Err(e)) => {
+                            tracing::debug!(error = %e, "could not check a label step's labels");
+                            None
+                        }
+                        Err(_) => {
+                            tracing::debug!("checking a label step's labels timed out");
+                            None
+                        }
+                    };
+                    let mut all = checks.lock().unwrap_or_else(|e| e.into_inner());
+                    let e = all.entry(key).or_default();
+                    e.checked = Some((Instant::now(), refused));
+                    e.running = None;
+                    drop(all);
+                    let _ = tx.send(true);
+                });
+                rx
+            }
+        }
+    };
+    if let Some(wait) = wait {
+        let _ = tokio::time::timeout(wait, done.wait_for(|d| *d)).await;
+    }
+    lock().get(&key).and_then(|e| e.checked.as_ref()).and_then(|(_, refused)| refused.clone())
 }
 
 /// The `at` of a last visit that added (or kept) some of `already` (those on now), and those labels: still on, so CI
