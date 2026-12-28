@@ -391,6 +391,19 @@ fn approvals_and_reviewers_are_reviews() {
     assert!(url.ends_with("#note_700"));
     let note: Value = serde_json::from_str(t.sent().last().unwrap().body.as_deref().unwrap()).unwrap();
     assert!(note["body"].as_str().unwrap().contains("Changes requested"), "{note}");
+    // A note that fails after the approval landed says so, so the agent doesn't approve again (PDT-1029).
+    t.on("POST", &format!("{P}/merge_requests/12/approve"), Response::new(201, "{}")).on(
+        "POST",
+        &format!("{P}/merge_requests/12/notes"),
+        Response::new(502, "Bad Gateway"),
+    );
+    let e = g.review_change_request("team/app", 12, ReviewVerdict::Approve, "Looks good").unwrap_err();
+    assert!(matches!(&e, ForgeError::Failed(_)), "{e:?}");
+    assert!(e.to_string().contains("(already done: approved)"), "{e}");
+    // A failed approval changed nothing.
+    t.on("POST", &format!("{P}/merge_requests/12/approve"), Response::new(502, "Bad Gateway"));
+    let e = g.review_change_request("team/app", 12, ReviewVerdict::Approve, "Looks good").unwrap_err();
+    assert!(!e.to_string().contains("already done"), "{e}");
 }
 
 #[test]

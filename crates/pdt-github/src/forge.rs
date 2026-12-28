@@ -235,7 +235,7 @@ impl Forge for GithubApi {
             remove_labels(self, &path, remove, &mut done)?;
             self.get_pages(&format!("{path}?per_page=100"))
         };
-        let now = steps().map_err(|e| already(e.into(), &done))?;
+        let now = steps().map_err(|e| ForgeError::from(e).already_done(&done))?;
         Ok(now.iter().filter_map(|l| l["name"].as_str().map(String::from)).collect())
     }
     /// 422 for someone who can't review (not a collaborator, the author).
@@ -261,9 +261,9 @@ impl Forge for GithubApi {
                 }
                 Err(GhError::Status(422, m)) => {
                     let e = ForgeError::Refused(format!("GitHub refused the reviewers of #{number}: {m}"));
-                    return Err(already(e, &done));
+                    return Err(e.already_done(&done));
                 }
-                Err(e) => return Err(already(e.into(), &done)),
+                Err(e) => return Err(ForgeError::from(e).already_done(&done)),
             }
         }
         Ok(())
@@ -345,7 +345,7 @@ impl Forge for GithubApi {
             }
             Ok(())
         };
-        steps().map_err(|e| already(e.into(), &done))
+        steps().map_err(|e| ForgeError::from(e).already_done(&done))
     }
     /// GitHub finds a label by name in any case.
     fn repo_label(&self, repo: &str, name: &str) -> Result<Option<String>, ForgeError> {
@@ -504,10 +504,4 @@ fn remove_labels(gh: &GithubApi, path: &str, labels: &[String], done: &mut Vec<S
         }
     }
     Ok(())
-}
-
-/// `e`, saying what had already changed when a call fails after the first change (PDT-922, PDT-969): the caller then
-/// knows what not to do again.
-fn already(e: ForgeError, done: &[String]) -> ForgeError {
-    if done.is_empty() { e } else { e.map_message(|m| format!("{m} (already done: {})", done.join(", "))) }
 }
