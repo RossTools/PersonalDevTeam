@@ -141,6 +141,11 @@ pub trait DocumentProvider: Send + Sync {
     fn delete<'a>(&'a self, _reference: &'a str) -> BoxFut<'a, ProviderResult<()>> {
         unsupported(&format!("{} can't delete documents", self.label()))
     }
+    /// Deletes it for good, skipping the bin: for when the bin can't take it (the local provider's
+    /// `trash_unavailable`).
+    fn delete_permanently<'a>(&'a self, _reference: &'a str) -> BoxFut<'a, ProviderResult<()>> {
+        unsupported(&format!("{} can't delete documents permanently", self.label()))
+    }
     fn comments<'a>(&'a self, _reference: &'a str) -> BoxFut<'a, ProviderResult<Vec<DocumentComment>>> {
         unsupported(&format!("{} has no comments", self.label()))
     }

@@ -2,7 +2,7 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { SetupView } from '../api/gen/SetupView';
-import { forgeAccount, githubLogin, renderWithQuery, stubApi } from '../test-utils';
+import { forgeAccount, githubLogin, renderWithQuery, Reply, stubApi } from '../test-utils';
 import { agentsSummary, firstOpenStep, foundAgents, SetupPage, type SetupPageProps } from './SetupPage';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -226,6 +226,29 @@ describe('Get started', () => {
     expect(within(def).getByRole('button', { name: 'Use Claude Code' })).toBeDisabled();
     await userEvent.click(within(def).getByText('Agents on this machine'));
     expect(within(await step('Agents on this machine')).getByRole('button', { expanded: true })).toBeInTheDocument();
+  });
+
+  it('says an installed agent is turned off, not missing, and links to where it is turned on', async () => {
+    const p = props();
+    stub(view({ steps: { agents: 'done', github: 'done', project: 'done' } }), {
+      'GET /api/host/settings': { settings: { defaultAgent: 'claude', disabledAgents: ['claude'] }, projectsDir: '/u/work', programs: [] },
+    });
+    renderWithQuery(<SetupPage {...p} />);
+    const def = await step('Pick a default agent');
+    expect(await within(def).findByText(/Claude Code is installed but turned off\. Turn it on in/)).toBeInTheDocument();
+    expect(within(def).queryByText(/No agent is installed yet/)).toBeNull();
+    await userEvent.click(within(def).getByText('Settings › This host › Agents'));
+    expect(p.onHostSettings).toHaveBeenCalledWith('agents');
+  });
+
+  it('says it couldn’t check when the checks fail, rather than nothing', async () => {
+    stub(view({ steps: { agents: 'done', github: 'done', project: 'done' } }), {
+      'GET /api/host/checks': new Reply(500, { code: 'internal', message: 'boom' }),
+    });
+    renderWithQuery(<SetupPage {...props()} />);
+    const def = await step('Pick a default agent');
+    expect(await within(def).findByText(/PDT couldn’t check which agents are installed/)).toBeInTheDocument();
+    expect(within(def).queryByText(/No agent is installed yet|turned off/)).toBeNull();
   });
 
   it('counts an ACP agent found here: listed, in the summary, and offered as the default', async () => {

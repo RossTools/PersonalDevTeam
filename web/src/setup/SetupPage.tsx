@@ -148,7 +148,7 @@ export function SetupPage(props: SetupPageProps) {
         <AgentsStep {...step('agents')} checks={checks.data} loading={checks.isPending} onHostSettings={props.onHostSettings} />
         <GithubStep {...step('github')} onDone={() => next('github')} />
         <ProjectStep {...step('project')} {...props} />
-        <DefaultAgentStep {...step('defaultAgent')} v={v} checks={checks.data} onAgents={() => setOpen('agents')} />
+        <DefaultAgentStep {...step('defaultAgent')} v={v} checks={checks.data} checksFailed={checks.isError} onAgents={() => setOpen('agents')} onHostSettings={props.onHostSettings} />
         <PermissionsStep {...step('permissions')} />
       </div>
       <footer className="flex flex-wrap items-center justify-between gap-2 text-muted-foreground">
@@ -441,10 +441,18 @@ function ProjectStep({ onAddProject, onHostSettings, ...step }: StepProps & Setu
   );
 }
 
-function DefaultAgentStep({ v, checks, onAgents, ...step }: StepProps & { v: SetupView; checks: HostChecks | undefined; onAgents: () => void }) {
+function DefaultAgentStep({ v, checks, checksFailed, onAgents, onHostSettings, ...step }: StepProps & {
+  v: SetupView;
+  checks: HostChecks | undefined;
+  checksFailed: boolean;
+  onAgents: () => void;
+  onHostSettings: (section: string) => void;
+}) {
   const qc = useQueryClient();
   const off = useAgentsOff();
   const found = foundAgents(checks, off);
+  // Installed, but switched off in Settings › This host › Agents: not "not installed" (PDT-1026).
+  const turnedOff = foundAgents(checks).filter((a) => off.includes(a));
   // The preset one, unless it isn't installed and another is.
   const acp = useAcpAgents();
   // An ACP agent the user made the default stays it.
@@ -486,11 +494,21 @@ function DefaultAgentStep({ v, checks, onAgents, ...step }: StepProps & { v: Set
           Use {agentName(agent, acp)}
         </Button>
       </div>
-      {checks !== undefined && found.length === 0 && (
+      {checks === undefined && checksFailed && (
+        <p className="text-xs text-muted-foreground">
+          PDT couldn’t check which agents are installed. Check again under <Link onClick={onAgents}>Agents on this machine</Link>.
+        </p>
+      )}
+      {checks !== undefined && found.length === 0 && (turnedOff.length > 0 ? (
+        <p className="text-xs text-muted-foreground">
+          {new Intl.ListFormat('en-GB', { type: 'conjunction' }).format(turnedOff.map((a) => agentName(a, acp)))} {turnedOff.length > 1 ? 'are' : 'is'} installed
+          but turned off. Turn {turnedOff.length > 1 ? 'one' : 'it'} on in <Link onClick={() => onHostSettings('agents')}>Settings › This host › Agents</Link>.
+        </p>
+      ) : (
         <p className="text-xs text-muted-foreground">
           No agent is installed yet. Install one under <Link onClick={onAgents}>Agents on this machine</Link> first.
         </p>
-      )}
+      ))}
       {save.error && <Alert tone="error">{save.error.message}</Alert>}
     </Step>
   );

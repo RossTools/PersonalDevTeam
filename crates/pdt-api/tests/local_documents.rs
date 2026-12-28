@@ -385,7 +385,10 @@ async fn a_chart_over_whole_columns_reads_the_rows_in_use_and_no_more_than_it_dr
     let chart = r["charts"][0].as_str().unwrap().to_string();
     let (_, charts) = call(&env.app, "GET", &format!("/api/documents/{id}/charts"), None).await;
     assert_eq!(charts[0]["labels"].as_array().unwrap().len(), 100, "only the rows in use");
-    assert_eq!((&charts[0]["series"][0]["name"], &charts[0]["truncated"]), (&json!("Double"), &json!(false)));
+    assert_eq!(
+        (&charts[0]["series"][0]["name"], &charts[0]["cut"]),
+        (&json!("Double"), &json!({"rows": false, "series": false}))
+    );
 
     // The data grows past what a chart draws: it draws the first of it and says so.
     let (s, r) =
@@ -394,7 +397,10 @@ async fn a_chart_over_whole_columns_reads_the_rows_in_use_and_no_more_than_it_dr
     assert_eq!(s, StatusCode::OK, "{r}");
     let (_, charts) = call(&env.app, "GET", &format!("/api/documents/{id}/charts"), None).await;
     let values = charts[0]["series"][0]["values"].as_array().unwrap();
-    assert_eq!((values.len(), &values[4999], &charts[0]["truncated"]), (5000, &json!(10000.0), &json!(true)));
+    assert_eq!(
+        (values.len(), &values[4999], &charts[0]["cut"]),
+        (5000, &json!(10000.0), &json!({"rows": true, "series": false}))
+    );
 
     // A new or changed chart over more than that is refused.
     for e in [
@@ -558,7 +564,7 @@ async fn the_local_provider_finds_files_in_the_home_the_state_has() {
     assert_eq!((s, &d["title"]), (StatusCode::CREATED, &json!("Field notes")), "{d}");
 }
 
-/// The import search lists at most 200 files, says it stopped short past them, and marks the ones PDT has (PDT-946).
+/// The import search lists at most 200 files, says it capped the list (not that it stopped looking) past them, and marks the ones PDT has (PDT-946).
 #[tokio::test]
 async fn the_import_search_lists_a_capped_number_of_files() {
     let env = setup().await;
@@ -575,10 +581,11 @@ async fn the_import_search_lists_a_capped_number_of_files() {
             .await;
     assert_eq!(s, StatusCode::CREATED, "{d}");
     let (_, all) = call(&env.app, "GET", "/api/documents/providers/local/files?q=note", None).await;
-    assert_eq!((all["files"].as_array().unwrap().len(), &all["cutShort"]), (200, &json!(true)));
+    let counted = (all["files"].as_array().unwrap().len(), &all["capped"], &all["cutShort"]);
+    assert_eq!(counted, (200, &json!(true), &json!(false)), "it went through the whole folder");
     let (_, one) = call(&env.app, "GET", "/api/documents/providers/local/files?q=note+7", None).await;
     let files = one["files"].as_array().unwrap();
-    assert_eq!(one["cutShort"], false, "{one}");
+    assert_eq!((&one["cutShort"], &one["capped"]), (&json!(false), &json!(false)), "{one}");
     let seven = files.iter().find(|f| f["reference"] == json!(reference)).expect("Note 7");
     assert_eq!(seven["documentId"], d["id"], "{one}");
     assert!(files.iter().filter(|f| f["reference"] != json!(reference)).all(|f| f["documentId"].is_null()), "{one}");
@@ -613,4 +620,30 @@ async fn a_doc_past_two_megabytes_saves() {
     assert_eq!(s, StatusCode::OK, "{e}");
     let saved = std::fs::read_to_string(d["providerRef"].as_str().unwrap()).unwrap();
     assert!(saved.len() > 3 * 1024 * 1024, "{}", saved.len());
+}
+
+/// PDT-1025: where the trash can't take a file, Delete document is a 409 `trash_unavailable` that keeps the document,
+/// and `permanent` then deletes the file for good.
+#[tokio::test]
+async fn a_delete_where_there_is_no_trash_is_a_conflict_and_permanent_deletes_for_good() {
+    let env = setup().await;
+    env.state.local.set_trash(std::sync::Arc::new(|_: &[std::path::PathBuf]| Err(std::io::Error::other("no trash"))));
+    let d = create(&env, json!({"title": "Scratch", "kind": "doc", "markdown": "Hi.", "by": "user"})).await;
+    let id = d["id"].as_str().unwrap();
+    let (_, d) = call(&env.app, "GET", &format!("/api/documents/{id}"), None).await;
+    let path = std::path::PathBuf::from(d["providerRef"].as_str().unwrap());
+    assert!(path.is_file(), "{d}");
+
+    let (s, e) = call(&env.app, "DELETE", &format!("/api/documents/{id}?file=true"), None).await;
+    assert_eq!((s, &e["code"]), (StatusCode::CONFLICT, &json!("trash_unavailable")), "{e}");
+    assert!(path.is_file(), "the file stays");
+    let (s, _) = call(&env.app, "GET", &format!("/api/documents/{id}"), None).await;
+    assert_eq!(s, StatusCode::OK, "and PDT keeps the document");
+
+    let (s, _) = call(&env.app, "DELETE", &format!("/api/documents/{id}?file=true&permanent=true"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT);
+    assert!(!path.exists());
+    let (s, _) = call(&env.app, "GET", &format!("/api/documents/{id}"), None).await;
+    assert_eq!(s, StatusCode::NOT_FOUND);
+    drop(env);
 }

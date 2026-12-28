@@ -80,7 +80,7 @@ describe('invalidation', () => {
     let searched = 0;
     const search = new QueryObserver(qc, {
       queryKey: documentKeys.providerFiles('drive', 'plan'),
-      queryFn: () => { searched += 1; return { files: [], cutShort: false }; },
+      queryFn: () => { searched += 1; return { files: [], cutShort: false, capped: false }; },
       staleTime: 30_000,
     });
     const unsub = search.subscribe(() => {});
@@ -95,9 +95,9 @@ describe('invalidation', () => {
   it('an import shows the found file in PDT and on the ticket at once (PDT-949)', () => {
     const file = (reference: string) => ({ reference, title: reference, kind: 'doc' as const, url: null, modified: null, documentId: null, ticketIds: ['t0'] });
     const qc = new QueryClient();
-    qc.setQueryData(documentKeys.providerFiles('drive', ''), { files: [file('a'), file('b')], cutShort: false });
-    qc.setQueryData(documentKeys.providerFiles('drive', 'pl'), { files: [file('a')], cutShort: false });
-    qc.setQueryData(documentKeys.providerFiles('local', ''), { files: [file('a')], cutShort: false });
+    qc.setQueryData(documentKeys.providerFiles('drive', ''), { files: [file('a'), file('b')], cutShort: false, capped: false });
+    qc.setQueryData(documentKeys.providerFiles('drive', 'pl'), { files: [file('a')], cutShort: false, capped: false });
+    qc.setQueryData(documentKeys.providerFiles('local', ''), { files: [file('a')], cutShort: false, capped: false });
     markImported(qc, 'drive', 'a', 'd1', 't1');
     const found = (provider: string, q: string) =>
       qc.getQueryData<FoundFiles>(documentKeys.providerFiles(provider, q))!.files.map((f) => [f.reference, f.documentId, f.ticketIds]);

@@ -119,18 +119,101 @@ pub(crate) async fn start(
 
 /// Stops the local CI run `id` on `i` (one it doesn't run has stopped); its reports are ignored from now. A stop that
 /// can't reach the instance is sent again in the background until it answers (PDT-960): the run is recorded stopped
-/// here, so the command running on there would go on beside the next run.
+/// here, so the command running on there would go on beside the next run. It is kept in the store until then, so a
+/// restart here sends it again ([`resume_stops`], PDT-1028).
 pub(crate) async fn stop(st: &AppState, i: &RemoteInstance, id: i64) {
     st.exec.ci.map().remove(&run_id(id));
     if send_stop(st, i, id, true).await {
         return;
     }
+    let pending = PendingStop { link_id: i.link_id.clone(), id, until: now_ms() + as_ms(stop_retry_gaps().sum()) };
+    if let Err(e) = st.store.put_host_value(&pending.key(), &serde_json::json!(pending)).await {
+        tracing::warn!(run = id, error = %e, "could not keep a remote CI run's stop for after a restart");
+    }
+    retry_stop(st, i, pending, stop_retry_gaps().collect());
+}
+
+/// A remote CI run's stop its instance hasn't had yet, kept as a host value until it has or [`PendingStop::until`].
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct PendingStop {
+    link_id: String,
+    id: i64,
+    /// When to give up sending it (ms).
+    until: i64,
+}
+
+const PENDING_PREFIX: &str = "exec.ci_stop.";
+
+impl PendingStop {
+    fn key(&self) -> String {
+        format!("{PENDING_PREFIX}{}.{}", self.link_id, self.id)
+    }
+}
+
+fn as_ms(d: Duration) -> i64 {
+    i64::try_from(d.as_millis()).unwrap_or(i64::MAX)
+}
+
+/// Sends `pending` to `i` in the background after each of `gaps` until it is delivered, then forgets it.
+fn retry_stop(st: &AppState, i: &RemoteInstance, pending: PendingStop, gaps: Vec<Duration>) {
     let (st, i) = (st.clone(), i.clone());
     tokio::spawn(async move {
-        if !until_delivered(|| send_stop(&st, &i, id, false), stop_retry_gaps()).await {
+        let id = pending.id;
+        if !until_delivered(|| send_stop(&st, &i, id, false), gaps).await {
             tracing::warn!(run = id, instance = %i.name, "gave up stopping a remote CI run: its instance never answered");
         }
+        if let Err(e) = st.store.delete_host_value(&pending.key()).await {
+            tracing::warn!(run = id, error = %e, "could not forget a remote CI run's stop");
+        }
     });
+}
+
+/// At startup: sends again the stops of remote CI runs the last run of pdtd couldn't deliver, until they are or their
+/// time is up. Those of instances that are gone, or past their time, are forgotten.
+pub(super) async fn resume_stops(st: &AppState) {
+    let keys = match st.store.host_keys_with_prefix(PENDING_PREFIX).await {
+        Ok(k) => k,
+        Err(e) => return tracing::warn!(error = %e, "could not read the remote CI runs' stops to send"),
+    };
+    let now = now_ms();
+    for key in keys {
+        let pending = match st.store.get_host_value(&key).await {
+            Ok(v) => v.and_then(|v| serde_json::from_value::<PendingStop>(v).ok()),
+            Err(e) => {
+                tracing::warn!(error = %e, "could not read a remote CI run's stop to send");
+                continue;
+            }
+        };
+        let instance = match &pending {
+            Some(p) if p.until > now => st.store.get_remote_instance(&p.link_id).await.ok().flatten(),
+            _ => None,
+        };
+        match (pending, instance) {
+            (Some(p), Some(i)) => {
+                let left = Duration::from_millis(u64::try_from(p.until - now).unwrap_or(0));
+                retry_stop(st, &i, p, resumed_gaps(left));
+            }
+            _ => {
+                if let Err(e) = st.store.delete_host_value(&key).await {
+                    tracing::warn!(error = %e, "could not forget a remote CI run's stop");
+                }
+            }
+        }
+    }
+}
+
+/// How long to wait before each try of a stop sent again after a restart, `left` before it is given up: at once, then
+/// as [`stop_retry_gaps`], to at most `left` in all.
+fn resumed_gaps(left: Duration) -> Vec<Duration> {
+    let mut total = Duration::ZERO;
+    std::iter::once(Duration::ZERO)
+        .chain(stop_retry_gaps())
+        .take_while(|g| {
+            total += *g;
+            total <= left
+        })
+        .collect()
 }
 
 /// How long to wait before each new try of an undelivered stop: soon at first, then every 5 minutes for about as long
@@ -272,6 +355,16 @@ mod tests {
         assert!(!until_delivered(send, [Duration::from_millis(1); 2]).await, "never delivered");
         let total: Duration = stop_retry_gaps().sum();
         assert!(total >= Duration::from_secs(2 * 60 * 60), "{total:?}");
+    }
+
+    /// PDT-1028: after a restart a kept stop is sent at once, then on the usual schedule, only for the time it had left.
+    #[test]
+    fn a_resumed_stop_is_sent_at_once_and_only_for_the_time_left() {
+        let gaps = resumed_gaps(Duration::from_secs(100));
+        assert_eq!(gaps, [0, 10, 30, 60].map(Duration::from_secs));
+        assert_eq!(resumed_gaps(Duration::ZERO), [Duration::ZERO]);
+        let all = resumed_gaps(Duration::from_secs(3 * 60 * 60));
+        assert_eq!(all.len(), stop_retry_gaps().count() + 1);
     }
 
     #[test]

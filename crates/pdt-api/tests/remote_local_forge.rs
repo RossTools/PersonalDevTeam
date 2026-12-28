@@ -273,3 +273,55 @@ async fn a_stalled_remote_while_a_refused_push_catches_up_holds_up_only_its_own_
     assert_eq!(ticket(&env, &id).await["attempt"]["state"], "active");
     stalled.abort();
 }
+
+/// PDT-1028: a Stop of CI on win-box that can't reach it is kept in the store, and sent again after a restart here
+/// until win-box has it; one whose instance is gone, or whose time is up, is forgotten.
+#[tokio::test]
+async fn a_stop_of_remote_ci_that_cant_be_delivered_is_sent_again_after_a_restart() {
+    let hang =
+        format!("forge = \"local\"\n\n[ci]\ncommand = '\"{}\" sleep 600000'\n", env!("CARGO_BIN_EXE_fake-command"));
+    let env = setup_with(&hang).await;
+    let (id, _, worktree) = start(&env, "Long CI").await;
+    commit(&worktree, "work.txt");
+    pdt_api::refresh_prs(&env.owner.state).await;
+    let t = wait_for(&env, &id, |t| t["attempt"]["pr"]["ci"]["state"] == "running").await;
+    let url = t["attempt"]["pr"]["ci"]["url"].as_str().unwrap();
+    let run: i64 = url.trim_end_matches("/log").rsplit('/').next().unwrap().parse().unwrap();
+
+    // win-box can't be reached: the run stops here, and its stop waits in the store.
+    let store = &env.owner.state.store;
+    let pending = async || store.host_keys_with_prefix("exec.ci_stop.").await.unwrap();
+    env.owner.state.link.set_offline(true);
+    let (s, r) = call(&env.owner.app, "POST", &format!("/api/local-ci/runs/{run}/stop"), None).await;
+    assert_eq!(s, StatusCode::NO_CONTENT, "{r}");
+    // (The change request isn't read again while win-box can't be reached: its CI state is checked once it's back.)
+    let keys = wait_until("the stop kept", async || {
+        let keys = pending().await;
+        if keys.is_empty() { Err(keys) } else { Ok(keys) }
+    })
+    .await;
+    assert_eq!(keys.len(), 1, "{keys:?}");
+
+    // Beside it, what a previous run left that can't be sent: an instance that's gone, a stop whose time is up.
+    let now = pdt_core::now_ms();
+    let link = env.owner.state.store.list_remote_instances(None).await.unwrap()[0].link_id.clone();
+    for (key, value) in [
+        ("exec.ci_stop.gone.1", json!({"linkId": "gone", "id": 1, "until": now + 60_000})),
+        ("exec.ci_stop.late.2", json!({"linkId": link, "id": 2, "until": now - 1})),
+    ] {
+        store.put_host_value(key, &value).await.unwrap();
+    }
+
+    // After a restart, with win-box back, the stop is sent at once and forgotten once it answers.
+    env.owner.state.link.set_offline(false);
+    let stops = env.owner.state.link.calls_to("/api/link/exec/run/stop");
+    pdt_api::exec::resume_pollers(&env.owner.state).await;
+    wait_until("the stop delivered", async || {
+        let keys = pending().await;
+        if keys.is_empty() { Ok(()) } else { Err(keys) }
+    })
+    .await;
+    assert!(env.owner.state.link.calls_to("/api/link/exec/run/stop") > stops, "sent");
+    pdt_api::refresh_prs(&env.owner.state).await;
+    wait_for(&env, &id, |t| t["attempt"]["pr"]["ci"]["state"] == "failed").await;
+}
