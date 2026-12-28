@@ -303,6 +303,7 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   has `--no-ext-diff --no-textconv`, clone, fetch and push set `GIT_SSH_COMMAND` (which outranks `core.sshCommand`)
   to the user's own command, never the repository's `core.sshCommand` (`ssh::core_ssh_command` reads only the global
   and system scopes, with their includes), and `git worktree add` runs the hooks and filters on purpose (a Start).
+  `merge-tree` has `merge.renormalize=false`: it writes no working tree, so no filter has a reason to run.
   Fetch, push, `merge`, `merge-tree` and the writes that run hooks or sign (`commit`, `commit-tree`, `update-ref`,
   `branch`, `add`, `rm`, `checkout`, `reset`; pdt-git `repo_commands::GUARDED`) leave out the commands the repository's
   own config names (credential helpers, `core.askPass`, `core.gitProxy`, a remote's `uploadpack` / `receivepack`, merge
@@ -311,9 +312,11 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `gpg.ssh.defaultKeyCommand`) and its own hooks (`.git/hooks`, or a `core.hooksPath` its own config sets; listed as
   `hook:<name>`, valued as the folder the config names joined with the name and the hash of the file's contents, not its
   absolute path, so one approval covers a relative `core.hooksPath` in every worktree and a changed script asks again;
-  all turned off while any waits) until the user approves them (pdt-git `repo_commands`); a new git
+  all turned off while any waits), and the receive hooks of a remote on this machine (a path or `file://` push URL;
+  git clears PDT's `-c` settings before it starts `receive-pack` there; listed as `receive-hook:<remote>:<name>`, a
+  push to it runs `git -c core.hooksPath=… receive-pack` with none of them while any waits) until the user approves them (pdt-git `repo_commands`); a new git
   command PDT runs that can run one goes in `GUARDED`: pdt-api's `command_trust::sync_git_settings` hands pdt-git the approved ones (as
-  run-configuration commands are approved) when a project is added, on an approval and every five minutes, so a
+  run-configuration commands are approved; a git setting's fingerprint covers its key and value) when a project is added, on an approval and every five minutes, so a
   setting changed since is left out until then. PDT's git never goes into a submodule, whose own config and hooks
   (`.git/modules/<name>/`) none of this covers: every git has `submodule.recurse=false`,
   `fetch.recurseSubmodules=false` and `push.recurseSubmodules=no`, and fetch and push add `--recurse-submodules=no`,

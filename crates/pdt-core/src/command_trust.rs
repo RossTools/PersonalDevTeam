@@ -63,9 +63,13 @@ pub fn of_regenerate(run: &str, paths: &[String]) -> ConfigCommand {
 }
 
 /// A setting in the repository's own git config that names a command PDT's fetches, pushes or merges would run
-/// (`credential.helper`, a merge driver; PDT-935).
+/// (`credential.helper`, a merge driver; PDT-935). The key is part of its fingerprint (PDT-991): a value approved for one
+/// setting is a new command under another, or as a run configuration's command.
 pub fn of_git_setting(key: &str, value: &str) -> ConfigCommand {
-    command(format!("git setting {key}"), None, value, &BTreeMap::new())
+    let mut c = command(format!("git setting {key}"), None, value, &BTreeMap::new());
+    let canonical = serde_json::to_vec(&("git setting", key, value)).unwrap_or_default();
+    c.fingerprint = Sha256::digest(&canonical).iter().map(|b| format!("{b:02x}")).collect();
+    c
 }
 
 /// Every command `config` names, one per fingerprint (with all that use it), in the order they appear.
@@ -147,6 +151,15 @@ mod tests {
         let mut joined = def("a", "a b");
         joined.setup = Some(String::new());
         assert_ne!(of_run(&split, false).fingerprint, of_run(&joined, false).fingerprint);
+    }
+
+    #[test]
+    fn a_git_settings_key_is_part_of_it() {
+        let helper = of_git_setting("credential.helper", "!x").fingerprint;
+        assert_eq!(helper, of_git_setting("credential.helper", "!x").fingerprint);
+        assert_ne!(helper, of_git_setting("core.askpass", "!x").fingerprint);
+        assert_ne!(helper, of_git_setting("credential.helper", "!y").fingerprint);
+        assert_ne!(helper, of_ci("!x").fingerprint);
     }
 
     #[test]

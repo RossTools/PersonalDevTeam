@@ -59,9 +59,10 @@ cloned, a branch, an agent working in a ticket's folder. So PDT runs a command o
   change comes from.
 - **The repository's own git settings** can name commands too: a credential helper, a merge driver, a proxy, an
   upload pack, an allowed `ext` protocol (an `ext::` remote URL runs a command), an alternate refs command or a signing
-  program in its `.git/config`, and its own hooks (in `.git/hooks`, or a hooks folder its config names). PDT leaves
+  program in its `.git/config`, and its own hooks (in `.git/hooks`, or a hooks folder its config names). A remote that is a repository on your
+  machine or a share (a path or a `file://` URL) counts too: its receive hooks run when PDT pushes to it. PDT leaves
   them out when it fetches, pushes, merges or commits until you approve them; they show up in the Inbox and under
-  **Commands** as a git setting (a hook as `hook:pre-push`, say). Until you approve every hook, none of the
+  **Commands** as a git setting (a hook as `hook:pre-push`, a remote's as `receive-hook:origin:post-receive`). Until you approve every hook, none of the
   repository's hooks run on PDT's own git commands. An approved hook runs in every worktree as long as its script
   stays the same; when the script changes, it waits for your approval again. Your own git settings (your global config, your own hooks folder)
   always apply.

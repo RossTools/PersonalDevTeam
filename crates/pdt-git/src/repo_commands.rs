@@ -3,7 +3,8 @@
 //! `protocol.ext.allow` / `protocol.allow` (PDT-943), which let an `ext::` remote URL (or an `insteadOf` rewrite to
 //! one) run its command, and (PDT-939) `core.alternateRefsCommand`, the signing programs (`gpg.program`,
 //! `gpg.<format>.program`, `gpg.ssh.defaultKeyCommand`) and the repository's own hooks (in `.git/hooks`, or a
-//! `core.hooksPath` its own config sets), listed as `hook:<name>`. Set in a
+//! `core.hooksPath` its own config sets), listed as `hook:<name>`, and (PDT-991) the receive hooks of a remote on this machine, listed as
+//! `receive-hook:<remote>:<name>`. Set in a
 //! repository folder from an archive (or by an agent working in it), they would run the moment PDT fetches or previews
 //! a merge in the background. PDT leaves those in the repository's own config (`.git/config`, a file it includes,
 //! `config.worktree`) out of its fetches, pushes, merges, commits and other writes until the user approves them
@@ -57,11 +58,29 @@ const HOOKS: [&str; 12] = [
     "pre-auto-gc",
 ];
 
+/// The hooks `git receive-pack` runs on the other side of a push (`pre-auto-gc` through its `gc --auto`).
+const RECEIVE_HOOKS: [&str; 8] = [
+    "pre-receive",
+    "update",
+    "proc-receive",
+    "reference-transaction",
+    "push-to-checkout",
+    "post-receive",
+    "post-update",
+    "pre-auto-gc",
+];
+
 /// How a hook of the repository's own is listed: `hook:pre-push`, with the hook file as the repository's config names
 /// it and a hash of its contents as its value (`.husky/_/pre-push sha256:…`). Not its absolute path (PDT-998): a
 /// relative `core.hooksPath` is a folder in each worktree, and the same script approved in one runs in all of them,
 /// while a changed script is a new one that waits for approval again.
 const HOOK_KEY: &str = "hook:";
+
+/// How a receive hook of a remote on a local path or `file://` URL is listed (PDT-991): `receive-hook:<remote>:<name>`,
+/// valued as the remote's URL, the hook as its config names its folder and the hash of its contents
+/// (`../shared.git: hooks/post-receive sha256:…`). Git clears PDT's `-c` settings before it starts `receive-pack` in
+/// the other repository, so its hooks would run on a background push unasked.
+const RECEIVE_HOOK_KEY: &str = "receive-hook:";
 
 /// Where git looks for hooks when the repository's config names no `core.hooksPath`, as a hook's value shows it.
 const DEFAULT_HOOKS: &str = ".git/hooks";
@@ -159,6 +178,7 @@ fn read(dir: &Path, fresh: bool) -> Read {
     if let Some(hooks_dir) = hooks_dir.filter(|_| hooks_are_own(&listing)) {
         found.extend(hooks(&hooks_dir, &hooks_path(&listing)));
     }
+    found.extend(receive_hooks(dir, &listing));
     let r = Arc::new((common, found));
     let mut seen = SEEN.lock().unwrap();
     let seen = seen.get_or_insert_default();
@@ -191,7 +211,12 @@ fn hooks_path(listing: &str) -> String {
 /// The hooks in `dir` PDT's commands may run, as the repository's own entries: `hook:<name>`, valued as `shown` (the
 /// folder as the config names it) joined with the name, and the hash of the file's contents.
 fn hooks(dir: &Path, shown: &str) -> Vec<Entry> {
-    HOOKS
+    hooks_in(dir, &HOOKS, shown)
+}
+
+/// The hooks of `names` in `dir`, as [`hooks`] lists them.
+fn hooks_in(dir: &Path, names: &[&str], shown: &str) -> Vec<Entry> {
+    names
         .iter()
         .filter_map(|name| {
             let file = dir.join(name);
@@ -204,6 +229,69 @@ fn hooks(dir: &Path, shown: &str) -> Vec<Entry> {
             Some(("local".to_string(), format!("{HOOK_KEY}{name}"), value))
         })
         .collect()
+}
+
+/// The receive hooks of each remote whose push URL is a repository on this machine, as the repository's own entries
+/// (it names the remote). Those a hooks folder from the user's own settings holds aren't listed: they are the user's.
+fn receive_hooks(dir: &Path, listing: &str) -> Vec<Entry> {
+    let mut remotes: Vec<&str> = vec![];
+    for (_, key, _) in parse(listing) {
+        let name =
+            key.strip_prefix("remote.").and_then(|r| r.strip_suffix(".url").or_else(|| r.strip_suffix(".pushurl")));
+        if let Some(name) = name.filter(|n| !n.is_empty() && !n.starts_with('-') && !remotes.contains(n)) {
+            remotes.push(name);
+        }
+    }
+    let mut out = vec![];
+    for remote in remotes {
+        let urls = crate::run(dir, &["remote", "get-url", "--push", "--all", remote]).unwrap_or_default();
+        for url in urls.lines().filter(|u| !u.is_empty()) {
+            let Some(path) = local_path(url) else { continue };
+            let target = dir.join(path);
+            if !target.is_dir() {
+                continue;
+            }
+            let Ok(hooks_dir) = crate::run(&target, &["rev-parse", "--path-format=absolute", "--git-path", "hooks"])
+            else {
+                continue;
+            };
+            let theirs = crate::run(&target, &["config", "--list", "--show-scope", "--includes", "-z"]);
+            let theirs = theirs.unwrap_or_default();
+            if !hooks_are_own(&theirs) {
+                continue;
+            }
+            let set = parse(&theirs).filter(|(_, key, _)| key.eq_ignore_ascii_case("core.hookspath")).last();
+            let shown = set.map(|(_, _, v)| v.trim_end_matches(['/', '\\'])).filter(|v| !v.is_empty());
+            let shown = format!("{url}: {}", shown.unwrap_or("hooks"));
+            for (_, name, value) in hooks_in(Path::new(&hooks_dir), &RECEIVE_HOOKS, &shown) {
+                let key = format!("{RECEIVE_HOOK_KEY}{remote}:{}", name.strip_prefix(HOOK_KEY).unwrap_or(&name));
+                if !out.iter().any(|(_, k, _): &Entry| *k == key) {
+                    out.push(("local".to_string(), key, value));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The folder a remote URL names when it is a repository on this machine (a path, or a `file://` URL), as git tells
+/// one from a URL, an `scp`-like `host:path` and a transport helper's `<transport>::<address>`.
+fn local_path(url: &str) -> Option<PathBuf> {
+    if let Some(rest) = url.strip_prefix("file://") {
+        // `file:///C:/repo` on Windows.
+        let b = rest.as_bytes();
+        let rest =
+            if b.len() > 2 && b[0] == b'/' && b[1].is_ascii_alphabetic() && b[2] == b':' { &rest[1..] } else { rest };
+        return Some(PathBuf::from(rest));
+    }
+    if url.contains("://") || url.contains("::") {
+        return None;
+    }
+    let drive = url.len() > 1 && url.as_bytes()[0].is_ascii_alphabetic() && url.as_bytes()[1] == b':';
+    match url.find(':') {
+        Some(colon) if !drive && !url[..colon].contains('/') => None,
+        _ => Some(PathBuf::from(url)),
+    }
 }
 
 /// A hook's value: where it is, as the config names its folder, and the hash of what it runs.
@@ -240,6 +328,8 @@ enum Kind {
     Signing,
     /// A hook file (`hook:<name>`).
     Hook,
+    /// A hook of a local remote's that a push to it runs (`receive-hook:<remote>:<name>`).
+    ReceiveHook,
     /// `core.hooksPath`: not a command itself, kept from the user's own scopes to put their hooks folder back.
     HooksPath,
 }
@@ -247,6 +337,9 @@ enum Kind {
 fn kind(key: &str) -> Option<Kind> {
     if key.starts_with(HOOK_KEY) {
         return Some(Kind::Hook);
+    }
+    if key.starts_with(RECEIVE_HOOK_KEY) {
+        return Some(Kind::ReceiveHook);
     }
     let (section, rest) = key.split_once('.')?;
     let var = rest.rsplit('.').next()?;
@@ -364,6 +457,16 @@ fn overrides(entries: &[Entry], allowed: &[RepoCommand], sub: &str, remote: Opti
         let key = format!("remote.{remote}.{var}");
         if entries.iter().find(|(_, k, _)| *k == key).is_some_and(left_out) {
             o.option = Some(option.to_string());
+        }
+    }
+    // A push to a local remote whose hooks wait runs git's own receive pack with none of them (or the user's own
+    // folder): in place of an approved `receivepack` too, which can't be told to leave them out.
+    if let (Some(remote), "push") = (remote, sub) {
+        let prefix = format!("{RECEIVE_HOOK_KEY}{remote}:");
+        if entries.iter().any(|e| e.1.starts_with(&prefix) && left_out(e)) {
+            let theirs = of(Kind::HooksPath).next_back().map_or(NO_HOOKS, |(_, _, v)| v.as_str());
+            let quoted = theirs.replace('\'', "'\\''");
+            o.option = Some(format!("--receive-pack=git -c 'core.hooksPath={quoted}' receive-pack"));
         }
     }
     o
@@ -585,6 +688,45 @@ mod tests {
         assert!(marker.exists(), "the approved driver runs");
     }
 
+    /// `merge.renormalize` doesn't make the merge preview run the repository's filters (`merge-tree` writes no
+    /// working tree).
+    #[test]
+    fn the_merge_preview_never_renormalizes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+        std::fs::write(repo.join("f"), "base\n").unwrap();
+        git(&repo, &["add", "f"]);
+        git(&repo, &["commit", "-qm", "base"]);
+        git(&repo, &["branch", "topic"]);
+        std::fs::write(repo.join("f"), "main\n").unwrap();
+        git(&repo, &["commit", "-qam", "main"]);
+        git(&repo, &["checkout", "-q", "topic"]);
+        std::fs::write(repo.join("f"), "topic\n").unwrap();
+        git(&repo, &["commit", "-qam", "topic"]);
+        git(&repo, &["checkout", "-q", "main"]);
+        let marker = tmp.path().join("ran");
+        git(&repo, &["config", "merge.renormalize", "true"]);
+        git(&repo, &["config", "filter.x.clean", &planted(&marker, "cat")]);
+        git(&repo, &["config", "filter.x.smudge", &planted(&marker, "cat")]);
+        std::fs::write(repo.join(".git/info/attributes"), "* filter=x\n").unwrap();
+
+        let preview = crate::merge_preview(&repo, "topic", "main").unwrap();
+        assert_eq!(preview.conflicts, ["f"]);
+        assert!(!marker.exists(), "the repository's filters didn't run");
+    }
+
+    #[test]
+    fn a_remote_on_this_machine_is_told_from_a_url() {
+        for url in ["../shared.git", "/srv/git/r.git", "file:///srv/git/r.git", "C:\\git\\r.git", "./a:b"] {
+            assert!(local_path(url).is_some(), "{url}");
+        }
+        assert_eq!(local_path("file:///C:/git/r.git"), Some(PathBuf::from("C:/git/r.git")));
+        for url in ["git@github.com:o/r.git", "https://github.com/o/r", "ssh://h/r", "ext::sh -c x", "host:r"] {
+            assert!(local_path(url).is_none(), "{url}");
+        }
+    }
+
     #[test]
     fn a_planted_upload_pack_runs_only_once_approved() {
         let tmp = tempfile::tempdir().unwrap();
@@ -719,6 +861,42 @@ mod tests {
         allow_repo_commands(&repo, repo_commands(&repo));
         crate::push(&repo, "origin", &["main:refs/heads/pushed-again"], crate::REMOTE_TIMEOUT).unwrap();
         assert!(marker.exists(), "the approved hooks run");
+    }
+
+    /// A push to a bare repository on this machine (a relative path, as a remote URL or a `pushInsteadOf` rewrite)
+    /// doesn't run its receive hooks until approved, and a changed hook asks again.
+    #[cfg(unix)]
+    #[test]
+    fn a_local_remotes_receive_hooks_run_only_once_approved() {
+        let tmp = tempfile::tempdir().unwrap();
+        let shared = tmp.path().join("shared.git");
+        git(tmp.path(), &["init", "-q", "--bare", "-b", "main", shared.to_str().unwrap()]);
+        let marker = tmp.path().join("ran");
+        let script = planted(&marker, "exit 0");
+        for name in ["pre-receive", "post-receive"] {
+            hook(&shared.join("hooks"), name, &script);
+        }
+        let repo = repo_with_commit(tmp.path(), "repo");
+        git(&repo, &["remote", "add", "origin", "elsewhere:r.git"]);
+        git(&repo, &["config", "url.../shared.git.pushInsteadOf", "elsewhere:r.git"]);
+        let listed = repo_commands(&repo);
+        let keys: Vec<&str> = listed.iter().map(|c| c.key.as_str()).collect();
+        assert_eq!(keys, ["receive-hook:origin:pre-receive", "receive-hook:origin:post-receive"]);
+        assert!(listed[0].value.starts_with("../shared.git: hooks/pre-receive sha256:"), "{}", listed[0].value);
+
+        let pushed = crate::push(&repo, "origin", &["main:refs/heads/main"], crate::REMOTE_TIMEOUT).unwrap();
+        assert_eq!(pushed, crate::PushOutcome::Pushed);
+        assert!(!marker.exists(), "the remote's hooks didn't run");
+
+        allow_repo_commands(&repo, listed.clone());
+        crate::push(&repo, "origin", &["main:refs/heads/again"], crate::REMOTE_TIMEOUT).unwrap();
+        assert!(marker.exists(), "the approved hooks run");
+        std::fs::remove_file(&marker).unwrap();
+
+        hook(&shared.join("hooks"), "post-receive", &format!("{script}; echo changed"));
+        assert_ne!(repo_commands(&repo), listed);
+        crate::push(&repo, "origin", &["main:refs/heads/once-more"], crate::REMOTE_TIMEOUT).unwrap();
+        assert!(!marker.exists(), "the changed hook waits for approval, and the others with it");
     }
 
     /// A hook approved in the main checkout runs in its worktrees, where a relative `core.hooksPath` (husky's
