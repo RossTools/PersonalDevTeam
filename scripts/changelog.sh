@@ -28,6 +28,7 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 if [ "${1:-}" = "-C" ]; then root="$2"; shift 2; fi
 
 KINDS="breaking added changed fixed internal"
+LONG_SENTENCE=45
 unreleased="$root/.changes/unreleased"
 
 die() { printf 'changelog: %s\n' "$*" >&2; exit 1; }
@@ -58,7 +59,7 @@ body_of() {
 
 # Prints a problem with one fragment, or nothing when it is fine.
 problem_with() {
-  local f="$1" name kind
+  local f="$1" name kind body key
   name="$(basename "$f")"
   [ -f "$f" ] || { echo "$f: no such file"; return; }
   case "$name" in
@@ -76,7 +77,34 @@ problem_with() {
     *" $kind "*) ;;
     *) echo "$f: kind '$kind' is not one of: $KINDS"; return ;;
   esac
-  [ -n "$(body_of "$f")" ] || echo "$f: it has no text after its front matter"
+  body="$(body_of "$f")"
+  [ -n "$body" ] || { echo "$f: it has no text after its front matter"; return; }
+  [ "$kind" != internal ] || return 0
+  # Users don't see tickets or crates. A key in backticks is an example (`fix/ABC-123-login`); advisories keep theirs.
+  key="$(printf '%s\n' "$body" | sed 's/`[^`]*`//g' | grep -oE '(^|[^A-Za-z0-9])[A-Z][A-Z0-9]+-[0-9]+' \
+    | sed 's/^[^A-Z]//' | grep -vE '^(RUSTSEC|CVE|GHSA|UTF|SHA|ISO)-' | head -n 1 || true)"
+  if [ -n "$key" ]; then echo "$f: the text names ticket $key; say what changed for the user instead"; return; fi
+  if printf '%s' "$body" | grep -q 'crates/'; then
+    echo "$f: the text names a code path (crates/...); say what changed for the user instead"; return
+  fi
+}
+
+# Warns about sentences in a non-internal fragment too long to read in the notes.
+long_sentences() {
+  local f="$1"
+  [ "$(kind_of "$f")" != internal ] || return 0
+  # A span in backticks counts as one word.
+  body_of "$f" | sed 's/`[^`]*`/code/g' | awk -v f="$f" -v max="$LONG_SENTENCE" '
+    { text = text " " $0 }
+    END {
+      gsub(/[.!?:;]([[:space:]]|$)/, "&\n", text); gsub(/(^|[[:space:]])- /, "\n", text)
+      n = split(text, parts, "\n")
+      for (i = 1; i <= n; i++) {
+        words = split(parts[i], w, /[[:space:]]+/); count = 0
+        for (j = 1; j <= words; j++) if (w[j] != "") count++
+        if (count > max) printf "%s: warning: a sentence of %d words; split it, or use a short list\n", f, count
+      }
+    }'
 }
 
 # The unreleased fragments in ticket order (PDT-9 before PDT-10, PDT-2.md before PDT-2-api.md).
@@ -92,7 +120,7 @@ check() {
   while IFS= read -r f; do
     [ -n "$f" ] || continue
     p="$(problem_with "$f")"
-    if [ -n "$p" ]; then echo "$p" >&2; bad=1; fi
+    if [ -n "$p" ]; then echo "$p" >&2; bad=1; else long_sentences "$f" >&2; fi
   done <<EOF
 $files
 EOF
