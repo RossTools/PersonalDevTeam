@@ -6,7 +6,7 @@ import type { Project } from '../api/gen/Project';
 import type { Todo } from '../api/gen/Todo';
 import { OpenTicketContext } from '../common/open';
 import { editorText, renderWithQuery, setEditorText, stubApi, type Call } from '../test-utils';
-import { AUTOSAVE_MS } from '../notes/useNoteDraft';
+import { AUTOSAVE_MS } from '../common/useDraftAutosave';
 import { holdTiming } from '../inbox/held';
 import { TODOS_DELETE_MAX } from '../api/todos';
 import { TodoList, type TodoFocus } from './TodoList';

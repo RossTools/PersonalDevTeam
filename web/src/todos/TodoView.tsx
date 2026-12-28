@@ -4,14 +4,13 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { CalendarDays, ChevronLeft, Clock, FolderGit2, Link2, Repeat } from 'lucide-react';
 import { cn } from '@ui/lib/utils';
-import { Button, Checkbox, Input, MenuButton, type MenuEntry } from '@ui';
+import { Button, Checkbox, DraftSaveStatus, Input, MenuButton, type MenuEntry } from '@ui';
 import type { Project } from '../api/gen/Project';
 import type { Todo } from '../api/gen/Todo';
 import type { TodoPatch } from '../api/gen/TodoPatch';
 import { EndOfText } from '../common/EndOfText';
 import { MarkdownEditor, type MarkdownEditorHandle } from '../common/LazyMarkdownEditor';
 import { EmptyPane } from '../common/EmptyPane';
-import { DraftSaveStatus } from '../notes/DraftSaveStatus';
 import { DuePicker } from './LazyDuePicker';
 import { dueState, formatDay, projectEntries, repeatText } from './model';
 import { useTodoDraft } from './useTodoDraft';

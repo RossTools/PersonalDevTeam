@@ -1,20 +1,19 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { ImagePlus } from 'lucide-react';
-import { Alert, Button, EmptyState, useFilePicker, errorMessage } from '@ui';
+import { Alert, Button, DraftSaveStatus, EmptyState, useFilePicker, errorMessage, type DraftState } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { DocumentRead } from '../api/gen/DocumentRead';
 import { PreviewEdit } from '../common/PreviewEdit';
 import { MarkdownEditor } from '../common/LazyMarkdownEditor';
 import { Markdown, MarkdownImageContext } from '../common/Markdown';
 import { runAction } from '../common/useAction';
+import { AUTOSAVE_MS } from '../common/useDraftAutosave';
 import { documentKeys } from './queries';
 import { useDocumentEvents } from './useDocumentEvents';
 
 type Mode = 'preview' | 'edit';
 
-/** How long typing pauses before the text is saved. */
-const SAVE_AFTER = 800;
 
 export interface DocEditorProps {
   id: string;
@@ -96,7 +95,7 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
   // Save a pause after typing (not while a conflict waits for the user).
   useEffect(() => {
     if (!dirty || conflict || saving) return;
-    const t = setTimeout(() => void save(), SAVE_AFTER);
+    const t = setTimeout(() => void save(), AUTOSAVE_MS);
     return () => clearTimeout(t);
   }, [dirty, conflict, saving, text, save]);
 
@@ -124,6 +123,9 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
   });
   const imagePicker = useFilePicker({ accept: 'image/png,image/jpeg,image/gif,image/webp,image/svg+xml', onFiles: ([f]) => addImage(f) });
 
+  // A conflict waits for the user (the notice below says what to do), so it shows as not saved, with no Retry.
+  const draftState: DraftState = saving ? 'saving' : conflict || saveError ? 'error' : dirty ? 'pending' : 'saved';
+
   const resolveImage = useCallback((src: string) => api.documentAssetUrl(id, src), [id]);
 
   return (
@@ -137,8 +139,12 @@ export function DocEditor({ id, markdown, version, editable }: DocEditorProps) {
               {imagePicker.input}
             </>
           )}
-          <span className="ml-auto text-meta text-muted-foreground" aria-live="polite">
-            {saving ? 'Saving…' : dirty ? 'Unsaved changes' : base.current ? 'Saved' : ''}
+          <span className="ml-auto">
+            <DraftSaveStatus
+              state={draftState}
+              savedAt={base.current ? undefined : null}
+              onRetry={conflict ? undefined : () => void save()}
+            />
           </span>
         </div>
       )}

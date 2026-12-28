@@ -36,6 +36,7 @@ export * from './WatchMark';
 export * from './Alert';
 export * from './LoadError';
 export * from './SaveStatus';
+export * from './DraftSaveStatus';
 export * from './Callout';
 export * from './SourceCard';
 export * from './Facts';

@@ -516,7 +516,7 @@ describe('documents', () => {
     // More typing while the first save is on its way.
     setEditorText(box, 'ABC\n');
     release!();
-    expect(await screen.findByText('Unsaved changes')).toBeInTheDocument();
+    expect(await screen.findByText('Saving…')).toBeInTheDocument();
     await waitFor(() => expect(calls.filter((c) => c.method === 'POST')).toHaveLength(2));
     const posts = calls.filter((c) => c.method === 'POST');
     expect(posts[0]!.body).toEqual({ edits: [{ op: 'replace_text', markdown: 'AB\n' }], baseVersion: 'v1' });

@@ -8,7 +8,7 @@ import { editorText, renderWithQuery, setEditorText, stubApi, type Call } from '
 import { ALL, previewOf, sectionsOf, ticketDescription, titleFor, wordCount, type Whose } from './model';
 import { NoteScreen } from './NotePage';
 import { NotesList } from './NotesList';
-import { AUTOSAVE_MS } from './useNoteDraft';
+import { AUTOSAVE_MS } from '../common/useDraftAutosave';
 import type { NotesFilters } from './useNotes';
 
 afterEach(() => {
