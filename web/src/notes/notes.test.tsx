@@ -224,6 +224,29 @@ describe('notes: a note', () => {
     await waitFor(() => expect(editorText(body)).toBe('The PM changed it'));
   });
 
+  it('a poll that set out before a save never puts the older copy back', async () => {
+    const old = note('a', { title: 'Plan', body: 'Hello' });
+    let land: () => void = () => {};
+    let gets = 0;
+    stubApi({
+      'GET /api/pm/notes/a': () => (++gets === 1 ? old : new Promise((r) => { land = () => r(old); })),
+      'PATCH /api/pm/notes/a': (c: Call) => ({ ...old, ...(c.body as object), updatedAt: NOW + 1 }),
+      'GET /api/projects': [],
+    });
+    const { qc } = renderWithQuery(<NoteScreen {...screenProps()} />);
+    await userEvent.click(await screen.findByRole('radio', { name: 'Edit' }));
+    const body = await screen.findByRole('textbox', { name: 'Note' });
+    setEditorText(body, 'Hello world');
+    // A poll goes out with the old copy, then the save lands before it does.
+    void qc.refetchQueries({ queryKey: ['pm-notes', 'one', 'a'] });
+    await waitFor(() => expect(gets).toBe(2));
+    fireEvent.blur(body);
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Saved$/));
+    await act(async () => land());
+    expect(editorText(body)).toBe('Hello world');
+    expect(qc.getQueryData<PmNote>(['pm-notes', 'one', 'a'])?.body).toBe('Hello world');
+  });
+
   it('saves an empty title as the first line of the text', async () => {
     let theirs = note('a', { title: 'Plan', body: '## First line\nmore' });
     const calls = stubApi({
