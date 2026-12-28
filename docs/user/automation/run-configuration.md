@@ -62,7 +62,8 @@ cloned, a branch, an agent working in a ticket's folder. So PDT runs a command o
   program in its `.git/config`, and its own hooks (in `.git/hooks`, or a hooks folder its config names). PDT leaves
   them out when it fetches, pushes, merges or commits until you approve them; they show up in the Inbox and under
   **Commands** as a git setting (a hook as `hook:pre-push`, say). Until you approve every hook, none of the
-  repository's hooks run on PDT's own git commands. Your own git settings (your global config, your own hooks folder)
+  repository's hooks run on PDT's own git commands. An approved hook runs in every worktree as long as its script
+  stays the same; when the script changes, it waits for your approval again. Your own git settings (your global config, your own hooks folder)
   always apply.
 - **Commands you write in the host overrides** count as approved when you save them.
 - **An approval covers the whole project**: a command you approve runs in every branch and worktree.
