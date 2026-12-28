@@ -11,13 +11,15 @@
 #   changelog  the changelog fragments and version (scripts/changelog.sh check, scripts/version.sh check) and the
 #              scripts' own tests, that third-party actions are pinned to a commit (check-action-pins.sh) and that
 #              the labels .github uses are listed (check-labels.sh)
-#   site       the user docs check (pnpm --filter site check-docs), the website's tests and build
+#   site       the install scripts' lint and tests (when shellcheck and pwsh are installed), the user docs check
+#              (pnpm --filter site check-docs), the website's tests and build
 #   lint       version, cargo fmt --check, clippy (and pdtd without its integration features, and with each one alone)
 #   web        web typecheck, unused exports and files (knip), tests, build
 #   test       cargo test (pdtd also without its integration features), then the generated files are committed
 #
 # CI runs tests with cargo nextest and splits the groups across jobs; this runs plain `cargo test`. It stops at the
-# first failure. Bash 3.2 compatible (macOS).
+# first failure. Not covered: the desktop crate (desktop/src-tauri, outside the workspace's default members; CI checks it
+# on macOS), see docs/SDLC.md "Checks before pushing". Bash 3.2 compatible (macOS).
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -64,14 +66,33 @@ check_changelog() {
   step scripts/check-labels.sh
 }
 
+skipped() { printf '\n==> skipped %s\n' "$*"; }
+
 check_site() {
+  # The one-line install scripts the site serves, linted as CI's site job does, with the tools when they are installed.
+  if command -v shellcheck >/dev/null; then
+    step shellcheck site/public/install.sh
+  else
+    skipped "shellcheck site/public/install.sh: shellcheck is not installed (CI runs it)"
+  fi
+  if command -v pwsh >/dev/null; then
+    step pwsh -NoProfile -Command '
+      if (-not (Get-Module -ListAvailable PSScriptAnalyzer)) { Install-Module PSScriptAnalyzer -Force -Scope CurrentUser }
+      $found = Invoke-ScriptAnalyzer -Path site/public/install.ps1 -ExcludeRule PSAvoidUsingWriteHost
+      $found | Format-Table -AutoSize -Wrap
+      if ($found) { exit 1 }'
+    step pwsh -NoProfile -File site/src/install.test.ps1
+  else
+    skipped "PSScriptAnalyzer and site/src/install.test.ps1: pwsh is not installed (CI runs them)"
+  fi
   step pnpm --filter site check-docs
   step pnpm --filter site test
-  # Astro wants a newer Node than some dev machines have; CI builds the website on Node 24.
-  if [ "$(node -p 'process.versions.node.split(".")[0]')" -ge 24 ]; then
+  # Astro wants a newer Node than some dev machines have; CI builds the website on the Node in .nvmrc.
+  want="$(tr -dc '0-9' < .nvmrc)"
+  if [ "$(node -p 'process.versions.node.split(".")[0]')" -ge "$want" ]; then
     step pnpm --filter site build
   else
-    printf '\n==> skipped the website build: Node %s is older than CI'"'"'s 24\n' "$(node -v)"
+    skipped "the website build: Node $(node -v) is older than CI's $want"
   fi
 }
 

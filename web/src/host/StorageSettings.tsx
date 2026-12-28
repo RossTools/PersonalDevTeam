@@ -2,7 +2,7 @@
 // Remove, Clean all finished, and Cleanup: the built-in Clean up storage's inputs (PDT-370), its thresholds and what
 // happens when a disk is almost full.
 import { useQueryClient } from '@tanstack/react-query';
-import { RefreshCw } from 'lucide-react';
+import { Eraser, RefreshCw, Trash2 } from 'lucide-react';
 import { Alert, Banner, Button, EmptyState, Meter, Popover, Section, SectionItem, SectionList, SettingsRow, Skeleton, Switch, LoadError } from '@ui';
 import { api } from '../api/client';
 import type { BuiltinSettingsView } from '../api/gen/BuiltinSettingsView';
@@ -15,7 +15,7 @@ import { BranchChip } from '../common/BranchChip';
 import { useAction } from '../common/useAction';
 import { StageBadge } from '../common/StageBadge';
 import { TicketKey } from '../common/TicketKey';
-import { CleanButton, DiskBadge, RemoveButton, sizeText, useCleanFinished, useStorage } from '../projects/worktreeStorage';
+import { BusyText, DiskBadge, sizeText, useWorktreeActions, useCleanFinished, useStorage } from '../projects/worktreeStorage';
 import { formatBytes, plural } from '../common/text';
 import { invalidateStorage } from '../projects/queries';
 import { ticketKeys } from '../tickets/queries';
@@ -86,14 +86,25 @@ function PausedBanner({ reason }: { reason: string }) {
 }
 
 function WorktreeLine({ wt }: { wt: WorktreeStorage }) {
+  const { clean, remove, busy } = useWorktreeActions(wt, wt.size);
   return (
     <SectionItem
       title={<BranchChip branch={wt.branch} forge={null} />}
       badges={wt.ticket && <><TicketKey ticketKey={wt.ticket.key} /><StageBadge stage={wt.ticket.stage} /></>}
       actions={<>
+        <BusyText busy={busy} />
         <span className="text-xs text-muted-foreground">{sizeText(wt.size, wt.missing)}</span>
-        {!wt.missing && <CleanButton id={wt.id} label="Clean" name={`Clean ${wt.branch}`} />}
-        {!wt.missing && (!wt.ticket || wt.ticket.finished) && <RemoveButton wt={wt} size={wt.size} />}
+        {/* While one runs, neither can be started again (PDT-1031). */}
+        {!wt.missing && (
+          <Button size="sm" aria-label={`Clean ${wt.branch}`} pending={busy === 'cleaning'} disabled={busy !== null} onClick={() => void clean()}>
+            <Eraser aria-hidden /> Clean
+          </Button>
+        )}
+        {!wt.missing && (!wt.ticket || wt.ticket.finished) && (
+          <Button size="sm" aria-label={`Remove ${wt.branch}…`} pending={busy === 'removing'} disabled={busy !== null} onClick={() => void remove()}>
+            <Trash2 aria-hidden /> Remove…
+          </Button>
+        )}
       </>}
       meta={wt.ticket && <span className="min-w-0 truncate" title={wt.ticket.title}>{wt.ticket.title}</span>}
     />

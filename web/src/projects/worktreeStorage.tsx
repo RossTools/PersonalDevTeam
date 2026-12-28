@@ -1,8 +1,8 @@
 // What worktrees take on disk (PDT-324), shared by Settings › Storage and a project's Worktrees list: sizes as last
 // measured, Clean build output, and Remove with a warning for work that only this checkout holds.
+import { useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Badge, Button, toast, useConfirm } from '@ui';
-import { Eraser, Trash2 } from 'lucide-react';
+import { Badge, Spinner, toast, useConfirm } from '@ui';
 import { api, ApiError } from '../api/client';
 import type { DiskLevel } from '../api/gen/DiskLevel';
 import type { StorageView } from '../api/gen/StorageView';
@@ -49,91 +49,103 @@ function useSettle() {
   };
 }
 
-/** Clean build output: removes what the project counts as build output, never tracked files or work. */
-export function useCleanWorktree(id: string) {
-  const settle = useSettle();
-  return useAction(async () => {
-    try {
-      const r = await api.cleanWorktree(id);
-      toast.success(r.removed.length ? `Freed ${formatBytes(r.freed)}` : 'No build output to remove');
-    } finally {
-      settle();
-    }
-  });
-}
+/** What a worktree row is doing: cleaning its build output or removing it (after the confirm), or nothing. */
+export type WorktreeBusy = 'cleaning' | 'removing' | null;
 
-/** `name`: the accessible name, when a row of them needs its branch in it (`Clean <branch>`). */
-export function CleanButton({ id, label = 'Clean build output', name }: { id: string; label?: string; name?: string }) {
-  const [clean, cleaning] = useCleanWorktree(id);
-  return (
-    <Button size="sm" aria-label={name} pending={cleaning} onClick={() => void clean()}>
-      <Eraser aria-hidden /> {label}
-    </Button>
-  );
-}
-
-/** Remove worktree…: confirms, saying what would be lost, and asks again before discarding uncommitted changes or
- * deleting a branch whose commits nothing else has (the server checks both at the time, not the measured size). */
-export function useRemoveWorktree(wt: { id: string; branch: string }, size: WorktreeSize | null) {
+/**
+ * Clean build output and Remove… for one worktree, as the Project page and Settings › Storage both show them (PDT-1031):
+ * `busy` says which is running (deleting a big `target/` takes minutes), and neither starts while the other runs.
+ */
+export function useWorktreeActions(wt: { id: string; branch: string }, size: WorktreeSize | null) {
   const confirm = useConfirm();
   const settle = useSettle();
-  return useAction(async () => {
-    const risk = atRisk(size);
-    const first = await confirm({
-      title: `Remove worktree ${wt.branch}?`,
-      body: `The worktree folder is deleted and its ended sessions are forgotten.${risk ? ` ${risk} Its commits stay on the branch unless you delete it too.` : ''}`,
-      action: 'Remove worktree',
-      danger: true,
-      checkbox: { label: 'Also delete the branch' },
-    });
-    if (!first.ok) return;
-    let opts = { force: false, deleteBranch: first.checked, forceBranch: false };
-    for (;;) {
-      try {
-        await api.removeWorktree(wt.id, opts);
-      } catch (e) {
-        const code = e instanceof ApiError ? e.code : null;
-        if (code === 'worktree_dirty' && !opts.force) {
-          // Uncommitted changes: ask again, saying what is lost.
-          const again = await confirm({
-            title: `${wt.branch} has uncommitted changes`,
-            body: 'This worktree has uncommitted changes. Removing it discards them.',
-            action: 'Remove anyway',
-            danger: true,
-            checkbox: { label: 'Also delete the branch', defaultChecked: opts.deleteBranch },
-          });
-          if (!again.ok) return;
-          opts = { ...opts, force: true, deleteBranch: again.checked };
-          continue;
-        }
-        if (code === 'branch_unpushed' && opts.deleteBranch && !opts.forceBranch) {
-          // The branch holds commits no other branch or remote has: deleting it loses them.
-          const again = await confirm({
-            title: `${wt.branch} has commits nowhere else`,
-            body: 'The branch has commits that no other branch or remote has. Deleting it loses them; untick the box to keep the branch and remove only the worktree.',
-            action: 'Remove worktree',
-            danger: true,
-            checkbox: { label: 'Also delete the branch', defaultChecked: true },
-          });
-          if (!again.ok) return;
-          opts = { ...opts, deleteBranch: again.checked, forceBranch: again.checked };
-          continue;
-        }
-        settle();
-        throw e;
-      }
+  const [busy, setBusy] = useState<WorktreeBusy>(null);
+  // The guard, set at once: a second click before the re-render does nothing.
+  const running = useRef(false);
+  const [clean] = useAction(async () => {
+    if (running.current) return;
+    running.current = true;
+    setBusy('cleaning');
+    try {
+      const r = await api.cleanWorktree(wt.id);
+      toast.success(r.removed.length ? `Freed ${formatBytes(r.freed)}` : 'No build output to remove');
+    } finally {
+      running.current = false;
+      setBusy(null);
       settle();
-      return;
     }
   });
+  // Confirms, saying what would be lost, and asks again before discarding uncommitted changes or deleting a branch
+  // whose commits nothing else has (the server checks both at the time, not the measured size).
+  const [remove] = useAction(async () => {
+    if (running.current) return;
+    running.current = true;
+    try {
+      const risk = atRisk(size);
+      const first = await confirm({
+        title: `Remove worktree ${wt.branch}?`,
+        body: `The worktree folder is deleted and its ended sessions are forgotten.${risk ? ` ${risk} Its commits stay on the branch unless you delete it too.` : ''}`,
+        action: 'Remove worktree',
+        danger: true,
+        checkbox: { label: 'Also delete the branch' },
+      });
+      if (!first.ok) return;
+      let opts = { force: false, deleteBranch: first.checked, forceBranch: false };
+      for (;;) {
+        setBusy('removing');
+        try {
+          await api.removeWorktree(wt.id, opts);
+        } catch (e) {
+          setBusy(null);
+          const code = e instanceof ApiError ? e.code : null;
+          if (code === 'worktree_dirty' && !opts.force) {
+            // Uncommitted changes: ask again, saying what is lost.
+            const again = await confirm({
+              title: `${wt.branch} has uncommitted changes`,
+              body: 'This worktree has uncommitted changes. Removing it discards them.',
+              action: 'Remove anyway',
+              danger: true,
+              checkbox: { label: 'Also delete the branch', defaultChecked: opts.deleteBranch },
+            });
+            if (!again.ok) return;
+            opts = { ...opts, force: true, deleteBranch: again.checked };
+            continue;
+          }
+          if (code === 'branch_unpushed' && opts.deleteBranch && !opts.forceBranch) {
+            // The branch holds commits no other branch or remote has: deleting it loses them.
+            const again = await confirm({
+              title: `${wt.branch} has commits nowhere else`,
+              body: 'The branch has commits that no other branch or remote has. Deleting it loses them; untick the box to keep the branch and remove only the worktree.',
+              action: 'Remove worktree',
+              danger: true,
+              checkbox: { label: 'Also delete the branch', defaultChecked: true },
+            });
+            if (!again.ok) return;
+            opts = { ...opts, deleteBranch: again.checked, forceBranch: again.checked };
+            continue;
+          }
+          settle();
+          throw e;
+        }
+        settle();
+        return;
+      }
+    } finally {
+      running.current = false;
+      setBusy(null);
+    }
+  });
+  return { clean, remove, busy };
 }
 
-export function RemoveButton({ wt, size }: { wt: { id: string; branch: string }; size: WorktreeSize | null }) {
-  const [remove, removing] = useRemoveWorktree(wt, size);
+/** "Cleaning…" or "Removing…" with a spinner, while a worktree's action runs. */
+export function BusyText({ busy }: { busy: WorktreeBusy }) {
+  if (!busy) return null;
+  const text = busy === 'cleaning' ? 'Cleaning…' : 'Removing…';
   return (
-    <Button size="sm" aria-label={`Remove ${wt.branch}…`} pending={removing} onClick={() => void remove()}>
-      <Trash2 aria-hidden /> Remove…
-    </Button>
+    <span className="inline-flex shrink-0 items-center gap-1 text-meta text-muted-foreground">
+      <Spinner decorative /> <span role="status">{text}</span>
+    </span>
   );
 }
 
