@@ -2,14 +2,16 @@
 //! hook (a husky or lefthook `pnpm install`) and Git LFS's smudge filter (a download); a merge or a commit runs hooks,
 //! merge drivers and commit signing (gpg or ssh, which may wait on a passphrase); a fetch or push runs ssh and
 //! credential helpers. Any of them may take any time or hang. They run with no prompts and no input, in a process
-//! group of their own, and are killed, with what they started, after a deadline.
+//! group of their own, and are stopped, with what they started, after a deadline: asked to end first (SIGTERM), so git
+//! removes its lock files itself, then killed. What a killed git still left (`index.lock`, a ref's lock) is removed
+//! after (PDT-997), or every later git in the checkout fails with "Another git process seems to be running".
 
 use crate::{Failed, GitError, PDT_GIT_CONFIG};
 use std::io::Read;
-use std::path::Path;
-use std::process::{Command, ExitStatus, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How long `git worktree add` may take, hooks and LFS downloads included, before it is stopped.
 pub const WORKTREE_ADD_TIMEOUT: Duration = Duration::from_secs(180);
@@ -24,6 +26,10 @@ pub const MERGE_PREVIEW_TIMEOUT: Duration = Duration::from_secs(30);
 /// server, a watcher) leaves it holding git's stdout and stderr open: what came before git exited is all there is.
 const AFTER_EXIT: Duration = Duration::from_secs(1);
 
+/// How long git is given at its deadline to end on SIGTERM (removing its lock files) before it is killed.
+#[cfg(unix)]
+const GRACE: Duration = Duration::from_secs(2);
+
 /// What a git that ran to the end said.
 pub(crate) struct Finished {
     pub status: ExitStatus,
@@ -32,7 +38,8 @@ pub(crate) struct Finished {
 }
 
 /// Starts `cmd` with no input, in a process group of its own, and waits for it until `timeout`: `None` when it ran
-/// past it and was killed with everything it started (a hook's children, ssh, a credential helper, a merge driver).
+/// past it and was stopped with everything it started (a hook's children, ssh, a credential helper, a merge driver).
+/// The caller then removes the locks it may have left ([`remove_left_locks`]).
 pub(crate) fn wait_bounded(cmd: &mut Command, timeout: Duration) -> Result<Option<Finished>, GitError> {
     cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
     // Its own process group, so a timeout ends the hook's children too (a `pnpm install` outlives a killed git).
@@ -76,7 +83,7 @@ pub(crate) fn wait_bounded(cmd: &mut Command, timeout: Duration) -> Result<Optio
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) if Instant::now() >= deadline => {
-                crate::cloning::kill_tree(&mut child);
+                stop(&mut child);
                 return Ok(None);
             }
             Ok(None) => {}
@@ -94,6 +101,74 @@ pub(crate) fn wait_bounded(cmd: &mut Command, timeout: Duration) -> Result<Optio
         }
     }
     Ok(Some(Finished { status, stdout, stderr }))
+}
+
+/// Asks git's process group to end (SIGTERM: git removes its lock files on it), gives it [`GRACE`], then kills what
+/// is left of the group. On Windows the tree is killed at once (`taskkill /F`): its locks are removed after.
+fn stop(child: &mut Child) {
+    #[cfg(unix)]
+    if let Ok(pid) = libc::pid_t::try_from(child.id()) {
+        // SAFETY: signals a process group; no memory is involved.
+        unsafe {
+            libc::kill(-pid, libc::SIGTERM);
+        }
+        let until = Instant::now() + GRACE;
+        while Instant::now() < until && matches!(child.try_wait(), Ok(None)) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    // Also when git has ended: a hook's child that ignores SIGTERM still holds the group.
+    crate::cloning::kill_tree(child);
+}
+
+/// Removes the lock files a git stopped at its deadline in `dir` left behind, those made since `since` (when it
+/// started): the top-level ones in its git folder and the repository's (`index.lock`, `HEAD.lock`,
+/// `packed-refs.lock`), the refs' (`refs/heads/main.lock`), and the merge's temporary files at the top of the
+/// worktree (`.merge_file_*`). Older ones aren't its own. Best effort: the error the caller reports is the timeout.
+pub(crate) fn remove_left_locks(dir: &Path, since: SystemTime) {
+    // A second's leeway for file systems that keep times in whole seconds.
+    let since = since - Duration::from_secs(1);
+    let made_since = |p: &Path| std::fs::metadata(p).and_then(|m| m.modified()).is_ok_and(|t| t >= since);
+    let dirs = crate::run(dir, &["rev-parse", "--path-format=absolute", "--git-dir", "--git-common-dir"]);
+    let dirs: Vec<PathBuf> = dirs.unwrap_or_default().lines().map(PathBuf::from).collect();
+    let mut left = Vec::new();
+    for (i, d) in dirs.iter().enumerate() {
+        if !dirs[..i].contains(d) {
+            left.extend(files_in(d).into_iter().filter(|p| has_name(p, |n| n.ends_with(".lock"))));
+        }
+    }
+    if let Some(common) = dirs.get(1) {
+        locks_under(&common.join("refs"), &mut left);
+    }
+    if let Ok(top) = crate::run(dir, &["rev-parse", "--path-format=absolute", "--show-toplevel"]) {
+        let top = PathBuf::from(top);
+        left.extend(files_in(&top).into_iter().filter(|p| has_name(p, |n| n.starts_with(".merge_file_"))));
+    }
+    for p in left.into_iter().filter(|p| made_since(p)) {
+        let _ = std::fs::remove_file(&p);
+    }
+}
+
+/// The files (not folders) right in `dir`.
+fn files_in(dir: &Path) -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return Vec::new() };
+    entries.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())).map(|e| e.path()).collect()
+}
+
+fn has_name(p: &Path, f: impl Fn(&str) -> bool) -> bool {
+    p.file_name().and_then(|n| n.to_str()).is_some_and(f)
+}
+
+/// The `*.lock` files anywhere under `dir`.
+fn locks_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = std::fs::read_dir(dir) else { return };
+    for e in entries.flatten() {
+        match e.file_type() {
+            Ok(t) if t.is_dir() => locks_under(&e.path(), out),
+            Ok(t) if t.is_file() && has_name(&e.path(), |n| n.ends_with(".lock")) => out.push(e.path()),
+            _ => {}
+        }
+    }
 }
 
 /// The error for a git that ran past `timeout`: what it was (`git merge`), and what may have been `hanging`.
@@ -150,7 +225,11 @@ fn bounded_once(
     crate::repo_config::guard_worktree_read(&mut cmd, dir, args);
     let guarded = crate::repo_commands::guard(&mut cmd, dir, args);
     cmd.args(PDT_GIT_CONFIG).arg("-C").arg(dir).args(&guarded);
-    let Some(done) = wait_bounded(&mut cmd, timeout)? else { return Err(timed_out(args, timeout, hanging)) };
+    let started = SystemTime::now();
+    let Some(done) = wait_bounded(&mut cmd, timeout)? else {
+        remove_left_locks(dir, started);
+        return Err(timed_out(args, timeout, hanging));
+    };
     if done.status.success() {
         let stdout = String::from_utf8_lossy(&done.stdout);
         return Ok(Ok(stdout.trim_end_matches(['\r', '\n']).to_string()));
@@ -228,6 +307,31 @@ mod tests {
         assert!(why.starts_with("git merge took longer than a second") && why.contains("merge driver"), "{why}");
         std::thread::sleep(Duration::from_secs(2));
         assert!(!marker.exists(), "the driver was stopped with git");
+    }
+
+    /// What a git killed at its deadline left is removed; locks from before it started, and other files, stay.
+    #[test]
+    fn removes_the_locks_a_stopped_git_left() {
+        let tmp = tempfile::tempdir().unwrap();
+        let repo = tmp.path().join("repo");
+        git(tmp.path(), &["init", "-q", "-b", "main", repo.to_str().unwrap()]);
+        git(&repo, &["commit", "-q", "--allow-empty", "-m", "base"]);
+        let old = repo.join(".git/HEAD.lock");
+        std::fs::File::create(&old).unwrap().set_modified(SystemTime::now() - Duration::from_secs(3600)).unwrap();
+        let started = SystemTime::now();
+        let left = [".git/index.lock", ".git/refs/heads/main.lock", ".merge_file_a1b2c3"].map(|p| repo.join(p));
+        let kept = ["keep.lock", ".git/config"].map(|p| repo.join(p));
+        for p in left.iter().chain(&kept) {
+            std::fs::write(p, "").unwrap();
+        }
+
+        remove_left_locks(&repo, started);
+        for p in &left {
+            assert!(!p.exists(), "removed {}", p.display());
+        }
+        for p in kept.iter().chain([&old]) {
+            assert!(p.exists(), "kept {}", p.display());
+        }
     }
 
     #[test]
