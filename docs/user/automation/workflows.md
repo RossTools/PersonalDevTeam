@@ -379,7 +379,8 @@ starts another (`env`, `timeout`, `nice`, `nohup`, `xargs`, `sudo`, `find -exec`
 it starts, where text could become an option or pick the program. Nor can the value of a flag that makes a program run
 a command, read settings or take a script: `git -c` (and `--upload-pack`, `rebase -x`), `rsync -e`,
 `tar --to-command` (and `-I`), `scp -o`, `curl -K`, `sed -e` (and `sed`'s script when no `-e` or `-f` gives one),
-`rg --pre`; write those values in the step itself. The **program** and **cwd** can't use them at all. Any other
+`rg --pre`, and any arg of `git config` (which writes settings later git commands run), `git submodule foreach` or
+`git bisect run`; write those values in the step itself. The **program** and **cwd** can't use them at all. Any other
 program's **args** take them as values, but the program decides what a value means, so keep them to flags you know
 take plain text; a step whose value comes to something starting with `-` fails rather than hand the program an
 option it didn't ask for, unless `--` comes before it in the args.

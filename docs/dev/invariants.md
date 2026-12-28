@@ -418,7 +418,8 @@ change near it can keep it. The map of the code is in [architecture.md](architec
   `xargs`, `sudo`, `find -exec`) refuses them in the args before the program it starts. They go through `env`. The
   value of a flag that runs a command or reads settings (`command_value_flags`: `git -c`, `rsync -e`,
   `tar --to-command`, `scp -o`, `curl -K`, `sed -e`, separate, joined or ending a cluster) refuses them too, as does
-  `sed`'s script arg without `-e`/`-f`; add a program there when one turns up. In a
+  `sed`'s script arg without `-e`/`-f`; add a program there when one turns up. So does any arg of `git config`,
+  `git submodule foreach` or `git bisect run`, or one that picks git's subcommand (`git_command_arg_ref`). In a
   plain program's args a reference is a value, and `run` refuses one (written as an arg, not a flag, before any `--`)
   that came to something starting with `-`. `check` refuses them on save, and
   `NodeKind::check_at_run` (pdt-api `workflow/catalog.rs`, called by the engine before it resolves a step's input)

@@ -234,7 +234,7 @@ fn refs_ok(c: &CommandConfig) -> Result<(), String> {
     if let Some((r, why)) = code_arg_ref(c) {
         return Err(format!("args can't use {{{{{r}}}}}: {why}, so it would be pasted in unquoted. {}", use_env(&r)));
     }
-    if let Some((r, why)) = command_value_ref(c) {
+    if let Some((r, why)) = command_value_ref(c).or_else(|| git_command_arg_ref(c)) {
         return Err(format!(
             "args can't use {{{{{r}}}}}: {why}, so outside text could run code. Write that value in the step itself"
         ));
@@ -603,6 +603,55 @@ fn command_value_ref(c: &CommandConfig) -> Option<(String, String)> {
         }
     }
     None
+}
+
+/// PDT-1019: git's options before its subcommand that take the next arg as their value (`git -C dir config …`).
+const GIT_VALUE_FLAGS: &[&str] =
+    &["-c", "-C", "--git-dir", "--work-tree", "--namespace", "--config-env", "--super-prefix"];
+
+/// A reference in the args of a git subcommand (for git as the program or one a wrapper starts) that takes them as
+/// settings or a command: `config` writes settings the next git command runs (`core.sshCommand`, `alias.*`), and
+/// `submodule foreach` and `bisect run` run theirs; or one that picks the subcommand (`git {{r}}`), and why.
+fn git_command_arg_ref(c: &CommandConfig) -> Option<(String, String)> {
+    let args: &[String] = if base_name(&c.program) == "git" {
+        &c.args
+    } else {
+        let at = c.args.iter().position(|a| base_name(a) == "git")?;
+        &c.args[at + 1..]
+    };
+    // The first arg that isn't an option, or an option's value, from `from`.
+    let word = |from: usize, value_flags: &[&str]| -> Option<usize> {
+        let mut value_next = false;
+        (from..args.len()).find(|&i| {
+            let t = args[i].trim();
+            if std::mem::take(&mut value_next) {
+                return false;
+            }
+            if value_flags.contains(&t) {
+                value_next = true;
+                return false;
+            }
+            !t.starts_with('-')
+        })
+    };
+    let first_ref = |from: usize| args[from..].iter().flat_map(|a| data_refs(a)).next();
+    let sub = word(0, GIT_VALUE_FLAGS)?;
+    if let Some(r) = data_refs(&args[sub]).into_iter().next() {
+        return Some((r, "it would pick git's subcommand".into()));
+    }
+    let (inner, what) = match args[sub].trim() {
+        "config" => {
+            return first_ref(sub + 1).map(|r| (r, "git config writes settings that later git commands run".into()));
+        }
+        "submodule" => ("foreach", "git submodule foreach runs its args as a shell command"),
+        "bisect" => ("run", "git bisect run runs its args as a command"),
+        _ => return None,
+    };
+    let next = word(sub + 1, &[])?;
+    if let Some(r) = data_refs(&args[next]).into_iter().next() {
+        return Some((r, format!("it would pick what git {} does", args[sub].trim())));
+    }
+    (args[next].trim() == inner).then(|| first_ref(next + 1).map(|r| (r, what.to_string()))).flatten()
 }
 
 /// Shells, for which `-s` (alone or in a cluster) means "read the script from stdin".
@@ -1092,6 +1141,53 @@ mod tests {
         ] {
             assert!(command_value_ref(&cfg(program, &args)).is_none(), "{program} {args:?}");
         }
+    }
+
+    #[test]
+    fn a_reference_in_git_config_submodule_foreach_or_bisect_run_is_refused() {
+        let cfg = |program: &str, args: &[&str]| CommandConfig {
+            program: program.into(),
+            args: args.iter().map(|a| a.to_string()).collect(),
+            script: None,
+            shell: Shell::Sh,
+            cwd: "scratch".into(),
+            input: Value::Null,
+            env: BTreeMap::new(),
+            parse: ParseAs::Json,
+        };
+        let r = "{{trigger.title}}";
+        for (program, args) in [
+            ("git", vec!["config", "core.sshCommand", r]),
+            ("git", vec!["config", "--global", "alias.x", r]),
+            ("git", vec!["-c", "x.y=z", "config", "--local", "core.fsmonitor", r]),
+            ("git", vec!["-C", "/tmp/repo", "config", r, "x"]),
+            ("/usr/bin/git", vec!["config", "--local", "core.hooksPath", r]),
+            ("env", vec!["git", "config", "core.sshCommand", r]),
+            ("timeout", vec!["10", "git", "config", "user.name", r]),
+            ("git", vec!["submodule", "foreach", r]),
+            ("git", vec!["submodule", "--quiet", "foreach", "--recursive", r]),
+            ("env", vec!["git", "submodule", "foreach", r]),
+            ("git", vec!["bisect", "run", r]),
+            ("env", vec!["git", "bisect", "run", "sh", r]),
+            ("git", vec![r, "core.sshCommand", "x"]),
+            ("git", vec!["submodule", r, "x"]),
+        ] {
+            assert!(git_command_arg_ref(&cfg(program, &args)).is_some(), "{program} {args:?}");
+        }
+        for (program, args) in [
+            ("git", vec!["commit", "-m", r]),
+            ("git", vec!["-C", r, "status"]),
+            ("git", vec!["submodule", "update", r]),
+            ("git", vec!["bisect", "good", r]),
+            ("git", vec!["log", "--grep", "config", r]),
+            ("git", vec!["config", "user.name", "{{params.name}}"]),
+            ("echo", vec!["config", r]),
+        ] {
+            assert!(git_command_arg_ref(&cfg(program, &args)).is_none(), "{program} {args:?}");
+        }
+        let c = cfg("env", &["git", "config", "core.sshCommand", r]);
+        let err = refs_ok(&c).unwrap_err();
+        assert!(err.contains("git config writes settings"), "{err}");
     }
 
     #[test]
