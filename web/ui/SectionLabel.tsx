@@ -25,13 +25,18 @@ export function SectionLabel({ children, as: Tag = 'h3', id, className }: Sectio
  * beside the heading rather than in it, so they stay out of its name. `group` heads a group of such sections (the Inbox's
  * Needs you and Updates): sentence case and bolder, so it doesn't read as one more section heading over the first.
  */
-export function ListHeading({ children, trailing, group, as: Tag = 'h2', id, className }: SectionLabelProps & { trailing?: ReactNode; group?: boolean }) {
+export function ListHeading({ children, trailing, group, as: Tag = 'h2', id, tabIndex, className }: SectionLabelProps & {
+  trailing?: ReactNode;
+  group?: boolean;
+  /** -1: focus can be moved to it by script (when the control focus was on removed itself). */
+  tabIndex?: number;
+}) {
   const inset = 'flex items-center gap-1.5 px-3 pt-3 pb-1';
-  const style = group ? groupLabel : label;
-  if (!trailing) return <Tag id={id} className={cn(inset, style, className)}>{children}</Tag>;
+  const style = cn(group ? groupLabel : label, tabIndex !== undefined && 'outline-none');
+  if (!trailing) return <Tag id={id} tabIndex={tabIndex} className={cn(inset, style, className)}>{children}</Tag>;
   return (
     <div className={cn(inset, className)}>
-      <Tag id={id} className={cn('flex min-w-0 flex-1 items-center gap-1.5', style)}>{children}</Tag>
+      <Tag id={id} tabIndex={tabIndex} className={cn('flex min-w-0 flex-1 items-center gap-1.5', style)}>{children}</Tag>
       {trailing}
     </div>
   );
