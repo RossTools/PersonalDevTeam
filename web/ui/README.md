@@ -80,7 +80,9 @@
   `EmptyPane` (web/src/common). A menu inside a popover's
   panel is a `MenuList` (the same entries as `MenuButton`'s; `checked` ticks the option in force, `detail` adds
   muted text), never a column of buttons. A raw `<button>` outside `ui/` is on a shrinking list in `src/lint.test.ts`: build new controls
-  from these pieces, `Button` or `IconButton` (sized by `size`, never an `h-5`/`size-5` class). A card to pick is
+  from these pieces, `Button` or `IconButton` (sized by `size`, never an `h-5`/`size-5` class). One of a few
+  options that fit is a `SegmentedControl`; a phone's row of many that scrolls sideways (a board's columns, categories) a
+  `PillStrip` (`count` per pill), never a row of `aria-pressed` buttons. A card to pick is
   a `ChoiceCard` (`selection="current"` for the card of what's on screen), one of a few options in a form a
   `ChoiceCardGroup`. The small uppercase label over a group is a `SectionLabel`, a side list's group heading a
   `ListHeading` (its ＋ button in `trailing`; `group` for the bolder heading over several such sections, like the

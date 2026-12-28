@@ -15,6 +15,7 @@ export * from './Checkbox';
 export * from './CheckboxPicks';
 export * from './Switch';
 export * from './SegmentedControl';
+export * from './PillStrip';
 export * from './Tabs';
 export * from './ChoiceCard';
 export * from './Disclosure';
