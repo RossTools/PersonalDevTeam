@@ -106,6 +106,15 @@ async fn events(env: &Env, kind: &str) -> Vec<Value> {
     v.as_array().cloned().unwrap_or_default()
 }
 
+/// The `kind` events once there are any (polling: the CI watch stores them after the ticket shows the run ended).
+async fn wait_for_events(env: &Env, kind: &str) -> Vec<Value> {
+    wait_until(kind, async || {
+        let all = events(env, kind).await;
+        if all.is_empty() { Err(all) } else { Ok(all) }
+    })
+    .await
+}
+
 #[tokio::test]
 async fn a_ticket_goes_through_local_ci_to_a_local_merge() {
     let tmp = tempfile::tempdir().unwrap();
@@ -139,7 +148,7 @@ async fn a_ticket_goes_through_local_ci_to_a_local_merge() {
     assert!(body.contains("log was removed") && body.contains("last 5 runs"), "{body}");
     let (s, _, _) = common::call_raw(&env.app, "GET", &format!("/api/local-ci/runs/{}/log", id + 100), vec![]).await;
     assert_eq!(s, StatusCode::NOT_FOUND);
-    let failed = events(&env, "ci.run_failed").await;
+    let failed = wait_for_events(&env, "ci.run_failed").await;
     assert_eq!(failed.len(), 1, "{failed:#?}");
     let notice = failed[0]["payload"]["notice"]["text"].as_str().unwrap();
     assert!(notice.contains("change request #1") && notice.contains(&format!("curl -s {url}")), "{notice}");
@@ -166,7 +175,7 @@ async fn a_ticket_goes_through_local_ci_to_a_local_merge() {
     assert!(env.repo.join("ok.txt").is_file(), "the checkout of main was moved too");
     assert_eq!(t["attempt"]["pr"]["state"], "merged", "{t:#}");
     // Merged in the read that saw CI pass (as auto-merge on a forge): the merge is the news.
-    let merged = events(&env, "pr.merged").await;
+    let merged = wait_for_events(&env, "pr.merged").await;
     assert_eq!(merged.len(), 1, "{merged:#?}");
     assert!(merged[0]["payload"]["notice"]["text"].as_str().unwrap().contains("change request #1 (pdt-"));
 }
