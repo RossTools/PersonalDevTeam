@@ -358,7 +358,10 @@ and leaves the workflow runs to take the merge (the Pipeline's Accept has an `ev
 **Pull requests and CI.** pdt-api `github.rs` reads each attempt's PR, and `ci.rs` each CI provider's runs (GitHub
 Actions, GitLab CI, the local forge's command, Buildkite), into memory. What changed (CI failed or passed, a conflict, a drop
 from the merge queue, a merge) is logged as events, which the built-in PR notices workflow turns into messages to the
-agent. CI on the head rolled up as `cancelled` (nothing failed, running or queued there) is `ci.run_cancelled`, keyed by
+agent. Each pdt-core `pr::Notice` has the agent's `text` and a person's `summary` (no instructions or API URLs); a
+notice nobody heard goes to `inbox.notice`, whose item shows the summary and offers `hand_to_coder`
+(`inbox_notice::hand_to_coder`, the user's press only): `text` to the attempt's newest Coder conversation as the
+user's message (reopening it), else a new agent via `start::start_on_attempt` with the ticket and `text`. CI on the head rolled up as `cancelled` (nothing failed, running or queued there) is `ci.run_cancelled`, keyed by
 its cancelled runs and their attempts, so a re-run cancelled again is news again; runs on older commits never make CI
 of the head. The built-in "When CI is cancelled" (`builtins/ci_cancelled.rs`) counts cancels per attempt and head in its
 state and re-runs the first one with `ci.rerun_head` (`nodes/ci_cancelled.rs`: reads the PR again, then retries each

@@ -357,6 +357,7 @@ pub(crate) async fn start_ticket(
             attempt_id: &attempt_id,
             cwd: personal.clone(),
             tab: None,
+            then: None,
         },
     )
     .await;
@@ -474,6 +475,8 @@ struct TicketSessionAt<'a> {
     attempt_id: &'a str,
     cwd: Option<String>,
     tab: Option<Option<pdt_core::workspace::TabPlacement>>,
+    /// What the first prompt says after the ticket: a notice the session is started for (PDT-1017).
+    then: Option<&'a str>,
 }
 
 /// The agent session Start (and Start an agent on an attempt) makes: its first prompt is the ticket, with its part's
@@ -509,6 +512,10 @@ async fn ticket_session(st: &AppState, ticket: &Ticket, v: &ValidStart, at: Tick
         outside_start_prompt(key, title, description, at.branch, part, &comments, &fence)
     } else {
         start_prompt(key, title, description, at.branch, part, &comments, &fence)
+    };
+    let prompt = match at.then {
+        Some(then) => format!("{prompt}\n\n{then}"),
+        None => prompt,
     };
     CreateSession {
         valid: ValidSession {
@@ -556,11 +563,22 @@ pub(crate) async fn start_agent(
 ) -> Result<(StatusCode, Json<pdt_core::session::Session>), ApiError> {
     let Json(input) = payload?;
     let v = input.validate()?;
-    let info = st.store.get_attempt(&id).await?.or_404("attempt")?;
+    Ok((StatusCode::CREATED, Json(start_on_attempt(&st, &id, &v, None).await?)))
+}
+
+/// Starts an agent on active attempt `id`, as `POST /api/attempts/{id}/session` does; `then` follows the ticket in its
+/// first prompt (an unheard notice handed to it, PDT-1017).
+pub(crate) async fn start_on_attempt(
+    st: &AppState,
+    id: &str,
+    v: &ValidStart,
+    then: Option<&str>,
+) -> Result<pdt_core::session::Session, ApiError> {
+    let info = st.store.get_attempt(id).await?.or_404("attempt")?;
     if info.attempt.state != AttemptState::Active {
         return Err(ApiError::conflict(codes::ATTEMPT_INACTIVE, "the attempt has ended; start the ticket again"));
     }
-    let ticket = crate::overlap::load_ticket(&st, &info.ticket_id).await?;
+    let ticket = crate::overlap::load_ticket(st, &info.ticket_id).await?;
     let project = st.project(&info.project_id).await?;
     let cwd = match project.is_personal() {
         true => Some(personal_folder(&project, &ticket.summary.key)?),
@@ -581,15 +599,16 @@ pub(crate) async fn start_agent(
         attempt_id: &info.attempt.id,
         cwd,
         tab: Some(tab),
+        then,
     };
-    let session = create_session(&st, ticket_session(&st, &ticket, &v, at).await).await?;
+    let session = create_session(st, ticket_session(st, &ticket, v, at).await).await?;
     let data = json!({"sessionId": session.id, "agent": v.agent, "attemptId": info.attempt.id});
     st.store
         .add_ticket_event(&ticket.summary.id, EventKind::Session, Actor::User, None, Some(data), now_ms())
         .await
         .log_warn("record the started session on the timeline");
-    outside_ticket(&st, &ticket.summary, &session.id).await;
-    Ok((StatusCode::CREATED, Json(session)))
+    outside_ticket(st, &ticket.summary, &session.id).await;
+    Ok(session)
 }
 
 /// Logs the start for workflows (`attempt.started`), now that it can no longer be undone. Logged, never fails Start.
