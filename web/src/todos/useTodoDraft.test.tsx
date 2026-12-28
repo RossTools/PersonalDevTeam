@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Toaster } from '@ui';
 import type { Todo } from '../api/gen/Todo';
 import { createQueryClient } from '../common/queryClient';
-import { AUTOSAVE_MS } from '../notes/useNoteDraft';
+import { AUTOSAVE_MS } from '../common/useDraftAutosave';
 import { Reply, stubApi, type Call } from '../test-utils';
 import { todoKeys } from './queries';
 import { useTodoDraft } from './useTodoDraft';

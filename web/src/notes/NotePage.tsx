@@ -1,7 +1,7 @@
 import { Suspense, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, FolderGit2, Globe, Pin, Ticket } from 'lucide-react';
-import { Button, EmptyState, IconButton, Input, MenuButton, shortDate, Skeleton, useConfirm, type MenuEntry, LoadError } from '@ui';
+import { Button, DraftSaveStatus, EmptyState, IconButton, Input, MenuButton, shortDate, Skeleton, useConfirm, type MenuEntry, LoadError } from '@ui';
 import { cn } from '@ui/lib/utils';
 import { api } from '../api/client';
 import type { PmNote } from '../api/gen/PmNote';
@@ -17,7 +17,6 @@ import { NewTicketDialog } from '../shell/screens';
 import { ALL, HOST_WIDE, ticketDescription, titleFor, TITLE_MAX, wordCount, type Whose } from './model';
 import { useProjects } from '../projects/queries';
 import { useNoteDraft } from './useNoteDraft';
-import { DraftSaveStatus } from './DraftSaveStatus';
 import { plural } from '../common/text';
 import { EmptyPane } from '../common/EmptyPane';
 import { pmKeys } from '../pm/queries';
