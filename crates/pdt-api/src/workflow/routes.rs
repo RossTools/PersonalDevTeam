@@ -63,7 +63,7 @@ pub(crate) async fn detail(st: &AppState, w: Workflow) -> Result<WorkflowDetail,
     let mut issues = doc_issues(st, &doc).await;
     issues.extend(super::nodes::outside_pr::label_issues(st, w.project_id.as_deref(), &doc).await);
     let needs_project = w.project_id.is_none() && super::catalog::doc_needs_project(st.registry().catalog(), &doc);
-    Ok(WorkflowDetail { workflow: w, doc, issues, needs_project })
+    Ok(WorkflowDetail { workflow: w, doc, issues, needs_project, unchanged: false })
 }
 
 pub(crate) async fn get_catalog(State(st): State<AppState>) -> Json<Vec<KindSpec>> {
@@ -103,7 +103,8 @@ pub(crate) async fn create(
 ) -> Result<(StatusCode, Json<WorkflowDetail>), ApiError> {
     let n = body(payload)?;
     let doc = n.doc.ok_or_else(|| ApiError::invalid("doc is required"))?;
-    let w = create_workflow(&st, &doc, n.scope, n.project_id, n.enabled, &n.note, Author::User).await?;
+    let note = valid_note(&n.note)?;
+    let w = create_workflow(&st, &doc, n.scope, n.project_id, n.enabled, &note, Author::User).await?;
     Ok((StatusCode::CREATED, Json(w)))
 }
 
@@ -175,7 +176,13 @@ pub struct SaveWorkflow {
     pub by: Option<String>,
 }
 
-/// `PUT /api/workflows/{id}`: a new version, or with `propose` a proposal.
+/// A version's note, trimmed, or 400 when it is too long.
+pub(crate) fn valid_note(note: &str) -> Result<String, ApiError> {
+    pdt_core::text::bounded("note", note, pdt_core::text::MAX_NOTE).map_err(ApiError::invalid)
+}
+
+/// `PUT /api/workflows/{id}`: a new version, or with `propose` a proposal. A document the same as the current one (or,
+/// proposed, as the proposal waiting) adds no version and comes back `unchanged`.
 pub(crate) async fn save(
     State(st): State<AppState>,
     ApiPath(id): ApiPath<String>,
@@ -190,11 +197,20 @@ pub(crate) async fn save(
             format!("{} lives in the repo ({}): edit the file", w.name, w.repo_file.unwrap_or_default()),
         ));
     }
+    let note = valid_note(&s.note)?;
     checked(&st, &doc)?;
+    let current = st.store.workflow_doc(&id, w.version).await?.or_404("workflow version")?;
+    let waiting = match w.proposed.filter(|_| s.propose) {
+        Some(v) => st.store.workflow_doc(&id, v).await?,
+        None => None,
+    };
+    if doc == current || waiting.as_ref() == Some(&doc) {
+        return Ok(Json(WorkflowDetail { unchanged: true, ..detail(&st, w).await? }));
+    }
     if s.propose {
-        st.store.propose_workflow_version(&id, &doc, Author::Agent, &s.note, s.by.as_deref(), now_ms()).await?;
+        st.store.propose_workflow_version(&id, &doc, Author::Agent, &note, s.by.as_deref(), now_ms()).await?;
     } else {
-        st.store.save_workflow_version(&id, &doc, Author::User, &s.note, now_ms()).await?;
+        st.store.save_workflow_version(&id, &doc, Author::User, &note, now_ms()).await?;
     }
     Ok(Json(detail(&st, load(&st, &id).await?).await?))
 }

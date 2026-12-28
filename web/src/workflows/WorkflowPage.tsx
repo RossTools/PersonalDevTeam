@@ -169,7 +169,11 @@ function Loaded({ w, catalog, projects, onOpen, view, projectInView }: { w: Work
   const saved = (d: WorkflowDetail) => savedWorkflow(qc, d);
   const save = useMutation({
     mutationFn: () => api.saveWorkflow(w.id, { doc: draft.doc, note: note.trim(), propose: false }),
-    onSuccess: (d) => { setNote(''); saved(d); toast.success(`Saved version ${d.version}`); },
+    onSuccess: (d) => {
+      setNote(''); saved(d);
+      if (d.unchanged) toast.info('Nothing changed: no new version');
+      else toast.success(`Saved version ${d.version}`);
+    },
   });
   const runNow = useMutation({
     mutationFn: (input: RunValues) => api.runWorkflow(w.id, input),

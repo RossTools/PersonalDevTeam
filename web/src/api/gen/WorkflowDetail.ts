@@ -11,7 +11,11 @@ export type WorkflowDetail = { doc: WorkflowDoc, issues: Array<Issue>,
 /**
  * Its steps work on the run's project, and its scope gives none: Run now asks for one (PDT-301).
  */
-needsProject: boolean, id: string, name: string, description: string, scope: Scope, projectId: string | null, enabled: boolean, 
+needsProject: boolean, 
+/**
+ * A save that changed nothing: no version was added (PDT-1023).
+ */
+unchanged: boolean, id: string, name: string, description: string, scope: Scope, projectId: string | null, enabled: boolean, 
 /**
  * The built-in template it was installed from.
  */

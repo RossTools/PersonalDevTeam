@@ -185,6 +185,22 @@ async fn plain_links_are_kept_apart_from_issues() {
 }
 
 #[tokio::test]
+async fn a_ticket_has_at_most_fifty_plain_links() {
+    let tmp = tempfile::tempdir().unwrap();
+    let store = store_with_project(tmp.path()).await;
+    add(&store, "t1", new("Fix")).await;
+    let max = pdt_core::issue_link::MAX_WEB_LINKS;
+    for i in 0..max {
+        store.add_web_link("t1", &format!("https://a.b/{i}"), "A", Actor::User, 2).await.unwrap();
+    }
+    let full = store.add_web_link("t1", "https://a.b/more", "A", Actor::User, 3).await;
+    assert!(matches!(&full, Err(TicketError::Invalid(m)) if m.contains("at most 50 links")), "{full:?}");
+    let t = store.add_web_link("t1", "https://a.b/0", "Relabelled", Actor::User, 4).await.unwrap();
+    assert_eq!(t.web_links.len(), max, "a link it has can still be relabelled");
+    assert_eq!(t.web_links[0].label, "Relabelled");
+}
+
+#[tokio::test]
 async fn links_refuse_cycles_and_show_on_both_tickets() {
     let tmp = tempfile::tempdir().unwrap();
     let store = store_with_project(tmp.path()).await;

@@ -36,6 +36,18 @@ pub fn head_bytes(text: &str, bytes: usize) -> &str {
     &text[..text.floor_char_boundary(bytes)]
 }
 
+/// The longest note a saved version takes (a workflow's or a persona's), in characters.
+pub const MAX_NOTE: usize = 500;
+
+/// `text` trimmed, or why not when it is longer than `max` characters (`field` names it, for the user).
+pub fn bounded(field: &str, text: &str, max: usize) -> Result<String, String> {
+    let t = text.trim();
+    if t.chars().count() > max {
+        return Err(format!("{field} can be at most {max} characters"));
+    }
+    Ok(t.to_string())
+}
+
 /// `a`, `a and b`, `a, b and c`.
 pub fn and_list(items: &[String]) -> String {
     match items {
@@ -48,6 +60,13 @@ pub fn and_list(items: &[String]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bounded_text_is_trimmed_and_names_its_field_when_too_long() {
+        assert_eq!(bounded("note", "  ok ", 5).unwrap(), "ok");
+        assert_eq!(bounded("note", &format!(" {} ", "é".repeat(5)), 5).unwrap(), "ééééé", "characters, not bytes");
+        assert_eq!(bounded("note", "toolong", 5).unwrap_err(), "note can be at most 5 characters");
+    }
 
     #[test]
     fn a_list_reads_as_a_sentence() {

@@ -112,6 +112,9 @@ pub struct WorkflowDetail {
     /// Its steps work on the run's project, and its scope gives none: Run now asks for one (PDT-301).
     #[serde(default)]
     pub needs_project: bool,
+    /// A save that changed nothing: no version was added (PDT-1023).
+    #[serde(default)]
+    pub unchanged: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]

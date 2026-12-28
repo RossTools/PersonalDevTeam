@@ -406,7 +406,8 @@ impl Store {
     }
 
     /// Adds a plain link (an address and its label, checked by the caller) to a ticket, on behalf of `by`. Adding an
-    /// address it already has relabels it. NotFound("ticket") when the ticket is gone.
+    /// address it already has relabels it. NotFound("ticket") when the ticket is gone, Invalid when it already has
+    /// [`MAX_WEB_LINKS`](pdt_core::issue_link::MAX_WEB_LINKS).
     pub async fn add_web_link(
         &self,
         ticket_id: &str,
@@ -420,6 +421,16 @@ impl Store {
             sqlx::query_as("SELECT id FROM tickets WHERE id = ?").bind(ticket_id).fetch_optional(&mut *tx).await?;
         if exists.is_none() {
             return Err(TicketError::NotFound("ticket"));
+        }
+        let (others,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM ticket_web_links WHERE ticket_id = ? AND url != ?")
+                .bind(ticket_id)
+                .bind(url)
+                .fetch_one(&mut *tx)
+                .await?;
+        let max = pdt_core::issue_link::MAX_WEB_LINKS;
+        if others >= i64::try_from(max).unwrap_or(i64::MAX) {
+            return Err(TicketError::Invalid(format!("a ticket can have at most {max} links: remove one first")));
         }
         sqlx::query(
             "INSERT INTO ticket_web_links (id, ticket_id, url, label, created_at) VALUES (?, ?, ?, ?, ?) \

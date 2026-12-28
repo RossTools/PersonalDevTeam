@@ -83,6 +83,8 @@ pub struct WebLink {
 pub const MAX_LABEL: usize = 80;
 /// The longest address a link takes.
 pub const MAX_URL: usize = 2048;
+/// The most plain links a ticket has.
+pub const MAX_WEB_LINKS: usize = 50;
 
 /// The host (lower case, no port) and path segments of an `http(s)` address, without its query and fragment.
 pub fn url_parts(url: &str) -> Option<(String, Vec<String>)> {

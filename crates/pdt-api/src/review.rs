@@ -24,10 +24,10 @@ use pdt_core::policy::{MergeBy, Merger, may_merge};
 use pdt_core::pr::{CiGate, Mergeable, PrState};
 use pdt_core::project::Project;
 use pdt_core::review::{
-    ChangeStatus, ChangedFile, Changes, FeedbackItem, FeedbackResult, FileSides, MAX_COMMENT_BYTES, MAX_SIDE_BYTES,
-    MergeMethod, MergeOutcome, MergePr, MergePreview, MergeProblem, MergeRequest, MergeResult, MergeStyle,
-    NewReviewComment, ReviewComment, ReviewCommentPatch, conflict_message, feedback_message, feedback_record,
-    merge_message, open_pr_message, squash_message,
+    ChangeStatus, ChangedFile, Changes, FeedbackItem, FeedbackResult, FileSides, MAX_COMMENT_BYTES,
+    MAX_LINE_TEXT_BYTES, MAX_SIDE_BYTES, MergeMethod, MergeOutcome, MergePr, MergePreview, MergeProblem, MergeRequest,
+    MergeResult, MergeStyle, NewReviewComment, ReviewComment, ReviewCommentPatch, conflict_message, feedback_message,
+    feedback_record, merge_message, open_pr_message, squash_message,
 };
 use pdt_core::session::{Session, SessionKind};
 use pdt_core::ticket::{Actor, AttemptState, EventKind, Ticket};
@@ -267,6 +267,12 @@ pub(crate) async fn add_comment(
     let id = worktree_id.to_string();
     st.store.get_worktree(&id).await?.or_404("worktree")?;
     let body = check_body(&input.body)?;
+    if input.line_text.len() > MAX_LINE_TEXT_BYTES {
+        return Err(ApiError::invalid(format!(
+            "lineText (the lines a comment is on) can be at most {} KB: comment on fewer lines",
+            MAX_LINE_TEXT_BYTES / 1024
+        )));
+    }
     let now = now_ms();
     let mut c = ReviewComment {
         id: uuid::Uuid::now_v7().to_string(),

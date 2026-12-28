@@ -72,6 +72,8 @@ pub struct PersonaTool {
 
 const MAX_NAME: usize = 60;
 const MAX_INSTRUCTIONS: usize = 32 * 1024;
+const MAX_ROLE: usize = 100;
+const MAX_DESCRIPTION: usize = 2000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
@@ -236,6 +238,16 @@ pub fn valid_name(name: &str) -> Result<String, String> {
         return Err(format!("a persona name is at most {MAX_NAME} characters"));
     }
     Ok(n.to_string())
+}
+
+/// A persona's role, trimmed, or why not.
+pub fn valid_role(role: &str) -> Result<String, String> {
+    crate::text::bounded("role", role, MAX_ROLE)
+}
+
+/// A persona's description, trimmed, or why not.
+pub fn valid_description(description: &str) -> Result<String, String> {
+    crate::text::bounded("description", description, MAX_DESCRIPTION)
 }
 
 /// `GET /api/personas/{id}/diff`.
@@ -555,6 +567,10 @@ mod tests {
         assert_eq!(valid_name("  Reviewer ").unwrap(), "Reviewer");
         assert!(valid_name("   ").is_err());
         assert!(valid_name(&"x".repeat(61)).is_err());
+        assert_eq!(valid_role(" coder ").unwrap(), "coder");
+        assert!(valid_role(&"x".repeat(MAX_ROLE + 1)).unwrap_err().starts_with("role "));
+        assert!(valid_description(&"x".repeat(MAX_DESCRIPTION)).is_ok());
+        assert!(valid_description(&"x".repeat(MAX_DESCRIPTION + 1)).unwrap_err().starts_with("description "));
     }
 
     #[test]
