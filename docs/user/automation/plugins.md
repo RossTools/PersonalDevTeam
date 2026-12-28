@@ -76,7 +76,9 @@ Secrets that aren't a connection's (a password a command needs, a token for an a
   a secret (**Generate** makes one); callers send it as a bearer token, or sign with it as GitHub's webhooks do.
   A call without the secret is refused the same way whatever the reason (no such webhook, no secret set yet, the
   wrong secret). A device whose calls are refused ten times in a minute is refused every call until the minute is up;
-  other devices' calls still go through.
+  other devices' calls still go through. Once a webhook's calls are refused a hundred times in a minute, from any
+  devices, its calls are slowed to about two a second for the rest of the minute, and calls beyond that are refused,
+  so a caller that keeps changing address can't guess the secret quickly.
 - **HTTP service**: any web service, by its address and token, for the **HTTP request** step.
 - **MCP server**: a program or address that speaks the Model Context Protocol. Its row lists the tools it offers, and
   each one becomes a workflow step.

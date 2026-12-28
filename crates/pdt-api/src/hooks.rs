@@ -36,53 +36,118 @@ fn same(a: &[u8], b: &[u8]) -> bool {
 /// How many refused requests one caller makes in a window before its every request is refused until the window ends.
 const MAX_FAILURES: u32 = 10;
 const FAILURE_WINDOW_MS: i64 = 60_000;
-/// The most callers it remembers, so the map can't grow without end.
+/// How many refused requests one hook name takes in a window, from any callers, before its requests are paced: a
+/// caller with many addresses steps around the per-caller limit, so this one holds across them (PDT-1030).
+const MAX_NAME_FAILURES: u32 = 100;
+/// A paced name's requests are checked one at a time, at most one per this.
+const PACE_MS: i64 = 500;
+/// A paced request whose turn is further off than this is refused unchecked, so waiting requests can't pile up.
+const MAX_WAIT_MS: i64 = 10_000;
+/// The most callers (and names) it remembers, so the maps can't grow without end.
 const MAX_TRACKED: usize = 1024;
 
 /// Who sent a webhook request, for the failure limit: the last `X-Forwarded-For` (the address `tailscale serve` saw),
 /// or "" for a request from this machine. Keyed by caller rather than hook name, so a device hammering a name locks
-/// out only itself, never the genuine sender (PDT-940).
+/// out only itself, never the genuine sender (PDT-940). An IPv6 caller is its /64, the block one device usually has
+/// (PDT-1030).
 fn caller_key(headers: &HeaderMap) -> String {
-    headers
+    let last = headers
         .get_all("x-forwarded-for")
         .iter()
         .filter_map(|v| v.to_str().ok())
         .flat_map(|v| v.split(','))
         .map(str::trim)
         .rfind(|v| !v.is_empty())
-        .unwrap_or_default()
-        .to_string()
+        .unwrap_or_default();
+    match last.parse::<std::net::IpAddr>() {
+        Ok(std::net::IpAddr::V6(ip)) if ip.to_ipv4_mapped().is_none() => {
+            let net = std::net::Ipv6Addr::from(ip.to_bits() & !((1u128 << 64) - 1));
+            format!("{net}/64")
+        }
+        Ok(ip) => ip.to_canonical().to_string(),
+        Err(_) => last.to_string(),
+    }
 }
 
-/// Refused webhook requests per caller, whatever hook name they asked for (so the limit says nothing about which names
-/// exist, and guessing names counts too): each caller's window start and count. Slows guessing a secret (PDT-421).
-#[derive(Default)]
-pub(crate) struct HookFailures(std::sync::Mutex<std::collections::HashMap<String, (i64, u32)>>);
+/// One key's refusals in its window, and (for a hook name) when its next paced request may be checked.
+#[derive(Clone, Copy)]
+struct Count {
+    start: i64,
+    n: u32,
+    next: i64,
+}
 
-impl HookFailures {
-    /// Whether `caller` has used up its refusals for this window.
-    fn limited(&self, caller: &str, now: i64) -> bool {
-        let map = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        map.get(caller).is_some_and(|&(start, n)| now - start < FAILURE_WINDOW_MS && n >= MAX_FAILURES)
+/// Refusals per key in a fixed window, remembering at most `MAX_TRACKED` keys.
+#[derive(Default)]
+struct Counts(std::collections::HashMap<String, Count>);
+
+impl Counts {
+    /// The key's count in the window `now` is in.
+    fn get(&self, key: &str, now: i64) -> Option<Count> {
+        self.0.get(key).copied().filter(|c| now - c.start < FAILURE_WINDOW_MS)
     }
 
-    fn failed(&self, caller: &str, now: i64) {
-        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if map.len() >= MAX_TRACKED && !map.contains_key(caller) {
-            map.retain(|_, (start, _)| now - *start < FAILURE_WINDOW_MS);
-            // Still full: forget the caller with the fewest refusals (the oldest of them), never everyone's count, so
+    fn failed(&mut self, key: &str, now: i64) {
+        let map = &mut self.0;
+        if map.len() >= MAX_TRACKED && !map.contains_key(key) {
+            map.retain(|_, c| now - c.start < FAILURE_WINDOW_MS);
+            // Still full: forget the key with the fewest refusals (the oldest of them), never everyone's count, so
             // filling the map doesn't free a guesser (PDT-940).
             if map.len() >= MAX_TRACKED
-                && let Some(least) = map.iter().min_by_key(|(_, (start, n))| (*n, *start)).map(|(k, _)| k.clone())
+                && let Some(least) = map.iter().min_by_key(|(_, c)| (c.n, c.start)).map(|(k, _)| k.clone())
             {
                 map.remove(&least);
             }
         }
-        let e = map.entry(caller.to_string()).or_insert((now, 0));
-        if now - e.0 >= FAILURE_WINDOW_MS {
-            *e = (now, 0);
+        let c = map.entry(key.to_string()).or_insert(Count { start: now, n: 0, next: now });
+        if now - c.start >= FAILURE_WINDOW_MS {
+            *c = Count { start: now, n: 0, next: c.next };
         }
-        e.1 += 1;
+        c.n += 1;
+    }
+}
+
+/// What to do with a webhook request before its secret is checked.
+#[derive(Debug, PartialEq)]
+enum Gate {
+    /// Check it after waiting this long (0 unless its hook name is paced).
+    After(i64),
+    /// Refuse it unchecked: its caller is over its limit, or its name's queue is too long.
+    Refuse,
+}
+
+/// Refused webhook requests per caller, whatever hook name they asked for (so the limit says nothing about which names
+/// exist, and guessing names counts too), and per hook name, across callers. A caller over its limit is refused for
+/// the rest of the window; a name over its higher limit is only slowed, never locked, so a genuine sender still gets
+/// through (PDT-940). Slows guessing a secret (PDT-421, PDT-1030).
+#[derive(Default)]
+pub(crate) struct HookFailures(std::sync::Mutex<(Counts, Counts)>);
+
+impl HookFailures {
+    /// Whether to check a request from `caller` for hook `name`, and when; takes the request's turn if `name` is paced.
+    fn gate(&self, caller: &str, name: &str, now: i64) -> Gate {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (callers, names) = &mut *guard;
+        if callers.get(caller, now).is_some_and(|c| c.n >= MAX_FAILURES) {
+            return Gate::Refuse;
+        }
+        if names.get(name, now).is_none_or(|c| c.n < MAX_NAME_FAILURES) {
+            return Gate::After(0);
+        }
+        let Some(c) = names.0.get_mut(name) else { return Gate::After(0) };
+        let turn = c.next.max(now);
+        if turn - now > MAX_WAIT_MS {
+            return Gate::Refuse;
+        }
+        c.next = turn + PACE_MS;
+        Gate::After(turn - now)
+    }
+
+    fn failed(&self, caller: &str, name: &str, now: i64) {
+        let mut guard = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        let (callers, names) = &mut *guard;
+        callers.failed(caller, now);
+        names.failed(name, now);
     }
 }
 
@@ -148,13 +213,17 @@ pub(crate) async fn receive(
     ApiBytes(body): ApiBytes,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     let from = caller_key(&headers);
-    if st.hook_failures.limited(&from, now_ms()) {
-        tracing::warn!(hook = %name, from = %from, "refused a webhook request: too many without the secret");
-        return Err(ApiError::new(
-            StatusCode::TOO_MANY_REQUESTS,
-            codes::TOO_MANY_FAILURES,
-            "too many requests without the hook's secret: try again in a minute",
-        ));
+    match st.hook_failures.gate(&from, &name, now_ms()) {
+        Gate::Refuse => {
+            tracing::warn!(hook = %name, from = %from, "refused a webhook request: too many without the secret");
+            return Err(ApiError::new(
+                StatusCode::TOO_MANY_REQUESTS,
+                codes::TOO_MANY_FAILURES,
+                "too many requests without the hook's secret: try again in a minute",
+            ));
+        }
+        Gate::After(0) => {}
+        Gate::After(ms) => tokio::time::sleep(std::time::Duration::from_millis(ms as u64)).await,
     }
     let hook = st.store.connection_by_name(&name).await?.filter(|c| c.kind == WEBHOOK_CONNECTION);
     let secret = match &hook {
@@ -173,7 +242,7 @@ pub(crate) async fn receive(
     };
     if let Some(why) = why {
         tracing::warn!(hook = %name, from = %from, "refused a webhook request: {why}");
-        st.hook_failures.failed(&from, now_ms());
+        st.hook_failures.failed(&from, &name, now_ms());
         return Err(refused());
     }
     let body = serde_json::from_slice::<Value>(&body)
@@ -231,38 +300,74 @@ mod tests {
     fn a_caller_refused_too_often_is_refused_for_the_rest_of_the_window() {
         let f = HookFailures::default();
         for _ in 0..MAX_FAILURES {
-            assert!(!f.limited("100.64.0.7", 1_000));
-            f.failed("100.64.0.7", 1_000);
+            assert_eq!(f.gate("100.64.0.7", "h", 1_000), Gate::After(0));
+            f.failed("100.64.0.7", "h", 1_000);
         }
-        assert!(f.limited("100.64.0.7", 1_000));
-        assert!(!f.limited("100.64.0.9", 1_000), "per caller");
-        assert!(!f.limited("100.64.0.7", 1_000 + FAILURE_WINDOW_MS), "a new window");
-        f.failed("100.64.0.7", 1_000 + FAILURE_WINDOW_MS);
-        assert!(!f.limited("100.64.0.7", 1_000 + FAILURE_WINDOW_MS), "it starts counting again");
+        assert_eq!(f.gate("100.64.0.7", "h", 1_000), Gate::Refuse);
+        assert_eq!(f.gate("100.64.0.7", "other", 1_000), Gate::Refuse, "whatever name it asks for");
+        assert_eq!(f.gate("100.64.0.9", "h", 1_000), Gate::After(0), "per caller");
+        assert_eq!(f.gate("100.64.0.7", "h", 1_000 + FAILURE_WINDOW_MS), Gate::After(0), "a new window");
+        f.failed("100.64.0.7", "h", 1_000 + FAILURE_WINDOW_MS);
+        assert_eq!(f.gate("100.64.0.7", "h", 1_000 + FAILURE_WINDOW_MS), Gate::After(0), "it starts counting again");
+    }
+
+    #[test]
+    fn a_caller_rotating_addresses_is_slowed_down_but_the_hook_is_never_locked() {
+        let f = HookFailures::default();
+        let now = 1_000;
+        // A new address every few guesses: never over the per-caller limit.
+        for i in 0..MAX_NAME_FAILURES {
+            let caller = format!("2001:db8:{i:x}::1");
+            assert_eq!(f.gate(&caller, "h", now), Gate::After(0));
+            f.failed(&caller, "h", now);
+        }
+        // Now each request to the name waits its turn, one every PACE_MS, from whatever address.
+        assert_eq!(f.gate("2001:db8:ffff::1", "h", now), Gate::After(0));
+        assert_eq!(f.gate("2001:db8:fffe::1", "h", now), Gate::After(PACE_MS));
+        assert_eq!(f.gate("2001:db8:fffd::1", "h", now), Gate::After(2 * PACE_MS));
+        assert_eq!(f.gate("100.64.0.7", "other", now), Gate::After(0), "other names aren't slowed");
+        // A queue longer than MAX_WAIT_MS is refused unchecked, and frees up as time passes.
+        let mut turns = 3;
+        while f.gate("x", "h", now) != Gate::Refuse {
+            turns += 1;
+        }
+        assert_eq!(turns as i64, MAX_WAIT_MS / PACE_MS + 1, "at most one check per PACE_MS");
+        let later = now + MAX_WAIT_MS;
+        assert!(matches!(f.gate("genuine", "h", later), Gate::After(ms) if ms <= MAX_WAIT_MS), "still gets in");
+        let next = now + FAILURE_WINDOW_MS;
+        assert_eq!(f.gate("genuine", "h", next), Gate::After(0), "a new window isn't paced");
     }
 
     #[test]
     fn filling_the_map_forgets_the_least_refused_and_keeps_a_guessers_count() {
         let f = HookFailures::default();
-        f.failed("first", 1_000);
+        f.failed("first", "h", 1_000);
         for _ in 0..MAX_FAILURES {
-            f.failed("guesser", 2_000);
+            f.failed("guesser", "h", 2_000);
         }
         for i in 0..MAX_TRACKED + 5 {
-            f.failed(&format!("h{i}"), 3_000);
+            f.failed(&format!("c{i}"), &format!("n{i}"), 3_000);
         }
-        let map = f.0.lock().unwrap();
-        assert!(map.len() <= MAX_TRACKED);
-        assert!(!map.contains_key("first"), "the oldest of the fewest refusals goes");
-        drop(map);
-        assert!(f.limited("guesser", 3_000), "another caller's count is kept");
+        let guard = f.0.lock().unwrap();
+        let (callers, names) = &*guard;
+        assert!(callers.0.len() <= MAX_TRACKED && names.0.len() <= MAX_TRACKED);
+        assert!(!callers.0.contains_key("first"), "the oldest of the fewest refusals goes");
+        assert!(names.0.contains_key("h"), "the most refused name is kept");
+        drop(guard);
+        assert_eq!(f.gate("guesser", "h", 3_000), Gate::Refuse, "another caller's count is kept");
     }
 
     #[test]
-    fn the_caller_is_the_last_forwarded_address() {
+    fn the_caller_is_the_last_forwarded_address_and_an_ipv6_callers_64() {
         assert_eq!(caller_key(&headers(&[])), "");
         assert_eq!(caller_key(&headers(&[("x-forwarded-for", "100.64.0.9")])), "100.64.0.9");
         assert_eq!(caller_key(&headers(&[("x-forwarded-for", "1.2.3.4, 100.64.0.9 ")])), "100.64.0.9");
+        let v6 = |a: &str| caller_key(&headers(&[("x-forwarded-for", a)]));
+        assert_eq!(v6("2001:db8:1:2:aaaa::1"), "2001:db8:1:2::/64");
+        assert_eq!(v6("2001:db8:1:2:aaaa::1"), v6("2001:db8:1:2:bbbb:cccc:dddd:eeee"), "one /64 is one caller");
+        assert_ne!(v6("2001:db8:1:2::1"), v6("2001:db8:1:3::1"));
+        assert_eq!(v6("::ffff:1.2.3.4"), "1.2.3.4", "a mapped IPv4 address is that address");
+        assert_eq!(v6("not an address"), "not an address");
     }
 
     #[test]
