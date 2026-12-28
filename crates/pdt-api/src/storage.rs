@@ -542,7 +542,11 @@ async fn project_storage(st: &AppState, p: &Project) -> Result<ProjectStorage, A
         st.store.worktree_tickets(&p.id).await?.into_iter().map(|t| (t.worktree_id.clone(), t)).collect();
     let mut worktrees = vec![];
     let (mut total, mut build) = (0, 0);
-    for w in st.store.list_worktrees(&p.id).await? {
+    let listed = st.store.list_worktrees(&p.id).await?;
+    let paths: Vec<String> = listed.iter().map(|w| w.path.clone()).collect();
+    let missing =
+        crate::routes::blocking(move || paths.iter().map(|p| !FsPath::new(p).is_dir()).collect::<Vec<_>>()).await?;
+    for (w, missing) in listed.into_iter().zip(missing) {
         let size = st.storage.size(&w.id);
         if let Some(s) = size {
             total += s.total;
@@ -555,14 +559,7 @@ async fn project_storage(st: &AppState, p: &Project) -> Result<ProjectStorage, A
             stage: t.stage,
             finished: t.stage.is_closed() && !t.attempt_active,
         });
-        worktrees.push(WorktreeStorage {
-            missing: !FsPath::new(&w.path).is_dir(),
-            id: w.id,
-            branch: w.branch,
-            path: w.path,
-            size,
-            ticket,
-        });
+        worktrees.push(WorktreeStorage { missing, id: w.id, branch: w.branch, path: w.path, size, ticket });
     }
     Ok(ProjectStorage {
         project_id: p.id.clone(),

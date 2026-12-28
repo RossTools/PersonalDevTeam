@@ -24,7 +24,9 @@ pub(crate) async fn list(
     ApiPath(id): ApiPath<String>,
 ) -> Result<Json<Vec<Worktree>>, ApiError> {
     st.project(&id).await?;
-    Ok(Json(st.store.list_worktrees(&id).await?.into_iter().map(mark_missing).collect()))
+    let worktrees = st.store.list_worktrees(&id).await?;
+    // A folder on a hung network mount or a sleeping disk must not stall a runtime worker: the sidebar polls this.
+    Ok(Json(crate::routes::blocking(move || worktrees.into_iter().map(mark_missing).collect()).await?))
 }
 
 /// The HEAD of `path` when git already has it as a worktree of `repo` checked out on `branch` (one made outside

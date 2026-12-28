@@ -1074,11 +1074,16 @@ async fn download_and_hand_off(
         requested_at: now_ms(),
         automatic,
     };
-    write_atomic(&request_path(&st.data_dir), &serde_json::to_vec_pretty(&req).expect("json")).map_err(|e| {
-        let e = ApiError::io("writing the update request", e);
-        fail(e.status(), e.code(), e.message().to_string())
-    })?;
-    prune_downloads(&downloads, &req.version);
+    let (request, bytes, keep) =
+        (request_path(&st.data_dir), serde_json::to_vec_pretty(&req).expect("json"), req.version.clone());
+    crate::routes::blocking(move || -> std::io::Result<()> {
+        write_atomic(&request, &bytes)?;
+        prune_downloads(&downloads, &keep);
+        Ok(())
+    })
+    .await
+    .and_then(|r| r.map_err(|e| ApiError::io("writing the update request", e)))
+    .map_err(|e| fail(e.status(), e.code(), e.message().to_string()))?;
     tracing::info!(version = %req.version, "update downloaded and verified; handing over to pdt-host");
     *svc.handed_off_at.lock().unwrap_or_else(|e| e.into_inner()) = Some(req.requested_at);
     let status = svc.edit(|s| s.state = UpdateState::Installing);
