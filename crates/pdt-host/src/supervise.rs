@@ -169,9 +169,9 @@ fn wait_healthy(cfg: &HostConfig, child: &mut Option<Child>, version: Option<&st
 }
 
 /// False when the child crashes before `until`. A clean exit (pdtd exits 0 after a requested shutdown, for example
-/// to hand over the next update) is not the new version failing.
-fn stays_up(child: &mut Option<Child>, until: Instant, stop: &AtomicBool) -> bool {
-    while Instant::now() < until && !stopped(stop) {
+/// to hand over the next update) is not the new version failing. `end` (a test hook) ends the window early.
+fn stays_up(child: &mut Option<Child>, until: Instant, stop: &AtomicBool, end: Option<&AtomicBool>) -> bool {
+    while Instant::now() < until && !stopped(stop) && !end.is_some_and(stopped) {
         if let Some(c) = child
             && let Ok(Some(status)) = c.try_wait()
         {
@@ -399,7 +399,8 @@ fn handle_update(
     } else {
         // The watch window starts here, so a slow start does not use it up.
         log(cfg, &format!("v{v} answered its health check; watching it for {:?}", cfg.watch));
-        (!stays_up(child, Instant::now() + cfg.watch, stop)).then_some("it exited soon after starting")
+        (!stays_up(child, Instant::now() + cfg.watch, stop, cfg.end_watch.as_deref()))
+            .then_some("it exited soon after starting")
     };
     if let Some(why) = failure {
         kill(child);
