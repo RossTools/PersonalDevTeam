@@ -40,6 +40,9 @@ A **workspace** is a row of tabs; each tab shows an agent session, a shell, a ru
   **Runs**.
 - Drag tabs to reorder them, or move one to another workspace from its menu. A session or run has only one tab:
   opening it elsewhere (**Bring here**) moves it.
+- On a phone, **Tab overview** (beside **+** in the tab bar, or in the workspace's **⋯** menu) shows the workspace's
+  tabs as cards, each with its state and its open question or last line. Tap one to open it; press and hold one for the
+  tab's menu.
 - **Closing a tab stops what's in it and removes it.** A closed session can't be resumed (files it wrote stay). PDT
   asks before closing an agent session, running or stopped, since its history goes with it, and before closing a
   running shell or run (and before closing any session or run it hasn't finished loading). Ticket and changes tabs
@@ -202,7 +205,8 @@ own before running it.
   shows the start of what it copied.
 - **Compose** (session menu) writes a long or multi-line prompt and sends it in one go.
 - **Ctrl+]** then a key: **c** new tab, **x** close the tab, **r** rename the tab, **n** / **p** next and previous tab,
-  **1**–**9** tab by number, **a** next session that needs you, **w** switch workspace, **k** command palette, **?** all shortcuts. **Ctrl+]** twice sends it to the program. On a
+  **1**–**9** tab by number, **a** next session that needs you, **w** switch workspace, **k** command palette, **i** Inbox, **m** project manager, **l** tickets
+  (backlog), **b** board, **o** notes, **t** todos, **?** all shortcuts. **Ctrl+]** twice sends it to the program. On a
   Mac, **⌘K** also opens the palette.
 - One-step keys, which work even while a terminal has the focus: **Ctrl+Shift+P** command palette, **Ctrl+Shift+O**
   new tab, **Ctrl+Shift+X** close the tab, **Ctrl+Shift+]** / **Ctrl+Shift+[** next and previous tab, **Ctrl+Shift+A**

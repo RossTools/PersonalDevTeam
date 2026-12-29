@@ -125,7 +125,7 @@ For a ticket placed there:
 - **The agents.** The Coder, Reviewer and QA run there as conversations, in that worktree. On the owner they are under
   the ticket and fully interactive: you read and answer them, approve their requests, interrupt, stop and restart
   them, and they count in the Inbox, notifications and the board like any other.
-- **PDT's tools.** The agents' PDT tools (`submit_outcome`, `get_ticket`, and the rest) are answered by the owner, so
+- **PDT's tools.** The agents' PDT tools (reading the ticket, handing in an outcome, asking you and the rest) are answered by the owner, so
   confirmations and cards work as usual.
 - **Git.** Bringing the branch up to date with its base at merge time, and removing the worktree when the ticket
   finishes, happen there too.

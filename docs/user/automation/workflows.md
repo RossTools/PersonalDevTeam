@@ -517,8 +517,8 @@ Actions workflow you can start by hand) and follows it to the published release.
    the workflow publishes directly.
 5. **Stable tag pattern**: how to recognise the release, `*` matching any text (`v*`). Empty: the repository's latest
    release.
-6. Your other kind of release, if any (a beta, a nightly): its **name**, **inputs** as JSON (`{"stage": "beta"}`) and
-   **tag pattern** (`v*-beta.*`).
+6. Your other kind of release, if any (a beta, a nightly): **Other release's name**, **Other release's inputs**
+   as JSON (`{"stage": "beta"}`) and **Other release's tag pattern** (`v*-beta.*`).
 7. **Run now offers first**: which kind the form starts on (the other kind by default, the safe one).
 8. **Create workflow** and turn it on.
 

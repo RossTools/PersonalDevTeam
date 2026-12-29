@@ -43,9 +43,9 @@ To open PDT on its own machine by another name (an alias in your hosts file), ad
 PDT keeps trying in the background, so it picks Tailscale up when Tailscale starts after it. **Check again** tries
 now. If it stays **Not active**, the status says why. The usual reasons:
 
-- **Tailscale isn't running, or isn't signed in.** Open Tailscale on that machine and connect.
-- **HTTPS certificates are not enabled for this tailnet.** Do step 2 above.
-- **Tailscale isn't installed where PDT looks.** **Settings › This host › Checks** shows whether PDT found it.
+- "Tailscale is not running": Tailscale isn't running or isn't signed in. Open Tailscale on that machine and connect.
+- "HTTPS certificates are not enabled for this tailnet": do step 2 above.
+- "tailscale CLI not found": Tailscale isn't installed where PDT looks. **Settings › This host › Checks** shows whether PDT found it.
 
 If the page opens but says you're not the owner, check that the login under **Owner** is the one your phone signs in
 to Tailscale with.
@@ -60,6 +60,8 @@ Open your PDT address in the phone's browser; add it to your home screen to reac
   their sessions, and has the theme switch and **Settings**. At the bottom it shows whether your phone can reach PDT.
 - **The Inbox** is the place to start: **Review all** steps through what waits for you one item at a time. See
   [The Inbox](../using-pdt/the-inbox.md#from-your-phone).
+- **Workspaces**: **Tab overview** in the tab bar shows a workspace's tabs as cards to tap. See
+  [Workspaces and sessions](../using-pdt/workspaces-and-sessions.md#workspaces-and-tabs).
 - **Terminals** get a key bar above the keyboard with the keys a phone lacks (**Esc**, **Tab**, **Ctrl**, the arrows
   and more). See [Workspaces and sessions](../using-pdt/workspaces-and-sessions.md#the-terminals-keys).
 - **Tickets, the board and reviews** have phone layouts: see [Tickets and the board](../using-pdt/tickets-and-the-board.md#on-a-phone)
