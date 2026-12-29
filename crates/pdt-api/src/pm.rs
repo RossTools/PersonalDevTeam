@@ -1077,16 +1077,14 @@ async fn briefing_data(
     })
 }
 
-/// The Inbox, for a briefing or an update; an external ticket's items (titled with its title) in `outside`'s blocks.
+/// The Inbox, for a briefing or an update; the titles that may hold outside text (an external ticket's, an
+/// outside-started run's: `untrusted::OutsideItems`) in `outside`'s blocks.
 async fn brief_inbox(st: &AppState, outside: &crate::untrusted::Outside) -> Result<Vec<BriefInbox>, ApiError> {
     let Json(inbox) = crate::inbox::list(State(st.clone()), ApiQuery(Default::default())).await?;
-    let mut external = std::collections::HashMap::new();
+    let mut fenced = crate::untrusted::OutsideItems::default();
     let mut out = vec![];
     for i in inbox.items {
-        let title = match &i.ticket_id {
-            Some(t) if crate::untrusted::external_ticket(st, t, &mut external).await? => outside.wrap(&i.title),
-            _ => i.title,
-        };
+        let title = if fenced.title(st, &i).await? { outside.wrap(&i.title) } else { i.title };
         out.push(BriefInbox {
             kind: serde_json::to_value(i.group).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default(),
             ticket: i.ticket_key,

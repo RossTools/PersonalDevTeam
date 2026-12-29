@@ -397,6 +397,10 @@ pub const EVENT_TYPES: &[EventType] = &[
     },
 ];
 
+/// An outside pull request's fields its author wrote: its title and text, and its head's repository and branch (a fork
+/// names both, PDT-993).
+const PR_OUTSIDE: &[&str] = &["title", "body", "headRepo", "headBranch"];
+
 /// The GitHub plugin's event types (its triggers), apart from PDT's own: they leave the catalog while it is off
 /// (PDT-251).
 pub const GITHUB_EVENT_TYPES: &[EventType] = &[
@@ -415,21 +419,21 @@ pub const GITHUB_EVENT_TYPES: &[EventType] = &[
                       fork, a bot such as Dependabot, or a collaborator (`kind`). The first look at a repository only \
                       records the ones already open.",
         schema: schema_of::<GithubPullRequest>,
-        outside: &["title", "body"],
+        outside: PR_OUTSIDE,
     },
     EventType {
         id: GITHUB_PR_PUSHED,
         title: "Outside pull request pushed",
         description: "New commits on a pull request PDT didn't open (its head moved): `previousHead` is where it was.",
         schema: schema_of::<GithubPullRequest>,
-        outside: &["title", "body"],
+        outside: PR_OUTSIDE,
     },
     EventType {
         id: GITHUB_PR_CLOSED,
         title: "Outside pull request closed",
         description: "A pull request PDT didn't open was closed or merged (`merged`).",
         schema: schema_of::<GithubPullRequest>,
-        outside: &["title", "body"],
+        outside: PR_OUTSIDE,
     },
     EventType {
         id: GITHUB_WORKFLOW_FAILED,

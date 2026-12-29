@@ -679,6 +679,53 @@ pub(crate) async fn external_ticket(
     Ok(e)
 }
 
+/// Inbox items looked at for whether their titles may hold outside text, for the lists an agent reads (the PM's
+/// briefing, update and `get_overview`): an external ticket's (titled with its title), or one from a session that read
+/// outside input ([`triaging`]: a Triage question on a new issue) or a workflow run that did ([`OutsideRuns::run`]: a
+/// gate titled with the issue's title), PDT-993.
+#[derive(Default)]
+pub(crate) struct OutsideItems {
+    tickets: std::collections::HashMap<String, bool>,
+    sessions: std::collections::HashMap<String, bool>,
+    runs: OutsideRuns,
+}
+
+impl OutsideItems {
+    /// Whether inbox item `i`'s title may hold outside text: an external ticket's, or one [`Self::read_outside`].
+    pub(crate) async fn title(&mut self, st: &AppState, i: &pdt_core::inbox::InboxItem) -> Result<bool, ApiError> {
+        if let Some(t) = &i.ticket_id
+            && external_ticket(st, t, &mut self.tickets).await?
+        {
+            return Ok(true);
+        }
+        self.read_outside(st, i).await
+    }
+
+    /// Whether inbox item `i` came from a session or a workflow run that read outside input, so all it says (an
+    /// agent's questions too) may be steered by it.
+    pub(crate) async fn read_outside(
+        &mut self,
+        st: &AppState,
+        i: &pdt_core::inbox::InboxItem,
+    ) -> Result<bool, ApiError> {
+        if let Some(run) = &i.run_id
+            && self.runs.run(st, run).await?
+        {
+            return Ok(true);
+        }
+        let Some(id) = &i.session_id else { return Ok(false) };
+        if let Some(&u) = self.sessions.get(id) {
+            return Ok(u);
+        }
+        let u = match st.store.get_session(id).await? {
+            Some(s) => triaging(st, &s).await,
+            None => false,
+        };
+        self.sessions.insert(id.clone(), u);
+        Ok(u)
+    }
+}
+
 /// This module's API routes; `routes::router` merges them under `/api`.
 pub(crate) fn router() -> axum::Router<crate::AppState> {
     use axum::routing::get;
